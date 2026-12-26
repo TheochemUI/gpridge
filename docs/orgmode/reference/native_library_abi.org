@@ -16,7 +16,7 @@ additions. The layout revision changes when a struct layout changes.
 
 | Library or interface | Build-time check                                                                                           | Run-time check                                                                                                   | Floor defined in                                |
 |----------------------+------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
-| rgmin                | Meson reads =RGMIN_ABI_VERSION_MAJOR= and =_MINOR= from =rgmin.h= and stops below the floor; =static_assert= | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
+| rgmin                | Meson reads =RGMIN_ABI_VERSION_MAJOR= and =_MINOR= from =rgmin.h= and stops below the floor; =static_assert= | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, then that rgmin has HiGHS, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
 | readcon-core         | =static_assert=                                                                                            | =rkr_abi_version_*= and =rkr_abi_layout_revision()=, once                                                        | =managers/io/ReadconAbi.h=                      |
 | readcon-db           | =static_assert=                                                                                            | =rkrdb_abi_compatible=, =rkrdb_abi_version_*= and the layout revision, once, before an archive or trace corpus opens | =managers/io/ReadconDbAbi.h=                    |
 | rgpot-core           | Meson reads =RGPOT_ABI_VERSION_*= from =rgpot.h=; =static_assert=. Without =rgpot.h= configure warns | =rgpot_abi_compatible= and =rgpot_abi_stamp()=, once, before the first rgpot potential is built                 | =gpr/potentials/RgpotAbi.h=, =meson.build=      |
@@ -60,6 +60,14 @@ when the major differs or the minor is lower. It runs on every build:
 =-Duse_rgmin=disabled= is a configure error. No fallback exists once a run
 has started: a mismatch raises an error that names the header stamp and
 the library stamp.
+
+The same two checks refuse an rgmin that was built without its =highs= cargo
+feature. rgmin keeps a step inside bounds with HiGHS only. The L-BFGS fits of
+the hyperparameters have bounds, so all of them would fail. The errors name
+HiGHS and how to build rgmin with it. For an installed rgmin, Meson runs a
+small program that asks the library. The run-time check alone remains in a
+cross build that cannot run such a program, and for the rgmin of a parent
+project that does not set =rgmin_has_highs=.
 
 ** rgpot-core
 
