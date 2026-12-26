@@ -4,13 +4,12 @@
 
 #include "NEBPath.h"
 
-#include <rgsaddle/session.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <rgsaddle/session.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -231,10 +230,11 @@ struct ArcPlan {
 ArcPlan planArc(const std::vector<double>& s, const std::vector<double>& rest,
                 int anchor)
 {
-    if (!std::all_of(s.begin(), s.end(), [](double d) {
-            return std::isfinite(d);
-        }) || !std::is_sorted(s.begin(), s.end()))
-        throw std::invalid_argument("NEBPath requires a finite non-decreasing arc");
+    if (!std::all_of(s.begin(), s.end(),
+                     [](double d) { return std::isfinite(d); }) ||
+        !std::is_sorted(s.begin(), s.end()))
+        throw std::invalid_argument(
+            "NEBPath requires a finite non-decreasing arc");
     const int last = static_cast<int>(s.size()) - 1;
     const bool weighted = static_cast<int>(rest.size()) == last;
     ArcPlan plan{std::vector<ArcSample>(s.size())};
@@ -243,14 +243,16 @@ ArcPlan planArc(const std::vector<double>& s, const std::vector<double>& rest,
         if (length <= std::numeric_limits<double>::min()) return;
         // Scale and sum independently on each side. A large left length
         // must neither overflow the total nor erase a small right length.
-        const long double scale = weighted
-            ? *std::max_element(rest.begin() + first, rest.begin() + end)
-            : 1.0;
+        const long double scale =
+            weighted
+                ? *std::max_element(rest.begin() + first, rest.begin() + end)
+                : 1.0;
         const auto weight = [&](int i) {
             return weighted ? rest[i] / scale : 1.0L;
         };
         long double total = 0.0L;
-        for (int i = first; i < end; ++i) total += weight(i);
+        for (int i = first; i < end; ++i)
+            total += weight(i);
         long double prefix = 0.0L;
         int k = first;
         for (int j = first + 1; j <= end; ++j) {
@@ -262,10 +264,11 @@ ArcPlan planArc(const std::vector<double>& s, const std::vector<double>& rest,
             }
             if (j == end) break;
             prefix += w;
-            const double at =
-                std::lerp(s[first], s[end], static_cast<double>(prefix / total));
+            const double at = std::lerp(s[first], s[end],
+                                        static_cast<double>(prefix / total));
             // Targets are ordered, so advance the segment cursor only once.
-            while (k < end - 1 && s[k + 1] < at) ++k;
+            while (k < end - 1 && s[k + 1] < at)
+                ++k;
             const double span = s[k + 1] - s[k];
             plan.samples[j] = {k, span > std::numeric_limits<double>::min()
                                       ? (at - s[k]) / span
@@ -394,7 +397,8 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
 {
     if (n_images < 0 || n_images > std::numeric_limits<int>::max() - 2 ||
         initial.size() == 0 || initial.size() != final_state.size())
-        throw std::invalid_argument("invalid NEBPath image count or endpoint shape");
+        throw std::invalid_argument(
+            "invalid NEBPath image count or endpoint shape");
     const int total = n_images + 2;  // including endpoints
     images_.resize(total);
     neb_forces_.resize(total);
@@ -407,7 +411,8 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
     images_[total - 1].gradient = Eigen::VectorXd::Zero(final_state.size());
     images_[total - 1].is_endpoint = true;
 
-    for (auto& f: neb_forces_) f.setZero(initial.size());
+    for (auto& f: neb_forces_)
+        f.setZero(initial.size());
     interpolateFromEndpoints();
 }
 
@@ -691,9 +696,9 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
 void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                              bool collective)
 {
-    seedFromRuntime(n_atoms, moving_atoms,
-                    collective ? PathSeed::collective(spring_constant_)
-                               : PathSeed::idpp());
+    seedFromRuntime(
+        n_atoms, moving_atoms,
+        collective ? PathSeed::collective(spring_constant_) : PathSeed::idpp());
 }
 
 void NEBPath::initializeSIDPP(int n_atoms, double alpha)
@@ -719,9 +724,9 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
                                       const std::vector<char>& moving_atoms,
                                       double alpha)
 {
-    seedFromRuntime(n_atoms, moving_atoms,
-                    {.kind = PathSeed::Kind::SidppInverseDistance,
-                     .alpha = alpha});
+    seedFromRuntime(
+        n_atoms, moving_atoms,
+        {.kind = PathSeed::Kind::SidppInverseDistance, .alpha = alpha});
 }
 
 bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
@@ -1219,7 +1224,8 @@ std::vector<double> NEBPath::segmentLengths(
             const auto& B = (*metric)[i];
             if (B.cols() != dof || B.rows() == 0 || !B.allFinite())
                 throw std::invalid_argument(
-                    "NEBPath metric factor has incompatible shape or non-finite "
+                    "NEBPath metric factor has incompatible shape or "
+                    "non-finite "
                     "entries");
             lengths[i] = chordNorm(B * delta);
         } else {
@@ -1561,10 +1567,11 @@ double NEBPath::redistribute(int anchor,
         RgsaddleClient::requireCompatible();
         // Each column stores one image contiguously for the C interface.
         Eigen::MatrixXd band(dof, n);
-        for (int i = 0; i < n; ++i) band.col(i) = images_[i].positions;
+        for (int i = 0; i < n; ++i)
+            band.col(i) = images_[i].positions;
         const int kept = anchor > 0 && anchor < n - 1 ? anchor : -1;
-        rgsaddle::check(rgsaddle_reparametrize(n, dof / 3, band.data(), kept,
-                                                 nullptr, RGSADDLE_REPARAM_LINEAR));
+        rgsaddle::check(rgsaddle_reparametrize(
+            n, dof / 3, band.data(), kept, nullptr, RGSADDLE_REPARAM_LINEAR));
         if (!band.allFinite())
             throw std::runtime_error("non-finite redistributed band");
         for (int j = 1; j < n - 1; ++j) {
@@ -1575,7 +1582,8 @@ double NEBPath::redistribute(int anchor,
     } else {
         std::vector<Eigen::VectorXd> orig;
         orig.reserve(images_.size());
-        for (const auto& image: images_) orig.push_back(image.positions);
+        for (const auto& image: images_)
+            orig.push_back(image.positions);
         for (int j = 1; j < n - 1; ++j) {
             const auto [k, alpha] = plan.samples[j];
             if (k < 0) continue;
@@ -1593,7 +1601,8 @@ double NEBPath::redistribute(int anchor,
 void NEBPath::clearInteriorForces()
 {
     // Even a stationary anchor has new neighbours and hence a stale tangent.
-    for (int i = 1; i < numImages() - 1; ++i) neb_forces_[i].setZero();
+    for (int i = 1; i < numImages() - 1; ++i)
+        neb_forces_[i].setZero();
 }
 
 }  // namespace neb

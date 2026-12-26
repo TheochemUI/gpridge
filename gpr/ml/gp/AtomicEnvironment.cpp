@@ -145,7 +145,8 @@ void broadcastAtomicBasis(AtomicBasisSelection& selected,
     } catch (...) {
         allocation_failure = std::current_exception();
     }
-    linalg::shareCollectiveFailure(context, allocation_failure, "atomic model setup");
+    linalg::shareCollectiveFailure(context, allocation_failure,
+                                   "atomic model setup");
     if (context.rank == 0) {
         std::size_t index = 0;
         for (const auto& [element, length]: selected.lengths) {
@@ -426,7 +427,8 @@ void GaussianProcessRegression::fitAtomicEnvironmentModel(
     } catch (...) {
         layout_failure = std::current_exception();
     }
-    linalg::shareCollectiveFailure(context, layout_failure, "atomic model setup");
+    linalg::shareCollectiveFailure(context, layout_failure,
+                                   "atomic model setup");
     // Fixed relative jitter is differentiated with the magnitude variance.
     constexpr double relative_jitter = 1e-10;
     atomic_environment_posterior_->prepare(

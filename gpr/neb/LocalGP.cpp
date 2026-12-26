@@ -273,8 +273,9 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
     double logdet = 0.0;
     for (Eigen::Index i = 0; i < n; ++i)
         logdet += 2.0 * rgsafemath::log_table(L(i, i));
-    const double nlml = 0.5 * y.dot(alpha) + 0.5 * logdet +
-                        0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
+    const double nlml =
+        0.5 * y.dot(alpha) + 0.5 * logdet +
+        0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
     const Eigen::MatrixXd Kinv = llt.solve(Eigen::MatrixXd::Identity(n, n));
     // d/dlog sf2: the kernel part of K scales with sf2, the noise does not.
     Eigen::MatrixXd dKs = K;
@@ -296,7 +297,9 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
 double LocalCartesianGP::negativeLogMarginalLikelihood() const
 {
     Eigen::Vector2d g;
-    return objective(Eigen::Vector2d(rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_)), g);
+    return objective(Eigen::Vector2d(rgsafemath::log_table(sf2_),
+                                     rgsafemath::log_table(ell_)),
+                     g);
 }
 
 double LocalCartesianGP::fit(int max_iterations,

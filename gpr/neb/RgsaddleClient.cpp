@@ -110,21 +110,22 @@ Coord RgsaddleClient::seedPath(const Eigen::VectorXd& initial,
             throw std::invalid_argument(
                 "rgsaddle path seed: moving_atoms size does not match n_atoms");
         mask.reserve(moving_atoms.size());
-        for (char moves: moving_atoms) mask.push_back(moves ? 0 : 1);
+        for (char moves: moving_atoms)
+            mask.push_back(moves ? 0 : 1);
     }
     const auto* held = mask.empty() ? nullptr : mask.data();
     const auto* lattice = cell ? cell->data() : nullptr;
     Coord path(n_images, dof);
     const int status =
         seed.kind == PathSeed::Kind::Idpp
-            ? idppFixedPath(n_images, n_atoms, initial.data(), final_state.data(),
-                            lattice, held, seed.max_iter, seed.force_tol,
-                            seed.step_size, path.data())
+            ? idppFixedPath(n_images, n_atoms, initial.data(),
+                            final_state.data(), lattice, held, seed.max_iter,
+                            seed.force_tol, seed.step_size, path.data())
             : sidppAlternatingPath(
-                  seed.kind == PathSeed::Kind::SidppInverseDistance,
-                  n_images, n_atoms, initial.data(), final_state.data(),
-                  lattice, held, seed.alpha, seed.relax_steps, seed.max_iter,
-                  seed.force_tol, seed.step_size, seed.spring, path.data());
+                  seed.kind == PathSeed::Kind::SidppInverseDistance, n_images,
+                  n_atoms, initial.data(), final_state.data(), lattice, held,
+                  seed.alpha, seed.relax_steps, seed.max_iter, seed.force_tol,
+                  seed.step_size, seed.spring, path.data());
     if (status != RGSADDLE_OK)
         throw std::runtime_error("rgsaddle path seed failed with status " +
                                  std::to_string(status));
@@ -461,7 +462,7 @@ std::string optim::bofillRgsaddleAbiRefusal()
     return text;
 }
 
-void optim::setBofillRgsaddleLibrary(const char*) {}
+void optim::setBofillRgsaddleLibrary(const char*) { }
 
 int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
                                        const double* step,

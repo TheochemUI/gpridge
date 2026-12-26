@@ -27,8 +27,8 @@
 namespace gpr {
 namespace optim {
 
-/// @brief Remove a block's nonpositive secant contribution. Positive curvature is
-/// retained, including the reflected unstable direction at an index-one
+/// @brief Remove a block's nonpositive secant contribution. Positive curvature
+/// is retained, including the reflected unstable direction at an index-one
 /// saddle. Invalid blocks and nonfinite curvature leave the pair unchanged
 /// for the caller's full-pair validity check.
 void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
@@ -69,16 +69,18 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
 
 /// @brief Sample a chronological subset, leaving the stream untouched when
 /// the full history is requested. An empty selection means all pairs.
-[[nodiscard]] std::vector<std::size_t> fillSketchIndices(
-    std::size_t count, int keep, std::uint64_t seed, std::uint64_t& state);
+[[nodiscard]] std::vector<std::size_t> fillSketchIndices(std::size_t count,
+                                                         int keep,
+                                                         std::uint64_t seed,
+                                                         std::uint64_t& state);
 
 /// @brief Apply a scalar-seeded two-loop to selected pairs in place.
 /// Nonempty indices must be strictly increasing and in range.
 [[nodiscard]] Eigen::VectorXd twoLoopRecursion(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
-    double H0, std::span<const std::size_t> indices);
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force, double H0,
+    std::span<const std::size_t> indices);
 
 /**
  * @brief Two-loop recursion with a caller-supplied H0 application.

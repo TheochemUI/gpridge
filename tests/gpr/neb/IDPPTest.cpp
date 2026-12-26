@@ -124,8 +124,9 @@ TEST(IDPPTest, ReseedingInvalidatesInteriorMeasurementsAndForces)
             EXPECT_EQ(image.energy, endpoint ? 3.0 + i : 0.0);
             EXPECT_EQ(image.gradient.size(), 6);
             EXPECT_TRUE(image.gradient.isConstant(endpoint ? 1.0 : 0.0, 0.0));
-            EXPECT_EQ(image.posterior_variance,
-                      endpoint ? 0.25 : std::numeric_limits<double>::infinity());
+            EXPECT_EQ(
+                image.posterior_variance,
+                endpoint ? 0.25 : std::numeric_limits<double>::infinity());
             EXPECT_EQ(path.hasForceVariance(i), endpoint);
             if (!endpoint) EXPECT_TRUE(path.nebForce(i).isZero(0.0));
         }

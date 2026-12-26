@@ -12,11 +12,10 @@
 
 #include "LBFGS.h"
 
-#include <rgmin/optimize.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <rgmin/optimize.hpp>
 #include <stdexcept>
 
 #include "../ml/RgminAbi.h"
@@ -64,8 +63,8 @@ double barzilaiBorweinInverseScale(const Eigen::VectorXd& s,
 }
 
 std::vector<std::size_t> fillSketchIndices(std::size_t count, int keep,
-                                            std::uint64_t seed,
-                                            std::uint64_t& state)
+                                           std::uint64_t seed,
+                                           std::uint64_t& state)
 {
     if (keep <= 0 || static_cast<std::size_t>(keep) >= count) return {};
     if (state == 0) state = seed == 0 ? 1 : seed;
@@ -75,7 +74,8 @@ std::vector<std::size_t> fillSketchIndices(std::size_t count, int keep,
     // chronological order, independent of the order in which they fell.
     const auto k = static_cast<std::size_t>(keep);
     for (std::size_t i = 0; i < k; ++i) {
-        const auto pick = i + numerics::SplitMix64::advance(state) % (count - i);
+        const auto pick =
+            i + numerics::SplitMix64::advance(state) % (count - i);
         std::swap(indices[i], indices[pick]);
     }
     indices.resize(k);
@@ -105,11 +105,12 @@ extern "C" int32_t gprLbfgsApplyH0(void* user, const double* v, double* out,
     }
 }
 
-Eigen::VectorXd directionFromHistory(
-    const std::deque<Eigen::VectorXd>& s_hist,
-    const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
-    double scale, const ApplyH0* apply, std::span<const std::size_t> indices)
+Eigen::VectorXd directionFromHistory(const std::deque<Eigen::VectorXd>& s_hist,
+                                     const std::deque<Eigen::VectorXd>& y_hist,
+                                     const std::deque<double>& rho_hist,
+                                     const Eigen::VectorXd& force, double scale,
+                                     const ApplyH0* apply,
+                                     std::span<const std::size_t> indices)
 {
     const auto n = static_cast<std::size_t>(force.size());
     if (n == 0 || s_hist.size() != y_hist.size() ||
@@ -144,7 +145,8 @@ Eigen::VectorXd directionFromHistory(
     } else {
         const Eigen::VectorXd diag =
             Eigen::VectorXd::Constant(force.size(), scale);
-        pairs.direction_diagonal(force.data(), diag.data(), direction.data(), n);
+        pairs.direction_diagonal(force.data(), diag.data(), direction.data(),
+                                 n);
     }
     if (!direction.allFinite()) {
         throw std::runtime_error("rgmin L-BFGS direction is not finite");
@@ -162,11 +164,11 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
     return twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0, {});
 }
 
-Eigen::VectorXd twoLoopRecursion(
-    const std::deque<Eigen::VectorXd>& s_hist,
-    const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
-    double H0, std::span<const std::size_t> indices)
+Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
+                                 const std::deque<Eigen::VectorXd>& y_hist,
+                                 const std::deque<double>& rho_hist,
+                                 const Eigen::VectorXd& force, double H0,
+                                 std::span<const std::size_t> indices)
 {
     if (!(H0 > 0.0) || !std::isfinite(H0)) {
         throw std::runtime_error(
@@ -176,11 +178,11 @@ Eigen::VectorXd twoLoopRecursion(
                                 indices);
 }
 
-Eigen::VectorXd twoLoopRecursion(
-    const std::deque<Eigen::VectorXd>& s_hist,
-    const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
-    const ApplyH0& apply_H0)
+Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
+                                 const std::deque<Eigen::VectorXd>& y_hist,
+                                 const std::deque<double>& rho_hist,
+                                 const Eigen::VectorXd& force,
+                                 const ApplyH0& apply_H0)
 {
     return directionFromHistory(s_hist, y_hist, rho_hist, force, 0.0, &apply_H0,
                                 {});

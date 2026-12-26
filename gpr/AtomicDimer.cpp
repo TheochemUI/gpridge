@@ -4887,8 +4887,7 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const double stop_criteria)
 {
     // A dimer and its sign flip describe the same axis.
-    const double angle =
-        gpr::safemath::kahanAcuteAxisAngle(orient, orient_old);
+    const double angle = gpr::safemath::kahanAcuteAxisAngle(orient, orient_old);
     return std::isfinite(angle) && angle < stop_criteria;
 }
 
@@ -9756,21 +9755,23 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             flag = false;
         }
     } budget_unwinds(oracle_budget_unwinds_);
-    const auto restoreMeasuredState = [&](DimerRelaxationTerminationReason reason) {
-        // The relaxation keeps its best measured midpoint and axis together.
-        // A stop before the first oracle call has no energy or gradient.
-        const bool measured = budget_stop_midpoint_.R.size() > 0;
-        if (measured) middle_point = budget_stop_midpoint_;
-        final_converged_ = false;
-        relaxation_termination_reason_ = reason;
-        eigen_data.first = latest_mode_curvature_;
-        eigen_data.second = measured ? budget_stop_orientation_ : orient;
-        if (!middle_point.hasSurfaceShape(1, middle_point.R.cols())) {
-            const double missing = std::numeric_limits<double>::quiet_NaN();
-            middle_point.E.setConstant(1, 1, missing);
-            middle_point.G.setConstant(1, middle_point.R.cols(), missing);
-        }
-    };
+    const auto restoreMeasuredState =
+        [&](DimerRelaxationTerminationReason reason) {
+            // The relaxation keeps its best measured midpoint and axis
+            // together. A stop before the first oracle call has no energy or
+            // gradient.
+            const bool measured = budget_stop_midpoint_.R.size() > 0;
+            if (measured) middle_point = budget_stop_midpoint_;
+            final_converged_ = false;
+            relaxation_termination_reason_ = reason;
+            eigen_data.first = latest_mode_curvature_;
+            eigen_data.second = measured ? budget_stop_orientation_ : orient;
+            if (!middle_point.hasSurfaceShape(1, middle_point.R.cols())) {
+                const double missing = std::numeric_limits<double>::quiet_NaN();
+                middle_point.E.setConstant(1, 1, missing);
+                middle_point.G.setConstant(1, middle_point.R.cols(), missing);
+            }
+        };
     try {
         // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
         evaluateAccurateEnergyAndForceAtMidPoint(middle_point,

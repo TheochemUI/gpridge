@@ -16156,10 +16156,12 @@ void AtomicDimerTest::verifyEscapeGeometryChecks()
     const auto fits = dimer.gp_optimize_calls_;
     gpr::Observation midpoint, recovery;
     midpoint.R = reference.leftCols(8);
-    EXPECT_FALSE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    EXPECT_FALSE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
     midpoint.R = reference;
     midpoint.R(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_FALSE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    EXPECT_FALSE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
     EXPECT_EQ(fits, dimer.gp_optimize_calls_);
     EXPECT_EQ(calls, 0u);
     EXPECT_EQ(recovery.R.size(), 0);

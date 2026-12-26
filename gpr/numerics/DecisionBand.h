@@ -99,8 +99,8 @@ inline void perturbPosterior(double& energy, Eigen::VectorXd& gradient)
     static std::atomic<std::uint64_t> draw{0};
     auto sign = [&]() {
         const auto index = draw.fetch_add(1, std::memory_order_relaxed) + 1;
-        const auto mixed = SplitMix64::mix((seed << 32) ^
-                                           (index * SplitMix64::increment));
+        const auto mixed =
+            SplitMix64::mix((seed << 32) ^ (index * SplitMix64::increment));
         return (mixed & 1ULL) != 0ULL ? 1.0 : -1.0;
     };
     if (std::isfinite(energy)) energy *= 1.0 + amplitude * sign();

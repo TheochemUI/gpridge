@@ -72,10 +72,11 @@ inline void fillSketchNormal(SplitMix64& generator,
                              Eigen::Ref<Eigen::VectorXd> normal)
 {
     for (Eigen::Index i = 0; i < normal.size(); ++i) {
-        const double u = static_cast<double>(generator.next() & 0xffffffffULL) *
-                             0x1.0p-32 +
-                         1e-12;
-        const double v = static_cast<double>(generator.next() >> 32U) * 0x1.0p-32;
+        const double u =
+            static_cast<double>(generator.next() & 0xffffffffULL) * 0x1.0p-32 +
+            1e-12;
+        const double v =
+            static_cast<double>(generator.next() >> 32U) * 0x1.0p-32;
         normal[i] = std::sqrt(-2.0 * std::log(u)) *
                     std::cos(2.0 * std::numbers::pi * v);
     }

@@ -217,21 +217,21 @@ TEST(SketchedHessianTest, FailedRebuildInvalidatesTheFactors)
     ASSERT_TRUE(sketch.ready());
     EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
     EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd&) -> Eigen::VectorXd {
-                     throw std::runtime_error("invalid Hessian action");
-                 }),
+        throw std::runtime_error("invalid Hessian action");
+    }),
                  std::runtime_error);
     EXPECT_FALSE(sketch.ready());
     EXPECT_TRUE(sketch.apply(q, 0.5).isApprox(0.5 * q));
     sketch.rebuild(identity);
     EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
-                     return Eigen::VectorXd::Constant(
-                         v.size(), std::numeric_limits<double>::quiet_NaN());
-                 }),
+        return Eigen::VectorXd::Constant(
+            v.size(), std::numeric_limits<double>::quiet_NaN());
+    }),
                  std::runtime_error);
     EXPECT_FALSE(sketch.ready());
     EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
-                     return Eigen::VectorXd::Zero(v.size() - 1);
-                 }),
+        return Eigen::VectorXd::Zero(v.size() - 1);
+    }),
                  std::invalid_argument);
     EXPECT_FALSE(sketch.ready());
     sketch.rebuild(identity);
@@ -410,11 +410,13 @@ TEST(MpiCommunicatorTest, BandSketchEntersEveryCollectiveProbeInOrder)
     options.sketch_h0_rank = 3;
     gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
     std::vector<Eigen::VectorXd> probes;
-    optimizer.rebuildSketchedH0([&](const Eigen::VectorXd& v) {
-        probes.push_back(v);
-        if (probes.size() == 1) optimizer.reset();
-        return v;
-    }, 7);
+    optimizer.rebuildSketchedH0(
+        [&](const Eigen::VectorXd& v) {
+            probes.push_back(v);
+            if (probes.size() == 1) optimizer.reset();
+            return v;
+        },
+        7);
     int least = static_cast<int>(probes.size());
     MPI_Allreduce(MPI_IN_PLACE, &least, 1, MPI_INT, MPI_MIN, world.comm);
     ASSERT_EQ(least, options.sketch_h0_rank);
@@ -444,10 +446,12 @@ TEST(MpiCommunicatorTest, SketchSharesProductsAndErrorsWithinTheFittingGroup)
         return (2.0 * v).eval();
     };
     int calls = 0;
-    sketch.rebuild([&](const Eigen::VectorXd& v) {
-        ++calls;
-        return reference(v);
-    }, view);
+    sketch.rebuild(
+        [&](const Eigen::VectorXd& v) {
+            ++calls;
+            return reference(v);
+        },
+        view);
     EXPECT_EQ(calls, (width + view.nprocs - 1 - view.rank) / view.nprocs);
     const Eigen::VectorXd q = Eigen::VectorXd::LinSpaced(7, 0.5, 3.0);
     const auto actual = sketch.apply(q, 0.25);

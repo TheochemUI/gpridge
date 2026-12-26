@@ -207,7 +207,8 @@ TEST(SecantHessianTest, ConcurrentBofillCallsShareOnlyTheLinkedAbi)
             }
         }));
     }
-    for (auto& run: runs) run.get();
+    for (auto& run: runs)
+        run.get();
 }
 
 TEST(SecantHessianTest, RecoversOneDimensionalQuadraticExactly)

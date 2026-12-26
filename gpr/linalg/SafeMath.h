@@ -214,8 +214,8 @@ namespace detail {
 // A block can have unit inner stride and gaps between columns or rows.
 // Keep temporary storage alive only for the duration of the kernel call.
 template <bool RowMajor, class Derived, class Kernel>
-[[nodiscard]] inline double withDenseDoubles(const Eigen::MatrixBase<Derived>& v,
-                                              const Kernel& kernel)
+[[nodiscard]] inline double withDenseDoubles(
+    const Eigen::MatrixBase<Derived>& v, const Kernel& kernel)
 {
     if constexpr (std::is_same_v<typename Derived::Scalar, double> &&
                   (Derived::Flags & Eigen::DirectAccessBit) != 0) {
@@ -236,11 +236,11 @@ using AngleKernel = double (*)(const double*, const double*,
 
 template <typename A, typename B>
 [[nodiscard]] inline double matrixAngle(const Eigen::MatrixBase<A>& a,
-                                         const Eigen::MatrixBase<B>& b,
-                                         AngleKernel kernel)
+                                        const Eigen::MatrixBase<B>& b,
+                                        AngleKernel kernel)
 {
-    const bool vectors = (a.rows() == 1 || a.cols() == 1) &&
-                         (b.rows() == 1 || b.cols() == 1);
+    const bool vectors =
+        (a.rows() == 1 || a.cols() == 1) && (b.rows() == 1 || b.cols() == 1);
     if (a.size() == 0 || a.size() != b.size() ||
         (!vectors && (a.rows() != b.rows() || a.cols() != b.cols())))
         return std::numeric_limits<double>::quiet_NaN();
@@ -256,8 +256,8 @@ template <typename A, typename B>
 
 inline bool validRowExtents(std::size_t rows, std::size_t cols) noexcept
 {
-    constexpr auto max = std::numeric_limits<std::ptrdiff_t>::max() /
-                         sizeof(double);
+    constexpr auto max =
+        std::numeric_limits<std::ptrdiff_t>::max() / sizeof(double);
     return rows == 0 || (rows <= max && cols <= max / rows);
 }
 
@@ -318,8 +318,8 @@ inline void forEachRowNorm2(const double* data, std::size_t rows,
 #ifndef GPR_HAS_RGSAFEMATH
 namespace detail {
 
-inline double chordAngle(const double* a, const double* b,
-                         std::size_t n, bool acute) noexcept
+inline double chordAngle(const double* a, const double* b, std::size_t n,
+                         bool acute) noexcept
 {
     const double na = blueNorm2(a, n);
     const double nb = blueNorm2(b, n);

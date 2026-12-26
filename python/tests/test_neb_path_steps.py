@@ -107,12 +107,24 @@ def test_neb_path_initialize_idpp_mutates_interiors():
     ("function", "method", "arguments", "controls"),
     [
         (neb_idpp_path, "initialize_idpp", {}, {}),
-        (gpridge.neb_idpp_collective_path, "initialize_idpp", {"collective": True},
-         {"spring_constant": 0.64}),
-        (neb_sidpp_path, "initialize_sidpp", {"alpha": 0.29},
-         {"spring_constant": 1.0, "alpha": 0.29}),
-        (gpridge.neb_sidpp_geodesic_path, "initialize_sidpp_geodesic",
-         {"alpha": 0.29}, {"spring_constant": 1.0, "alpha": 0.29}),
+        (
+            gpridge.neb_idpp_collective_path,
+            "initialize_idpp",
+            {"collective": True},
+            {"spring_constant": 0.64},
+        ),
+        (
+            neb_sidpp_path,
+            "initialize_sidpp",
+            {"alpha": 0.29},
+            {"spring_constant": 1.0, "alpha": 0.29},
+        ),
+        (
+            gpridge.neb_sidpp_geodesic_path,
+            "initialize_sidpp_geodesic",
+            {"alpha": 0.29},
+            {"spring_constant": 1.0, "alpha": 0.29},
+        ),
     ],
 )
 def test_seed_uses_the_same_kernel_and_controls(function, method, arguments, controls):

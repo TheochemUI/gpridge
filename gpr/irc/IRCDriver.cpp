@@ -66,25 +66,25 @@ extern "C" rgsaddle_status_t ircSurface(void* user,
                                         rgsaddle_surface_request_t* req)
 {
     auto* surface = static_cast<IrcSurface*>(user);
-    if (!surface || !req || req->n_images != 1 ||
-        surface->ndof % 3 || req->n_atoms != surface->ndof / 3)
+    if (!surface || !req || req->n_images != 1 || surface->ndof % 3 ||
+        req->n_atoms != surface->ndof / 3)
         return RGSADDLE_SHAPE;
-    return neb::detail::evaluateSurface(req, [&](const auto& positions,
-                                                 Observation& batch) {
-        IRCStep step;
-        step.positions = positions.row(0).transpose();
-        const auto status = surface->sample(step);
-        if (status != RGSADDLE_OK) return status;
-        batch.E.setConstant(1, 1, step.energy);
-        batch.G = step.gradient.transpose();
-        // The first evaluation is the start of the step. A corrector
-        // can accept a later evaluation on the same call.
-        if (surface->capture) {
-            auto& target = surface->first ? surface->last : surface->first;
-            target.emplace(std::move(step));
-        }
-        return RGSADDLE_OK;
-    });
+    return neb::detail::evaluateSurface(
+        req, [&](const auto& positions, Observation& batch) {
+            IRCStep step;
+            step.positions = positions.row(0).transpose();
+            const auto status = surface->sample(step);
+            if (status != RGSADDLE_OK) return status;
+            batch.E.setConstant(1, 1, step.energy);
+            batch.G = step.gradient.transpose();
+            // The first evaluation is the start of the step. A corrector
+            // can accept a later evaluation on the same call.
+            if (surface->capture) {
+                auto& target = surface->first ? surface->last : surface->first;
+                target.emplace(std::move(step));
+            }
+            return RGSADDLE_OK;
+        });
 }
 
 Eigen::VectorXd buildSqrtMasses(const Eigen::VectorXd& masses)
@@ -265,7 +265,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         (options_.hessian_sketch_rank <= 0 && !saddle_hessian.allFinite()))
         throw std::invalid_argument("IRCDriver::run: non-finite saddle data");
     if (options_.max_steps < 0 || options_.mode_to_follow < 1)
-        throw std::invalid_argument("IRCDriver::run: invalid step count or mode");
+        throw std::invalid_argument(
+            "IRCDriver::run: invalid step count or mode");
     gpr::neb::RgsaddleClient client;
     requireRgsaddle(client);
 
@@ -357,17 +358,19 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         surface.first.reset();
         surface.last.reset();
         rgsaddle_report_t report{};
-        rgsaddle::check(client.ircStep(session.get(), ircSurface, &surface,
-                                      &report));
+        rgsaddle::check(
+            client.ircStep(session.get(), ircSurface, &surface, &report));
         if (!surface.first)
             throw std::runtime_error(
-                "IRCDriver::run: rgsaddle_irc_step did not evaluate the surface");
+                "IRCDriver::run: rgsaddle_irc_step did not evaluate the "
+                "surface");
         return report;
     };
     if (options_.hessian_sketch_rank > 0) {
         // Recover the Lanczos mode from the kick and reset before tracing.
         takeStep();
-        const Eigen::VectorXd kick = surface.first->positions - saddle_positions;
+        const Eigen::VectorXd kick =
+            surface.first->positions - saddle_positions;
         rgsaddle::check(client.ircSetDirection(session.get(), first_direction));
         const double eps =
             options_.hv_eps > 0.0 && std::isfinite(options_.hv_eps)
@@ -400,7 +403,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
 
         auto append = [&](IRCStep&& sample) {
             const auto& previous = branch.path.back();
-            sample.cumulative_arc = previous.cumulative_arc +
+            sample.cumulative_arc =
+                previous.cumulative_arc +
                 safemath::blueNorm2((sample.positions - previous.positions)
                                         .cwiseProduct(sqrt_masses_));
             sample.g_norm = forceNorm(sample);
@@ -445,8 +449,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
     if (want_forward) out.forward = trace();
     if (want_reverse) {
         if (want_forward)
-            rgsaddle::check(client.ircSetDirection(session.get(),
-                                                  direction_code(false)));
+            rgsaddle::check(
+                client.ircSetDirection(session.get(), direction_code(false)));
         out.reverse = trace();
     }
     return out;
