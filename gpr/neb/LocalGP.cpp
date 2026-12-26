@@ -236,8 +236,7 @@ void LocalCartesianGP::Kernel::fill(const Observation& a, const Observation& b,
         d(0, 0) = k * q;
         d.row(0).segment(1, dim) = (k * (q - 2.0) * inv2) * r.transpose();
         d.col(0).segment(1, dim) = (-k * (q - 2.0) * inv2) * r;
-        d.block(1, 1, dim, dim) =
-            (-k * (q - 4.0) * inv4) * (r * r.transpose());
+        d.block(1, 1, dim, dim) = (-k * (q - 4.0) * inv4) * (r * r.transpose());
         d.block(1, 1, dim, dim).diagonal().array() += k * (q - 2.0) * inv2;
     }
 }
@@ -326,9 +325,9 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
 
 double LocalCartesianGP::negativeLogMarginalLikelihood() const
 {
-    return evaluateObjective(
-        Eigen::Vector2d(rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_)),
-        nullptr);
+    return evaluateObjective(Eigen::Vector2d(rgsafemath::log_table(sf2_),
+                                             rgsafemath::log_table(ell_)),
+                             nullptr);
 }
 
 double LocalCartesianGP::fit(int max_iterations,
@@ -486,8 +485,8 @@ void LocalCartesianGP::condition()
     fullCondition();
 }
 
-void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x,
-                                  Eigen::MatrixXd& Kx, bool energy_only) const
+void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
+                                  bool energy_only) const
 {
     // Rows: energy and local gradient at x; columns: every retained row.
     Kx.resize(0, 0);

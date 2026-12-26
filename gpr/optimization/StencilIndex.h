@@ -132,8 +132,8 @@ inline StencilIndex analyzeStencilIndex(
                      !measured->allFinite()))
         return out;
 
-    const bool full = !measured ||
-                      (measured->cols() == dof && measured->isIdentity(0.0));
+    const bool full =
+        !measured || (measured->cols() == dof && measured->isIdentity(0.0));
     const Eigen::VectorXd root = cartesianMassRoots(masses);
     const Eigen::VectorXd inverse_root = root.cwiseInverse();
     // Form each pair once. The same weight and midpoint reach both triangles.
@@ -171,7 +171,8 @@ inline StencilIndex analyzeStencilIndex(
             Eigen::MatrixXd image =
                 qr.householderQ() * Eigen::MatrixXd::Identity(dof, rank);
             if (!image.allFinite()) return out;
-            const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
+            const Eigen::MatrixXd block =
+                image.transpose() * antisymmetric * image;
             if (!block.allFinite()) return out;
             out.resolution = largestSingularValue(block);
             // A periodic stencil can span the vibrational complement and
@@ -182,7 +183,8 @@ inline StencilIndex analyzeStencilIndex(
                 vibrational = vibrationalComplement(positions, masses);
                 if (vibrational.rows() != dof) return out;
                 const double outside =
-                    (vibrational - image * (image.transpose() * vibrational)).norm();
+                    (vibrational - image * (image.transpose() * vibrational))
+                        .norm();
                 if (vibrational.cols() == 0 || !(outside <= 1e-8))
                     vibrational = std::move(image);
             }
@@ -202,16 +204,20 @@ inline StencilIndex analyzeStencilIndex(
         spectrum.compute(out.hessian);
     } else {
         if (vibrational.rows() != dof || vibrational.cols() == 0) return out;
-        Eigen::MatrixXd projected = vibrational.transpose() * out.hessian * vibrational;
+        Eigen::MatrixXd projected =
+            vibrational.transpose() * out.hessian * vibrational;
         if (!projected.allFinite()) return out;
         // SelfAdjointEigenSolver reads the lower triangle.
         for (Eigen::Index j = 0; j < projected.cols(); ++j)
             for (Eigen::Index i = j + 1; i < projected.rows(); ++i)
-                projected(i, j) = std::midpoint(projected(i, j), projected(j, i));
+                projected(i, j) =
+                    std::midpoint(projected(i, j), projected(j, i));
         spectrum.compute(projected);
     }
-    if (spectrum.info() != Eigen::Success || !spectrum.eigenvalues().allFinite() ||
-        !spectrum.eigenvectors().allFinite()) return out;
+    if (spectrum.info() != Eigen::Success ||
+        !spectrum.eigenvalues().allFinite() ||
+        !spectrum.eigenvectors().allFinite())
+        return out;
     out.curvatures = spectrum.eigenvalues();
     if (direct)
         out.modes = spectrum.eigenvectors();

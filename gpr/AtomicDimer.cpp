@@ -65,11 +65,11 @@ class Corpus { };
 #include "ml/ObservationAcquisition.h"
 #include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
+#include "optimization/CartesianMasses.h"
 #include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCubicStencil.h"
 #include "optimization/MeasuredCurvatureMetric.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
-#include "optimization/CartesianMasses.h"
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/QuadraticFrame.h"
 #include "optimization/RestrictedPartitionedRfo.h"
@@ -7181,8 +7181,8 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         }
         const auto index = gpr::optim::analyzeStencilIndex(
             columns, center, masses, &directions, anchored);
-        latest = gpr::neb::detail::measurementFromIndex(
-            index, masses, step, nullptr);
+        latest = gpr::neb::detail::measurementFromIndex(index, masses, step,
+                                                        nullptr);
         if (latest.pass) {
             // The gate and the reported axis must use the same measured mode.
             const Eigen::MatrixXd mode =
