@@ -60,6 +60,58 @@ std::vector<Eigen::VectorXd> interiors(gpr::neb::NEBPath& path)
 
 }  // namespace
 
+TEST(IDPPTest, ReseedingInvalidatesInteriorMeasurementsAndForces)
+{
+    const Eigen::VectorXd start =
+        (Eigen::VectorXd(6) << 0, 0, 0, 1, 0, 0).finished();
+    const Eigen::VectorXd end =
+        (Eigen::VectorXd(6) << 0, 0, 0, 2, 1, 0).finished();
+    for (int seed = 0; seed < 5; ++seed) {
+        SCOPED_TRACE(seed);
+        gpr::neb::NEBPath path(start, end, 3);
+        for (int i = 0; i < path.numImages(); ++i) {
+            auto& image = path.image(i);
+            if (!image.is_endpoint) image.positions(2) += 0.125;
+            image.evaluated = true;
+            image.gradient.setOnes();
+            image.posterior_variance = 0.25;
+            image.energy = 3.0 + i;
+            path.setForceVariance(i, Eigen::VectorXd::Ones(6));
+        }
+        path.computeNEBForces();
+        ASSERT_GT(path.nebForce(1).norm(), 0.0);
+        switch (seed) {
+            case 0:
+                path.interpolateFromEndpoints();
+                break;
+            case 1:
+            case 2:
+                path.initializeIDPP(2, seed == 2);
+                break;
+            case 3:
+                path.initializeSIDPP(2);
+                break;
+            case 4:
+                path.initializeSIDPPGeodesic(2);
+                break;
+        }
+        for (int i = 0; i < path.numImages(); ++i) {
+            const auto& image = path.image(i);
+            SCOPED_TRACE(i);
+            const bool endpoint = i == 0 || i == path.numImages() - 1;
+            EXPECT_EQ(image.is_endpoint, endpoint);
+            EXPECT_EQ(image.evaluated, endpoint);
+            EXPECT_EQ(image.energy, endpoint ? 3.0 + i : 0.0);
+            EXPECT_EQ(image.gradient.size(), 6);
+            EXPECT_TRUE(image.gradient.isConstant(endpoint ? 1.0 : 0.0, 0.0));
+            EXPECT_EQ(image.posterior_variance,
+                      endpoint ? 0.25 : std::numeric_limits<double>::infinity());
+            EXPECT_EQ(path.hasForceVariance(i), endpoint);
+            if (!endpoint) EXPECT_TRUE(path.nebForce(i).isZero(0.0));
+        }
+    }
+}
+
 TEST(IDPPTest, PerImageInterpolationPreservesRigidTranslation)
 {
     Eigen::VectorXd initial(6);
