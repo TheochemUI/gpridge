@@ -30,7 +30,7 @@ module gpridge
 
   !> C ABI version this module was written against (gpridge_c.h).
   integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 29
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 30
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -293,6 +293,9 @@ module gpridge
   public :: c_gpr_sgp_get_hyperparameters_checked
   public :: c_gpr_sgp_observe_checked, c_gpr_sgp_fit_checked
   public :: c_gpr_sgp_predict_checked, c_gpr_sgp_noise_reduction_checked
+  public :: c_gpr_hgp_create, c_gpr_hgp_destroy, c_gpr_hgp_n_observations
+  public :: c_gpr_hgp_get_hyperparameters_checked, c_gpr_hgp_observe_checked
+  public :: c_gpr_hgp_fit_checked, c_gpr_hgp_predict_checked
   public :: c_gpr_psearch_create, c_gpr_psearch_destroy
   public :: c_gpr_psearch_set_allowed_values_checked
   public :: c_gpr_psearch_observe_checked, c_gpr_psearch_propose_checked
@@ -1077,6 +1080,70 @@ module gpridge
       real(c_double), intent(in) :: query(*), reductions(*)
       integer(c_size_t), value :: query_len, reductions_len, gains_len
       real(c_double) :: gains_out(*)
+    end function
+
+    ! Molecular surrogate trained on Hessians (ABI 1.30). Arrays are one
+    ! geometry after another; H and the optional outputs are c_ptr so that
+    ! c_null_ptr with length 0 can be passed.
+    type(c_ptr) function c_gpr_hgp_create(atom_types, atom_types_len) &
+        bind(C, name='gpr_hgp_create')
+      import :: c_ptr, c_int, c_size_t
+      integer(c_int), intent(in) :: atom_types(*)
+      integer(c_size_t), value :: atom_types_len
+    end function
+
+    subroutine c_gpr_hgp_destroy(hgp) bind(C, name='gpr_hgp_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: hgp
+    end subroutine
+
+    integer(c_int) function c_gpr_hgp_n_observations(hgp) &
+        bind(C, name='gpr_hgp_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: hgp
+    end function
+
+    integer(c_int) function c_gpr_hgp_get_hyperparameters_checked(hgp, &
+        length_scales, length_scales_len, n_length_scales, signal_variance) &
+        bind(C, name='gpr_hgp_get_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      type(c_ptr), value :: length_scales
+      integer(c_size_t), value :: length_scales_len
+      integer(c_int), intent(out) :: n_length_scales
+      real(c_double), intent(out) :: signal_variance
+    end function
+
+    integer(c_int) function c_gpr_hgp_observe_checked(hgp, X, X_len, E, &
+        E_len, G, G_len, H, H_len, n_obs, n_coords, noise_energy, &
+        noise_gradient, noise_hessian) bind(C, name='gpr_hgp_observe_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      real(c_double), intent(in) :: X(*), E(*), G(*)
+      type(c_ptr), value :: H
+      integer(c_size_t), value :: X_len, E_len, G_len, H_len
+      integer(c_int), value :: n_obs, n_coords
+      real(c_double), value :: noise_energy, noise_gradient, noise_hessian
+    end function
+
+    integer(c_int) function c_gpr_hgp_fit_checked(hgp, optimize, &
+        log_marginal_likelihood) bind(C, name='gpr_hgp_fit_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: hgp
+      integer(c_int), value :: optimize
+      real(c_double), intent(out) :: log_marginal_likelihood
+    end function
+
+    integer(c_int) function c_gpr_hgp_predict_checked(hgp, X, X_len, &
+        n_points, n_coords, E, E_len, G, G_len, H, H_len, E_std, E_std_len) &
+        bind(C, name='gpr_hgp_predict_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      real(c_double), intent(in) :: X(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: E(*)
+      type(c_ptr), value :: G, H, E_std
+      integer(c_size_t), value :: X_len, E_len, G_len, H_len, E_std_len
     end function
 
     type(c_ptr) function c_gpr_psearch_create(lower, lower_len, upper, &

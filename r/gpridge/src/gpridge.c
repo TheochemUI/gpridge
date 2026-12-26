@@ -4941,6 +4941,116 @@ static SEXP gpridge_sgp_noise_reduction(SEXP ext, SEXP query, SEXP reductions)
     return gains;
 }
 
+static gpr_hgp_t as_hgp(SEXP ext)
+{
+    if (TYPEOF(ext) != EXTPTRSXP ||
+        R_ExternalPtrTag(ext) != Rf_install("gpr_hgp") ||
+        R_ExternalPtrAddr(ext) == NULL)
+        Rf_error("expected a live gpr_hgp handle");
+    return (gpr_hgp_t)R_ExternalPtrAddr(ext);
+}
+
+static void hgp_finalizer(SEXP ext)
+{
+    gpr_hgp_t p =
+        TYPEOF(ext) == EXTPTRSXP ? (gpr_hgp_t)R_ExternalPtrAddr(ext) : NULL;
+    if (p) {
+        gpr_hgp_destroy(p);
+        R_ClearExternalPtr(ext);
+    }
+}
+
+static SEXP gpridge_hgp_create(SEXP atom_types)
+{
+    SEXP ext, klass;
+    gpr_hgp_t p;
+    if (TYPEOF(atom_types) != INTSXP) Rf_error("atom_types must be integer");
+    p = gpr_hgp_create(INTEGER(atom_types), (size_t)Rf_length(atom_types));
+    if (!p) gpr_r_error(gpr_last_status());
+    PROTECT(ext = R_MakeExternalPtr(p, Rf_install("gpr_hgp"), R_NilValue));
+    R_RegisterCFinalizerEx(ext, hgp_finalizer, TRUE);
+    PROTECT(klass = Rf_mkString("gpr_hgp"));
+    Rf_setAttrib(ext, R_ClassSymbol, klass);
+    UNPROTECT(2);
+    return ext;
+}
+
+static SEXP gpridge_hgp_n_observations(SEXP ext)
+{
+    return scalar_int(gpr_hgp_n_observations(as_hgp(ext)));
+}
+
+static SEXP gpridge_hgp_hyperparameters(SEXP ext)
+{
+    gpr_hgp_t hgp = as_hgp(ext);
+    const char* names[] = {"length_scales", "signal_variance"};
+    SEXP e[2], out;
+    int count = 0;
+    double signal = 0.0;
+    int status =
+        gpr_hgp_get_hyperparameters_checked(hgp, NULL, 0, &count, &signal);
+    if (status) gpr_r_error(status);
+    PROTECT(e[0] = Rf_allocVector(REALSXP, count));
+    PROTECT(e[1] = scalar_real(signal));
+    status = gpr_hgp_get_hyperparameters_checked(hgp, REAL(e[0]), (size_t)count,
+                                                 NULL, NULL);
+    if (status) gpr_r_error(status);
+    PROTECT(out = named_list(names, e, 2));
+    UNPROTECT(3);
+    return out;
+}
+
+static SEXP gpridge_hgp_observe(SEXP ext, SEXP positions, SEXP energies,
+                                SEXP gradients, SEXP hessians, SEXP noise)
+{
+    gpr_hgp_t hgp = as_hgp(ext);
+    int n, d, gn, gd, status;
+    size_t hessian_len;
+    double* x = fes_rows(positions, "positions", &n, &d);
+    double* g = fes_rows(gradients, "gradients", &gn, &gd);
+    const double* h = optional_reals(hessians, "hessians", &hessian_len);
+    if (TYPEOF(energies) != REALSXP) Rf_error("energies must be numeric");
+    if (TYPEOF(noise) != REALSXP || Rf_length(noise) != 3)
+        Rf_error("noise must hold three numbers");
+    if (gn != n || gd != d) Rf_error("gradients must match positions");
+    status = gpr_hgp_observe_checked(
+        hgp, x, (size_t)n * (size_t)d, REAL(energies),
+        (size_t)Rf_length(energies), g, (size_t)gn * (size_t)gd, h, hessian_len,
+        n, d, REAL(noise)[0], REAL(noise)[1], REAL(noise)[2]);
+    if (status) gpr_r_error(status);
+    return R_NilValue;
+}
+
+static SEXP gpridge_hgp_fit(SEXP ext, SEXP optimize)
+{
+    double likelihood = 0.0;
+    int status = gpr_hgp_fit_checked(as_hgp(ext), Rf_asLogical(optimize) == 1,
+                                     &likelihood);
+    if (status) gpr_r_error(status);
+    return scalar_real(likelihood);
+}
+
+static SEXP gpridge_hgp_predict(SEXP ext, SEXP positions)
+{
+    gpr_hgp_t hgp = as_hgp(ext);
+    int n, d, status;
+    double* x = fes_rows(positions, "positions", &n, &d);
+    const char* names[] = {"energy", "gradient", "hessian", "std"};
+    const size_t grid = (size_t)n * (size_t)d;
+    SEXP e[4], out;
+    PROTECT(e[0] = Rf_allocVector(REALSXP, n));
+    PROTECT(e[1] = Rf_allocVector(REALSXP, (R_xlen_t)grid));
+    PROTECT(e[2] = Rf_allocVector(REALSXP, (R_xlen_t)(grid * (size_t)d)));
+    PROTECT(e[3] = Rf_allocVector(REALSXP, n));
+    status = gpr_hgp_predict_checked(hgp, x, grid, n, d, REAL(e[0]), (size_t)n,
+                                     REAL(e[1]), grid, REAL(e[2]),
+                                     grid * (size_t)d, REAL(e[3]), (size_t)n);
+    if (status) gpr_r_error(status);
+    PROTECT(out = named_list(names, e, 4));
+    UNPROTECT(5);
+    return out;
+}
+
 static SEXP gpridge_psearch_create(SEXP lower, SEXP upper, SEXP axis_kind,
                                    SEXP kernel, SEXP noisy)
 {
@@ -5120,6 +5230,12 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_fes_train", (DL_FUNC)&gpridge_fes_train, 7},
     {"gpridge_fes_predict", (DL_FUNC)&gpridge_fes_predict, 4},
     {"gpridge_fes_rate_path", (DL_FUNC)&gpridge_fes_rate_path, 6},
+    {"gpridge_hgp_create", (DL_FUNC)&gpridge_hgp_create, 1},
+    {"gpridge_hgp_n_observations", (DL_FUNC)&gpridge_hgp_n_observations, 1},
+    {"gpridge_hgp_hyperparameters", (DL_FUNC)&gpridge_hgp_hyperparameters, 1},
+    {"gpridge_hgp_observe", (DL_FUNC)&gpridge_hgp_observe, 6},
+    {"gpridge_hgp_fit", (DL_FUNC)&gpridge_hgp_fit, 2},
+    {"gpridge_hgp_predict", (DL_FUNC)&gpridge_hgp_predict, 2},
     {"gpridge_sgp_create", (DL_FUNC)&gpridge_sgp_create, 2},
     {"gpridge_sgp_n_observations", (DL_FUNC)&gpridge_sgp_n_observations, 1},
     {"gpridge_sgp_set_kernel", (DL_FUNC)&gpridge_sgp_set_kernel, 2},

@@ -548,6 +548,58 @@ class ScalarSurrogate:
         lowering each fitted row's observation noise by ``reductions``."""
         ...
 
+class HessianSurrogate:
+    """Gaussian process for the energy of one molecule, trained on energies,
+    gradients and Hessians.
+
+    The kernel is a squared exponential in the inverse interatomic distances
+    with one length scale per pair of atom types. ``atom_types`` holds one
+    label per atom, such as the atomic number. Units are any consistent set,
+    and gradients are derivatives of the energy, not forces.
+    """
+    def __init__(self, atom_types: Sequence[int]) -> None: ...
+    @property
+    def n_coords(self) -> int:
+        """Three times the number of atoms."""
+        ...
+    @property
+    def n_observations(self) -> int:
+        """Number of observed geometries."""
+        ...
+    def hyperparameters(self) -> tuple[NDArray[np.float64], float]:
+        """Length scales, ordered by pair of atom types, and the signal
+        variance."""
+        ...
+    def observe(
+        self,
+        positions: NDArray[np.float64],
+        energies: NDArray[np.float64],
+        gradients: NDArray[np.float64],
+        hessians: NDArray[np.float64] | None = None,
+        noise_energy: float = 0.0,
+        noise_gradient: float = 0.0,
+        noise_hessian: float = 0.0,
+    ) -> None:
+        """Append geometries, one row of ``positions`` each, all with a
+        Hessian (``n x n_coords x n_coords``) or all without. The noises are
+        standard deviations of the given values."""
+        ...
+    def fit(self, optimize: bool = True) -> float:
+        """Condition on the geometries and return the log marginal
+        likelihood. With ``optimize`` the length scales are fitted first."""
+        ...
+    def predict(
+        self, positions: NDArray[np.float64], hessian: bool = True
+    ) -> tuple[
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64] | None,
+        NDArray[np.float64],
+    ]:
+        """Energies, gradients, Hessians (``None`` without ``hessian``) and
+        the standard deviations of the energies."""
+        ...
+
 class ParameterSearch:
     """Ask-and-tell minimization of a loss over a box.
 

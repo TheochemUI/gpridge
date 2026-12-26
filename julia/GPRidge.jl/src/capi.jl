@@ -1,6 +1,6 @@
 """C API constant `GPR_C_ABI_MAJOR`, value 1."""
 const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 29
+const GPR_C_ABI_MINOR = 30
 @doc "C API constant `GPR_C_ABI_MINOR`, the minor ABI version this package was written against." GPR_C_ABI_MINOR
 
 # Status codes
@@ -3391,6 +3391,104 @@ function sgp_noise_reduction(sgp::ScalarSurrogate,
          Ptr{Cdouble}, Csize_t),
         handle(sgp), q, length(q), red, length(red), gains, length(gains)))
     return gains
+end
+
+"""
+Gaussian process for the energy of one molecule that learns energies,
+gradients and Hessians (ABI 1.30). `atom_types` holds one label per atom,
+such as the atomic number. Position and gradient matrices are
+`n x 3*n_atoms`, one row per geometry; Hessian arrays are
+`3*n_atoms x 3*n_atoms x n`.
+"""
+mutable struct HessianSurrogate
+    ptr::Ptr{Cvoid}
+    n_coords::Int
+    function HessianSurrogate(atom_types::AbstractVector{<:Integer})
+        types = Vector{Cint}(atom_types)
+        ptr = GC.@preserve types ccall((:gpr_hgp_create, lib[]), Ptr{Cvoid},
+                                       (Ptr{Cint}, Csize_t), types, length(types))
+        obj = new(check_ptr(ptr), 3 * length(types))
+        finalizer(destroy!, obj)
+        return obj
+    end
+end
+
+function handle(hgp::HessianSurrogate)
+    hgp.ptr == C_NULL && error("this Hessian surrogate handle has been finalized")
+    return hgp.ptr
+end
+
+function destroy!(hgp::HessianSurrogate)
+    ptr = hgp.ptr
+    ptr == C_NULL && return nothing
+    hgp.ptr = C_NULL
+    ccall((:gpr_hgp_destroy, lib[]), Cvoid, (Ptr{Cvoid},), ptr)
+    return nothing
+end
+
+hgp_n_observations(hgp::HessianSurrogate) =
+    GC.@preserve hgp Int(ccall((:gpr_hgp_n_observations, lib[]), Cint, (Ptr{Cvoid},),
+                               handle(hgp)))
+
+"""Length scales, ordered by pair of atom types, and the signal variance."""
+function hgp_hyperparameters(hgp::HessianSurrogate)
+    count = Ref{Cint}(0)
+    signal = Ref{Cdouble}(0.0)
+    signature_status(scales, len) = GC.@preserve hgp scales ccall(
+        (:gpr_hgp_get_hyperparameters_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cint}, Ptr{Cdouble}),
+        handle(hgp), scales, len, count, signal)
+    check(signature_status(Ptr{Cdouble}(0), 0))
+    scales = Vector{Float64}(undef, count[])
+    check(signature_status(scales, length(scales)))
+    return (length_scales=scales, signal_variance=signal[])
+end
+
+"""Append geometries, all with a Hessian or all without. The noises are
+standard deviations of the given values."""
+function hgp_observe!(hgp::HessianSurrogate, positions::AbstractMatrix{<:Real},
+                      energies, gradients::AbstractMatrix{<:Real}; hessians=nothing,
+                      noise_energy::Real=0.0, noise_gradient::Real=0.0,
+                      noise_hessian::Real=0.0)
+    x, n, d = row_major(positions)
+    g, _, _ = row_major(gradients)
+    e = Vector{Float64}(energies)
+    h = hessians === nothing ? nothing : Vector{Float64}(vec(hessians))
+    GC.@preserve hgp x e g h check(ccall(
+        (:gpr_hgp_observe_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Cint, Cint, Cdouble, Cdouble, Cdouble),
+        handle(hgp), x, length(x), e, length(e), g, length(g),
+        optional_pointer(h), optional_length(h), Cint(n), Cint(d),
+        noise_energy, noise_gradient, noise_hessian))
+    return hgp
+end
+
+"""Condition on the geometries and return the log marginal likelihood. With
+`optimize` the length scales are fitted first."""
+function hgp_fit!(hgp::HessianSurrogate; optimize::Bool=true)
+    likelihood = Ref{Cdouble}(0.0)
+    GC.@preserve hgp check(ccall((:gpr_hgp_fit_checked, lib[]), Cint,
+                                 (Ptr{Cvoid}, Cint, Ptr{Cdouble}),
+                                 handle(hgp), Cint(optimize), likelihood))
+    return likelihood[]
+end
+
+"""Posterior energies, gradients (one row per geometry), Hessians and the
+standard deviations of the energies."""
+function hgp_predict(hgp::HessianSurrogate, positions::AbstractMatrix{<:Real})
+    x, n, d = row_major(positions)
+    energy = Vector{Float64}(undef, n)
+    gradient = Matrix{Float64}(undef, d, n)
+    hessian = Array{Float64,3}(undef, d, d, n)
+    std = Vector{Float64}(undef, n)
+    GC.@preserve hgp x energy gradient hessian std check(ccall(
+        (:gpr_hgp_predict_checked, lib[]), Cint,
+        (Ptr{Cvoid}, Ptr{Cdouble}, Csize_t, Cint, Cint, Ptr{Cdouble}, Csize_t,
+         Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t, Ptr{Cdouble}, Csize_t),
+        handle(hgp), x, length(x), Cint(n), Cint(d), energy, length(energy),
+        gradient, length(gradient), hessian, length(hessian), std, length(std)))
+    return (energy=energy, gradient=permutedims(gradient), hessian=hessian, std=std)
 end
 
 """

@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.29 wrappers}
+\title{Additional C API ABI 1.30 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.29) of libgpridge, including
+Wrappers exposing the full C API (ABI 1.30) of libgpridge, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.

@@ -615,6 +615,16 @@ test(
     timeout: 300,
 )
 
+fortran_hgp_test = executable(
+    'test_fortran_hessian_surrogate',
+    files('../fortran/gpridge.f90', 'fortran/HessianSurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpridge,
+)
+test('test_fortran_hessian_surrogate', fortran_hgp_test, env: test_env)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -1601,6 +1611,10 @@ test_array = [  #
         'test_capi_scalar_surrogate',
         files('gpr/capi/CapiScalarSurrogateTest.cpp'),
     ],
+    [
+        'test_capi_hessian_surrogate',
+        files('gpr/capi/CapiHessianSurrogateTest.cpp'),
+    ],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_fit_rows', files('gpr/capi/CapiFitRowsTest.cpp')],
@@ -1696,6 +1710,7 @@ test_array = [  #
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
     ['test_scalar_surrogate', files('gpr/bo/ScalarSurrogateTest.cpp')],
+    ['test_hessian_surrogate', files('gpr/ml/HessianSurrogateTest.cpp')],
     [
         'test_continuum_kernels_spectral',
         files('gpr/bo/ContinuumKernelsSpectralTest.cpp'),

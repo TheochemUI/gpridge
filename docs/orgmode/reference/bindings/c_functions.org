@@ -348,6 +348,26 @@ formulas are on the page [[file:../../explanation/scalar_surrogate.org][The scal
 | =gpr_psearch_propose_checked= | Writes up to =q= rows to evaluate next: Halton points before any observation, then expected improvement (times the probability of feasibility) under the constant liar (ABI 1.26). | =X_len= at least =q * n_dims=; =*n_proposed_out= rows are written | Caller supplies the outputs. | =GPR_ERR_INVALID_ARG= for a short buffer, a non-positive =q= or a wrong =n_dims=; =GPR_ERR_CHOLESKY=. |
 | =gpr_psearch_best_checked= | The feasible evaluated row with the smallest loss, or with the smallest posterior mean for a noisy search (ABI 1.26). | =x_len= at least the dimension; =loss_out= is optional | Caller supplies the outputs. | =GPR_ERR_NOT_TRAINED= without a feasible observation; =GPR_ERR_INVALID_ARG= for a =NULL= or short buffer; =GPR_ERR_CHOLESKY=. |
 
+* Molecular surrogate trained on Hessians
+
+A =gpr_hgp_t= is a GP for the energy of one isolated molecule that learns
+energies, gradients and Hessians. The kernel is a squared exponential in the
+inverse interatomic distances with one length scale per pair of atom types,
+and the prior mean is the highest observed energy. Use it where the curvature
+between the sampled geometries matters, as in an instanton rate: a
+=gpr_model_t= learns no Hessians. Units are any consistent set, and gradients
+are derivatives of the energy, not forces.
+
+| Function | Purpose | Units and extents | Ownership | Failure |
+|----------+---------+-------------------+-----------+---------|
+| =gpr_hgp_create= | Builds a surrogate without observations (ABI 1.30). | =atom_types_len= atoms, at least two, with one label each | Returns a handle that the caller destroys with =gpr_hgp_destroy=. | Returns =NULL= with =GPR_ERR_INVALID_ARG= for =NULL= labels or fewer than two atoms. |
+| =gpr_hgp_destroy= | Releases a handle from =gpr_hgp_create= (ABI 1.30). | none | The handle is invalid afterwards. | Clears the status for =NULL= or a live handle; =GPR_ERR_INVALID_ARG= in =gpr_last_status= for a destroyed one. |
+| =gpr_hgp_n_observations= | Geometries observed so far (ABI 1.30). | count | none | 0 for =NULL= or a destroyed handle. |
+| =gpr_hgp_get_hyperparameters_checked= | Reads the length scales, ordered by pair of atom types, their number and the signal variance (ABI 1.30). | =length_scales_len= at least the number of pairs of atom types that occur, or a =NULL= buffer with length 0; length scales in inverse length, the variance in energy squared | Caller supplies the outputs. | =GPR_ERR_INVALID_ARG= for a short buffer. |
+| =gpr_hgp_observe_checked= | Appends geometries with energies, gradients and, for all of a call or none, Hessians (ABI 1.30). | =X_len= and =G_len= at least =n_obs * n_coords=, =E_len= at least =n_obs=, =H_len= at least =n_obs * n_coords^2=; =H= may be =NULL= with length 0; the three noises are standard deviations | The library copies the data. | =GPR_ERR_INVALID_ARG= for a short buffer, a non-finite value, a negative noise, a wrong =n_coords= or coincident atoms; nothing is then appended. |
+| =gpr_hgp_fit_checked= | Conditions on the geometries; with =optimize= it first maximizes the log marginal likelihood over the length scales (ABI 1.30). | the optional output is the log marginal likelihood | Caller supplies the output. | =GPR_ERR_NOT_TRAINED= without observations; =GPR_ERR_CHOLESKY=. |
+| =gpr_hgp_predict_checked= | Posterior mean of the energy with its gradient and Hessian, and the standard deviation of the energy (ABI 1.30). | =X_len= at least =n_points * n_coords=, =E_len= at least =n_points=; the gradient, Hessian and deviation buffers may be =NULL= with length 0; a deviation below about \(10^{-6}\) of the signal deviation is rounding, and with few exact observations the true error can be ten times larger | Caller supplies the outputs. | =GPR_ERR_NOT_TRAINED= before a fit; =GPR_ERR_INVALID_ARG= for a short buffer, a wrong =n_coords=, a non-finite position or coincident atoms. |
+
 * Potential wrapper
 
 | Function | Purpose | Units and extents | Ownership | Failure |
