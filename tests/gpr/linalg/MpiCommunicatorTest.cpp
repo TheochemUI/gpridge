@@ -23,6 +23,7 @@
 #include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/optimization/SketchedHessianH0.h"
 #include "../../../managers/MpiLifetime.h"
 #include "../../support/MappedFiles.h"
@@ -399,6 +400,30 @@ TEST(MpiCommunicatorTest, DuplicateUsesIndependentCommunicationSpace)
                                &comparison),
               MPI_SUCCESS);
     EXPECT_EQ(comparison, MPI_CONGRUENT);
+}
+
+TEST(MpiCommunicatorTest, BandSketchEntersEveryCollectiveProbeInOrder)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.sketch_h0_rank = 3;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+    std::vector<Eigen::VectorXd> probes;
+    optimizer.rebuildSketchedH0([&](const Eigen::VectorXd& v) {
+        probes.push_back(v);
+        if (probes.size() == 1) optimizer.reset();
+        return v;
+    }, 7);
+    int least = static_cast<int>(probes.size());
+    MPI_Allreduce(MPI_IN_PLACE, &least, 1, MPI_INT, MPI_MIN, world.comm);
+    ASSERT_EQ(least, options.sketch_h0_rank);
+    EXPECT_EQ(probes.size(), 3u);
+    for (int i = 0; i < least; ++i) {
+        Eigen::VectorXd root = probes[i];
+        MPI_Bcast(root.data(), 7, MPI_DOUBLE, 0, world.comm);
+        EXPECT_TRUE((root.array() == probes[i].array()).all());
+    }
 }
 
 TEST(MpiCommunicatorTest, SketchSharesProductsAndErrorsWithinTheFittingGroup)
