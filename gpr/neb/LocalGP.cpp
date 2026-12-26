@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <rgpot/EAM/arm_exp.hpp>
 
 #include "../linalg/ExactSchur.h"
 #include "../ml/PhaseTimers.h"
@@ -199,7 +200,10 @@ void LocalCartesianGP::kernelBlock(const Observation& a, const Observation& b,
     const double inv2 = 1.0 / (ell * ell);
     const double inv4 = inv2 * inv2;
     const double q = (a.x - b.x).squaredNorm() * inv2;
-    const double k = sf2 * std::exp(-0.5 * q);
+    // A one-bit change in the covariance can change which observation the
+    // moving window keeps. Use the same range reduction and fused scale
+    // step on every host, including during length-scale optimization.
+    const double k = sf2 * rgpot::eam::exp(-0.5 * q);
     const Eigen::VectorXd r = a.local - b.local;
     out(0, 0) = k;
     out.row(0).segment(1, dim_) = (k * inv2) * r.transpose();
@@ -252,8 +256,8 @@ void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
 double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
                                    Eigen::Vector2d& gradient) const
 {
-    const double sf2 = std::exp(theta(0));
-    const double ell = std::exp(theta(1));
+    const double sf2 = rgpot::eam::exp(theta(0));
+    const double ell = rgpot::eam::exp(theta(1));
     const Eigen::Index n = rows();
     Eigen::MatrixXd K, dK;
     assemble(sf2, ell, K, &dK);
@@ -348,8 +352,8 @@ double LocalCartesianGP::fit(int max_iterations,
         require_budget();
     }
     require_budget();
-    const double sf2 = std::exp(std::clamp(w(0), sf_lo, sf_hi));
-    const double ell = std::exp(std::clamp(w(1), lo, hi));
+    const double sf2 = rgpot::eam::exp(std::clamp(w(0), sf_lo, sf_hi));
+    const double ell = rgpot::eam::exp(std::clamp(w(1), lo, hi));
     const double before_sf2 = sf2_, before_ell = ell_;
     sf2_ = sf2;
     ell_ = ell;
