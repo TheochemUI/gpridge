@@ -30,6 +30,8 @@
 namespace gpr {
 namespace neb {
 
+struct PathSeed;
+
 /** Maximum atomic force for Cartesian systems, Euclidean norm for toy PESs. */
 double saddleForceMagnitude(const Eigen::VectorXd& gradient);
 
@@ -401,6 +403,9 @@ public:
      */
     EigenMatrix intermediatePositions() const;
 
+    /// @brief All image positions in path order, including both endpoints.
+    EigenMatrix positionsMatrix() const;
+
     /**
      * @brief Set energies and gradients for images from an Observation.
      *
@@ -723,10 +728,9 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;  // k_max for the energy-weighted spring
-    enum class RuntimeSeed { Idpp, Collective, Sidpp, SidppInverseDistance };
-    // True when the runtime wrote the interior images.
-    bool seedFromRuntime(RuntimeSeed kind, int n_atoms,
-                         const std::vector<char>& moving_atoms, double alpha);
+    EigenMatrix imagePositions(int first, int count) const;
+    void seedFromRuntime(int n_atoms, const std::vector<char>& moving_atoms,
+                         const PathSeed& seed);
     std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
     double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
                                                // to 0.1 * spring_constant_

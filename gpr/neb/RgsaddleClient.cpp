@@ -5,8 +5,10 @@
 #include "RgsaddleClient.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "../potentials/ActiveGP.h"
 #include "RgsaddleSurface.h"
@@ -75,6 +77,60 @@ bool RgsaddleClient::load(const std::string&)
     minor_ = library.version.minor;
     message_.clear();
     return true;
+}
+
+Coord RgsaddleClient::seedPath(const Eigen::VectorXd& initial,
+                               const Eigen::VectorXd& final_state,
+                               int n_intermediate, int n_atoms,
+                               const PathSeed& seed,
+                               std::span<const char> moving_atoms,
+                               const std::array<double, 9>* cell)
+{
+    if (!hasPathSeeds())
+        throw std::runtime_error("rgsaddle path seed: " + lastMessage());
+    if (n_intermediate < 1 ||
+        n_intermediate > std::numeric_limits<int>::max() - 2)
+        throw std::invalid_argument("invalid rgsaddle path image count");
+    if (n_atoms <= 0 || initial.size() != 3LL * n_atoms ||
+        final_state.size() != initial.size() || !initial.allFinite() ||
+        !final_state.allFinite())
+        throw std::invalid_argument(
+            "rgsaddle path seed requires finite xyz endpoints for n_atoms");
+
+    const Eigen::Index n_images = n_intermediate + 2;
+    const Eigen::Index dof = initial.size();
+    if (dof > std::numeric_limits<Eigen::Index>::max() / n_images /
+                  static_cast<Eigen::Index>(sizeof(double)))
+        throw std::invalid_argument("rgsaddle path size overflows");
+
+    // rgsaddle marks held atoms. The band marks moving atoms.
+    std::vector<uint8_t> mask;
+    if (!moving_atoms.empty()) {
+        if (moving_atoms.size() != static_cast<std::size_t>(n_atoms))
+            throw std::invalid_argument(
+                "rgsaddle path seed: moving_atoms size does not match n_atoms");
+        mask.reserve(moving_atoms.size());
+        for (char moves: moving_atoms) mask.push_back(moves ? 0 : 1);
+    }
+    const auto* held = mask.empty() ? nullptr : mask.data();
+    const auto* lattice = cell ? cell->data() : nullptr;
+    Coord path(n_images, dof);
+    const int status =
+        seed.kind == PathSeed::Kind::Idpp
+            ? idppFixedPath(n_images, n_atoms, initial.data(), final_state.data(),
+                            lattice, held, seed.max_iter, seed.force_tol,
+                            seed.step_size, path.data())
+            : sidppAlternatingPath(
+                  seed.kind == PathSeed::Kind::SidppInverseDistance,
+                  n_images, n_atoms, initial.data(), final_state.data(),
+                  lattice, held, seed.alpha, seed.relax_steps, seed.max_iter,
+                  seed.force_tol, seed.step_size, seed.spring, path.data());
+    if (status != RGSADDLE_OK)
+        throw std::runtime_error("rgsaddle path seed failed with status " +
+                                 std::to_string(status));
+    if (!path.allFinite())
+        throw std::runtime_error("rgsaddle returned a nonfinite path");
+    return path;
 }
 
 int RgsaddleClient::idppFixedPath(int64_t n_images, int64_t n_atoms,
