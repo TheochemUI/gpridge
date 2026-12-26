@@ -45,8 +45,7 @@ using native_abi::describe;
                                           const Stamp& library,
                                           bool library_accepts)
 {
-    if (library_accepts && library.covers(header))
-        return {};
+    if (library_accepts && library.covers(header)) return {};
     return "readcon-db ABI mismatch: gpridge was built against "
            "readcon-db.h " +
            describe(header) + " and the loaded library reports " +
