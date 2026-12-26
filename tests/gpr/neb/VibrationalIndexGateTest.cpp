@@ -33,7 +33,7 @@ TEST(VibrationalIndexGate, AnchoredGateOnlyCountsMeasuredDirections)
     columns(3, 5) = 80.0;
     const Eigen::MatrixXd directions =
         Eigen::MatrixXd::Identity(6, 6).middleCols(3, 2);
-    const Eigen::Vector2i frozen(1, 0);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(1, 0);
     for (const bool packed : {false, true}) {
         const auto gate = gpr::neb::indexFromCartesianColumns(
             columns, point, masses, 0.1, nullptr, packed ? nullptr : &frozen,
@@ -79,7 +79,7 @@ TEST(VibrationalIndexGate, FrozenRowsConstrainMeasuredLinearCombinations)
 {
     const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
     const Eigen::Vector2d masses(1.0, 1.0);
-    const Eigen::Vector2i frozen(0, 1);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(0, 1);
     Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
     columns(0, 0) = -1.0;
     Eigen::MatrixXd directions = Eigen::MatrixXd::Zero(6, 2);
@@ -102,7 +102,7 @@ TEST(VibrationalIndexGate, FrozenStepFollowsTheSofterMovingMode)
 {
     const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
     const Eigen::Vector2d masses(4.0, 9.0);
-    const Eigen::Vector2i frozen(0, 1);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(0, 1);
     Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
     columns(0, 0) = -16.0;
     columns(1, 1) = -4.0;
