@@ -1535,6 +1535,56 @@ TEST(NEBPathTest, ImageDisplacementTakesTheMinimumImage)
     expectDisplacement(1, 2, 0.0, 0.3);
 }
 
+TEST(NEBPathTest, WeightedSpringsIncludeTheHighestEndpoint)
+{
+    gpr::EigenMatrix positions(4, 1);
+    positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(positions, 2.0);
+    const std::array<double, 4> energies{0.0, 1.0, 2.0, 4.0};
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = energies[i];
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = true;
+    }
+    // The segment energies are 1/4, 1/2 and 1 of the full span.
+    path.setSpringBounds(2.0, 0.25);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 1.5625);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 3.75);
+
+    // A zero floor really removes the spring at the reference energy.
+    path.setSpringBounds(2.0, 0.0);
+    path.image(1).energy = 0.0;
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 2.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 4.0);
+    path.setSpringBounds(0.0, 0.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 0.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 0.0);
+}
+
+TEST(NEBPathTest, FiniteChordsSurviveAnUnrepresentableSquare)
+{
+    const double length = std::ldexp(1.0, 530);
+    gpr::EigenMatrix positions(3, 2);
+    positions << 0.0, 0.0, 0.0, 0.5 * length, 0.0, 1.5 * length;
+    gpr::neb::NEBPath path(positions, 1.0 / length);
+    path.setEnergyWeightedSprings(false);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    EXPECT_DOUBLE_EQ(path.tangentAt(1)(1), 1.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(1), 0.5);
+
+    // The metric doubles the chord and its dual force component.
+    path.setSpringCoordinates({1}, {4.0});
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(1), 2.0);
+}
+
 TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)
 {
     // A predicted (unevaluated) energy does not weight the springs: the
