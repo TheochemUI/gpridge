@@ -37,6 +37,58 @@ double pafiIntegral(PafiFamily family, double temperature)
 
 }  // namespace
 
+TEST(BayesianQuadratureCalibration, IndependentTailsRetainTheirLogDensity)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.use_prior_mean = false;
+    config.magn_sigma2 = 1.0;
+    config.jitter_sigma2 = 0.0;
+    config.lengthscale = 0.01;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 1.0, 2.0, 3.0;
+    Eigen::VectorXd values(4);
+    values << 100.0, 8.19, 1e-18, 0.0;
+    model.train(points, values, Eigen::VectorXd::Zero(4));
+
+    // The sites are 100 length scales apart. Each held-out prediction
+    // is a unit normal, including the one a hundred sigmas away.
+    const double mass = 1.0 - std::numeric_limits<double>::epsilon();
+    const auto report = model.calibrateLoo(mass);
+    EXPECT_NEAR(report.mean_log_predictive_density,
+                -0.5 * (std::log(2.0 * std::acos(-1.0)) +
+                        values.squaredNorm() / values.size()), 1e-11);
+    ASSERT_GT(std::erfc(8.19 / std::sqrt(2.0)), 1.0 - mass);
+    EXPECT_EQ(report.empirical_coverage, 0.75);
+    EXPECT_EQ(model.calibrateLoo(1e-20).empirical_coverage, 0.25);
+}
+
+TEST(BayesianQuadratureCalibration, CoincidentTailsRetainTheirLogDensity)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.use_prior_mean = false;
+    config.magn_sigma2 = 1.0;
+    config.jitter_sigma2 = 0.0;
+    config.lengthscale = 0.01;
+    gpr::bo::BayesianQuadratureModel model(config);
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 0.0, 1.0, 2.0;
+    Eigen::VectorXd values(4);
+    values << 100.0, 0.0, 0.0, 0.0;
+    model.train(points, values, Eigen::VectorXd::Ones(4));
+
+    // Conditioning on the other reading at zero halves the latent
+    // variance and gives half its value as the mean.
+    const double pi = std::acos(-1.0);
+    const double paired = -std::log(3.0 * pi) -
+                          (100.0 * 100.0 + 50.0 * 50.0) / 3.0;
+    const double isolated = -std::log(4.0 * pi);
+    EXPECT_NEAR(model.calibrateLoo(0.95).mean_log_predictive_density,
+                (paired + isolated) / 4.0, 1e-11);
+}
+
 TEST(BayesianQuadratureCalibration,
      ExactCloseEndpointsRemainConditionedBesideNoisyPlanes)
 {
