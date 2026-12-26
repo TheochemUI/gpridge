@@ -403,6 +403,9 @@ public:
 
     /**
      * @brief Set energies and gradients for images from an Observation.
+     *
+     * Accepts scalar energies stored as one row or one column. Checks the
+     * entire batch before updating any images.
      */
     void setFromObservation(const Observation& obs, int start_image = 1);
 

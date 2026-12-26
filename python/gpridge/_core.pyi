@@ -755,7 +755,7 @@ class NEBPath:
         """Matrix (n_intermediate, n_coords) of interior image positions."""
         ...
     def set_from_observation(self, obs: "Observation", start_image: int = 1) -> None:
-        """Step: load energies/gradients from an Observation into images."""
+        """Load a finite batch of energies and gradients. Accepts either energy vector orientation."""
         ...
     def set_spring_bounds(self, k_max: float, k_min: float) -> None:
         """Energy-weighted spring bounds (k_max at saddle, k_min in basins)."""
@@ -854,7 +854,7 @@ class Observation:
 
     Each field is a row-major Eigen matrix mapped to/from numpy:
       R: (N_obs, 3*N_atoms) -- atomic coordinates
-      E: (N_obs, 1)         -- potential energies
+      E: (N_obs, 1) or (1, N_obs) -- scalar potential energies
       G: (N_obs, 3*N_atoms) -- energy gradients
     """
 

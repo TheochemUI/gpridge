@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -391,7 +392,10 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
                  double spring_constant)
     : spring_constant_(spring_constant)
 {
-    int total = n_images + 2;  // including endpoints
+    if (n_images < 0 || n_images > std::numeric_limits<int>::max() - 2 ||
+        initial.size() == 0 || initial.size() != final_state.size())
+        throw std::invalid_argument("invalid NEBPath image count or endpoint shape");
+    const int total = n_images + 2;  // including endpoints
     images_.resize(total);
     neb_forces_.resize(total);
 
@@ -1238,14 +1242,20 @@ EigenMatrix NEBPath::intermediatePositions() const
 
 void NEBPath::setFromObservation(const Observation& obs, int start_image)
 {
-    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
-        int img_idx = start_image + static_cast<int>(row);
-        if (img_idx >= 0 && img_idx < numImages()) {
-            images_[img_idx].energy = obs.E(row, 0);
-            images_[img_idx].gradient =
-                obs.G.row(row).transpose().cast<double>();
-            images_[img_idx].evaluated = true;
-        }
+    const auto rows = obs.R.rows();
+    if (rows == 0) return;
+    const auto dof = images_.front().positions.size();
+    if (obs.R.cols() != dof || !obs.hasSurfaceShape(rows, dof) ||
+        !obs.R.allFinite() || !obs.E.allFinite() || !obs.G.allFinite())
+        throw std::invalid_argument("invalid NEBPath observation batch");
+
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        const auto index = static_cast<std::int64_t>(start_image) + row;
+        if (index < 0) continue;
+        if (index >= numImages()) break;
+        images_[index].energy = obs.E.data()[row];
+        images_[index].gradient = obs.G.row(row).transpose();
+        images_[index].evaluated = true;
     }
 }
 

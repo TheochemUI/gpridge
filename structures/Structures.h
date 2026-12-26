@@ -1097,6 +1097,14 @@ struct Observation {
         G.resize(0, 0);
     }
 
+    /// @brief Check for one scalar energy and a gradient per geometry.
+    /// The coordinates may be stored separately from the surface results.
+    [[nodiscard]] bool hasSurfaceShape(Eigen::Index rows, Eigen::Index dof) const
+    {
+        return E.size() == rows && (E.rows() == 1 || E.cols() == 1) &&
+               G.rows() == rows && G.cols() == dof;
+    }
+
     /// Energies are one row or one column. When either side is a row, the
     /// energies are joined in storage order and keep the orientation stored
     /// here; stacking a row under a column would write past the block.
