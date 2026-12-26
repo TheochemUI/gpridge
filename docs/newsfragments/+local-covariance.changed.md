@@ -1,0 +1,1 @@
+The local GP builds only the covariance row needed for energy variance. It reuses displacement storage across observation pairs and writes length-scale derivatives directly into the covariance derivative matrix.

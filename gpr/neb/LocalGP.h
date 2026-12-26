@@ -151,12 +151,11 @@ private:
     {
         return static_cast<Eigen::Index>(obs_.size()) * block();
     }
-    void kernelBlock(const Observation& a, const Observation& b, double sf2,
-                     double ell, Eigen::Ref<Eigen::MatrixXd> out,
-                     Eigen::MatrixXd* dout) const;
+    struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
                   Eigen::MatrixXd* dK_dlogell) const;
-    void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx) const;
+    void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
+                    bool energy_only) const;
     void applyNoise(Eigen::MatrixXd& K, double sign) const;
     double evaluateObjective(const Eigen::Vector2d& theta,
                              Eigen::Vector2d* gradient) const;

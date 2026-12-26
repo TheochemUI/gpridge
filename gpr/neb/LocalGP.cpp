@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <rgsafemath_log.hpp>
 #include <rgsafemath_scalar.hpp>
 
@@ -70,20 +71,22 @@ void LocalCartesianGP::setHyperparameters(double signal_variance,
 void LocalCartesianGP::setHyperparametersFromData(double factor)
 {
     if (obs_.size() < 2) return;
-    std::vector<double> nearest;
-    nearest.reserve(obs_.size());
+    std::vector<double> nearest(obs_.size(),
+                                std::numeric_limits<double>::infinity());
     double e_min = std::numeric_limits<double>::infinity();
     double e_max = -std::numeric_limits<double>::infinity();
     for (std::size_t a = 0; a < obs_.size(); ++a) {
-        double best = std::numeric_limits<double>::infinity();
-        for (std::size_t b = 0; b < obs_.size(); ++b) {
-            if (a == b) continue;
-            best = std::min(best, (obs_[a].x - obs_[b].x).norm());
+        for (std::size_t b = 0; b < a; ++b) {
+            const double distance = (obs_[a].x - obs_[b].x).norm();
+            nearest[a] = std::min(nearest[a], distance);
+            nearest[b] = std::min(nearest[b], distance);
         }
-        if (std::isfinite(best) && best > 0.0) nearest.push_back(best);
         e_min = std::min(e_min, obs_[a].energy);
         e_max = std::max(e_max, obs_[a].energy);
     }
+    std::erase_if(nearest, [](double distance) {
+        return !std::isfinite(distance) || distance <= 0.0;
+    });
     if (nearest.empty()) return;
     std::nth_element(nearest.begin(),
                      nearest.begin() + static_cast<long>(nearest.size() / 2),
@@ -192,33 +195,50 @@ Eigen::VectorXd LocalCartesianGP::targets(double mean) const
     return y;
 }
 
-void LocalCartesianGP::kernelBlock(const Observation& a, const Observation& b,
-                                   double sf2, double ell,
-                                   Eigen::Ref<Eigen::MatrixXd> out,
-                                   Eigen::MatrixXd* dout) const
+// Each assembly owns one displacement buffer. No state is shared between
+// queries on the same conditioned model.
+struct LocalCartesianGP::Kernel {
+    double sf2;
+    double inv2;
+    Eigen::VectorXd r;
+
+    Kernel(double signal, double length, Eigen::Index dim)
+        : sf2(signal), inv2(1.0 / (length * length)), r(dim)
+    {
+    }
+
+    void fill(const Observation& a, const Observation& b,
+              Eigen::Ref<Eigen::MatrixXd> out,
+              Eigen::Ref<Eigen::MatrixXd>* dout = nullptr);
+};
+
+void LocalCartesianGP::Kernel::fill(const Observation& a, const Observation& b,
+                                    Eigen::Ref<Eigen::MatrixXd> out,
+                                    Eigen::Ref<Eigen::MatrixXd>* dout)
 {
-    const double inv2 = 1.0 / (ell * ell);
-    const double inv4 = inv2 * inv2;
+    const Eigen::Index dim = r.size();
     const double q = (a.x - b.x).squaredNorm() * inv2;
     // A one-bit change in the covariance can change which observation the
     // moving window keeps. Use the same range reduction and fused scale
     // step on every host, including during length-scale optimization.
     const double k = sf2 * rgsafemath::exp_table(-0.5 * q);
-    const Eigen::VectorXd r = a.local - b.local;
+    r = a.local - b.local;
     out(0, 0) = k;
-    out.row(0).segment(1, dim_) = (k * inv2) * r.transpose();
-    out.col(0).segment(1, dim_) = (-k * inv2) * r;
-    out.block(1, 1, dim_, dim_) = (-k * inv4) * (r * r.transpose());
-    out.block(1, 1, dim_, dim_).diagonal().array() += k * inv2;
+    out.row(0).segment(1, dim) = (k * inv2) * r.transpose();
+    // An energy variance uses only the first covariance row.
+    if (out.rows() == 1 && !dout) return;
+    const double inv4 = inv2 * inv2;
+    out.col(0).segment(1, dim) = (-k * inv2) * r;
+    out.block(1, 1, dim, dim) = (-k * inv4) * (r * r.transpose());
+    out.block(1, 1, dim, dim).diagonal().array() += k * inv2;
     if (dout) {
-        Eigen::MatrixXd& d = *dout;
-        d.resize(block(), block());
+        auto& d = *dout;
         d(0, 0) = k * q;
-        d.row(0).segment(1, dim_) = (k * (q - 2.0) * inv2) * r.transpose();
-        d.col(0).segment(1, dim_) = (-k * (q - 2.0) * inv2) * r;
-        d.block(1, 1, dim_, dim_) =
+        d.row(0).segment(1, dim) = (k * (q - 2.0) * inv2) * r.transpose();
+        d.col(0).segment(1, dim) = (-k * (q - 2.0) * inv2) * r;
+        d.block(1, 1, dim, dim) =
             (-k * (q - 4.0) * inv4) * (r * r.transpose());
-        d.block(1, 1, dim_, dim_).diagonal().array() += k * (q - 2.0) * inv2;
+        d.block(1, 1, dim, dim).diagonal().array() += k * (q - 2.0) * inv2;
     }
 }
 
@@ -227,22 +247,25 @@ void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
 {
     const Eigen::Index n = rows();
     const Eigen::Index b = block();
-    K.setZero(n, n);
-    if (dK_dlogell) dK_dlogell->setZero(n, n);
+    K.resize(n, n);
+    if (dK_dlogell) dK_dlogell->resize(n, n);
     const Eigen::Index count = static_cast<Eigen::Index>(obs_.size());
-    Eigen::MatrixXd dblock;
+    Kernel kernel(sf2, ell, dim_);
     for (Eigen::Index a = 0; a < count; ++a) {
         for (Eigen::Index c = a; c < count; ++c) {
-            kernelBlock(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)], sf2, ell,
+            std::optional<Eigen::Ref<Eigen::MatrixXd>> derivative;
+            if (dK_dlogell)
+                derivative.emplace(dK_dlogell->block(a * b, c * b, b, b));
+            kernel.fill(obs_[static_cast<std::size_t>(a)],
+                        obs_[static_cast<std::size_t>(c)],
                         K.block(a * b, c * b, b, b),
-                        dK_dlogell ? &dblock : nullptr);
-            if (dK_dlogell) dK_dlogell->block(a * b, c * b, b, b) = dblock;
+                        derivative ? &*derivative : nullptr);
             if (c != a) {
                 K.block(c * b, a * b, b, b) =
                     K.block(a * b, c * b, b, b).transpose();
-                if (dK_dlogell)
-                    dK_dlogell->block(c * b, a * b, b, b) = dblock.transpose();
+                if (derivative)
+                    dK_dlogell->block(c * b, a * b, b, b) =
+                        derivative->transpose();
             }
         }
     }
@@ -418,16 +441,17 @@ bool LocalCartesianGP::appendCondition()
     const Eigen::Index n_new = (count - factored_obs_) * b;
     if (n_new <= 0 || n_old <= 0 || L_.rows() != n_old) return false;
     Eigen::MatrixXd Kno(n_new, n_old), Knn(n_new, n_new);
+    Kernel kernel(sf2_, ell_, dim_);
     for (Eigen::Index a = factored_obs_; a < count; ++a) {
         const Eigen::Index ra = (a - factored_obs_) * b;
         for (Eigen::Index c = 0; c < factored_obs_; ++c)
-            kernelBlock(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)], sf2_, ell_,
-                        Kno.block(ra, c * b, b, b), nullptr);
+            kernel.fill(obs_[static_cast<std::size_t>(a)],
+                        obs_[static_cast<std::size_t>(c)],
+                        Kno.block(ra, c * b, b, b));
         for (Eigen::Index c = factored_obs_; c < count; ++c)
-            kernelBlock(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)], sf2_, ell_,
-                        Knn.block(ra, (c - factored_obs_) * b, b, b), nullptr);
+            kernel.fill(obs_[static_cast<std::size_t>(a)],
+                        obs_[static_cast<std::size_t>(c)],
+                        Knn.block(ra, (c - factored_obs_) * b, b, b));
     }
     applyNoise(Knn, 1.0);
     // L_new = [L 0; B C] with B = Kno L^{-T} and C C^T = Knn - B B^T.
@@ -437,7 +461,7 @@ bool LocalCartesianGP::appendCondition()
     Eigen::LLT<Eigen::MatrixXd> llt(S);
     if (llt.info() != Eigen::Success) return false;
     Eigen::MatrixXd L(n_old + n_new, n_old + n_new);
-    L.setZero();
+    L.topRightCorner(n_old, n_new).setZero();
     L.topLeftCorner(n_old, n_old) = L_;
     L.bottomLeftCorner(n_new, n_old) = B;
     L.bottomRightCorner(n_new, n_new) = llt.matrixL();
@@ -463,7 +487,7 @@ void LocalCartesianGP::condition()
 }
 
 void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x,
-                                  Eigen::MatrixXd& Kx) const
+                                  Eigen::MatrixXd& Kx, bool energy_only) const
 {
     // Rows: energy and local gradient at x; columns: every retained row.
     Kx.resize(0, 0);
@@ -473,7 +497,9 @@ void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x,
         const Eigen::Index dof = dofs_[static_cast<std::size_t>(k)];
         if (dof < 0 || dof >= x.size()) return;
     }
-    Kx.resize(b, rows());
+    const Eigen::Index height = energy_only ? 1 : b;
+    Kx.resize(height, rows());
+    Kernel kernel(sf2_, ell_, dim_);
     Observation probe;
     probe.x = x;
     probe.local.resize(dim_);
@@ -481,7 +507,7 @@ void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x,
         probe.local(k) = x(dofs_[static_cast<std::size_t>(k)]);
     Eigen::Index c = 0;
     for (const auto& o: obs_) {
-        kernelBlock(probe, o, sf2_, ell_, Kx.block(0, c, b, b), nullptr);
+        kernel.fill(probe, o, Kx.block(0, c, height, b));
         c += b;
     }
 }
@@ -493,7 +519,7 @@ void LocalCartesianGP::predict(const Eigen::VectorXd& x, double& energy,
     energy = mean_;
     if (!conditioned_ || x.size() != input_dim_) return;
     Eigen::MatrixXd Kx;
-    crossBlock(x, Kx);
+    crossBlock(x, Kx, false);
     if (Kx.rows() != block() || Kx.cols() != alpha_.size()) return;
     const Eigen::VectorXd f = Kx * alpha_;
     energy = mean_ + f(0);
@@ -504,10 +530,10 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
 {
     if (!conditioned_ || x.size() != input_dim_) return sf2_;
     Eigen::MatrixXd Kx;
-    crossBlock(x, Kx);
-    if (Kx.rows() != block() || Kx.cols() != L_.rows()) return sf2_;
-    const Eigen::VectorXd kstar = Kx.row(0).transpose();
-    const Eigen::VectorXd v = L_.triangularView<Eigen::Lower>().solve(kstar);
+    crossBlock(x, Kx, true);
+    if (Kx.rows() != 1 || Kx.cols() != L_.rows()) return sf2_;
+    const Eigen::VectorXd v =
+        L_.triangularView<Eigen::Lower>().solve(Kx.row(0).transpose());
     if (!linalg::stablePosteriorVarianceEnabled())
         return std::max(sf2_ - v.squaredNorm(), 0.0);
     linalg::ExactSum pivot;
