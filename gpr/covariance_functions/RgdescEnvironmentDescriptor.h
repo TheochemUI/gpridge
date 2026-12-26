@@ -17,7 +17,6 @@
 #include <set>
 #include <span>
 #include <stdexcept>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -219,32 +218,59 @@ private:
                 : rgdesc::SystemView::free(pos, atomic_numbers_u32_, mask);
         Result result;
         result.atomic_numbers = atomic_numbers_;
-        if (!gradients) {
-            const auto values = plan_.eval(sys);
-            if (values.empty() || values.size() % atoms != 0)
-                throw std::runtime_error("invalid rgdesc SOAP feature shape");
-            const auto width = values.size() / atoms;
-            result.values.resize(atoms, width);
-            for (std::size_t c = 0; c < atoms; ++c)
-                copyFeatures(result.values, c,
-                             {values.data() + c * width, width});
-            return result;
-        }
+        if (gradients)
+            derivatives(sys, result);
+        else
+            copyValues(result.values, plan_.eval(sys));
+        return result;
+    }
 
+    void copyValues(Eigen::MatrixXd& values,
+                    std::span<const double> flat) const
+    {
+        const auto atoms = atomic_numbers_.size();
+        if (flat.empty() || flat.size() % atoms != 0)
+            throw std::runtime_error("invalid rgdesc SOAP feature shape");
+        const auto width = flat.size() / atoms;
+        values.resize(atoms, width);
+        for (std::size_t c = 0; c < atoms; ++c)
+            copyFeatures(values, c, flat.subspan(c * width, width));
+    }
+
+    void derivatives(const rgdesc::SystemView& sys,
+                     AtomicEnvironments& result) const
+    {
+        const auto env = plan_.eval_with_jacobian(sys);
+        copyValues(result.values, env.values);
+        if (env.n_dof != 3 * sys.n_moving() ||
+            env.jacobian.size() != env.n_dof * env.values.size())
+            throw std::runtime_error("invalid rgdesc SOAP Jacobian shape");
+
+        // The row-major feature-by-DOF buffer already has the layout of
+        // the column-major DOF-by-feature matrix for each center.
+        static_assert(!Eigen::MatrixXd::IsRowMajor);
+        const auto width = result.values.cols();
+        result.jacobians.reserve(atomic_numbers_.size());
+        for (std::size_t c = 0; c < atomic_numbers_.size(); ++c)
+            result.jacobians.emplace_back(Eigen::Map<const Eigen::MatrixXd>(
+                env.jacobian.data() + c * env.n_dof * width, env.n_dof,
+                width));
+    }
+
+    void derivatives(const rgdesc::SystemView& sys,
+                     SupportedAtomicEnvironments& result) const
+    {
         static_assert(gpr::Coord::IsRowMajor);
+        const auto atoms = atomic_numbers_.size();
         const auto env = plan_.eval_sparse(sys);
         if (env.n_centers() != atoms || env.d_atom() == 0)
             throw std::runtime_error("invalid rgdesc SOAP feature shape");
         const auto moving = sys.n_moving();
         const auto width = static_cast<Eigen::Index>(env.d_atom());
-        constexpr bool sparse =
-            std::is_same_v<Result, SupportedAtomicEnvironments>;
         result.values.resize(atoms, width);
         result.jacobians.resize(atoms);
-        if constexpr (sparse) {
-            result.dimensions = static_cast<Eigen::Index>(3 * moving);
-            result.support.resize(atoms);
-        }
+        result.dimensions = static_cast<Eigen::Index>(3 * moving);
+        result.support.resize(atoms);
         for (std::size_t c = 0; c < atoms; ++c) {
             if (env.center_index(c) != c ||
                 env.center_species(c) != atomic_numbers_u32_[c])
@@ -252,12 +278,9 @@ private:
             copyFeatures(result.values, c, env.features(c));
             const auto support = env.support(c);
             auto& jac = result.jacobians[c];
-            if constexpr (sparse) {
-                jac.resize(3 * support.size(), width);
-                result.support[c].reserve(3 * support.size());
-            } else {
-                jac.setZero(3 * moving, width);
-            }
+            auto& indices = result.support[c];
+            jac.resize(3 * support.size(), width);
+            indices.reserve(3 * support.size());
 
             // rgdesc packs one contiguous [x,y,z] by feature block per
             // neighbor. Isolated moving centers can have a zero self block.
@@ -268,21 +291,13 @@ private:
                 const auto start = static_cast<Eigen::Index>(3 * support[k]);
                 const Eigen::Map<const gpr::Coord> block(
                     env.derivative(c, k, 0).data(), 3, width);
-                if constexpr (sparse) {
-                    if (block.isZero(0.0)) continue;
-                    auto& indices = result.support[c];
-                    indices.insert(indices.end(),
-                                   {start, start + 1, start + 2});
-                    jac.template middleRows<3>(rows) = block;
-                    rows += 3;
-                } else {
-                    jac.template middleRows<3>(start) = block;
-                }
+                if (block.isZero(0.0)) continue;
+                indices.insert(indices.end(), {start, start + 1, start + 2});
+                jac.middleRows<3>(rows) = block;
+                rows += 3;
             }
-            if constexpr (sparse)
-                if (rows != jac.rows()) jac.conservativeResize(rows, width);
+            if (rows != jac.rows()) jac.conservativeResize(rows, width);
         }
-        return result;
     }
 
     std::vector<int> atomic_numbers_;
