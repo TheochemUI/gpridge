@@ -127,6 +127,23 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
 }
 
+TEST(LocalCartesianGP, ResolvesNoiseBelowUnitRoundoff)
+{
+    gpr::neb::LocalCartesianGP gp(1, {0});
+    gp.setNoise(0x1p-24, 1e-6);
+    gp.setLengthScaleBounds(64.0, 128.0);
+    gp.setHyperparameters(512.0, 64.0);
+    // The ratio is 2^-57. Subtracting it from one erases the noise.
+    // At this scale -log1p(-ratio) rounds to the ratio itself.
+    const double reach = gp.sameInputDistance();
+    ASSERT_EQ(reach, 0x1p-22);
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Zero(1);
+    ASSERT_TRUE(gp.add(gradient, 1.0, gradient, reach));
+    ASSERT_TRUE(gp.add(Eigen::VectorXd::Constant(1, reach), 2.0, gradient,
+                       reach));
+    EXPECT_EQ(gp.size(), 1);
+}
+
 TEST(LocalCartesianGP, FullWindowRepeatOfANonOldestRowKeepsBothSets)
 {
     // A 1.5e-8 step of a row that is not the oldest, in a full window.
