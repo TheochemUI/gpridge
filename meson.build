@@ -248,25 +248,12 @@ if not rgsaddle_proj.found()
     )
 endif
 _rgsaddle_inc = rgsaddle_proj.get_variable('rgsaddle_inc')
-_rgsaddle_major = cpp_compiler.get_define(
-    'RGSADDLE_ABI_MAJOR',
-    prefix: '#include <rgsaddle.h>',
-    include_directories: _rgsaddle_inc,
+if not cpp_compiler.compiles(
+    '#include "gpr/neb/rgsaddle_c_abi.h"',
+    include_directories: [include_directories('.'), _rgsaddle_inc],
+    name: 'rgsaddle ABI for the band and dimer kernels',
 )
-_rgsaddle_minor = cpp_compiler.get_define(
-    'RGSADDLE_ABI_MINOR',
-    prefix: '#include <rgsaddle.h>',
-    include_directories: _rgsaddle_inc,
-)
-_rgsaddle_major = _rgsaddle_major.replace('u', '').replace('U', '').strip()
-_rgsaddle_minor = _rgsaddle_minor.replace('u', '').replace('U', '').strip()
-if _rgsaddle_major != '2' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() < 71
-    error(
-        'rgsaddle C ABI 2.71 or a newer minor of major 2 is required for the path seeds; the pin declares @0@.@1@'.format(
-            _rgsaddle_major,
-            _rgsaddle_minor,
-        ),
-    )
+    error('The rgsaddle header does not meet the ABI requirements in gpr/neb/rgsaddle_c_abi.h')
 endif
 gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 

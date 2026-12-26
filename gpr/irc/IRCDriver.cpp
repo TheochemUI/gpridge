@@ -117,10 +117,8 @@ int32_t rgsaddleDirection(bool along_positive_mode,
 
 rgsaddle_irc_config_t ircConfig(const IRCOptions& options, int32_t direction)
 {
-    // Stamp the header this driver was compiled against. load() accepts
-    // any librgsaddle minor >= 71, so the runtime minor can be newer than
-    // this struct. The library reads past direction only when this stamp
-    // says those fields exist.
+    // Stamp the compiled header. A newer runtime reads past direction
+    // only when the stamp says those fields exist.
     rgsaddle_irc_config_t cfg{};
     cfg.version.major = RGSADDLE_ABI_MAJOR;
     cfg.version.minor = RGSADDLE_ABI_MINOR;

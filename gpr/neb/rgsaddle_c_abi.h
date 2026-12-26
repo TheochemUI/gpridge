@@ -7,8 +7,9 @@
 
 #include <rgsaddle.h>
 
-#if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < 71
-#error "gpridge requires the main rgsaddle C header from ABI 2.71 or later"
+#define GPR_RGSADDLE_MIN_ABI_MINOR 75
+#if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < GPR_RGSADDLE_MIN_ABI_MINOR
+#error "gpridge requires rgsaddle ABI 2 with the dimer force and angle kernels"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.

@@ -1775,7 +1775,11 @@ bool AtomicDimer::recordMeasuredModeCertificate(
     measured.rotateForce(gradients, orientation, rotational_force);
     const double angle = measured.estimateRotationalAngle(
         orientation, gradients, rotational_force);
-    if (std::isfinite(angle)) final_rotation_omega_ = angle;
+    if (!std::isfinite(angle)) {
+        latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
+        return false;
+    }
+    final_rotation_omega_ = angle;
     // The measured eigen-residual of the mode in force units: the gradient
     // difference across the dimer with its axial part removed, |(g1 - g0)
     // - v (v . (g1 - g0))| = |H v - c v| h at separation h. The rotation
@@ -5016,7 +5020,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             return -1;
         }
     };
-    // The linked client is ABI minor 71 or later. Pass its minor.
+    // Pass the minor from the linked library.
     const std::uint32_t kappa_abi_minor =
         std::max(kappa_dimer_client_->abiMinor(),
                  gpr::neb::RgsaddleClient::kMinimumAbiMinor);

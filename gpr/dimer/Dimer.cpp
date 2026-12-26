@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "../../managers/io/ErrorManager.h"
@@ -23,7 +25,7 @@
 #include "../linalg/SafeMath.h"
 #include "../ml/PhaseTimers.h"
 #include "SphereRotation.h"
-#include "gpr/ml/UncertaintyAwareSaddle.h"
+#include "gpr/neb/RgsaddleClient.h"
 
 namespace dimer {
 using gpr::Index_t;
@@ -124,7 +126,7 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
             "rigid projection position/step dimensions");
     const Eigen::VectorXd removed = basis * (basis.transpose() * step);
     step -= removed;
-    return removed.norm();
+    return gpr::safemath::blueNorm2(removed);
 }
 
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -213,7 +215,8 @@ void Dimer::translateDimerForPosCurv(
         return;
     F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
-    const double f_norm = F_trans.norm();
+    const double f_norm = gpr::safemath::blueNorm2(
+        F_trans.data(), static_cast<std::size_t>(F_trans.size()));
     if (!(f_norm > 0.0) || !std::isfinite(f_norm)) return;
     if (!(param_trans.step_length > 0.0) ||
         !std::isfinite(param_trans.step_length))
@@ -293,7 +296,7 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
             return RotationStepResult::EvaluationFailed;
         seed = rotation_basis_ * (rotation_basis_.transpose() * seed);
     }
-    const double seed_norm = seed.norm();
+    const double seed_norm = gpr::safemath::blueNorm2(seed);
     if (!(seed_norm > 0.0) || !std::isfinite(seed_norm)) {
         return RotationStepResult::EvaluationFailed;
     }
@@ -459,67 +462,49 @@ Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
 void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                         gpr::Coord& F_rot)
 {
-    if (G01.rows() < 2 || orient.rows() < 1 || orient.cols() != G01.cols() ||
+    static_assert(gpr::Coord::IsRowMajor && !Eigen::MatrixXd::IsRowMajor);
+    const Eigen::Index n = G01.cols();
+    if (G01.rows() < 2 || n == 0 || orient.rows() != 1 || orient.cols() != n ||
         !(dimer_sep > 0.0) || !std::isfinite(dimer_sep)) {
         F_rot.resize(0, 0);
         return;
     }
-    gpr::Index_t D = G01.cols();
-    gpr::FieldMatrixd F1(1, D);
-    gpr::FieldMatrixd F2(1, D);
-    gpr::FieldMatrixd F1_rot(1, D);
-    gpr::FieldMatrixd F2_rot(1, D);
-
-    F_rot.resize(1, G01.cols());
-
-    F1 = G01.row(1);
-    F1 *= -1.;
-
-    F2 = G01.row(0);
-    F2 *= -2.;
-    F2 += G01.row(1);
-
-    // UA-Dimer: with a surrogate force variance the axial component comes off
-    // in the Sigma^{-1} metric. The classical branch keeps its exact
-    // expression: it assumes a unit orient and does not divide by the norm, so
-    // routing it through the general projection would shift every existing
-    // rotation in its last bits.
-    if (hasForceVariance() &&
-        force_variance_.size() == static_cast<Eigen::Index>(D)) {
-        const Eigen::VectorXd axis = orient.row(0).transpose();
-        F1_rot.row(0) = gpr::uasaddle::projectPerpendicularDiagonal(
-                            F1.row(0).transpose(), axis, force_variance_)
-                            .transpose();
-        F2_rot.row(0) = gpr::uasaddle::projectPerpendicularDiagonal(
-                            F2.row(0).transpose(), axis, force_variance_)
-                            .transpose();
-    } else {
-        F1_rot = F1 - orient * gpr::field::flatDot(F1, orient);
-        F2_rot = F2 - orient * gpr::field::flatDot(F2, orient);
-    }
-
-    F_rot = (F1_rot - F2_rot) / dimer_sep;
+    const double* basis = nullptr;
+    const double empty = 0.0;
     if (rotation_basis_.rows() > 0) {
-        if (rotation_basis_.rows() != D || !rotation_basis_.allFinite())
+        if (rotation_basis_.rows() != n || !rotation_basis_.allFinite())
             throw std::invalid_argument("invalid dimer rotation basis");
-        // The rotation plane belongs to the same physical subspace as the
-        // measured mode; rigid-force noise cannot supply a tangent direction.
-        F_rot = (rotation_basis_ *
-                 (rotation_basis_.transpose() * F_rot.row(0).transpose()))
-                    .transpose()
-                    .eval();
+        // A null basis means unrestricted rotation. A non-null basis with
+        // zero columns projects every torque to zero.
+        basis = rotation_basis_.cols() ? rotation_basis_.data() : &empty;
     }
+    const double* variance = hasForceVariance() && force_variance_.size() == n
+                                 ? force_variance_.data()
+                                 : nullptr;
+    gpr::neb::RgsaddleClient::requireCompatible();
+    gpr::Coord force(1, n);
+    if (rgsaddle_dimer_rotational_force(
+            n, G01.row(0).data(), G01.row(1).data(), orient.data(), dimer_sep,
+            variance, basis, rotation_basis_.cols(), force.data()) != RGSADDLE_OK)
+        force.setConstant(std::numeric_limits<double>::quiet_NaN());
+    F_rot = std::move(force);
 }
 
 void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
                            gpr::Coord& F_trans)
 {
-    if (F.rows() < 1 || orient.rows() != F.rows() ||
+    if (F.size() == 0 || orient.rows() != F.rows() ||
         orient.cols() != F.cols()) {
         F_trans.resize(0, 0);
         return;
     }
-    F_trans = F - orient * (gpr::field::flatDot(F, orient)) * 2.;
+    gpr::neb::RgsaddleClient::requireCompatible();
+    // Callers may reflect in place. The C kernel requires disjoint buffers.
+    gpr::Coord reflected(F.rows(), F.cols());
+    if (rgsaddle_reflect_force(F.size(), 1, F.data(), orient.data(),
+                               reflected.data()) != RGSADDLE_OK)
+        reflected.setConstant(std::numeric_limits<double>::quiet_NaN());
+    F_trans = std::move(reflected);
 }
 
 double Dimer::calculateCurvature(const gpr::Coord& G01,
@@ -604,15 +589,17 @@ double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
                                       const gpr::Coord& G01,
                                       const gpr::Coord& F_rot_oriented)
 {
-    const double F_0 = F_rot_oriented.norm();
-    const double C_0 = calculateCurvature(G01, orient);
-    // 0/0 is NaN, and a vanished torque is a zero rotation. F > 0 and C == 0
-    // still saturates at pi/4 through atan(inf).
-    if (std::isnan(F_0) || std::isnan(C_0)) {
+    if (orient.rows() != 1 || orient.cols() == 0 ||
+        F_rot_oriented.rows() != 1 || F_rot_oriented.cols() != orient.cols())
         return std::numeric_limits<double>::quiet_NaN();
-    }
-    if (!(F_0 > 0.0)) return 0.0;
-    return 0.5 * std::atan((0.5 * F_0) / std::fabs(C_0));
+    gpr::neb::RgsaddleClient::requireCompatible();
+    const double torque = gpr::safemath::blueNorm2(
+        F_rot_oriented.data(), static_cast<std::size_t>(F_rot_oriented.size()));
+    double angle;
+    if (rgsaddle_dimer_trial_angle(torque, calculateCurvature(G01, orient),
+                                   &angle) != RGSADDLE_OK)
+        return std::numeric_limits<double>::quiet_NaN();
+    return angle;
 }
 
 } /* namespace dimer */

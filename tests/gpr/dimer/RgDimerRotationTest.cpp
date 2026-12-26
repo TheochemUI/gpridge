@@ -601,6 +601,24 @@ TEST(RgDimerRotationTest, ReflectedForceMayOverwriteTheInput)
     EXPECT_EQ(force(0, 2), 4);
 }
 
+TEST(RgDimerRotationTest, InvalidTorqueCannotCertifyRotation)
+{
+    dimer::Dimer dimer(1.0);
+    gpr::Coord axis(1, 3), gradients = gpr::Coord::Zero(2, 3);
+    axis << 1, 0, 0;
+    gpr::Coord torque = gpr::Coord::Zero(1, 3);
+    dimer.rotateForce(gradients.topRows(1), axis, torque);
+    EXPECT_EQ(torque.size(), 0);
+    EXPECT_TRUE(std::isnan(
+        dimer.estimateRotationalAngle(axis, gradients, torque)));
+
+    gradients(1, 1) = std::numeric_limits<double>::max();
+    dimer.rotateForce(gradients, axis, torque);
+    EXPECT_FALSE(torque.allFinite());
+    EXPECT_TRUE(std::isnan(
+        dimer.estimateRotationalAngle(axis, gradients, torque)));
+}
+
 TEST(RgDimerRotationTest, FailedSphereReseedDoesNotReuseStaleSolver)
 {
     dimer::Dimer dimer(kSep, true);

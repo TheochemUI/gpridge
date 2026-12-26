@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -16,14 +17,12 @@
 namespace gpr {
 namespace neb {
 
-RgsaddleClient::RgsaddleClient()
+RgsaddleClient::RgsaddleClient() { load(); }
+
+void RgsaddleClient::requireCompatible()
 {
-    rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) == RGSADDLE_OK &&
-        ver.major == RGSADDLE_ABI_MAJOR && ver.minor >= kMinimumAbiMinor) {
-        major_ = ver.major;
-        minor_ = ver.minor;
-    }
+    static const RgsaddleClient client;
+    if (!client.loaded()) throw std::runtime_error(client.lastMessage());
 }
 
 bool RgsaddleClient::load(const std::string&)
@@ -36,7 +35,9 @@ bool RgsaddleClient::load(const std::string&)
         return false;
     }
     if (ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
-        message_ = "rgsaddle requires ABI major 2 and minor 71 or later";
+        message_ = "rgsaddle requires ABI major " +
+                   std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
+                   std::to_string(kMinimumAbiMinor) + " or later";
         return false;
     }
     major_ = ver.major;

@@ -23,12 +23,14 @@ namespace neb {
 /// ABI stamp and ignores a path.
 class RgsaddleClient {
 public:
-    static constexpr uint32_t kMinimumAbiMinor = 71;
+    static constexpr uint32_t kMinimumAbiMinor = GPR_RGSADDLE_MIN_ABI_MINOR;
     RgsaddleClient();
     ~RgsaddleClient() = default;
     RgsaddleClient(const RgsaddleClient&) = delete;
     RgsaddleClient& operator=(const RgsaddleClient&) = delete;
 
+    /// @brief Check the linked ABI once before using stateless kernels.
+    static void requireCompatible();
     bool load(const std::string& path = {});
     [[nodiscard]] bool loaded() const noexcept
     {
