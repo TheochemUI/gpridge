@@ -197,7 +197,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default), rg-fire "
      "(rgmin FIRE2), rg-saddle "
-     "(rgsaddle BandSession on the linked library, ABI minor 71), "
+     "(rgsaddle BandSession on the linked library), "
      "rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the "
      "band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r "
      "adaptive Euler on "
@@ -333,7 +333,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "an NLCG rule. When the flag is omitted, classic profiles default "
      "to scg and every other profile defaults to rgmin:lbfgs."},
     {"GP model", "--rgsaddle-library <TEXT>",
-     "Selects the index test on the linked librgsaddle (ABI minor 71). "
+     "Selects the index test on the linked librgsaddle. "
      "A non-empty value is the selection and turns the test on. "
      "RgsaddleClient::load checks the ABI stamp of that linked library. "
      "When the selection is set, the converged saddle is tested for "
