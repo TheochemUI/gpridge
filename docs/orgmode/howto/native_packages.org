@@ -47,6 +47,21 @@ Checked: the option set above configures in the =python= pixi environment
 (=meson setup= only; the build was not run for this page). The CI job builds
 and installs it on =ubuntu-latest=.
 
+A Meson project can instead take gpridge as a subproject and link the variable
+=gpridge_dep= from it, as =tests/subproject= does. An rgpot of the parent has
+to be 3.8.0 or newer. The parent's minimage may be headers only, when
+the parent itself links the library. A subproject writes no SBOM.
+=librgpot= loads =liblinkcell.so= and =libminimage.so= from its own directory. A
+parent with a linkcell or minimage of its own in =subprojects= installs both
+itself, and gpridge leaves them alone. For any other parent gpridge installs
+them, with =minimage.h= and =minimage.pc=. The option =rgpot_neighbour_libs=
+changes that.
+The =cargo=, =rustc= and =cbindgen= of a subproject build are those that the
+parent finds. gpridge replaces them only in a build of its own, because Meson
+allows no replacement after a parent has looked one up.
+Ubuntu's own =libzstd-dev= is enough for =readcon-db= and the annealer: gpridge
+links its shared library, not the static one beside it.
+
 * Select an installation
 
 An installation provides =include/gpr/capi/gpridge_c.h=, =libgpridge=,

@@ -2649,7 +2649,7 @@ test(
     timeout: 120,
 )
 if not is_disabler(cpmd_engine_lib)
-    rgpot_host_loader_manifest = meson.project_source_root() / 'subprojects/rgpot/rgpot-core/Cargo.toml'
+    rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
     rgpot_host_loader_env.set(

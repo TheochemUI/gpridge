@@ -62,6 +62,10 @@ gpridge_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 fs = import('fs')
 
+# Meson checks every wrap out below the top-level project, also the wraps of a
+# subproject.
+wrap_source_root = meson.global_source_root() / 'subprojects'
+wrap_build_root = meson.global_build_root() / 'subprojects'
 c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h'
 c_abi_major = ''
 c_abi_minor = ''
@@ -96,13 +100,16 @@ meson.add_dist_script('scripts/apply_wrap_overlays.py')
 
 # libzstd.pc, probed before any zstd-sys crate is built. Found and
 # linkable into a shared library: every OS points zstd-sys at that system
-# library and the link below adds it once. Missing, or paired with a
-# non-PIC libzstd.a that zstd-sys 2.1.x (.statik(true)) cannot link into
-# a cdylib: zstd-sys keeps its own PIC objects. Two such archives cannot
-# be linked; configure errors in that case. One archive does not.
+# library and the link below adds it once. Ubuntu and Debian put a non-PIC
+# libzstd.a beside the shared library. zstd-sys 2.1.x (.statik(true)) may
+# take the archive, which cannot be linked into a cdylib, so it is shown a
+# directory that holds only the shared library. Missing, or a non-PIC
+# libzstd.a alone: zstd-sys keeps its own PIC objects. Two such archives
+# cannot be linked; configure errors in that case. One archive does not.
 zstd_pc = dependency('libzstd', required: false)
 zstd_use_pkg_config = false
 zstd_static_non_pic = false
+zstd_environment = ''
 if zstd_pc.found()
     _zstd_libdir = zstd_pc.get_variable(pkgconfig: 'libdir', default_value: '')
     _zstd_static_a = _zstd_libdir != '' ? _zstd_libdir / 'libzstd.a' : ''
@@ -126,7 +133,38 @@ if zstd_pc.found()
             name: 'static libzstd.a is linkable into a shared library',
         )
         zstd_static_non_pic = not zstd_use_pkg_config
+        _zstd_shared = _zstd_libdir / (
+            host_machine.system() == 'darwin' ? 'libzstd.dylib' : 'libzstd.so'
+        )
+        if zstd_static_non_pic and fs.exists(_zstd_shared)
+            _zstd_only_shared = meson.current_build_dir() / 'zstd-shared'
+            run_command('mkdir', '-p', _zstd_only_shared, check: true)
+            run_command(
+                'ln',
+                '-sf',
+                _zstd_shared,
+                _zstd_only_shared,
+                check: true,
+            )
+            configure_file(
+                input: 'scripts/libzstd.pc.in',
+                output: 'libzstd.pc',
+                configuration: {
+                    'LIBDIR': _zstd_only_shared,
+                    'INCLUDEDIR': zstd_pc.get_variable(pkgconfig: 'includedir'),
+                    'VERSION': zstd_pc.version(),
+                },
+            )
+            zstd_environment = 'export PKG_CONFIG_PATH=\'@0@\'"${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"\n'.format(
+                meson.current_build_dir(),
+            )
+            zstd_use_pkg_config = true
+            zstd_static_non_pic = false
+        endif
     endif
+endif
+if zstd_use_pkg_config
+    zstd_environment += 'export ZSTD_SYS_USE_PKG_CONFIG=1'
 endif
 
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
@@ -170,23 +208,23 @@ if add_languages('rust', native: false, required: false)
         input: 'scripts/cargo_zstd.sh.in',
         output: 'cargo_zstd.sh',
         configuration: {
-            'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+            'ZSTD_ENVIRONMENT': zstd_environment,
         },
     )
-    meson.override_find_program(
-        'cargo',
-        find_program(
-            configure_file(
-                input: 'scripts/cargo_with_cache.sh.in',
-                output: 'cargo_with_cache.sh',
-                configuration: {
-                    'CARGO': _cargo_path,
-                    'RUSTC': _rustc_path,
-                    'SOURCE_ROOT': _source_root,
-                },
-            ),
-        ),
+    _cargo_with_cache = configure_file(
+        input: 'scripts/cargo_with_cache.sh.in',
+        output: 'cargo_with_cache.sh',
+        configuration: {
+            'CARGO': _cargo_path,
+            'RUSTC': _rustc_path,
+            'SOURCE_ROOT': _source_root,
+        },
     )
+    # Meson refuses to override a program that was already looked up, and a
+    # parent project may have done that. It then keeps its own cargo.
+    if not meson.is_subproject()
+        meson.override_find_program('cargo', find_program(_cargo_with_cache))
+    endif
 endif
 
 # The anneal pin's default header target writes include/anneal-core.h into
@@ -194,10 +232,12 @@ endif
 # wrapper keeps that one output out of the checkout; other cbindgen
 # invocations are unchanged. It has to be installed before the subproject
 # searches for cbindgen.
-meson.override_find_program(
-    'cbindgen',
-    find_program('scripts/cbindgen_outside_source.py'),
-)
+if not meson.is_subproject()
+    meson.override_find_program(
+        'cbindgen',
+        find_program('scripts/cbindgen_outside_source.py'),
+    )
+endif
 
 if get_option('with_fuzzers')
     if not get_option('with_tests')
@@ -585,6 +625,35 @@ if rgsafemath_dep.found()
     gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
 endif
 
+# A parent project can bring a linkcell and a minimage of its own, as a wrap or
+# as a directory. Meson then doesn't use the wraps of gpridge. When it does use
+# them it writes a redirect to them below the parent.
+parent_wraps = {}
+foreach name : ['linkcell', 'minimage']
+    _wrap = wrap_source_root / name + '.wrap'
+    _redirect = 'filename = @0@/subprojects/@1@.wrap'.format(
+        fs.name(meson.project_source_root()),
+        name,
+    )
+    parent_wraps += {
+        name: meson.is_subproject()
+        and (
+            fs.exists(_wrap) ? not fs.read(_wrap).contains(_redirect) : fs.is_dir(wrap_source_root / name)
+        ),
+    }
+endforeach
+# liblinkcell and libminimage for librgpot, built and installed further down.
+ship_rgpot_neighbours = (
+    get_option('rgpot_neighbour_libs')
+    .disable_auto_if(parent_wraps['linkcell'] or parent_wraps['minimage'])
+    .allowed()
+)
+if not ship_rgpot_neighbours
+    message(
+        'liblinkcell and libminimage, which librgpot loads from its own directory, are left to the parent project (rgpot_neighbour_libs)',
+    )
+endif
+
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
 # calls mi_* and stays on the Cartesian difference; a cell with zero rows
@@ -611,6 +680,12 @@ if minimage_dep.type_name() == 'internal'
     minimage_pc_libs = '-lminimage'
 else
     minimage_pc_requires = 'minimage'
+endif
+# The library that the subproject compiled, empty when a parent project brings
+# a minimage of headers only and links the crate itself.
+minimage_built = []
+if minimage_dep.type_name() == 'internal'
+    minimage_built += subproject('minimage').get_variable('minimage_cargo', [])
 endif
 linkcell_dep = dependency(
     'linkcell',
@@ -2149,8 +2224,8 @@ if anneal_opt.enabled() and rgmin_found
         if get_option('with_tests')
             anneal_test_cargo = find_program('cargo', required: true)
             anneal_test_manifest = (
-                meson.current_source_dir() / 'subprojects' / 'anneal' / 'Cargo.toml'
-            )
+                fs.is_dir(wrap_source_root / 'anneal') ? wrap_source_root : meson.project_source_root() / 'subprojects'
+            ) / 'anneal' / 'Cargo.toml'
             # One target directory for the harness build and the run. The
             # test profile keeps debug assertions and overflow checks, so it
             # is a separate graph from the release archive above. It leaves
@@ -2246,7 +2321,7 @@ if zstd_archives.length() > 0
     elif zstd_archives.length() > 1
         if zstd_static_non_pic
             error(
-                'libzstd.pc provides a non-PIC static libzstd.a which zstd-sys 2.1.x (.statik(true)) cannot link into a cdylib, and @0@ each link zstd-sys. Provide a PIC or shared-only libzstd (without a non-PIC libzstd.a alongside libzstd.pc) or disable one of the two archives (e.g. -Duse_readcon_db=disabled).'.format(
+                'libzstd.pc provides only a non-PIC static libzstd.a, which zstd-sys 2.1.x (.statik(true)) cannot link into a cdylib, and @0@ each link zstd-sys. Provide a PIC or shared libzstd beside libzstd.pc or disable one of the two archives (e.g. -Duse_readcon_db=disabled).'.format(
                     ' and '.join(zstd_archives),
                 ),
             )
@@ -2337,13 +2412,51 @@ _rgpot_opts += [
 rgpot_engine_abi_stamp_source = files(
     'gpr/potentials/RgpotEngineAbiStamp.cc',
 )
-rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
-rgpot_engine_abi_header = rgpot_proj.get_variable('engine_abi_header')
+# 3.8.0 is the first release with rgpot/elements.hpp and has_uma. A parent
+# project can bring its own rgpot, so the floor is checked here.
+rgpot_proj = subproject(
+    'rgpot',
+    version: '>=3.8.0',
+    default_options: _rgpot_opts,
+)
 rgpot_rpc_enabled = rgpot_proj.get_variable('rgpot_has_rpc')
+# As a subproject, gpridge can have wraps that were checked out below itself
+# before. Meson then uses these and makes no copy below the parent project.
+wrap_sources = {}
+wrap_builds = {}
+foreach name : ['minimage', 'rgpot', 'rgsaddle']
+    _wrap_below_parent = fs.is_dir(wrap_source_root / name)
+    wrap_sources += {
+        name: _wrap_below_parent ? wrap_source_root / name : meson.project_source_root() / 'subprojects' / name,
+    }
+    wrap_builds += {
+        name: _wrap_below_parent ? wrap_build_root / name : meson.project_build_root() / 'subprojects' / name,
+    }
+endforeach
+# engine-abi-header.patch adds this variable. The rgpot of a parent project
+# does not have it, and Meson refuses files() on another project's tree.
+_rgpot_names_engine_abi = rgpot_proj.get_variable('engine_abi_header', []).length() > 0
+if _rgpot_names_engine_abi
+    rgpot_engine_abi_header = rgpot_proj.get_variable('engine_abi_header')
+else
+    rgpot_engine_abi_header = custom_target(
+        'rgpot_engine_abi_header',
+        output: 'engine_c_abi.h',
+        command: [
+            find_program('python3'),
+            '-c',
+            'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])',
+            wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'engine_c_abi.h',
+            '@OUTPUT@',
+        ],
+        install: get_option('do_install'),
+        install_dir: get_option('includedir') / 'rgpot',
+    )
+endif
 # A call site for a PotentialConfig arm is compiled only when that arm's
 # name is present in the pinned schema. The probe matches the name, so a
 # renumbered arm does not silently bind a different backend.
-_rgpot_schema = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
+_rgpot_schema = wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'rpc' / 'Potentials.capnp'
 _rgpot_schema_arms = run_command(
     find_program('python3'),
     '-c',
@@ -2413,15 +2526,19 @@ if get_option('with_tests') and _rgpot_builds_potserv
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 # rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
-# umbrella library links that runtime itself. When this project is not
-# using OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which
-# keeps every non-OpenMP link argument. A missing variable is a configure
-# error. Do not fall back to link_args: false, which would also drop the
-# fast-list archive, -ldl, -pthread and the Fortran runtime, and do not
-# keep link_args from the OpenMP-bearing dependency.
+# umbrella library links that runtime itself. When this project is not using
+# OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which keeps
+# every non-OpenMP link argument. An older rgpot of a parent project has no
+# such variable; its rgpot_dep may then link the OpenMP runtime. Do not fall
+# back to link_args: false, which would also drop the fast-list archive,
+# -ldl, -pthread and the Fortran runtime, and do not keep link_args from the
+# OpenMP-bearing dependency.
 if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
     rgpot_dep = declare_dependency(
-        dependencies: rgpot_proj.get_variable('rgpot_dep_no_openmp').partial_dependency(
+        dependencies: rgpot_proj.get_variable(
+            'rgpot_dep_no_openmp',
+            rgpot_dep,
+        ).partial_dependency(
             compile_args: false,
             includes: true,
             link_args: true,
@@ -2537,33 +2654,36 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
+# A parent project with its own linkcell or minimage installs them under the
+# same names, so gpridge leaves them to it unless it asks for them.
 # The script fetches linkcell with git, so a build that neither installs nor
 # tests, such as the meson-python wheel, does not run it.
-# gpridge's linkcell subproject is another revision. The minimage subproject
-# installs libminimage.so into libdir itself, so its library is reused when
-# its headers equal rgpot's vendored copy.
+# gpridge's linkcell subproject is another revision. The minimage wrap of
+# gpridge installs libminimage.so into libdir itself, so its library is reused
+# when its headers equal rgpot's vendored copy.
 # No link line names these two libraries. A program that evaluates a rgpot
 # potential lists them in link_depends, so building it alone builds them too.
 rgpot_neighbour_link_depends = []
-if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
-    'with_tests',
-))
+if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
+    get_option('do_install')
+    or get_option('with_tests')
+)
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_minimage_args = []
     _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
-    if minimage_dep.type_name() == 'internal'
-        _neighbour_minimage = subproject('minimage').get_variable(
-            'minimage_cargo',
-        )[0]
+    if minimage_built.length() > 0
+        _neighbour_minimage = minimage_built[0][0]
         _neighbour_inputs += _neighbour_minimage
         _neighbour_minimage_args = [
             '--minimage-source',
-            meson.project_source_root() / 'subprojects' / 'minimage',
+            wrap_sources['minimage'],
             '--minimage-built',
             _neighbour_minimage.full_path(),
         ]
-        _neighbour_install_dir = [get_option('libdir'), false]
+        if not parent_wraps['minimage']
+            _neighbour_install_dir = [get_option('libdir'), false]
+        endif
     endif
     _rgpot_neighbour_libs = custom_target(
         'rgpot_neighbour_libs',
@@ -2576,11 +2696,11 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
         command: [
             _ship_neighbour,
             '--rgpot',
-            meson.project_source_root() / 'subprojects' / 'rgpot',
+            wrap_sources['rgpot'],
             '--work',
             meson.project_build_root() / 'rgpot-neighbour',
             '--beside',
-            meson.project_build_root() / 'subprojects' / 'rgpot' / 'CppCore',
+            wrap_builds['rgpot'] / 'CppCore',
             '--cargo',
             find_program('cargo').full_path(),
             '--linkcell-out',
@@ -2602,7 +2722,7 @@ endif
 # newer minor (the minor that introduced the stamp). Keep in step with
 # GPR_RGPOT_ABI_* in gpr/potentials/RgpotAbi.h. Builds of rgpot without the
 # Rust core ship no rgpot.h and no stamp.
-rgpot_core_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'rgpot-core' / 'include' / 'rgpot.h'
+rgpot_core_header = wrap_sources['rgpot'] / 'rgpot-core' / 'include' / 'rgpot.h'
 if fs.is_file(rgpot_core_header)
     rgpot_abi_major = ''
     rgpot_abi_minor = ''
@@ -2680,7 +2800,7 @@ if get_option('use_cp2k').enabled() and not get_option('with_tests')
     error('use_cp2k=enabled requires -Dwith_tests=true')
 endif
 cp2k_engine_lib = disabler()
-_cp2k_header = meson.project_source_root() / 'subprojects' / 'rgpot' / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
+_cp2k_header = wrap_sources['rgpot'] / 'CppCore' / 'rgpot' / 'CP2KPot' / 'CP2KPot.hpp'
 # The schema arm is present on the pinned rgpot even when libcp2k is
 # absent. CP2KPot is compiled into librgpot only when has_cp2k is true.
 _rgpot_has_cp2k = rgpot_proj.get_variable('has_cp2k', false)
@@ -2752,8 +2872,10 @@ if get_option('do_install')
         get_option('bindir'),
     )
 endif
-# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
-gpridge_deps += rgpot_proj.get_variable('vesin_dep')
+# Static archives of rgpot call its vesin. From 3.10 on rgpot has none.
+rgpot_vesin = []
+rgpot_vesin += rgpot_proj.get_variable('vesin_dep', [])
+gpridge_deps += rgpot_vesin
 
 # Apply the selected architecture to the C math kernels as well as C++.
 core_math_c_args = get_option('c_args')
@@ -2840,7 +2962,7 @@ endif
 _rgsaddle_cc = meson.get_compiler('c')
 # directory = rgsaddle in the wrap. The subproject object does not expose
 # its source root; the checkout is this path once configure has fetched it.
-_rgsaddle_src = meson.current_source_dir() / 'subprojects' / 'rgsaddle'
+_rgsaddle_src = wrap_sources['rgsaddle']
 _rgsaddle_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 _rgsaddle_so_name = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
 _rgsaddle_rust_host = ''
@@ -2971,11 +3093,16 @@ else
     _sbom_python_version = _sbom_python.version()
 endif
 if sbom_enabled
-    # The generator needs Python 3.11 (requires-python), and checks every
-    # license expression against the SPDX license list with the
-    # license-expression package.
+    # The generator reads the introspection files of the whole build, which
+    # describe the parent when gpridge is a subproject. It needs Python 3.11
+    # (requires-python), and checks every license expression against the SPDX
+    # license list with the license-expression package.
     _sbom_unavailable = ''
-    if not _sbom_python_version.version_compare('>=3.11')
+    if meson.is_subproject()
+        _sbom_unavailable = '-Dsbom=@0@ needs gpridge as the top-level project'.format(
+            sbom_mode,
+        )
+    elif not _sbom_python_version.version_compare('>=3.11')
         _sbom_unavailable = '-Dsbom=@0@ needs Python 3.11 or newer; @1@ is @2@'.format(
             sbom_mode,
             _sbom_python.full_path(),
@@ -3093,8 +3220,7 @@ if sbom_enabled
     # Vendored vesin is an internal dependency. A system vesin has no
     # in-tree archive and is hashed only if Meson recorded it as external.
     # vesin_dep inherits rgpot's project version, so it is not vesin's.
-    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
-    if _vesin_dep.type_name() == 'internal'
+    if rgpot_vesin.length() > 0 and rgpot_vesin[0].type_name() == 'internal'
         _vesin_lib = rgpot_proj.get_variable('vesin_int')
         sbom_library_targets += _vesin_lib
         sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
@@ -3544,7 +3670,7 @@ if build_drivers
         endif
         if not ira_dep.found()
             if ira_libdir == '' or ira_incdir == ''
-                ira_src = meson.project_source_root() / 'subprojects' / 'ira'
+                ira_src = wrap_source_root / 'ira'
                 if not fs.is_dir(ira_src / 'src')
                     # wrap-git checkout (subprojects/ira.wrap); meson only
                     # fetches wraps through subproject(), which the Fortran
@@ -3553,6 +3679,8 @@ if build_drivers
                         'meson',
                         'subprojects',
                         'download',
+                        '--sourcedir',
+                        meson.global_source_root(),
                         'ira',
                         check: true,
                     )
@@ -4557,10 +4685,12 @@ gprd_deps = gpridge_deps
 if get_option('do_install')
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
     install_subdir('include/gpridge', install_dir: get_option('includedir'))
-    install_data(
-        rgpot_engine_abi_header,
-        install_dir: get_option('includedir') / 'rgpot',
-    )
+    if _rgpot_names_engine_abi
+        install_data(
+            rgpot_engine_abi_header,
+            install_dir: get_option('includedir') / 'rgpot',
+        )
+    endif
 
     # Internal implementation headers needed by forwarding headers.
     # Installed under <prefix>/include/ mirroring the source layout so that

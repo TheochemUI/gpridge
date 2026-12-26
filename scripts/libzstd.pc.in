@@ -1,0 +1,6 @@
+# The shared libzstd of the system without the static one beside it.
+Name: zstd
+Description: fast lossless compression algorithm library
+Version: @VERSION@
+Libs: -L@LIBDIR@ -lzstd
+Cflags: -I@INCLUDEDIR@
