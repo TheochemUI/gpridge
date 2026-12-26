@@ -283,6 +283,46 @@ TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
     }
 }
 
+TEST(MpiCommunicatorTest, ExactReductionsCarryValuesAndExceptionsTogether)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double big = std::numeric_limits<double>::max();
+    const double inf = std::numeric_limits<double>::infinity();
+    for (int owner = 0; owner < world.nprocs; ++owner) {
+        gpr::linalg::ExactSum sums[6];
+        if (world.rank == owner) {
+            sums[0].addSquare(big);
+            sums[0].addProduct(tiny, 0.5);
+            sums[1].add(inf);
+            sums[2].add(-inf);
+            sums[3].add(inf);
+            sums[4].addProduct(0.0, inf);
+            sums[5].add(-0x1p800);
+        }
+        if (world.rank == (owner + 1) % world.nprocs) {
+            sums[0].addSquare(big, true);
+            sums[0].addProduct(tiny, 0.5);
+            sums[3].add(-inf);
+            sums[5].add(0x1p800);
+        }
+        sums[5].add(-tiny);
+        gpr::linalg::exact_sum_bcast(sums, 6, world);
+        EXPECT_EQ(sums[0].value(), tiny);
+        EXPECT_EQ(sums[1].value(), inf);
+        EXPECT_EQ(sums[2].value(), -inf);
+        EXPECT_TRUE(std::isnan(sums[3].value()));
+        EXPECT_TRUE(std::isnan(sums[4].value()));
+        EXPECT_EQ(sums[5].value(), -world.nprocs * tiny);
+
+        // The replicated sum can participate in another reduction.
+        sums[0].add(tiny);
+        gpr::linalg::exact_sum_bcast(sums, 1, world);
+        EXPECT_EQ(sums[0].value(), 2 * world.nprocs * tiny);
+    }
+}
+
 TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
 {
     initializeMpi();
