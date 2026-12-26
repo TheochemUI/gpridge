@@ -7,6 +7,7 @@
 
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
+#include "managers/io/TomlConfigLoader.h"
 
 namespace gprn::driver {
 
@@ -400,8 +401,12 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--convergence-force-norm")
                    .argName("auto|l2|linf|max_force_on_atom")
                    .handler([&](std::string_view value) {
-                       a.convergence_force_norm =
-                           gpr::forceNormName(gpr::parseForceNorm(value));
+                       try {
+                           a.convergence_force_norm = gpr::forceNormName(
+                               gpr::io::parseForceNormOption(value));
+                       } catch (const std::invalid_argument&) {
+                           rejectFlagValue("--convergence-force-norm", std::string(value));
+                       }
                    }));
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
