@@ -368,7 +368,8 @@ std::vector<double> weightedSprings(const std::vector<Image>& images,
 
     std::vector<double> energies;
     energies.reserve(images.size());
-    for (const auto& im: images) energies.push_back(im.energy);
+    for (const auto& im: images)
+        energies.push_back(im.energy);
     std::vector<double> stiffness(images.size() - 1);
     RgsaddleClient::requireCompatible();
     // The C kernel requires ordered positive bounds. GPRidge also accepts
@@ -382,7 +383,8 @@ std::vector<double> weightedSprings(const std::vector<Image>& images,
         throw std::runtime_error(std::string("rgsaddle weighted springs: ") +
                                  rgsaddle_status_name(status));
     if (!direct)
-        for (double& k: stiffness) k = std::lerp(k_min, k_max, k - 1.0);
+        for (double& k: stiffness)
+            k = std::lerp(k_min, k_max, k - 1.0);
     return stiffness;
 }
 
@@ -1112,8 +1114,7 @@ void NEBPath::computeNEBForces()
                 F_spring =
                     spring_constant_ * (d_plus * d_plus - d_minus * d_minus);
             } else {
-                F_spring =
-                    stiffness(i) * d_plus - stiffness(i - 1) * d_minus;
+                F_spring = stiffness(i) * d_plus - stiffness(i - 1) * d_minus;
             }
 
             if (restricted_springs) {
@@ -1307,7 +1308,8 @@ double NEBPath::maxSpacingDeviation() const
             segmentDisplacement(images_[i].positions, images_[i + 1].positions);
         clearFixedComponents(delta, moving_atoms_);
         removeNetTranslation(delta);
-        seg[i] = springArcLength(std::move(delta), spring_coordinates_, spring_weights_);
+        seg[i] = springArcLength(std::move(delta), spring_coordinates_,
+                                 spring_weights_);
         total += seg[i];
     }
     if (!std::isfinite(total)) return std::numeric_limits<double>::quiet_NaN();
@@ -1373,7 +1375,7 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
         clearFixedComponents(delta, moving_atoms_);
         removeNetTranslation(delta);
         s[i] = s[i - 1] + springArcLength(std::move(delta), spring_coordinates_,
-                                         spring_weights_);
+                                          spring_weights_);
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
@@ -1382,7 +1384,7 @@ double NEBPath::reparametrizeByMetricArcLength(
     const std::vector<Eigen::MatrixXd>& segment_metric_factors)
 {
     return reparametrizeByMetricArcLengthKeepingImage(segment_metric_factors,
-                                                       -1);
+                                                      -1);
 }
 
 double NEBPath::reparametrizeByMetricArcLengthKeepingImage(

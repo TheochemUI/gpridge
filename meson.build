@@ -254,7 +254,9 @@ if not cpp_compiler.compiles(
     include_directories: [include_directories('.'), _rgsaddle_inc],
     name: 'rgsaddle ABI for the band and dimer kernels',
 )
-    error('The rgsaddle header does not meet the ABI requirements in gpr/neb/rgsaddle_c_abi.h')
+    error(
+        'The rgsaddle header does not meet the ABI requirements in gpr/neb/rgsaddle_c_abi.h',
+    )
 endif
 gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
 

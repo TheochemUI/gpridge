@@ -225,8 +225,7 @@ private:
         return result;
     }
 
-    void copyValues(Eigen::MatrixXd& values,
-                    std::span<const double> flat) const
+    void copyValues(Eigen::MatrixXd& values, std::span<const double> flat) const
     {
         const auto atoms = atomic_numbers_.size();
         if (flat.empty() || flat.size() % atoms != 0)
@@ -253,8 +252,7 @@ private:
         result.jacobians.reserve(atomic_numbers_.size());
         for (std::size_t c = 0; c < atomic_numbers_.size(); ++c)
             result.jacobians.emplace_back(Eigen::Map<const Eigen::MatrixXd>(
-                env.jacobian.data() + c * env.n_dof * width, env.n_dof,
-                width));
+                env.jacobian.data() + c * env.n_dof * width, env.n_dof, width));
     }
 
     void derivatives(const rgdesc::SystemView& sys,
