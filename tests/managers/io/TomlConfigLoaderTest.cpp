@@ -143,8 +143,10 @@ TEST(TomlConfigLoader, AutomaticNormDoesNotImportAResolverDefault)
         capnp::MallocMessageBuilder message;
         ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
-        const auto neb =
-            message.getRoot<gpr::schema::InputParameters>().getMethod().getNeb();
+        const auto neb = message.getRoot<gpr::schema::InputParameters>()
+                             .asReader()
+                             .getMethod()
+                             .getNeb();
         EXPECT_TRUE(neb.getForceNorm().isAutomatic());
     }
 }
