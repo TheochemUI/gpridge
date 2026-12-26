@@ -359,6 +359,21 @@ TEST(MpiCommunicatorTest, ExactSumWidthsPreserveTheSmallestContributions)
     EXPECT_EQ(triple.value(), 0x1.0000000000001p0);
 }
 
+TEST(MpiCommunicatorTest, AShortFinalPanelUsesOnlyItsOwnReductionWords)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    std::vector<gpr::linalg::ExactAccumulator<1>> sums(4097);
+    sums.front().add(std::numeric_limits<double>::infinity());
+    for (std::size_t i = 1; i < sums.size(); ++i)
+        sums[i].add(static_cast<double>(i) + world.rank);
+    gpr::linalg::exact_sum_bcast(sums.data(), sums.size(), world);
+    EXPECT_EQ(sums.front().value(), std::numeric_limits<double>::infinity());
+    const double ranks = world.nprocs;
+    for (std::size_t i = 1; i < sums.size(); ++i)
+        EXPECT_EQ(sums[i].value(), ranks * (i + (ranks - 1) * 0.5));
+}
+
 TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
 {
     initializeMpi();

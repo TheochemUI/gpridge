@@ -3127,7 +3127,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
         // Exact accumulation: the trace does not depend on which rank owns
         // a diagonal entry.
-        linalg::ExactSum sum;
+        linalg::ExactAccumulator<1> sum;
         for (int i = 0; i < n; ++i) {
             if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(

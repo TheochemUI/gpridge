@@ -495,7 +495,7 @@ double ScalapackPDPotrfInverse::log_det() const
     require_factor();
     auto& st = state();
     const auto grid = canonical::geometryOf(st, L_desc_);
-    ExactSum local_sum;
+    ExactAccumulator<1> local_sum;
     for (int i = 0; i < n_; ++i) {
         const int owner_row = (i / grid.nb) % grid.nprow;
         const int owner_col = (i / grid.nb) % grid.npcol;
@@ -561,7 +561,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 
     const int diag_n = std::min(n_, ncols);
     const auto grid = canonical::geometryOf(st, desc_a);
-    ExactSum local_trace;
+    ExactAccumulator<1> local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / grid.nb) % grid.nprow;
         const int owner_col = (i / grid.nb) % grid.npcol;

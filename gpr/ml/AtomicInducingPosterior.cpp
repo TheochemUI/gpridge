@@ -771,7 +771,7 @@ struct AtomicInducingPosterior::Impl {
                           const Whitening& transform) const
     {
         Statistics result;
-        std::vector<linalg::ExactSum> exact;
+        std::vector<linalg::ExactAccumulator<1>> exact;
         std::exception_ptr failure;
         try {
             [[maybe_unused]] const SerialEigenProducts serial_products;
@@ -788,7 +788,7 @@ struct AtomicInducingPosterior::Impl {
             if (entry_count >
                 static_cast<std::size_t>(std::numeric_limits<long long>::max()))
                 throw std::length_error("atomic fit statistics do not fit");
-            exact = std::vector<linalg::ExactSum>(entry_count);
+            exact = std::vector<linalg::ExactAccumulator<1>>(entry_count);
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
@@ -889,12 +889,7 @@ struct AtomicInducingPosterior::Impl {
             }
         }
 #endif
-        constexpr std::size_t chunk = 4096;
-        for (std::size_t offset = 0; offset < exact.size(); offset += chunk)
-            linalg::exact_sum_bcast(
-                exact.data() + offset,
-                static_cast<int>(std::min(chunk, exact.size() - offset)),
-                context());
+        linalg::exact_sum_bcast(exact.data(), exact.size(), context());
         std::size_t entry = 0;
         result.visit([&](double& value) { value = exact[entry++].value(); });
         result.gram = result.gram.selfadjointView<Eigen::Lower>();

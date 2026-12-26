@@ -893,7 +893,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                 ? 0
                 : static_cast<std::size_t>(mpi_rank) * M_per_rank;
 
-        std::vector<linalg::ExactSum> within_sample_exact(
+        std::vector<linalg::ExactAccumulator<2>> within_sample_exact(
             static_cast<std::size_t>(n_query));
         for (std::size_t i = 0; i < M_local; ++i) {
             const std::size_t k_global = local_base + i;

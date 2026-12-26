@@ -111,8 +111,8 @@ inline void ordered_sum_bcast(
     ordered_sum_bcast(data, count, st.communication()->view());
 }
 
-template <int Factors>
-inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, int count,
+template <int Factors, std::integral Count>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
                             DistributedState& st = DistributedState::instance())
 {
     if (count <= 0 || st.nprocs() == 1) return;
@@ -1334,7 +1334,7 @@ inline double cachedFactorSchurRelativeError(
     const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
     const int cols = numroc_(&m, &desc[5], &mycol, &desc[7], &npcol);
     const std::size_t lld = static_cast<std::size_t>(desc[8]);
-    std::vector<ExactSum> square(1);
+    ExactAccumulator<2> square;
     for (int j = 0; j < cols; ++j) {
         const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
         for (int i = 0; i < rows; ++i) {
@@ -1343,11 +1343,11 @@ inline double cachedFactorSchurRelativeError(
             if (gi < gj) continue;
             const double value = factor[static_cast<std::size_t>(i) +
                                         static_cast<std::size_t>(j) * lld];
-            square[0].addProduct(value, value);
+            square.addSquare(value);
         }
     }
-    exact_sum_bcast(square.data(), 1, st);
-    const double frobenius = std::sqrt(square[0].value());
+    exact_sum_bcast(&square, 1, st);
+    const double frobenius = std::sqrt(square.value());
 
     const EigenMatrix identity = EigenMatrix::Identity(m, m);
     int descriptor[9];
@@ -1367,7 +1367,7 @@ inline double cachedFactorSchurRelativeError(
         // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
         // exact only because integer addition is associative, so value()
         // rounds once to the same bits on every rank and every rank count.
-        std::vector<ExactSum> column_sum(static_cast<std::size_t>(m));
+        std::vector<ExactAccumulator<1>> column_sum(static_cast<std::size_t>(m));
         for (int j = 0; j < cols; ++j) {
             const int gj =
                 st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1390,7 +1390,7 @@ inline double cachedFactorSchurRelativeError(
         for (int row0 = 0; row0 < m; row0 += kRowChunk) {
             const int nchunk = std::min(kRowChunk, m - row0);
             const int count = nchunk * m;
-            std::vector<ExactSum> partial(static_cast<std::size_t>(count));
+            std::vector<ExactAccumulator<2>> partial(static_cast<std::size_t>(count));
             for (int j = 0; j < cols; ++j) {
                 const int gj =
                     st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1402,7 +1402,7 @@ inline double cachedFactorSchurRelativeError(
                         factor[static_cast<std::size_t>(i) +
                                static_cast<std::size_t>(j) * lld];
                     if (value == 0.0) continue;
-                    ExactSum* const row =
+                    ExactAccumulator<2>* const row =
                         partial.data() + static_cast<std::size_t>(gi - row0) *
                                              static_cast<std::size_t>(m);
                     for (int k = 0; k < m; ++k)
@@ -1681,7 +1681,7 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
                                      descriptor, &info);
     if (info != 0) return Eigen::VectorXd{};
-    std::vector<ExactSum> exact_diagonal(static_cast<std::size_t>(order));
+    std::vector<ExactAccumulator<2>> exact_diagonal(static_cast<std::size_t>(order));
     for (int column = 0; column < columns; ++column) {
         const int global_column = st.global_index_for_local(
             column, st.block_size(), st.mycol(), st.npcol());
@@ -1795,7 +1795,7 @@ inline double trace_cholesky_solve_scalapack(
     const int local_rows = st.local_rows(m);
     // The diagonal entries are deterministic doubles; an exact accumulator
     // makes the trace independent of how the diagonal is distributed.
-    ExactSum local_trace;
+    ExactAccumulator<1> local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -2278,7 +2278,7 @@ inline double log_det_cholesky(
     // touch the cache directly).
     if (L.rows() > 0 && L.cols() > 0) {
         const int n = static_cast<int>(L.rows());
-        ExactSum sum;
+        ExactAccumulator<1> sum;
         for (int i = 0; i < n; ++i)
             sum.add(numerics::log(L(i, i)));
         return sum.value();
@@ -2289,7 +2289,7 @@ inline double log_det_cholesky(
     const int local_rows = st.local_rows(n);
     // The logarithms are deterministic doubles; accumulating them exactly
     // makes the reduced sum independent of how the diagonal is distributed.
-    ExactSum local_sum;
+    ExactAccumulator<1> local_sum;
     for (int i = 0; i < n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();

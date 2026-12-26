@@ -223,8 +223,8 @@ public:
         linalg::ordered_sum_bcast(data, count, distributed());
     }
 
-    template <int Factors>
-    void exact_sum_bcast(linalg::ExactAccumulator<Factors>* sums, int count)
+    template <int Factors, std::integral Count>
+    void exact_sum_bcast(linalg::ExactAccumulator<Factors>* sums, Count count)
     {
         linalg::exact_sum_bcast(sums, count, distributed());
     }

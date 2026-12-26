@@ -417,7 +417,7 @@ template <typename Derived, typename RelativeError>
     bool have_error = false;
     double error = 0.0;
     for (Eigen::Index column = 0; column < whitened.cols(); ++column) {
-        ExactSum pivot;
+        ExactAccumulator<2> pivot;
         pivot.add(prior(column));
         for (Eigen::Index row = 0; row < whitened.rows(); ++row) {
             const double value = whitened(row, column);

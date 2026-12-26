@@ -222,7 +222,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     constexpr Eigen::Index kObsTile = 8;
     const Eigen::Index n_obs_tiles = (N + kObsTile - 1) / kObsTile;
     std::vector<EigenMatrix> owned_A_tiles;
-    std::vector<linalg::ExactSum> rhs_exact(static_cast<std::size_t>(D_eff));
+    std::vector<linalg::ExactAccumulator<1>> rhs_exact(static_cast<std::size_t>(D_eff));
     Eigen::VectorXd phi;
     EigenMatrix J_phi;
 
@@ -319,11 +319,11 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
 
     EigenMatrix A(D_eff, D_eff);
     constexpr Eigen::Index kRowBatch = 32;
-    std::vector<linalg::ExactSum> row_exact;
+    std::vector<linalg::ExactAccumulator<1>> row_exact;
     for (Eigen::Index r0 = 0; r0 < D_eff; r0 += kRowBatch) {
         const Eigen::Index rlen = std::min(kRowBatch, D_eff - r0);
         row_exact.assign(static_cast<std::size_t>(rlen * D_eff),
-                         linalg::ExactSum{});
+                         linalg::ExactAccumulator<1>{});
         for (const auto& tile_mat: owned_A_tiles) {
             for (Eigen::Index col = 0; col < D_eff; ++col) {
                 for (Eigen::Index dr = 0; dr < rlen; ++dr) {

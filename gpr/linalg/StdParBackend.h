@@ -145,7 +145,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     if (n == 0) return 0.0;
     constexpr std::size_t kChunk = 256;
     const std::size_t n_chunks = (n + kChunk - 1) / kChunk;
-    std::vector<ExactSum> chunks(n_chunks);
+    std::vector<ExactAccumulator<2>> chunks(n_chunks);
     const double* a_ptr = A.data();
     const double* b_ptr = B.data();
     LocalExecutor{}.forEach(
@@ -153,13 +153,13 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
         [&](std::size_t c) {
             const std::size_t begin = c * kChunk;
             const std::size_t end = std::min(n, begin + kChunk);
-            ExactSum acc;
+            ExactAccumulator<2> acc;
             for (std::size_t i = begin; i < end; ++i)
                 acc.addProduct(a_ptr[i], b_ptr[i]);
             chunks[c] = acc;
         },
         LocalExecutor::Grain::Coarse);
-    ExactSum total;
+    ExactAccumulator<2> total;
     for (std::size_t c = 0; c < n_chunks; ++c)
         total.merge(chunks[c]);
     return total.value();

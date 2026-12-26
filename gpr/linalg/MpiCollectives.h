@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -183,30 +184,36 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
 /// replicate the result. Digits are integers, so the reduction is
 /// associative: the outcome does not depend on the rank count, the reduction
 /// tree or the way the addends were split over ranks.
-template <int Factors>
-inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, int count,
+template <int Factors, std::integral Count>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
                             const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     constexpr int width = ExactAccumulator<Factors>::kReductionWords;
-    if (count > std::numeric_limits<int>::max() / width)
-        throw std::length_error("exact reduction exceeds MPI count");
-    const int size = count * width;
-    // A single trace or log determinant needs no heap storage. Each row
-    // carries both infinity signs through the same integer reduction.
+    // Bound the temporary storage for a Gram matrix. Reuse it for every
+    // panel, including a partial final panel. A scalar trace stays on the stack.
+    constexpr std::size_t limit = 4096;
+    static_assert(limit <= std::numeric_limits<int>::max() / width);
+    std::size_t remaining = static_cast<std::size_t>(count);
+    const std::size_t capacity = std::min(remaining, limit);
     std::int64_t single[width];
     std::unique_ptr<std::int64_t[]> batch;
-    if (count > 1)
-        batch = std::make_unique_for_overwrite<std::int64_t[]>(size);
-    auto* words = count == 1 ? single : batch.get();
-    for (int i = 0; i < count; ++i)
-        sums[i].packReduction(words + i * width);
-    if (MPI_Allreduce(MPI_IN_PLACE, words, size, MPI_INT64_T, MPI_SUM,
-                      context.comm) != MPI_SUCCESS)
-        throw std::runtime_error("exact sum reduction failed");
-    for (int i = 0; i < count; ++i)
-        sums[i].assignReduction(words + i * width);
+    if (capacity > 1)
+        batch = std::make_unique_for_overwrite<std::int64_t[]>(capacity * width);
+    auto* words = capacity == 1 ? single : batch.get();
+    while (remaining > 0) {
+        const std::size_t length = std::min(remaining, capacity);
+        for (std::size_t i = 0; i < length; ++i)
+            sums[i].packReduction(words + i * width);
+        if (MPI_Allreduce(MPI_IN_PLACE, words, static_cast<int>(length * width),
+                          MPI_INT64_T, MPI_SUM, context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("exact sum reduction failed");
+        for (std::size_t i = 0; i < length; ++i)
+            sums[i].assignReduction(words + i * width);
+        remaining -= length;
+        sums += length;
+    }
 #else
     (void)sums;
     throw std::logic_error("distributed reduction requires MPI");
