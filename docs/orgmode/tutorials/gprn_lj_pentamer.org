@@ -8,14 +8,14 @@ You write the two endpoints, run one GP-accelerated band and one band on the ora
 #+begin_export rst
 .. figure:: /_figures/gpridge/lj5/height-web.png
    :alt: Lennard-Jones pentamer pseudorotation in RMSD progress and deviation coordinates, pairing the contour plan with a 3D energy relief and three cluster structures.
-   :target: https://gpridge.rgoswami.me/lj5.html
+   :target: https://gpridge.rgoswami.me/viewers/lj5.html
 
    The white band crosses the square-pyramidal climbing image (image 4,
    0.623 eV) on the fitted Matérn energy surface in plan view and 3D relief.
    Dashed contours mark relative variances of 0.05, 0.50 and 0.95 around the
    81 Lennard-Jones samples. The strip shows the reactant, highest image and
    product coloured by site index.
-   `Interactive viewer <https://gpridge.rgoswami.me/lj5.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/lj5.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/height.pdf>`__.
 #+end_export
 

@@ -22,7 +22,7 @@ The search runs in a few seconds.
 #+begin_export rst
 .. figure:: /_figures/gpridge/pt111/height-web.png
    :alt: Pt(111) heptamer hop on the Morse pair potential in RMSD progress and deviation coordinates, shown in plan view and 3D energy relief with relative variance contours and moving-atom structures below.
-   :target: https://gpridge.rgoswami.me/pt111.html
+   :target: https://gpridge.rgoswami.me/viewers/pt111.html
 
    The ten-image Pt(111) heptamer hop in RMSD reaction-valley coordinates
    (plan and 3D relief). The strip shows the 11 moving atoms (the seven-atom
@@ -31,7 +31,7 @@ The search runs in a few seconds.
    island around each band image, fitted with a stationary Matérn GP
    (0.589 eV barrier at image 4; product −0.012 eV) and dashed relative
    variance contours at 0.05, 0.50 and 0.95.
-   `Interactive viewer <https://gpridge.rgoswami.me/pt111.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/pt111.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/pt111/height.pdf>`__.
 #+end_export
 
