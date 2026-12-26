@@ -100,13 +100,16 @@ meson.add_dist_script('scripts/apply_wrap_overlays.py')
 
 # libzstd.pc, probed before any zstd-sys crate is built. Found and
 # linkable into a shared library: every OS points zstd-sys at that system
-# library and the link below adds it once. Missing, or paired with a
-# non-PIC libzstd.a that zstd-sys 2.1.x (.statik(true)) cannot link into
-# a cdylib: zstd-sys keeps its own PIC objects. Two such archives cannot
-# be linked; configure errors in that case. One archive does not.
+# library and the link below adds it once. Ubuntu and Debian put a non-PIC
+# libzstd.a beside the shared library. zstd-sys 2.1.x (.statik(true)) may
+# take the archive, which cannot be linked into a cdylib, so it is shown a
+# directory that holds only the shared library. Missing, or a non-PIC
+# libzstd.a alone: zstd-sys keeps its own PIC objects. Two such archives
+# cannot be linked; configure errors in that case. One archive does not.
 zstd_pc = dependency('libzstd', required: false)
 zstd_use_pkg_config = false
 zstd_static_non_pic = false
+zstd_environment = ''
 if zstd_pc.found()
     _zstd_libdir = zstd_pc.get_variable(pkgconfig: 'libdir', default_value: '')
     _zstd_static_a = _zstd_libdir != '' ? _zstd_libdir / 'libzstd.a' : ''
@@ -130,7 +133,38 @@ if zstd_pc.found()
             name: 'static libzstd.a is linkable into a shared library',
         )
         zstd_static_non_pic = not zstd_use_pkg_config
+        _zstd_shared = _zstd_libdir / (
+            host_machine.system() == 'darwin' ? 'libzstd.dylib' : 'libzstd.so'
+        )
+        if zstd_static_non_pic and fs.exists(_zstd_shared)
+            _zstd_only_shared = meson.current_build_dir() / 'zstd-shared'
+            run_command('mkdir', '-p', _zstd_only_shared, check: true)
+            run_command(
+                'ln',
+                '-sf',
+                _zstd_shared,
+                _zstd_only_shared,
+                check: true,
+            )
+            configure_file(
+                input: 'scripts/libzstd.pc.in',
+                output: 'libzstd.pc',
+                configuration: {
+                    'LIBDIR': _zstd_only_shared,
+                    'INCLUDEDIR': zstd_pc.get_variable(pkgconfig: 'includedir'),
+                    'VERSION': zstd_pc.version(),
+                },
+            )
+            zstd_environment = 'export PKG_CONFIG_PATH=\'@0@\'"${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"\n'.format(
+                meson.current_build_dir(),
+            )
+            zstd_use_pkg_config = true
+            zstd_static_non_pic = false
+        endif
     endif
+endif
+if zstd_use_pkg_config
+    zstd_environment += 'export ZSTD_SYS_USE_PKG_CONFIG=1'
 endif
 
 # Every Cargo invocation stamps archive members from SOURCE_DATE_EPOCH.
@@ -174,7 +208,7 @@ if add_languages('rust', native: false, required: false)
         input: 'scripts/cargo_zstd.sh.in',
         output: 'cargo_zstd.sh',
         configuration: {
-            'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+            'ZSTD_ENVIRONMENT': zstd_environment,
         },
     )
     _cargo_with_cache = configure_file(
@@ -2271,7 +2305,7 @@ if zstd_archives.length() > 0
     elif zstd_archives.length() > 1
         if zstd_static_non_pic
             error(
-                'libzstd.pc provides a non-PIC static libzstd.a which zstd-sys 2.1.x (.statik(true)) cannot link into a cdylib, and @0@ each link zstd-sys. Provide a PIC or shared-only libzstd (without a non-PIC libzstd.a alongside libzstd.pc) or disable one of the two archives (e.g. -Duse_readcon_db=disabled).'.format(
+                'libzstd.pc provides only a non-PIC static libzstd.a, which zstd-sys 2.1.x (.statik(true)) cannot link into a cdylib, and @0@ each link zstd-sys. Provide a PIC or shared libzstd beside libzstd.pc or disable one of the two archives (e.g. -Duse_readcon_db=disabled).'.format(
                     ' and '.join(zstd_archives),
                 ),
             )

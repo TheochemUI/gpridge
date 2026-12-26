@@ -54,6 +54,8 @@ the parent itself links the library. A subproject writes no SBOM.
 It also doesn't install =liblinkcell.so= and =libminimage.so=, which =librgpot=
 loads from its own directory. A parent without them sets the option
 =rgpot_neighbour_libs=enabled=.
+Ubuntu's own =libzstd-dev= is enough for =readcon-db= and the annealer: gpridge
+links its shared library, not the static one beside it.
 
 * Select an installation
 
