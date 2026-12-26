@@ -156,7 +156,8 @@ TEST(RgminAbiTest, SharesOneRejectionAcrossThreadsAndIsolatesOtherLibraries)
             }
         });
     }
-    for (auto& worker : workers) worker.join();
+    for (auto& worker: workers)
+        worker.join();
     EXPECT_EQ(rejection_checks.load(), 1);
     EXPECT_EQ(rejections.load(), 8);
     EXPECT_NO_THROW(rgmin_abi::requireCompatibleLibrary());

@@ -44,8 +44,7 @@ using native_abi::describe;
                                           const Stamp& library,
                                           bool library_accepts)
 {
-    if (library_accepts && library.sameLayout(header))
-        return {};
+    if (library_accepts && library.sameLayout(header)) return {};
     return "rgmin ABI mismatch: gpridge was built against rgmin.h " +
            describe(header) + " and the loaded rgmin library reports " +
            describe(library) +

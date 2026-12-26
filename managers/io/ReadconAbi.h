@@ -40,8 +40,7 @@ using native_abi::describe;
 [[nodiscard]] inline std::string mismatch(const Stamp& header,
                                           const Stamp& library)
 {
-    if (library.covers(header))
-        return {};
+    if (library.covers(header)) return {};
     return "readcon-core ABI mismatch: gpridge was built against "
            "readcon-core.h " +
            describe(header) + " and the loaded library reports " +
