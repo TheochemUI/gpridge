@@ -74,7 +74,7 @@ void report()
     cfg.atoms_mov.type.setZero(1, 3);
     std::cout << std::hexfloat;
     for (const double side: {0.0, 6.0}) {
-        cfg.cell = {side, 0, 0, 0, side, 0, 0, 0, 0};
+        cfg.cell[0] = cfg.cell[4] = side;
         auto descriptor = Soap::forConfigurationSupported(cfg, 3.0);
         for (const double x: {0.4, 4.9, 6.4}) {
             Eigen::VectorXd moving = cfg.positions.rightCols(9).transpose();
