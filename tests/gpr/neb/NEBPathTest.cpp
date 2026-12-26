@@ -122,6 +122,22 @@ TEST(NEBPathTest, StoppingNormPreservesFiniteForcesAcrossExponents)
     }
 }
 
+TEST(NEBPathTest, AtomicNormIncludesTheLastPartialBatch)
+{
+    using Norm = ConvergenceNormType;
+    Eigen::VectorXd force = Eigen::VectorXd::Zero(3 * 129);
+    force.head<3>() << 3, -4, 0;
+    force.tail<3>() << 0, 5, 12;
+    EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM), 13);
+    EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM), 18);
+    force(3) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(std::isinf(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    EXPECT_TRUE(std::isinf(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    force.setZero(5);
+    EXPECT_TRUE(std::isinf(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    EXPECT_TRUE(std::isinf(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+}
+
 TEST(NEBPathTest, LinearInterpolation)
 {
     Eigen::VectorXd initial(2), final_state(2);

@@ -299,9 +299,7 @@ public:
 
     ConvergenceNormType convergenceForceNorm(Eigen::Index dof) const
     {
-        return convergence_force_norm_.value_or(
-            dof % 3 == 0 ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                         : ConvergenceNormType::L2_NORM);
+        return convergence_force_norm_.value_or(gpr::defaultForceNorm(dof));
     }
 
     /** Physical and prediction-error forces use the same stopping norm. */
@@ -313,8 +311,9 @@ public:
     /** The automatic whole-band measure is the Euclidean image norm. */
     double nebForceMagnitude(int i) const
     {
-        if (!convergence_force_norm_) return neb_forces_[i].norm();
-        return gpr::forceNorm(neb_forces_[i], *convergence_force_norm_);
+        return gpr::forceNorm(
+            neb_forces_[i],
+            convergence_force_norm_.value_or(ConvergenceNormType::L2_NORM));
     }
 
     /**

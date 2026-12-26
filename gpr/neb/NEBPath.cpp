@@ -25,10 +25,7 @@ namespace neb {
 
 double saddleForceMagnitude(const Eigen::VectorXd& gradient)
 {
-    const auto norm = gradient.size() % 3 == 0
-                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                          : ConvergenceNormType::L2_NORM;
-    return gpr::forceNorm(gradient, norm);
+    return gpr::forceNorm(gradient, gpr::defaultForceNorm(gradient.size()));
 }
 
 namespace {
