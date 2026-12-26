@@ -82,7 +82,8 @@ and a [gprn band on a pentamer](docs/orgmode/tutorials/gprn_lj_pentamer.org).
 -   **Pullback kernels and certified numerics**.
     `SpectralMaternPullbackKernel` builds a descriptor pullback kernel with cached L-BFGS NLML, leave-one-out, and whole-geometry fold cross-validation scores.
     `RgdescPullbackChart` wraps a differentiable `rgdesc::Plan` as a pullback coordinate chart.
-    `gpr::safemath` calls the `rgsafemath` v0.10.0 certified binary64 primitives.
+    Sparse SOAP derivatives from `rgdesc` retain frozen centers and use the moving atoms' coordinates.
+    With `rgsafemath` enabled, `gpr::safemath` uses its scaled binary64 norms for stopping tests and dimer rotations.
 
 
 # Documentation
