@@ -512,7 +512,7 @@ endif
 
 rgdesc_dep = dependency(
     'rgdesc',
-    version: '>=0.1.0',
+    version: '>=0.4.1',
     fallback: ['rgdesc', 'rgdesc_dep'],
     required: get_option('use_rgdesc'),
 )
