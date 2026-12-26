@@ -4801,6 +4801,7 @@ if get_option('do_install')
             'GPNEB.h',
             'RgsaddleClient.h',
             'RgSellaSaddle.h',
+            'RgSellaSession.h',
             'NEBPath.h',
             'ObservationArchive.h',
             'OieOracleConsensus.h',

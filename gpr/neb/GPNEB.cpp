@@ -10212,8 +10212,7 @@ GPNEBResult runGpOieNeb(
             neb_log() << "rg-saddle refused: band too small\n";
             return std::move(result);
         }
-        std::vector<double> packed(static_cast<std::size_t>(n_im) *
-                                   static_cast<std::size_t>(dof));
+        std::vector<double> packed(rgsaddle::checked_count(n_im, dof));
         for (int i = 0; i < n_im; ++i) {
             const Eigen::VectorXd& p = path.image(i).positions;
             if (p.size() != dof) {
@@ -10238,7 +10237,7 @@ GPNEBResult runGpOieNeb(
             default:
                 break;
         }
-        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, packed.data(),
+        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, std::move(packed),
                                   rg_method)) {
             neb_log() << "rg-saddle bind refused\n";
             return std::move(result);

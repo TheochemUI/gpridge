@@ -2897,7 +2897,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         client.hasIndex1() && escape_hessian_.rows() == dof &&
         escape_hessian_.cols() == dof && escape_hessian_.allFinite();
     gpr::neb::RgSellaSaddle fallback;
-    gpr::neb::RgsaddleClient::Index1 index1 = nullptr;
+    std::unique_ptr<RgsaddleIndex1, decltype(&rgsaddle_index1_free)> index1(
+        nullptr, &rgsaddle_index1_free);
     if (measured_hessian) {
         Eigen::VectorXd coordinate_masses(dof);
         for (Eigen::Index k = 0; k < dof; ++k)
@@ -2915,8 +2916,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
                                   : 0.1;
         config.force_tol = stop_citeria_dimer.force;
         config.fd_dr = std::max(dimer_sep, 1.0e-3);
-        index1 = client.index1Create(&config, n_atoms, start.data(),
-                                     hessian.data(), coordinate_masses.data());
+        index1.reset(client.index1Create(&config, n_atoms, start.data(),
+                                         hessian.data(), coordinate_masses.data()));
     }
     if (index1 == nullptr &&
         !fallback.bind(client, n_atoms, start.data(), masses.data(),
@@ -2925,12 +2926,12 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         return false;
     const auto session_step = [&](gpr_rgsaddle_report_t& out) {
         if (index1 != nullptr)
-            return client.index1Step(index1, &AtomicDimer::orderOneSurface,
+            return client.index1Step(index1.get(), &AtomicDimer::orderOneSurface,
                                      this, &out) == 0;
         return fallback.step(&AtomicDimer::orderOneSurface, this, out);
     };
     const auto session_position = [&](double* out) {
-        if (index1 != nullptr) return client.index1Position(index1, out) == 0;
+        if (index1 != nullptr) return client.index1Position(index1.get(), out) == 0;
         return fallback.position(out);
     };
     gpr_rgsaddle_report_t report{};
@@ -2953,7 +2954,6 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         if (report.status == 1 || report.max_force <= stop_citeria_dimer.force)
             break;
     }
-    if (index1 != nullptr) client.index1Free(index1);
     escape_hessian_.resize(0, 0);
     recovery.R.resize(1, dof);
     recovery.R.row(0) = accepted.transpose();
