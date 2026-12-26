@@ -6,9 +6,12 @@
 #define GPR_NUMERICS_DECISION_BAND_H_
 
 #include <Eigen/Core>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+
+#include "SplitMix64.h"
 
 namespace gpr::numerics {
 
@@ -93,13 +96,11 @@ inline void perturbPosterior(double& energy, Eigen::VectorXd& gradient)
     const char* seed_text = std::getenv("GPR_POSTERIOR_NOISE_SEED");
     const unsigned long long seed =
         seed_text == nullptr ? 0ULL : std::strtoull(seed_text, nullptr, 10);
-    static unsigned long long draw = 0;
+    static std::atomic<std::uint64_t> draw{0};
     auto sign = [&]() {
-        unsigned long long mixed =
-            (seed << 32) ^ (++draw * 0x9E3779B97F4A7C15ULL);
-        mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBULL;
-        mixed ^= mixed >> 31;
+        const auto index = draw.fetch_add(1, std::memory_order_relaxed) + 1;
+        const auto mixed = SplitMix64::mix((seed << 32) ^
+                                           (index * SplitMix64::increment));
         return (mixed & 1ULL) != 0ULL ? 1.0 : -1.0;
     };
     if (std::isfinite(energy)) energy *= 1.0 + amplitude * sign();

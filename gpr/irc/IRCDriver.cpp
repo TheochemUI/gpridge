@@ -15,6 +15,7 @@
 
 #include "../neb/RgsaddleClient.h"
 #include "../neb/RgsaddleSurface.h"
+#include "../numerics/SplitMix64.h"
 #include "../optimization/StencilIndex.h"
 
 namespace gpr {
@@ -136,33 +137,6 @@ rgsaddle_irc_config_t ircConfig(const IRCOptions& options, int32_t direction)
     return cfg;
 }
 
-uint64_t splitmix64(uint64_t& state)
-{
-    state += 0x9E3779B97F4A7C15ULL;
-    uint64_t z = state;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31);
-}
-
-// The develop driver's Nystrom sketch: one Box-Muller normal per draw.
-// sketch_seed 0 is 1, so an unset seed stays reproducible.
-Eigen::VectorXd gaussianSketch(uint64_t sketch_seed, Eigen::Index ndof)
-{
-    uint64_t state = sketch_seed != 0 ? sketch_seed : 1ULL;
-    const double pi = std::acos(-1.0);
-    Eigen::VectorXd draw(ndof);
-    for (Eigen::Index i = 0; i < ndof; ++i) {
-        const uint64_t z1 = splitmix64(state);
-        const double u1 =
-            static_cast<double>(z1 & 0xFFFFFFFFULL) / 4294967296.0 + 1e-12;
-        const uint64_t z2 = splitmix64(state);
-        const double u2 = static_cast<double>(z2 >> 32) / 4294967296.0;
-        draw(i) = std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * pi * u2);
-    }
-    return draw;
-}
-
 void projectOut(Eigen::VectorXd& vector, const Eigen::MatrixXd& directions)
 {
     if (directions.cols() == 0 || vector.size() != directions.rows()) return;
@@ -190,8 +164,10 @@ Eigen::VectorXd surfaceLaunchSeed(uint64_t sketch_seed,
                                   const Eigen::VectorXd& masses,
                                   const Eigen::VectorXd& sqrt_masses)
 {
-    Eigen::VectorXd weighted = gaussianSketch(sketch_seed, sqrt_masses.size())
-                                   .cwiseProduct(sqrt_masses);
+    numerics::SplitMix64 generator(sketch_seed == 0 ? 1 : sketch_seed);
+    Eigen::VectorXd weighted(sqrt_masses.size());
+    numerics::fillSketchNormal(generator, weighted);
+    weighted.array() *= sqrt_masses.array();
     Eigen::MatrixXd rigid =
         gpr::optim::massWeightedRigidMotions(positions, masses);
     if (masses.size() < 3) rigid.conservativeResize(rigid.rows(), 3);
