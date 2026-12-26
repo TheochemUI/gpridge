@@ -64,6 +64,33 @@ TEST(BayesianQuadratureCalibration, IndependentTailsRetainTheirLogDensity)
     EXPECT_EQ(model.calibrateLoo(1e-20).empirical_coverage, 0.25);
 }
 
+TEST(BayesianQuadratureCalibration, AverageOfExtremeLogDensitiesStillFits)
+{
+    gpr::bo::BayesianQuadratureConfig config;
+    config.hyper_mode = gpr::bo::BayesianQuadratureHyperMode::Fixed;
+    config.use_prior_mean = false;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 0.01;
+    config.jitter_sigma2 = 0.0;
+    Eigen::MatrixXd points(4, 1);
+    points << 0.0, 0.0, 1.0, 2.0;
+    Eigen::VectorXd values(4);
+    values << 0.0, 3e149, 0.0, 0.0;
+    Eigen::VectorXd noise(4);
+    noise << 1e-10, 1e-10, 1.0, 1.0;
+    gpr::bo::BayesianQuadratureModel model(config);
+    model.train(points, values, noise);
+    const auto report = model.calibrateLoo(0.95);
+    ASSERT_EQ(report.z_scores.size(), 4U);
+    // The two coincident residuals dominate. Each squared residual over
+    // two exceeds the double range, but the mean over all four fits.
+    const double rms = 0.5 * std::hypot(report.z_scores[0], report.z_scores[1]);
+    ASSERT_GT(rms, std::sqrt(std::numeric_limits<double>::max()));
+    ASSERT_TRUE(std::isfinite(0.5 * rms * rms));
+    EXPECT_NEAR(report.rms_standardized_residual / rms, 1.0, 1e-14);
+    EXPECT_NEAR(report.mean_log_predictive_density / rms / rms, -0.5, 1e-14);
+}
+
 TEST(BayesianQuadratureCalibration, CoincidentTailsRetainTheirLogDensity)
 {
     gpr::bo::BayesianQuadratureConfig config;
