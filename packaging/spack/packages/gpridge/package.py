@@ -370,9 +370,8 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     depends_on("binutils", when="+uma", type="build")
     depends_on("binutils", when="+metatomic", type="build")
 
-    # minimage and linkcell invoke cargo unconditionally, and rgsafemath and
-    # rgsaddle require rust-version 1.89+.
-    depends_on("rust@1.89:", type="build")
+    # The bundled readcon-db sets the Rust minimum.
+    depends_on("rust@1.91.1:", type="build")
     depends_on("cbindgen@0.29:", when="+anneal", type="build")
     # readcon-db and anneal each link zstd. The development package is
     # required: the runtime libzstd.so.1 does not satisfy the link.

@@ -1,0 +1,1 @@
+The source build requires Rust 1.91.1 or newer. The bundled readcon-core 0.27.3 and readcon-db 0.4.1 use the same frame specification. Wheel and source-distribution builds take their Rust version from `scripts/rust-version`.
