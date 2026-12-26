@@ -1156,26 +1156,28 @@ int NEBPath::highestLocalMaximumImageIndexPreferring(int preferred) const
     return hi;
 }
 
-EigenMatrix NEBPath::imagePositions(int first, int count) const
+template <typename Matrix>
+Matrix NEBPath::imagePositions(int first, int count) const
 {
-    EigenMatrix result(count, images_.front().positions.size());
-    for (int i = 0; i < count; ++i) {
-        const auto& position = images_[first + i].positions;
-        if (position.size() != result.cols())
-            throw std::invalid_argument("inconsistent NEBPath image dimensions");
-        result.row(i) = position.transpose();
-    }
+    Matrix result(count, images_.front().positions.size());
+    if (!copyPositions(result, first))
+        throw std::invalid_argument("inconsistent NEBPath image dimensions");
     return result;
 }
 
 EigenMatrix NEBPath::intermediatePositions() const
 {
-    return imagePositions(1, numIntermediate());
+    return imagePositions<EigenMatrix>(1, numIntermediate());
 }
 
 EigenMatrix NEBPath::positionsMatrix() const
 {
-    return imagePositions(0, numImages());
+    return imagePositions<EigenMatrix>(0, numImages());
+}
+
+Coord NEBPath::coordinates() const
+{
+    return imagePositions<Coord>(0, numImages());
 }
 
 void NEBPath::setFromObservation(const Observation& obs, int start_image)

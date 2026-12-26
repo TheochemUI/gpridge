@@ -728,13 +728,9 @@ bool publishOracleSessionPathCheckpoint(const GPNEBConfig& config,
     if (coordinates <= 0) return false;
     NEBOracleSessionCheckpoint checkpoint;
     checkpoint.positions.resize(path.numImages(), coordinates);
-    for (int i = 0; i < path.numImages(); ++i) {
-        if (path.image(i).positions.size() != coordinates ||
-            !path.image(i).positions.allFinite()) {
-            return false;
-        }
-        checkpoint.positions.row(i) = path.image(i).positions.transpose();
-    }
+    if (!path.copyPositions(checkpoint.positions) ||
+        !checkpoint.positions.allFinite())
+        return false;
     if (focal_image_index <= 0 || focal_image_index >= path.numImages() - 1) {
         focal_image_index = climbingStopImage(path);
     }
@@ -6554,11 +6550,8 @@ bool RgsaddleBandEngine::bind(RgsaddleClient& client, const NEBPath& path,
     const auto count = bandSize(images, dof / 3);
     if (!count) return false;
     std::vector<double> positions(count);
-    for (int i = 0; i < images; ++i) {
-        const auto& p = path.image(i).positions;
-        if (p.size() != dof) return false;
-        std::copy_n(p.data(), dof, positions.data() + i * dof);
-    }
+    Eigen::Map<gpr::Coord> packed(positions.data(), images, dof);
+    if (!path.copyPositions(packed)) return false;
     auto cfg = rgsaddle::band_config();
     cfg.spring_k = config.spring_constant;
     cfg.memory = config.lbfgs_memory;
@@ -9751,9 +9744,7 @@ GPNEBResult runGpOieNeb(
         if (atoms_config.atoms_froz_active.type.size() == 0 &&
             atoms_config.atoms_froz_inactive.type.size() == 0)
             return false;
-        gpr::Coord band(path.numImages(), path.image(0).positions.size());
-        for (int i = 0; i < path.numImages(); ++i)
-            band.row(i) = path.image(i).positions.transpose();
+        const gpr::Coord band = path.coordinates();
         if (session) return session->updateFrozenEnvironment(band);
         aux::ProblemSetUp setup;
         const bool changed = setup.activateFrozenAtoms(
@@ -10179,11 +10170,7 @@ GPNEBResult runGpOieNeb(
     gpr::Coord initial_heat_reference;
     if (!config.atomic_environments && config.use_geodesic_prior &&
         path.numImages() > 0) {
-        initial_heat_reference.resize(path.numImages(),
-                                      path.image(0).positions.size());
-        for (int image = 0; image < path.numImages(); ++image)
-            initial_heat_reference.row(image) =
-                path.image(image).positions.transpose();
+        initial_heat_reference = path.coordinates();
         if (session)
             (void)session->setBandGeodesicReferencePath(initial_heat_reference);
     }
@@ -10842,11 +10829,7 @@ GPNEBResult runGpOieNeb(
             (config.use_geodesic_prior || config.use_chem_factorized_hyper ||
              config.use_adaptive_prune) &&
             session) {
-            const Eigen::Index band_dof = path.image(0).positions.size();
-            gpr::Coord band_reference(path.numImages(), band_dof);
-            for (int i = 0; i < path.numImages(); ++i) {
-                band_reference.row(i) = path.image(i).positions.transpose();
-            }
+            const gpr::Coord band_reference = path.coordinates();
             if (config.use_geodesic_prior) {
                 (void)session->setBandGeodesicReferencePath(band_reference);
             }
@@ -11241,19 +11224,10 @@ GPNEBResult runGpOieNeb(
                 config.use_geodesic_image_prior && path.numImages() > 0;
             if (path_is_finite) {
                 const Eigen::Index dimensions = path.image(0).positions.size();
-                path_is_finite = dimensions > 0;
                 geodesic_reference_path.resize(path.numImages(), dimensions);
-                for (int image = 0; path_is_finite && image < path.numImages();
-                     ++image) {
-                    const Eigen::VectorXd& positions =
-                        path.image(image).positions;
-                    path_is_finite =
-                        positions.size() == dimensions && positions.allFinite();
-                    if (path_is_finite) {
-                        geodesic_reference_path.row(image) =
-                            positions.transpose();
-                    }
-                }
+                path_is_finite = dimensions > 0 &&
+                    path.copyPositions(geodesic_reference_path) &&
+                    geodesic_reference_path.allFinite();
             }
             bool needs_image_chart = false;
             for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -13520,10 +13494,7 @@ GPNEBResult runGpOieNeb(
                 // channel at its geometry. The score is the force-trace
                 // reduction from that complete D+1 conditioning block
                 // over the complete interior-band force posterior.
-                EigenMatrix chain_pos(n_im - 2, path.image(0).positions.size());
-                for (int i = 1; i < n_im - 1; ++i) {
-                    chain_pos.row(i - 1) = path.image(i).positions.transpose();
-                }
+                const auto chain_pos = path.intermediatePositions();
                 // Per-image probes earlier this outer iter may have
                 // switched the DistributedState's active model away
                 // from the global GP, leaving its distributed
@@ -15710,11 +15681,7 @@ GPNEBResult runGpOieNeb(
         if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
             path.numImages() > 0 && !gp.hasPendingActivePosteriorRefit() &&
             !gp.hasPendingResidualModelRefit()) {
-            gpr::Coord ceiling_band(path.numImages(),
-                                    path.image(0).positions.size());
-            for (int i = 0; i < path.numImages(); ++i) {
-                ceiling_band.row(i) = path.image(i).positions.transpose();
-            }
+            const gpr::Coord ceiling_band = path.coordinates();
             ceiling_dropped = session->boundActiveSetToBand(
                 ceiling_band, config.adaptive_prune_max_observations);
             if (ceiling_dropped > 0) {
@@ -21881,9 +21848,7 @@ void resumeFromSteppedPath(GPNEBConfig& cfg, const GPNEBConfig& original,
     const NEBPath& path = *result.path;
     cfg = original;
     cfg.has_initial_path = true;
-    cfg.initial_path.resize(path.numImages(), path.image(0).positions.size());
-    for (int i = 0; i < path.numImages(); ++i)
-        cfg.initial_path.row(i) = path.image(i).positions.transpose();
+    cfg.initial_path = path.positionsMatrix();
     cfg.initial_rest_lengths.clear();
     cfg.outer_budget_per_image = false;
     cfg.band_refinement_max = 0;

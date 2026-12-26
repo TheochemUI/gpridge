@@ -406,6 +406,25 @@ public:
     /// @brief All image positions in path order, including both endpoints.
     EigenMatrix positionsMatrix() const;
 
+    /// @brief Pack the complete band in row-major order for GP kernels.
+    Coord coordinates() const;
+
+    /// @brief Copy consecutive images into a preallocated matrix or map.
+    /// A mismatched range or width leaves the destination untouched.
+    template <typename Derived>
+    [[nodiscard]] bool copyPositions(Eigen::MatrixBase<Derived>& out,
+                                     int first = 0) const
+    {
+        if (first < 0 || first > numImages() ||
+            out.rows() > numImages() - first)
+            return false;
+        for (Eigen::Index i = 0; i < out.rows(); ++i)
+            if (images_[first + i].positions.size() != out.cols()) return false;
+        for (Eigen::Index i = 0; i < out.rows(); ++i)
+            out.row(i) = images_[first + i].positions.transpose();
+        return true;
+    }
+
     /**
      * @brief Set energies and gradients for images from an Observation.
      *
@@ -728,7 +747,8 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;  // k_max for the energy-weighted spring
-    EigenMatrix imagePositions(int first, int count) const;
+    template <typename Matrix>
+    Matrix imagePositions(int first, int count) const;
     void seedFromRuntime(int n_atoms, const std::vector<char>& moving_atoms,
                          const PathSeed& seed);
     std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
