@@ -4,8 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
 #include "../../../gpr/ml/RgminAbi.h"
 #include "../../../gpr/ml/RgminLbfgs.h"
@@ -127,6 +130,36 @@ TEST(RgminLbfgsTest, BowlSolvesInFewOuterSteps)
     EXPECT_NEAR(w(1), 0.0, 1e-8);
     EXPECT_LE(opt.lastSteps, 5u);
     EXPECT_LE(evals, 16);
+}
+
+namespace {
+std::atomic<int> rejection_checks{0};
+
+std::string rejectedStamp()
+{
+    ++rejection_checks;
+    return "rejected library stamp";
+}
+}  // namespace
+
+TEST(RgminAbiTest, SharesOneRejectionAcrossThreadsAndIsolatesOtherLibraries)
+{
+    std::atomic<int> rejections{0};
+    std::vector<std::thread> workers;
+    for (int i = 0; i < 8; ++i) {
+        workers.emplace_back([&] {
+            try {
+                native_abi::requireCompatible<rejectedStamp>();
+            } catch (const std::runtime_error& error) {
+                if (std::string(error.what()) == "rejected library stamp")
+                    ++rejections;
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    EXPECT_EQ(rejection_checks.load(), 1);
+    EXPECT_EQ(rejections.load(), 8);
+    EXPECT_NO_THROW(rgmin_abi::requireCompatibleLibrary());
 }
 
 TEST(RgminAbiTest, LinkedLibraryAcceptsTheHeaderStamp)

@@ -4630,6 +4630,7 @@ if get_option('do_install')
             'AtomicDimer.h',
             'AtomicDimer.inl',
             'Enums.h',
+            'NativeAbi.h',
             'PublicLayout.h',
         ],
         'gpr/derivatives': [

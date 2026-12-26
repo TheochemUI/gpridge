@@ -20,10 +20,9 @@
 #include <rgpot.h>
 
 #include <cstdint>
-#include <mutex>
-#include <sstream>
-#include <stdexcept>
 #include <string>
+
+#include "../NativeAbi.h"
 
 /// Major of the rgpot-core C ABI gpridge is written against.
 #define GPR_RGPOT_ABI_MAJOR 1
@@ -40,18 +39,9 @@ static_assert(RGPOT_ABI_VERSION_MINOR >= GPR_RGPOT_ABI_MIN_MINOR,
 
 namespace gpr::rgpot_abi {
 
-struct Stamp {
-    unsigned major = 0;
-    unsigned minor = 0;
-    unsigned layout = 0;
-};
-
-[[nodiscard]] inline std::string describe(const Stamp& stamp)
-{
-    std::ostringstream out;
-    out << stamp.major << '.' << stamp.minor << " layout " << stamp.layout;
-    return out.str();
-}
+struct Library;
+using Stamp = native_abi::Stamp<Library>;
+using native_abi::describe;
 
 /// Empty when the library accepts the header's stamp and agrees with it on
 /// major and layout revision; otherwise a message naming both stamps.
@@ -61,8 +51,7 @@ struct Stamp {
                                           const Stamp& library,
                                           bool library_accepts)
 {
-    if (library_accepts && header.major == library.major &&
-        header.layout == library.layout)
+    if (library_accepts && library.sameLayout(header))
         return {};
     return "rgpot ABI mismatch: gpridge was built against rgpot.h " +
            describe(header) + " and the loaded rgpot library reports " +
@@ -98,10 +87,7 @@ struct Stamp {
 /// built. Throws std::runtime_error on a mismatch; there is no fallback.
 inline void requireCompatibleLibrary()
 {
-    static std::once_flag checked;
-    static std::string failure;
-    std::call_once(checked, [] { failure = loadedLibraryMismatch(); });
-    if (!failure.empty()) throw std::runtime_error(failure);
+    native_abi::requireCompatible<loadedLibraryMismatch>();
 }
 
 }  // namespace gpr::rgpot_abi

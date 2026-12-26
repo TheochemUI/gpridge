@@ -11,10 +11,9 @@
 #include <readcon-db.h>
 
 #include <cstdint>
-#include <mutex>
-#include <sstream>
-#include <stdexcept>
 #include <string>
+
+#include "../../gpr/NativeAbi.h"
 
 /// Major of the readcon-db C ABI gpridge is written against.
 #define GPR_READCON_DB_ABI_MAJOR 1
@@ -32,18 +31,9 @@ static_assert(RKRDB_ABI_VERSION_MINOR >= GPR_READCON_DB_ABI_MIN_MINOR,
 
 namespace gpr::readcon_db_abi {
 
-struct Stamp {
-    std::uint32_t major = 0;
-    std::uint32_t minor = 0;
-    std::uint32_t layout = 0;
-};
-
-[[nodiscard]] inline std::string describe(const Stamp& stamp)
-{
-    std::ostringstream out;
-    out << stamp.major << '.' << stamp.minor << " layout " << stamp.layout;
-    return out.str();
-}
+struct Library;
+using Stamp = native_abi::Stamp<Library>;
+using native_abi::describe;
 
 /// Empty when the library accepts the header's stamp and the loaded
 /// major, minor, and layout revision can serve that header. Otherwise a
@@ -55,8 +45,7 @@ struct Stamp {
                                           const Stamp& library,
                                           bool library_accepts)
 {
-    if (library_accepts && header.major == library.major &&
-        header.layout == library.layout && library.minor >= header.minor)
+    if (library_accepts && library.covers(header))
         return {};
     return "readcon-db ABI mismatch: gpridge was built against "
            "readcon-db.h " +
@@ -90,10 +79,7 @@ struct Stamp {
 /// std::runtime_error on a mismatch; there is no fallback.
 inline void requireCompatibleLibrary()
 {
-    static std::once_flag checked;
-    static std::string failure;
-    std::call_once(checked, [] { failure = loadedLibraryMismatch(); });
-    if (!failure.empty()) throw std::runtime_error(failure);
+    native_abi::requireCompatible<loadedLibraryMismatch>();
 }
 
 }  // namespace gpr::readcon_db_abi

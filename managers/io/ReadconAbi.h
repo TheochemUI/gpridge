@@ -11,10 +11,9 @@
 #include <readcon-core.h>
 
 #include <cstdint>
-#include <mutex>
-#include <sstream>
-#include <stdexcept>
 #include <string>
+
+#include "../../gpr/NativeAbi.h"
 
 /// Major of the readcon-core C ABI gpridge is written against.
 #define GPR_READCON_ABI_MAJOR 2
@@ -32,26 +31,16 @@ static_assert(RKR_ABI_VERSION_MINOR >= GPR_READCON_ABI_MIN_MINOR,
 
 namespace gpr::readcon_abi {
 
-struct Stamp {
-    std::uint32_t major = 0;
-    std::uint32_t minor = 0;
-    std::uint32_t layout = 0;
-};
-
-[[nodiscard]] inline std::string describe(const Stamp& stamp)
-{
-    std::ostringstream out;
-    out << stamp.major << '.' << stamp.minor << " layout " << stamp.layout;
-    return out.str();
-}
+struct Library;
+using Stamp = native_abi::Stamp<Library>;
+using native_abi::describe;
 
 /// Empty when the library agrees with the header on major and layout
 /// revision and is not older in minor; otherwise a message naming both.
 [[nodiscard]] inline std::string mismatch(const Stamp& header,
                                           const Stamp& library)
 {
-    if (header.major == library.major && header.layout == library.layout &&
-        library.minor >= header.minor)
+    if (library.covers(header))
         return {};
     return "readcon-core ABI mismatch: gpridge was built against "
            "readcon-core.h " +
@@ -71,15 +60,16 @@ struct Stamp {
             readcon::rkr_abi_layout_revision()};
 }
 
+[[nodiscard]] inline std::string loadedLibraryMismatch()
+{
+    return mismatch(headerStamp(), libraryStamp());
+}
+
 /// Checks the loaded library once, before the first readcon call. Throws
 /// std::runtime_error on a mismatch; there is no fallback.
 inline void requireCompatibleLibrary()
 {
-    static std::once_flag checked;
-    static std::string failure;
-    std::call_once(checked,
-                   [] { failure = mismatch(headerStamp(), libraryStamp()); });
-    if (!failure.empty()) throw std::runtime_error(failure);
+    native_abi::requireCompatible<loadedLibraryMismatch>();
 }
 
 }  // namespace gpr::readcon_abi
