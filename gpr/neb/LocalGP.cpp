@@ -160,7 +160,7 @@ double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
         ell_lower_ > 0.0) {
         const double ratio = noise2 / sf2_;
         if (ratio > 0.0 && ratio < 1.0) {
-            const double q = -2.0 * rgsafemath::log_table(1.0 - ratio);
+            const double q = -2.0 * rgsafemath::log1p_table(-ratio);
             const double r = ell_lower_ * std::sqrt(q);
             if (std::isfinite(r)) reach = std::max(reach, r);
         }
