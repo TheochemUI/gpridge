@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/auxiliary/ForceNorm.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/neb/ClimbingBarrier.h"
 #include "../../../gpr/neb/GPNEB.h"
@@ -91,6 +92,34 @@ TEST(NEBPathTest, SaddleForceSupportsToySurfacesAndRejectsInvalidGradients)
               std::numeric_limits<double>::infinity());
     EXPECT_EQ(gpr::neb::saddleForceMagnitude(Eigen::VectorXd()),
               std::numeric_limits<double>::infinity());
+}
+
+TEST(NEBPathTest, StoppingNormPreservesFiniteForcesAcrossExponents)
+{
+    using Norm = ConvergenceNormType;
+    for (const double scale: {0x1p-600, 0x1p600}) {
+        SCOPED_TRACE(scale);
+        Eigen::VectorXd force(6);
+        force << 3, 4, 0, 0, -12, 0;
+        force *= scale;
+        EXPECT_DOUBLE_EQ(gpr::neb::saddleForceMagnitude(force), 12 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::L2_NORM), 13 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::L2_NORM), 13 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM),
+                         17 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::LINF_NORM), 12 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::LINF_NORM),
+                         19 * scale);
+        Eigen::MatrixXd rows = Eigen::MatrixXd::Ones(2, 6);
+        rows.row(1) = force.transpose();
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(rows.row(1), Norm::MAX_FORCE_ON_ATOM),
+                         12 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(-rows.row(1),
+                                            Norm::MAX_FORCE_ON_ATOM),
+                         17 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(-rows.row(1), Norm::L2_NORM),
+                         13 * scale);
+    }
 }
 
 TEST(NEBPathTest, LinearInterpolation)
