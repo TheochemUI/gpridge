@@ -742,9 +742,10 @@ private:
 
     void removeNetTranslation(Eigen::VectorXd& delta) const;
     [[nodiscard]] bool allAtomsFree() const;
-    double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
-    double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
-                                          int anchor_index);
+    std::vector<double> segmentLengths(
+        const std::vector<Eigen::MatrixXd>* metric) const;
+    double redistribute(int anchor, const std::vector<Eigen::MatrixXd>* metric);
+    void clearInteriorForces();
     // The resampled point is not the point the surrogate state describes.
     void invalidateResampledImage(int index);
 
