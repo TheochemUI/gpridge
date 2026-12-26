@@ -6939,12 +6939,16 @@ void GlobalLBFGSOptimizer::rebuildSketchedH0(
 {
     if (options_.sketch_h0_rank <= 0 || n_dof <= 0) return;
     const int k = std::min(options_.sketch_h0_rank, n_dof);
-    if (!sketched_h0_ || sketched_h0_->n_dof() != n_dof ||
-        sketched_h0_->sketch_rank() != k) {
-        sketched_h0_ = std::make_unique<gpr::optim::SketchedHessianH0>(
-            n_dof, k, options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL);
-    }
-    sketched_h0_->rebuild(hvp);
+    // A surface refresh can reset the optimizer when the climbing image
+    // changes. The active callback must own its working storage throughout.
+    auto next = std::move(sketched_h0_);
+    if (!next || next->n_dof() != n_dof || next->sketch_rank() != k)
+        next = std::make_unique<gpr::optim::SketchedHessianH0>(
+            n_dof, k, options_.sketch_seed);
+    // Band coordinates are broadcast and the image forces gathered inside
+    // each action. All participants enter the same probes in order.
+    next->rebuild(hvp, linalg::MpiContext::local());
+    sketched_h0_ = std::move(next);
 }
 
 bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
@@ -11405,7 +11409,8 @@ GPNEBResult runGpOieNeb(
                           << recovery_stencil_anchor.active() << std::endl;
             }
         }
-        auto refreshGpPath = [&](bool preserve_evaluated) {
+        auto refreshGpPath = [&](bool preserve_evaluated,
+                                 bool hessian_probe = false) {
             AccumulateWallTime predict_wall(phase_predict_seconds);
             const int n_im = path.numImages();
             std::vector<char> local_required(n_im, 0);
@@ -11452,11 +11457,18 @@ GPNEBResult runGpOieNeb(
                                                         image.gradient);
                     });
                 if (!valid) {
-                    max_inner = std::numeric_limits<double>::infinity();
+                    if (!hessian_probe)
+                        max_inner = std::numeric_limits<double>::infinity();
                     return false;
                 }
             }
             predict_wall.stop();
+            // Hold the climbing marker fixed when differentiating the force.
+            // Probe positions do not set a stopping or acceptance threshold.
+            if (hessian_probe) {
+                path.computeNEBForces();
+                return true;
+            }
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
             detail::installSecantClimbingDirection(path, session, config);
@@ -12147,44 +12159,33 @@ GPNEBResult runGpOieNeb(
             }
             return min_alpha;
         };
-        // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
-        // wiring). Builds the rank-k Nystrom approximation of the
-        // chain Hessian via k Hessian-vector products on the
-        // GP-mean band force. Cost per HvP: two refresh() calls
-        // (each predicts GP-mean gradients at all chain images and
-        // assembles NEB forces). No oracle calls -- the GP-mean is
-        // already fitted to the chain's training set, so the HvP is
-        // free of new force evaluations.
-        //
-        // FD-on-band-force estimate: H @ v = -(F(x + eps v) - F(x -
-        // eps v)) / (2 eps), where F is the band NEB force. The
-        // sign matches the L-BFGS two-loop's H0 application convention
-        // (apply_H0 multiplies the q built from -force on entry).
-        //
-        // The sketch services every chain L-BFGS step inside this
-        // outer's inner loop. Rebuild is amortised across all inner
-        // steps; with k = 16 and 8-image Baker chains the total
-        // HvP work is sub-millisecond per outer iter.
+        // H v = -(F(x + eps v) - F(x - eps v)) / (2 eps). Reuse the
+        // base band to avoid a third GP evaluation for every product.
         if (!skip_inner_for_pending_acquisition && !transition_focal_handoff &&
+            config.band_engine == GPNEBConfig::BandEngineKind::InternalLbfgs &&
             config.lbfgs_sketch_h0_rank > 0 &&
             band_objective.positions().size() > 0) {
             const Eigen::VectorXd x0_band = band_objective.positions();
             const double eps = config.lbfgs_sketch_h0_eps > 0.0
                                    ? config.lbfgs_sketch_h0_eps
                                    : 1e-3;
-            auto hvp = [&band_objective, &x0_band,
-                        eps](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                band_objective.setPositions(
-                    band_objective.stepPositions(x0_band, eps * v));
-                band_objective.refresh(false);
-                Eigen::VectorXd f_plus = band_objective.force();
-                band_objective.setPositions(
-                    band_objective.stepPositions(x0_band, -eps * v));
-                band_objective.refresh(false);
-                Eigen::VectorXd f_minus = band_objective.force();
-                band_objective.setPositions(x0_band);
-                band_objective.refresh(false);
-                return -(f_plus - f_minus) / (2.0 * eps);
+            struct RestoreBand {
+                NEBPath& path;
+                NEBPath base;
+                ~RestoreBand() { path = std::move(base); }
+            } restore{path, path};
+            auto probeForce = [&](const Eigen::VectorXd& position) {
+                band_objective.setPositions(position);
+                if (!refreshGpPath(false, true))
+                    throw std::runtime_error("invalid band Hessian probe");
+                return band_objective.force();
+            };
+            auto hvp = [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+                const auto forward = band_objective.stepPositions(x0_band, eps * v);
+                const auto backward = band_objective.stepPositions(x0_band, -eps * v);
+                const auto plus = probeForce(forward);
+                const auto minus = probeForce(backward);
+                return -(plus - minus) / (2.0 * eps);
             };
             band_stepper.rebuildSketchedH0(hvp,
                                            static_cast<int>(x0_band.size()));
