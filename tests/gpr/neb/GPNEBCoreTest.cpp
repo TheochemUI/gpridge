@@ -2121,6 +2121,39 @@ TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
     EXPECT_TRUE(limited.isApprox(step * 0.2, 1e-12));
 }
 
+TEST(GPNEBTest, BandMotionHandlesExtremeFiniteCartesianDisplacements)
+{
+    using gpr::neb::detail::limitBandMotion;
+    using gpr::neb::detail::maxBandMotion;
+    for (double scale: {0x1p-550, 0x1p530}) {
+        Eigen::VectorXd step(6);
+        step << 3.0, -4.0, 0.0, 1.0, 0.0, 0.0;
+        step *= scale;
+        EXPECT_DOUBLE_EQ(maxBandMotion(step, 6), 5.0 * scale);
+        const auto limited = limitBandMotion(step, 6, 2.5 * scale);
+        for (Eigen::Index i = 0; i < step.size(); ++i)
+            EXPECT_DOUBLE_EQ(limited(i), 0.5 * step(i));
+    }
+    const double high = std::numeric_limits<double>::max();
+    Eigen::VectorXd step(3);
+    step << high, -high, 0.0;
+    const auto limited = limitBandMotion(step, 3, 0.25);
+    EXPECT_TRUE(limited.allFinite());
+    EXPECT_DOUBLE_EQ(limited(0), 0.25 / std::sqrt(2.0));
+    EXPECT_DOUBLE_EQ(limited(1), -limited(0));
+}
+
+TEST(GPNEBTest, BandMotionRespectsImageBoundariesOutsideCartesianTriples)
+{
+    using gpr::neb::detail::maxBandMotion;
+    Eigen::VectorXd images(6);
+    images << 0.0, 3.0, 4.0, 0.0, 2.0, 1.0;
+    EXPECT_DOUBLE_EQ(maxBandMotion(images, 2), 4.0);
+    EXPECT_DOUBLE_EQ(maxBandMotion(images, 3), 5.0);
+    EXPECT_DOUBLE_EQ(maxBandMotion(images, 0), std::sqrt(30.0));
+    EXPECT_DOUBLE_EQ(maxBandMotion(images, 4), 5.0);
+}
+
 TEST(GPNEBTest, LimitBandMotionClipsCartesianNormNotMass)
 {
     // One image, two atoms. The heavy atom's Cartesian step is larger
