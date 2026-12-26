@@ -391,6 +391,48 @@ TEST(RgsaddleClientTest, BandEngineKindDocstringNamesRgRgsaddle)
         << "band_engine field help must name Rgsaddle";
 }
 
+TEST(RgsaddleClientTest, RejectedRebindKeepsTheAcceptedPosition)
+{
+    using namespace gpr::neb;
+    RgsaddleClient client;
+    ASSERT_TRUE(client.load()) << client.lastMessage();
+    const double start[3] = {0.25, 0.0, 0.0};
+    const double mode[3] = {1.0, 0.0, 0.0};
+    const double masses[3] = {1.0, 1.0, 1.0};
+    const auto check = [&](auto& session) {
+        double out[3] = {};
+        EXPECT_EQ(session.nAtoms(), 1);
+        ASSERT_TRUE(session.position(out));
+        for (int i = 0; i < 3; ++i) EXPECT_EQ(out[i], start[i]);
+    };
+    const auto sella = [&](auto& session) {
+        ASSERT_TRUE(session.bind(client, 1, start, masses, 1e-3));
+        EXPECT_FALSE(session.bind(client, 1, mode, masses, 1e-3,
+                                  RGSADDLE_FORCE_MW_L2));
+        check(session);
+    };
+    RgSellaMin minimum;
+    RgSellaSaddle saddle;
+    sella(minimum);
+    sella(saddle);
+    RgMinMode dimer;
+    ASSERT_TRUE(dimer.bind(client, 1, start, mode, 1e-3));
+    EXPECT_FALSE(dimer.bind(client, 1, mode, mode, 1e-3,
+                            RgMinMode::Kind::Dimer, RGSADDLE_FORCE_MW_L2));
+    check(dimer);
+}
+
+TEST(RgsaddleClientTest, BandRefusesUnknownMethod)
+{
+    using Band = gpr::neb::detail::RgsaddleBandEngine;
+    gpr::neb::RgsaddleClient client;
+    ASSERT_TRUE(client.load()) << client.lastMessage();
+    const double positions[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
+    Band engine;
+    EXPECT_FALSE(engine.bind(client, 3, 1, positions,
+                             static_cast<Band::Method>(-1)));
+}
+
 TEST(RgsaddleClientTest, AppliesTrialThroughStepPositions)
 {
     std::ifstream in("gpr/neb/RgsaddleBandEngine.h");

@@ -5371,6 +5371,22 @@ TEST(OCINEBControllerTest, MolecularDimerSharesTheNebForceCriterion)
               static_cast<int>(ConvergenceNormType::L2_NORM));
 }
 
+TEST(OCINEBControllerTest, ExplicitBandForceCriterionReachesTheDimer)
+{
+    gpr::neb::GPNEBConfig band;
+    band.n_atoms = 2;
+    const gpr::neb::OCINEBConfig cfg;
+    gpr::AtomsConfiguration atoms;
+    for (auto norm: {ConvergenceNormType::L2_NORM,
+                     ConvergenceNormType::LINF_NORM,
+                     ConvergenceNormType::MAX_FORCE_ON_ATOM}) {
+        band.convergence_force_norm = norm;
+        const auto params =
+            gpr::neb::detail::buildDimerParameters(band, cfg, atoms);
+        EXPECT_EQ(params.convergence_force_norm.value, static_cast<int>(norm));
+    }
+}
+
 TEST(OCINEBControllerTest, FixedChartDimerParametersRetainFiniteRotation)
 {
     gpr::neb::GPNEBConfig neb_cfg;
