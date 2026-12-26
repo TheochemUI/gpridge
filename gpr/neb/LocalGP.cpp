@@ -97,19 +97,28 @@ void LocalCartesianGP::setHyperparametersFromData(double factor)
                        std::max(factor, 1.0) * spacing);
 }
 
-bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
-                           const Eigen::VectorXd& local_gradient,
-                           double duplicate_distance)
+bool LocalCartesianGP::localPosition(const Eigen::VectorXd& x,
+                                     Eigen::VectorXd& local) const
 {
-    if (x.size() != input_dim_ || local_gradient.size() != dim_) return false;
-    if (!std::isfinite(energy) || !x.allFinite() || !local_gradient.allFinite())
-        return false;
-    Eigen::VectorXd local(dim_);
+    if (x.size() != input_dim_) return false;
+    local.resize(dim_);
     for (Eigen::Index k = 0; k < dim_; ++k) {
         const Eigen::Index dof = dofs_[static_cast<std::size_t>(k)];
         if (dof < 0 || dof >= x.size()) return false;
         local(k) = x(dof);
     }
+    return true;
+}
+
+bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
+                           const Eigen::VectorXd& local_gradient,
+                           double duplicate_distance)
+{
+    if (local_gradient.size() != dim_) return false;
+    if (!std::isfinite(energy) || !x.allFinite() || !local_gradient.allFinite())
+        return false;
+    Eigen::VectorXd local;
+    if (!localPosition(x, local)) return false;
     // The caller passes the reach, including a sameInputDistance() value.
     // One matching row is overwritten in place. Dropping every neighbour
     // and appending the new row reorders the window, so the history probe
@@ -148,7 +157,7 @@ void LocalCartesianGP::retainedInputs(
 
 double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
 {
-    // kernelBlock's energy entry is sf2 * exp(-0.5 * ||dx||^2 / ell^2).
+    // The kernel's energy entry is sf2 * exp(-0.5 * ||dx||^2 / ell^2).
     // assemble adds noise_energy_^2 on that diagonal. The reach is the
     // distance at which that entry has fallen from sf2 by the noise
     // variance, at ell_lower_. A closer pair is one row at every
@@ -207,22 +216,25 @@ struct LocalCartesianGP::Kernel {
     {
     }
 
-    void fill(const Observation& a, const Observation& b,
+    void fill(const Eigen::VectorXd& x, const Eigen::VectorXd& local,
+              const Observation& b,
               Eigen::Ref<Eigen::MatrixXd> out,
               Eigen::Ref<Eigen::MatrixXd>* dout = nullptr);
 };
 
-void LocalCartesianGP::Kernel::fill(const Observation& a, const Observation& b,
+void LocalCartesianGP::Kernel::fill(const Eigen::VectorXd& x,
+                                    const Eigen::VectorXd& local,
+                                    const Observation& b,
                                     Eigen::Ref<Eigen::MatrixXd> out,
                                     Eigen::Ref<Eigen::MatrixXd>* dout)
 {
     const Eigen::Index dim = r.size();
-    const double q = (a.x - b.x).squaredNorm() * inv2;
+    const double q = (x - b.x).squaredNorm() * inv2;
     // A one-bit change in the covariance can change which observation the
     // moving window keeps. Use the same range reduction and fused scale
     // step on every host, including during length-scale optimization.
     const double k = sf2 * rgsafemath::exp_table(-0.5 * q);
-    r = a.local - b.local;
+    r = local - b.local;
     out(0, 0) = k;
     out.row(0).segment(1, dim) = (k * inv2) * r.transpose();
     // An energy variance uses only the first covariance row.
@@ -251,12 +263,12 @@ void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
     const Eigen::Index count = static_cast<Eigen::Index>(obs_.size());
     Kernel kernel(sf2, ell, dim_);
     for (Eigen::Index a = 0; a < count; ++a) {
+        const auto& first = obs_[static_cast<std::size_t>(a)];
         for (Eigen::Index c = a; c < count; ++c) {
             std::optional<Eigen::Ref<Eigen::MatrixXd>> derivative;
             if (dK_dlogell)
                 derivative.emplace(dK_dlogell->block(a * b, c * b, b, b));
-            kernel.fill(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)],
+            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
                         K.block(a * b, c * b, b, b),
                         derivative ? &*derivative : nullptr);
             if (c != a) {
@@ -442,14 +454,13 @@ bool LocalCartesianGP::appendCondition()
     Eigen::MatrixXd Kno(n_new, n_old), Knn(n_new, n_new);
     Kernel kernel(sf2_, ell_, dim_);
     for (Eigen::Index a = factored_obs_; a < count; ++a) {
+        const auto& first = obs_[static_cast<std::size_t>(a)];
         const Eigen::Index ra = (a - factored_obs_) * b;
         for (Eigen::Index c = 0; c < factored_obs_; ++c)
-            kernel.fill(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)],
+            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
                         Kno.block(ra, c * b, b, b));
         for (Eigen::Index c = factored_obs_; c < count; ++c)
-            kernel.fill(obs_[static_cast<std::size_t>(a)],
-                        obs_[static_cast<std::size_t>(c)],
+            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
                         Knn.block(ra, (c - factored_obs_) * b, b, b));
     }
     applyNoise(Knn, 1.0);
@@ -490,23 +501,15 @@ void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
 {
     // Rows: energy and local gradient at x; columns: every retained row.
     Kx.resize(0, 0);
-    if (x.size() != input_dim_) return;
+    Eigen::VectorXd local;
+    if (!localPosition(x, local)) return;
     const Eigen::Index b = block();
-    for (Eigen::Index k = 0; k < dim_; ++k) {
-        const Eigen::Index dof = dofs_[static_cast<std::size_t>(k)];
-        if (dof < 0 || dof >= x.size()) return;
-    }
     const Eigen::Index height = energy_only ? 1 : b;
     Kx.resize(height, rows());
     Kernel kernel(sf2_, ell_, dim_);
-    Observation probe;
-    probe.x = x;
-    probe.local.resize(dim_);
-    for (Eigen::Index k = 0; k < dim_; ++k)
-        probe.local(k) = x(dofs_[static_cast<std::size_t>(k)]);
     Eigen::Index c = 0;
     for (const auto& o: obs_) {
-        kernel.fill(probe, o, Kx.block(0, c, height, b));
+        kernel.fill(x, local, o, Kx.block(0, c, height, b));
         c += b;
     }
 }
@@ -514,12 +517,15 @@ void LocalCartesianGP::crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
 void LocalCartesianGP::predict(const Eigen::VectorXd& x, double& energy,
                                Eigen::VectorXd& local_gradient) const
 {
-    local_gradient.setZero(dim_);
-    energy = mean_;
-    if (!conditioned_ || x.size() != input_dim_) return;
+    // Consume x before writing either output. The caller can reuse its
+    // position buffer for the gradient, even when only a subset is active.
     Eigen::MatrixXd Kx;
-    crossBlock(x, Kx, false);
-    if (Kx.rows() != block() || Kx.cols() != alpha_.size()) return;
+    if (conditioned_) crossBlock(x, Kx, false);
+    if (Kx.rows() != block() || Kx.cols() != alpha_.size()) {
+        energy = mean_;
+        local_gradient.setZero(dim_);
+        return;
+    }
     const Eigen::VectorXd f = Kx * alpha_;
     energy = mean_ + f(0);
     local_gradient = f.segment(1, dim_);

@@ -109,7 +109,8 @@ public:
         return conditioned_;
     }
 
-    /// Posterior mean energy and gradient on the gradient coordinates.
+    /// @brief Posterior mean energy and gradient on the gradient coordinates.
+    /// The gradient may reuse the query vector.
     void predict(const Eigen::VectorXd& x, double& energy,
                  Eigen::VectorXd& local_gradient) const;
     /// Posterior energy variance at x.
@@ -151,6 +152,7 @@ private:
     {
         return static_cast<Eigen::Index>(obs_.size()) * block();
     }
+    bool localPosition(const Eigen::VectorXd& x, Eigen::VectorXd& local) const;
     struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
                   Eigen::MatrixXd* dK_dlogell) const;
