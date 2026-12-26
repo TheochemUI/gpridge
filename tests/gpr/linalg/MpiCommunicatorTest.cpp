@@ -323,6 +323,42 @@ TEST(MpiCommunicatorTest, ExactReductionsCarryValuesAndExceptionsTogether)
     }
 }
 
+TEST(MpiCommunicatorTest, ExactSumWidthsPreserveTheSmallestContributions)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double big = std::numeric_limits<double>::max();
+    gpr::linalg::ExactAccumulator<1> terms[2];
+    gpr::linalg::ExactAccumulator<2> dot;
+    gpr::linalg::ExactSum triple;
+    if (world.rank == 0) {
+        terms[0].add(big);
+        terms[1].add(-big);
+        dot.addSquare(big);
+        dot.addProduct(tiny, 0.5);
+        triple.add(1.0);
+        triple.add(0x1p-53);
+        triple.addTripleProduct(tiny, tiny, 2.0 * tiny);
+    }
+    terms[0].add(tiny);
+    terms[1].add(-tiny);
+    if (world.rank == world.nprocs - 1) {
+        terms[0].add(-big);
+        terms[1].add(big);
+        dot.addSquare(big, true);
+        dot.addProduct(tiny, tiny);
+        triple.addTripleProduct(-tiny, tiny, tiny);
+    }
+    gpr::linalg::exact_sum_bcast(terms, 2, world);
+    gpr::linalg::exact_sum_bcast(&dot, 1, world);
+    gpr::linalg::exact_sum_bcast(&triple, 1, world);
+    EXPECT_EQ(terms[0].value(), world.nprocs * tiny);
+    EXPECT_EQ(terms[1].value(), -world.nprocs * tiny);
+    EXPECT_EQ(dot.value(), tiny);
+    EXPECT_EQ(triple.value(), 0x1.0000000000001p0);
+}
+
 TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
 {
     initializeMpi();

@@ -183,12 +183,13 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
 /// replicate the result. Digits are integers, so the reduction is
 /// associative: the outcome does not depend on the rank count, the reduction
 /// tree or the way the addends were split over ranks.
-inline void exact_sum_bcast(ExactSum* sums, int count,
+template <int Factors>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, int count,
                             const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    constexpr int width = ExactSum::kReductionWords;
+    constexpr int width = ExactAccumulator<Factors>::kReductionWords;
     if (count > std::numeric_limits<int>::max() / width)
         throw std::length_error("exact reduction exceeds MPI count");
     const int size = count * width;
@@ -201,7 +202,9 @@ inline void exact_sum_bcast(ExactSum* sums, int count,
     auto* words = count == 1 ? single : batch.get();
     for (int i = 0; i < count; ++i)
         sums[i].packReduction(words + i * width);
-    MPI_Allreduce(MPI_IN_PLACE, words, size, MPI_INT64_T, MPI_SUM, context.comm);
+    if (MPI_Allreduce(MPI_IN_PLACE, words, size, MPI_INT64_T, MPI_SUM,
+                      context.comm) != MPI_SUCCESS)
+        throw std::runtime_error("exact sum reduction failed");
     for (int i = 0; i < count; ++i)
         sums[i].assignReduction(words + i * width);
 #else

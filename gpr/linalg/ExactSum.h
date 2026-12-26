@@ -12,9 +12,13 @@
 
 namespace gpr::linalg {
 
+using rgsafemath::ExactAccumulator;
 using rgsafemath::ExactSum;
-using rgsafemath::ExactSumStorage;
 using rgsafemath::ExactTripleSum;
+
+// Both spellings accept triple products across the full exponent range.
+template <bool>
+using ExactSumStorage = ExactSum;
 
 }  // namespace gpr::linalg
 

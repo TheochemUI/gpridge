@@ -111,7 +111,8 @@ inline void ordered_sum_bcast(
     ordered_sum_bcast(data, count, st.communication()->view());
 }
 
-inline void exact_sum_bcast(ExactSum* sums, int count,
+template <int Factors>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, int count,
                             DistributedState& st = DistributedState::instance())
 {
     if (count <= 0 || st.nprocs() == 1) return;
