@@ -1045,7 +1045,14 @@ public:
     /// lowest mode and minimize along all others, with a Bofill update of a
     /// mass-weighted model from each measured gradient, rigid motion
     /// projected at the current geometry, and a Cartesian trust radius
-    /// that starts at the translation limit. The two-sided defect of the
+    /// that starts at the translation limit. For a free molecule the model
+    /// is formed in Cartesian displacements and in internal coordinates
+    /// (gpr::optim::QuadraticFrame); both predict every trial, and the one
+    /// whose gradient comes nearer to the measured one judges the trial and
+    /// proposes the next step, so a walk down a torsion turns the fragment.
+    /// The internal frame carries the Hessian and the followed mode to an
+    /// accepted point unless the gradient there proves the Cartesian one
+    /// (gpr::optim::carryingFrame). The two-sided defect of the
     /// modelled energy change over the clamped step, beyond the energy a
     /// force at the convergence threshold makes over the step in the
     /// configured norm, scores each step under the scale-free trust-region
@@ -1063,14 +1070,17 @@ public:
     /// separation. With a positive `resolution` the walk was seeded by a
     /// complete stencil and ends at one, so an index-one model is then tested
     /// by the stencil's own four-point difference along the two steering modes
-    /// (eight calls): a second curvature that is negative beyond its truncation
-    /// error keeps the walk going. The walk takes the dimer's outer-iteration
-    /// limit and oracle budget. It stops once the measured model has index one
-    /// and the force is inside the tolerance, when the radius falls below
-    /// coordinate resolution,
-    /// or at the saddle energy floor; the floor and a walk without a step
-    /// return false and leave the midpoint to the order-one restart, every
-    /// other end hands the end point to the next search. A trial whose force
+    /// (eight calls), and by central differences along what the second mode of
+    /// the model completed with those actions has outside them (two calls per
+    /// direction, at most an eighth of the stencil's;
+    /// gpr::optim::searchSecondNegativeMode): a second curvature that is
+    /// negative beyond its truncation error keeps the walk going. The walk
+    /// takes the dimer's outer-iteration limit and oracle budget. It stops
+    /// once the measured model has index one and the force is inside the
+    /// tolerance, when the radius falls below coordinate resolution, or at
+    /// the saddle energy floor; the floor and a walk without a step return
+    /// false and leave the midpoint to the order-one restart, every other
+    /// end hands the end point to the next search. A trial whose force
     /// the GP posterior resolves to the tolerance takes the posterior mean;
     /// every other trial is one oracle call and joins the training set. The
     /// mode probes stay out of it, and the next execute starts from the end

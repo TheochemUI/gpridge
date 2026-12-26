@@ -1,7 +1,7 @@
 [wrap-file]
 directory = readcon-core-4b85cf2980d173444112aab553ac9f8d4f4b02d9
 # v0.27.1+ at 4b85cf29 (CON spec v4, C ABI 2.0, layout revision 0).
-diff_files = readcon-core/use-cxx-for-libstdcxx.patch
+diff_files = readcon-core/use-cxx-for-libstdcxx.patch, readcon-core/zlib-fdopen-on-darwin.patch
 source_url = https://github.com/lode-org/readcon-core/archive/4b85cf2980d173444112aab553ac9f8d4f4b02d9.tar.gz
 source_filename = readcon-core-4b85cf2980d173444112aab553ac9f8d4f4b02d9.tar.gz
 source_hash = 5ba363635195c12bc6bb08f8d2c34b81afc08c1907263b185308317d638c0835

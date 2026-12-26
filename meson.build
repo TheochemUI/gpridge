@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '1.6.0',
+    version: '1.6.1',
     license: 'MIT AND SunPro',
     license_files: ['LICENSE', 'THIRD_PARTY_NOTICES'],
     meson_version: '>=1.8.0',
@@ -1491,6 +1491,7 @@ gpridge_sources = files(
     'gpr/optimization/SecantHessian.cpp',
     'gpr/optimization/HarmonicPrefactor.cpp',
     'gpr/optimization/LBFGS.cpp',
+    'gpr/optimization/QuadraticFrame.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
@@ -4825,6 +4826,7 @@ if get_option('do_install')
             'GPMinimizer.h',
             'HarmonicPrefactor.h',
             'LBFGS.h',
+            'QuadraticFrame.h',
             'RgminStep.h',
             'SecantCurvature.h',
             'SecantHessian.h',

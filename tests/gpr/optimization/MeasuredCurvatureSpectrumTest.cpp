@@ -1727,3 +1727,178 @@ TEST(MeasuredCurvatureSpectrum, ResolvedNegativeCurvatureHasNoIndexZeroHessian)
                   .size(),
               0);
 }
+
+namespace {
+
+/// A surface, the pair a walk measures on it and the model it carries. The
+/// second direction of the pair leans into another soft mode, so it measures
+/// positive also where the second mode is negative.
+struct LeaningPair {
+    Eigen::MatrixXd physical;
+    Eigen::MatrixXd modes;
+    Eigen::VectorXd values;
+    Eigen::MatrixXd hessian;
+    Eigen::MatrixXd model;
+    Eigen::MatrixXd basis;
+    Eigen::MatrixXd action;
+    int measured = 0;
+
+    LeaningPair(unsigned seed, double second)
+    {
+        constexpr Eigen::Index space = 12;
+        constexpr Eigen::Index dimension = 10;
+        physical = rotationBasis(space, seed).leftCols(dimension);
+        modes = physical * rotationBasis(dimension, seed + 50);
+        values.resize(dimension);
+        values << -4.0, second, 0.02, 0.03, 0.06, 0.4, 1.0, 5.0, 20.0, 60.0;
+        hessian = modes * values.asDiagonal() * modes.transpose();
+        basis.resize(space, 2);
+        basis.col(0) = modes.col(0);
+        basis.col(1) =
+            std::cos(0.4) * modes.col(1) + std::sin(0.4) * modes.col(3);
+        action = hessian * basis;
+        carry(hessian);
+    }
+
+    /// The part of the second and fourth mode that the pair leaves out.
+    Eigen::VectorXd left() const
+    {
+        return std::cos(0.4) * modes.col(3) - std::sin(0.4) * modes.col(1);
+    }
+
+    void carry(const Eigen::MatrixXd& prior)
+    {
+        model = gpr::optim::completeMeasuredHessian(prior, basis, action);
+    }
+
+    double measuredSecond() const
+    {
+        return gpr::optim::analyzeMeasuredCurvature(basis, action)
+            .curvatures(1);
+    }
+
+    gpr::optim::SecondModeSearch search(Eigen::Index limit, double error = 1e-6)
+    {
+        return gpr::optim::searchSecondNegativeMode(
+            model, physical, basis, action, error, limit,
+            [&](const Eigen::VectorXd& direction) -> Eigen::VectorXd {
+                ++measured;
+                return hessian * direction;
+            });
+    }
+};
+
+}  // namespace
+
+TEST(SecondModeSearch, FindsTheModeThatALeaningPairMeasuresPositive)
+{
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+        SCOPED_TRACE(seed);
+        LeaningPair surface(seed, -0.001);
+        ASSERT_GT(surface.measuredSecond(), 0.003);
+        // The model holds the rest of that mode too stiff to show it.
+        const Eigen::VectorXd left = surface.left();
+        surface.carry(surface.hessian + 0.02 * left * left.transpose());
+        const Eigen::MatrixXd reduced =
+            surface.physical.transpose() * surface.model * surface.physical;
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(reduced);
+        ASSERT_GT(spectrum.eigenvalues()(1), 0.0);
+
+        const auto search = surface.search(4);
+        ASSERT_TRUE(search.valid);
+        EXPECT_TRUE(search.negative);
+        EXPECT_EQ(search.measured, 1);
+        EXPECT_EQ(surface.measured, 1);
+        EXPECT_NEAR(search.second, -0.001, 1e-10);
+        EXPECT_NEAR(search.predicted, search.second, 1e-10);
+        ASSERT_EQ(search.basis.cols(), 3);
+        ASSERT_EQ(search.action.cols(), 3);
+        EXPECT_LT((search.basis.transpose() * search.basis -
+                   Eigen::Matrix3d::Identity())
+                      .norm(),
+                  1e-13);
+        EXPECT_LT((search.action - surface.hessian * search.basis).norm(),
+                  1e-12);
+        EXPECT_EQ(search.basis.leftCols(2), surface.basis);
+        EXPECT_NEAR(std::abs(search.basis.col(2).dot(left)), 1.0, 1e-10);
+    }
+}
+
+TEST(SecondModeSearch, MeasuresThreeDirectionsBeforeItsModelEndsIt)
+{
+    // The model is exact: the first direction puts the second mode into the
+    // block, and no further one can lower its curvature.
+    LeaningPair surface(3, 0.004);
+    ASSERT_GT(surface.measuredSecond(), 0.0075);
+    const auto search = surface.search(8);
+    ASSERT_TRUE(search.valid);
+    EXPECT_FALSE(search.negative);
+    EXPECT_EQ(search.measured, 3);
+    EXPECT_NEAR(search.second, 0.004, 1e-10);
+    EXPECT_NEAR(search.predicted, 0.004, 1e-10);
+}
+
+TEST(SecondModeSearch, GoesOnWhileItsModelExpectsTheSecondCurvatureToFall)
+{
+    // The model puts four positive modes slightly below zero, and each of
+    // them is measured. The block then still leans away from the second mode,
+    // and the model expects the measured curvature to fall by a third.
+    LeaningPair surface(5, 0.006);
+    Eigen::MatrixXd soft = surface.hessian;
+    for (const Eigen::Index mode: {2, 4, 5, 6})
+        soft -= (surface.values(mode) + 0.01) * surface.modes.col(mode) *
+                surface.modes.col(mode).transpose();
+    surface.carry(soft);
+    const auto search = surface.search(8);
+    ASSERT_TRUE(search.valid);
+    EXPECT_FALSE(search.negative);
+    EXPECT_EQ(search.measured, 4);
+    EXPECT_NEAR(search.second, surface.measuredSecond(), 1e-10);
+    EXPECT_NEAR(search.predicted, 0.006, 1e-10);
+    // Its limit ends it before.
+    const auto limited = surface.search(3);
+    ASSERT_TRUE(limited.valid);
+    EXPECT_FALSE(limited.negative);
+    EXPECT_EQ(limited.measured, 3);
+    EXPECT_LT(limited.predicted, -0.009);
+}
+
+TEST(SecondModeSearch, KeepsItsLimitAndReportsAFailedMeasurement)
+{
+    LeaningPair surface(5, -0.001);
+    const auto unspent = surface.search(0);
+    ASSERT_TRUE(unspent.valid);
+    EXPECT_EQ(unspent.measured, 0);
+    EXPECT_FALSE(unspent.negative);
+    EXPECT_NEAR(unspent.predicted, -0.001, 1e-10);
+    // A negative second curvature of the block itself needs no direction.
+    LeaningPair proven(5, -0.001);
+    proven.basis.col(1) = proven.modes.col(1);
+    proven.action = proven.hessian * proven.basis;
+    proven.carry(proven.hessian);
+    const auto known = proven.search(4);
+    ASSERT_TRUE(known.valid);
+    EXPECT_TRUE(known.negative);
+    EXPECT_EQ(known.measured, 0);
+    // One inside the error of the block has no sign, and the search spends
+    // its limit on it.
+    const auto within = proven.search(5, 0.002);
+    ASSERT_TRUE(within.valid);
+    EXPECT_FALSE(within.negative);
+    EXPECT_EQ(within.measured, 5);
+    // The block that spans the physical space leaves nothing to measure.
+    const auto whole = proven.search(20, 0.002);
+    ASSERT_TRUE(whole.valid);
+    EXPECT_EQ(whole.measured, 8);
+    const auto failed = gpr::optim::searchSecondNegativeMode(
+        surface.model, surface.physical, surface.basis, surface.action, 1e-6, 4,
+        [](const Eigen::VectorXd&) { return Eigen::VectorXd(); });
+    EXPECT_FALSE(failed.valid);
+    EXPECT_FALSE(failed.negative);
+    EXPECT_EQ(failed.basis.cols(), 2);
+    EXPECT_FALSE(gpr::optim::searchSecondNegativeMode(
+                     Eigen::MatrixXd::Identity(3, 3), surface.physical,
+                     surface.basis, surface.action, 1e-6, 4,
+                     [](const Eigen::VectorXd&) { return Eigen::VectorXd(); })
+                     .valid);
+}

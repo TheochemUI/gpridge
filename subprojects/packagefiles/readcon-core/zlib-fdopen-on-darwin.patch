@@ -1,0 +1,21 @@
+Compile the zlib inside chemfiles on a current macOS SDK. Its zutil.h defines
+fdopen(fd,mode) as NULL where TARGET_OS_MAC is set and no macro has that name.
+The SDK sets TARGET_OS_MAC and declares fdopen in <stdio.h>, so that header no
+longer parses. chemfiles-sys compiles these sources whenever it cannot download
+its prebuilt archive. A macro that expands to itself keeps the declaration.
+Author: Rohit Goswami <rgoswami@ieee.org>
+
+--- a/scripts/meson_cargo_build.py
++++ b/scripts/meson_cargo_build.py
+@@ -257,6 +257,11 @@
+     if profile == "release":
+         cmd.append("--release")
+     env = os.environ.copy()
++    if "darwin" in (env.get("CARGO_BUILD_TARGET", "").strip() or sys.platform):
++        # The zlib inside chemfiles replaces fdopen by NULL on Darwin unless a
++        # macro has that name, and then the declaration in <stdio.h> does not
++        # parse. A macro that expands to itself keeps the declaration.
++        env["CFLAGS"] = f"{env.get('CFLAGS', '')} -Dfdopen=fdopen".strip()
+     cc_file = env.pop("READCON_MESON_CC_FILE", "")
+     meson_cc: list[str] = []
+     if cc_file:

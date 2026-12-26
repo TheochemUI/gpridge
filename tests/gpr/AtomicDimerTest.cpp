@@ -277,25 +277,27 @@ void initializeDimerForFirstStepTrustTest(
     dimer.initialize(params, init_obs, init_mid, orient, config);
 }
 
-gpr::AtomsConfiguration makeTriatomicConfig(const gpr::Coord& positions)
+gpr::AtomsConfiguration makeSingleTypeConfig(const gpr::Coord& positions)
 {
+    const Eigen::Index n_atoms = positions.cols() / 3;
     gpr::AtomsConfiguration config;
     config.positions = positions;
-    config.is_frozen.resize(1, 3);
+    config.is_frozen.resize(1, n_atoms);
     config.is_frozen.setConstant(MOVING_ATOM);
-    config.id.resize(1, 3);
-    config.id << 0, 1, 2;
-    config.type.resize(1, 3);
+    config.id.resize(1, n_atoms);
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
+        config.id(0, atom) = static_cast<int>(atom);
+    config.type.resize(1, n_atoms);
     config.type.setZero();
-    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.resize(1, n_atoms);
     config.atomicNrs.setConstant(1);
-    config.pairtype.resize(1, 3);
+    config.pairtype.resize(1, n_atoms);
     config.pairtype.setZero();
     config.n_pt = 1;
-    config.atoms_mov.resize(3);
-    config.atoms_mov.type.resize(1, 3);
+    config.atoms_mov.resize(n_atoms);
+    config.atoms_mov.type.resize(1, n_atoms);
     config.atoms_mov.type.setZero();
-    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+    for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
         gpr::coord::set(config.atoms_mov.positions, 0, atom,
                         {positions(0, 3 * atom + 0), positions(0, 3 * atom + 1),
                          positions(0, 3 * atom + 2)});
@@ -386,7 +388,7 @@ void initializeTriatomicDimerForHssvdTest(
     init_mid.R = positions;
     if (init_obs_override != nullptr) init_obs = *init_obs_override;
     if (init_mid_override != nullptr) init_mid = *init_mid_override;
-    gpr::AtomsConfiguration config = makeTriatomicConfig(positions);
+    gpr::AtomsConfiguration config = makeSingleTypeConfig(positions);
     if (external_gp != nullptr) {
         external_gp->initialize(params, config);
         dimer.attachExternalGP(external_gp);
@@ -6602,7 +6604,7 @@ TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
     params.fps_history.value = 5;
     params.use_prune.value = false;
 
-    gpr::AtomsConfiguration config = makeTriatomicConfig(start);
+    gpr::AtomsConfiguration config = makeSingleTypeConfig(start);
     gpr::Observation init_mid;
     init_mid.R = start;
 
@@ -11388,7 +11390,7 @@ TEST(PhysicalCurvatureActionTest, TransportsNonstationaryMassConstraints)
         SCOPED_TRACE(linear);
         gpr::Coord positions(1, 9);
         positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.0, linear ? 0.0 : 2.0, 0.0;
-        auto config = makeTriatomicConfig(positions);
+        auto config = makeSingleTypeConfig(positions);
         config.atomic_masses.resize(3);
         config.atomic_masses << 12.0, 1.0, 16.0;
         Eigen::MatrixXd hessian = Eigen::MatrixXd::Zero(9, 9);
@@ -12518,6 +12520,229 @@ TEST_F(AtomicDimerTest, SoftSecondModeRefinementRecoversAfterForceRejection)
     // guard. Smaller measured steps must recover its minimum within the
     // same iteration bound and force tolerance.
     verifySoftSecondModeRefinement(false, 0.1);
+}
+
+namespace {
+
+/// A chain of atoms with springs on its bonds and angles, the first bond at
+/// the top of a barrier, and torsions. The first torsion starts just past its
+/// own top. The second, in a chain of five atoms, starts at the bottom of a
+/// well whose depth follows the cosine of the first: half a turn of the first
+/// makes a barrier of that well, and by symmetry no force on the way there
+/// shows it.
+struct TorsionChain {
+    static constexpr double half_barrier = 0.05;
+    static constexpr double past_top = 0.05;
+
+    gpr::geometry::InternalCoordinateSet set;
+    Eigen::VectorXd rest;
+    /// Springs of the bonds, then of the angles.
+    Eigen::VectorXd stiffness;
+    /// Half the height of the second torsion's well.
+    double coupled = 0.0;
+
+    TorsionChain(const Eigen::VectorXd& start, const Eigen::VectorXd& springs,
+                 double coupled_half_barrier)
+        : set(primitives(static_cast<int>(start.size() / 3))),
+          rest(set.values(start)),
+          stiffness(springs),
+          coupled(coupled_half_barrier)
+    {
+    }
+
+    static gpr::geometry::InternalCoordinateSet primitives(int atoms)
+    {
+        using gpr::geometry::PrimitiveInternal;
+        std::vector<PrimitiveInternal> chain;
+        for (int a = 0; a + 1 < atoms; ++a)
+            chain.push_back(PrimitiveInternal::bond(a, a + 1));
+        for (int a = 0; a + 2 < atoms; ++a)
+            chain.push_back(PrimitiveInternal::angle(a, a + 1, a + 2));
+        for (int a = 0; a + 3 < atoms; ++a)
+            chain.push_back(
+                PrimitiveInternal::dihedral(a, a + 1, a + 2, a + 3));
+        return gpr::geometry::InternalCoordinateSet(atoms, std::vector<char>{},
+                                                    std::move(chain));
+    }
+
+    Eigen::VectorXd change(const Eigen::VectorXd& x) const
+    {
+        return set.values(x) - rest;
+    }
+
+    /// Angle of the first torsion from its top.
+    double first(const Eigen::VectorXd& q) const
+    {
+        return q(stiffness.size()) + past_top;
+    }
+
+    /// Angle of the second torsion from its start, zero without one.
+    double second(const Eigen::VectorXd& q) const
+    {
+        const Eigen::Index k = stiffness.size() + 1;
+        return k < q.size() ? q(k) : 0.0;
+    }
+
+    double energy(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = change(x);
+        const Eigen::VectorXd spring = q.head(stiffness.size());
+        return 0.5 * spring.dot(stiffness.cwiseProduct(spring)) +
+               half_barrier * (std::cos(first(q)) - std::cos(past_top)) +
+               coupled * std::cos(first(q)) * (1.0 - std::cos(second(q)));
+    }
+
+    Eigen::VectorXd slope(const Eigen::VectorXd& q) const
+    {
+        const Eigen::Index k = stiffness.size();
+        Eigen::VectorXd out = Eigen::VectorXd::Zero(q.size());
+        out.head(k) = stiffness.cwiseProduct(q.head(k));
+        out(k) = -std::sin(first(q)) *
+                 (half_barrier + coupled * (1.0 - std::cos(second(q))));
+        if (k + 1 < q.size())
+            out(k + 1) = coupled * std::cos(first(q)) * std::sin(second(q));
+        return out;
+    }
+
+    Eigen::VectorXd gradient(const Eigen::VectorXd& x) const
+    {
+        return set.jacobian(x).transpose() * slope(change(x));
+    }
+
+    Eigen::MatrixXd hessian(const Eigen::VectorXd& x) const
+    {
+        const Eigen::VectorXd q = change(x);
+        const Eigen::Index k = stiffness.size();
+        Eigen::MatrixXd bend = Eigen::MatrixXd::Zero(q.size(), q.size());
+        bend.diagonal().head(k) = stiffness;
+        bend(k, k) = -std::cos(first(q)) *
+                     (half_barrier + coupled * (1.0 - std::cos(second(q))));
+        if (k + 1 < q.size()) {
+            bend(k + 1, k + 1) =
+                coupled * std::cos(first(q)) * std::cos(second(q));
+            bend(k, k + 1) = bend(k + 1, k) =
+                -coupled * std::sin(first(q)) * std::sin(second(q));
+        }
+        const Eigen::MatrixXd wilson = set.jacobian(x);
+        return wilson.transpose() * bend * wilson +
+               set.weightedHessian(x, slope(q));
+    }
+};
+
+}  // namespace
+
+void AtomicDimerTest::verifySoftSecondModeRefinementTurnsTorsions(
+    bool coupled, std::uint64_t most_calls)
+{
+    // Hydrogen peroxide, or hydrogen trioxide with a second torsion. The start
+    // is index two with a force far inside the tolerance. The index-one saddle
+    // lies half a turn of each torsion away: a hydrogen moves along an arc
+    // whose chord stretches its bond.
+    initializeRecoveryCommunicator();
+    const Eigen::Index atoms = coupled ? 5 : 4;
+    gpr::Coord reference(1, 3 * atoms);
+    Eigen::VectorXd springs(2 * atoms - 3);
+    if (coupled) {
+        reference << -0.185, 0.165, 0.938, 0.0, 0.0, 0.0, 1.43, 0.0, 0.0, 1.848,
+            1.368, 0.0, 1.744, 1.593, -0.938;
+        springs << -4.0, 25.0, 25.0, 31.0, 5.0, 6.0, 5.0;
+    } else {
+        reference << -0.25, 0.92, 0.10, 0.0, 0.0, 0.0, 1.45, 0.0, 0.0, 1.70,
+            0.30, 0.88;
+        springs << -4.0, 25.0, 31.0, 5.0, 6.0;
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.dimer_sep = 1e-3;
+    dimer.max_iter_new_pairs.setZero();
+    dimer.transition_param.max_step_length = 0.1;
+    dimer.stop_citeria_dimer.force = 0.01;
+    std::fill_n(dimer.atoms_config.cell, 9, 0.0);
+    dimer.atoms_config.atomicNrs.setConstant(8);
+    dimer.atoms_config.atomicNrs(0) = dimer.atoms_config.atomicNrs(atoms - 1) =
+        1;
+    dimer.atoms_config.atomic_masses = Eigen::VectorXd::Constant(atoms, 15.999);
+    dimer.atoms_config.atomic_masses(0) =
+        dimer.atoms_config.atomic_masses(atoms - 1) = 1.008;
+    const Eigen::VectorXd start = reference.row(0).transpose();
+    const TorsionChain chain(start, springs, coupled ? 0.12 : 0.0);
+    std::size_t calls = 0;
+    pot::PotentialWrapper oracle([&](long n, const double* positions,
+                                     const int*, double* forces, double* energy,
+                                     double*, const double*) {
+        ++calls;
+        const Eigen::VectorXd x =
+            Eigen::Map<const Eigen::VectorXd>(positions, 3 * n);
+        *energy = chain.energy(x);
+        Eigen::Map<Eigen::VectorXd>(forces, 3 * n) = -chain.gradient(x);
+    });
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = chain.gradient(start).transpose();
+    dimer.middle_point_final = midpoint;
+    ASSERT_LT(dimer.forceNormForConvergence(midpoint),
+              dimer.stop_citeria_dimer.force);
+    const auto spectrum_at = [&](const Eigen::VectorXd& x) {
+        gpr::Coord geometry(1, x.size());
+        geometry.row(0) = x.transpose();
+        const Eigen::MatrixXd vibrations =
+            gpr::optim::massWeightedPhysicalCurvatureBasis(geometry,
+                                                           dimer.atoms_config);
+        Eigen::VectorXd root(x.size());
+        for (Eigen::Index k = 0; k < x.size(); ++k)
+            root(k) = std::sqrt(dimer.atoms_config.atomic_masses(k / 3));
+        const Eigen::MatrixXd weighted = root.cwiseInverse().asDiagonal() *
+                                         chain.hessian(x) *
+                                         root.cwiseInverse().asDiagonal();
+        return Eigen::VectorXd(
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(
+                vibrations.transpose() * weighted * vibrations)
+                .eigenvalues());
+    };
+    const Eigen::VectorXd before = spectrum_at(start);
+    ASSERT_EQ(before.size(), 3 * atoms - 6);
+    ASSERT_LT(before(1), 0.0);
+    ASSERT_GT(before(2), 0.0);
+
+    ASSERT_TRUE(dimer.refineSaddleFromMeasuredHessian(
+        chain.hessian(start), oracle, nullptr, 1e-3, true));
+
+    EXPECT_TRUE(dimer.lastRefinementReachedIndexOne());
+    const gpr::Observation point = dimer.middle_point_init;
+    ASSERT_EQ(point.R.rows(), 1);
+    EXPECT_LE(dimer.forceNormForConvergence(point),
+              dimer.stop_citeria_dimer.force);
+    const Eigen::VectorXd end = point.R.row(0).transpose();
+    const Eigen::VectorXd change = chain.change(end);
+    // Each torsion stands at its minimum within the angle that the force
+    // tolerance leaves open, and the bonds and angles have not moved.
+    EXPECT_LT(std::cos(chain.first(change)), -0.95);
+    if (coupled) EXPECT_LT(std::cos(chain.second(change)), -0.95);
+    EXPECT_LE(change.head(springs.size()).cwiseAbs().maxCoeff(), 1e-2);
+    const double depth =
+        TorsionChain::half_barrier * (1.0 + std::cos(TorsionChain::past_top)) +
+        2.0 * chain.coupled;
+    EXPECT_NEAR(point.E(0, 0), -depth, 0.025 * depth);
+    const Eigen::VectorXd after = spectrum_at(end);
+    EXPECT_LT(after(0), 0.0);
+    EXPECT_GT(after(1), 0.0);
+    EXPECT_LE(totalRecoveryCalls(calls), most_calls);
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementTurnsATorsion)
+{
+    // A walk along straight Cartesian lines stretches the O-H bonds with every
+    // step and needs 47 calls.
+    verifySoftSecondModeRefinementTurnsTorsions(false, 25);
+}
+
+TEST_F(AtomicDimerTest, SoftSecondModeRefinementFindsAModeItsModelHides)
+{
+    // The walk that turns the first torsion makes a negative mode of the
+    // second. Its model still holds the positive curvature of the start, and
+    // the steering pair, the bond and the first torsion, measures as index one.
+    verifySoftSecondModeRefinementTurnsTorsions(true, 40);
 }
 
 TEST_F(AtomicDimerTest, SoftSecondModeRefinementCrossesAWideQuarticValley)
