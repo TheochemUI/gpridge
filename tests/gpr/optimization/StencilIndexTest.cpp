@@ -11,11 +11,35 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/optimization/CartesianMasses.h"
 #include "../../../gpr/optimization/FragmentRotations.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"
 
 namespace {
+
+TEST(CartesianMasses, PreservesAtomOrderAndRejectsMismatchedModes)
+{
+    const Eigen::Vector2d masses(4.0, 9.0);
+    Eigen::Matrix<double, 6, 1> root;
+    root << 2.0, 2.0, 2.0, 3.0, 3.0, 3.0;
+    EXPECT_EQ(gpr::optim::cartesianMasses(masses), root.cwiseAbs2());
+    EXPECT_EQ(gpr::optim::cartesianMassRoots(masses), root);
+    gpr::optim::StencilIndex index;
+    index.valid = true;
+    index.modes = root;
+    const auto modes = gpr::optim::forceStopLowestModes(index, masses, 1);
+    ASSERT_EQ(modes.cols(), 1);
+    EXPECT_EQ(modes.col(0), Eigen::VectorXd::Ones(6).normalized());
+    for (const double bad : {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
+        EXPECT_EQ(gpr::optim::forceStopLowestModes(
+                      index, Eigen::Vector2d(4.0, bad), 1).size(),
+                  0);
+    }
+    EXPECT_EQ(gpr::optim::forceStopLowestModes(
+                  index, Eigen::VectorXd::Ones(1), 1).size(),
+              0);
+}
 
 // Four unit-mass atoms and a surface written in the six vibrational
 // coordinates q = V^T (x - x_ref) of the mass-weighted complement of rigid

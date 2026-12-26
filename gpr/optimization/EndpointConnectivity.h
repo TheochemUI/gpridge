@@ -32,6 +32,7 @@ extern "C" void openblas_set_num_threads(int);
 #include "../auxiliary/IRAAlign.h"
 #include "../ml/RgminAbi.h"
 #include "PhysicalCurvatureBasis.h"
+#include "CartesianMasses.h"
 #include "StencilIndex.h"
 
 namespace gpr::optim {
@@ -684,9 +685,8 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
         (masses.array() <= 0.0).any())
         return out;
     const Eigen::Index dof = positions.size();
-    Eigen::VectorXd inv_root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        inv_root(k) = 1.0 / std::sqrt(masses(k / 3));
+    const Eigen::VectorXd inv_root =
+        cartesianMasses(masses.cwiseSqrt().cwiseInverse());
     const Eigen::MatrixXd weighted =
         hessian.cwiseProduct(inv_root * inv_root.transpose());
     const Eigen::MatrixXd vibrational =
@@ -698,9 +698,7 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
     if (solver.info() != Eigen::Success) return out;
     const Eigen::VectorXd mass_weighted =
         vibrational * solver.eigenvectors().col(0);
-    out.cartesian.resize(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        out.cartesian(k) = mass_weighted(k) * inv_root(k);
+    out.cartesian = mass_weighted.cwiseProduct(inv_root);
     out.curvature = solver.eigenvalues()(0);
     if (!(out.cartesian.norm() > 0.0) || !out.cartesian.allFinite() ||
         !std::isfinite(out.curvature))

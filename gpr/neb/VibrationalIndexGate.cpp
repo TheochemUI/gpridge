@@ -12,6 +12,7 @@
 
 #include "gpr/neb/ClimbingBarrier.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/optimization/CartesianMasses.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
 #include "structures/Structures.h"
@@ -920,11 +921,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                     certificate.escape.size() == climbing.positions.size() &&
                     certificate.escape.allFinite() &&
                     frame.masses.size() * 3 == climbing.positions.size()) {
-                    Eigen::VectorXd root(climbing.positions.size());
-                    for (Eigen::Index k = 0; k < root.size(); ++k)
-                        root(k) = std::sqrt(frame.masses(k / 3));
                     Eigen::VectorXd escape_dir =
-                        certificate.escape.cwiseQuotient(root);
+                        certificate.escape.cwiseQuotient(
+                            gpr::optim::cartesianMassRoots(frame.masses));
                     const double escape_norm = escape_dir.norm();
                     if (std::isfinite(escape_norm) && escape_norm > 0.0) {
                         escape_dir /= escape_norm;
