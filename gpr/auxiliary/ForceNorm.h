@@ -2,7 +2,6 @@
 
 #include <Eigen/Core>
 #include <algorithm>
-#include <array>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -61,15 +60,12 @@ inline double atomicForceNorm(const Eigen::Ref<const Eigen::VectorXd>& force,
                               bool dual)
 {
     if (force.size() % 3 != 0) return std::numeric_limits<double>::infinity();
-    std::array<double, 64> lengths;
-    const auto atoms = static_cast<std::size_t>(force.size() / 3);
     double result = 0.0;
-    for (std::size_t i = 0; i < atoms; i += lengths.size()) {
-        const auto count = std::min(atoms - i, lengths.size());
-        safemath::blueNorm2Rows(force.data() + 3 * i, count, 3, lengths.data());
-        for (std::size_t j = 0; j < count; ++j)
-            result = dual ? result + lengths[j] : std::max(result, lengths[j]);
-    }
+    safemath::forEachRowNorm2(
+        force.data(), static_cast<std::size_t>(force.size() / 3), 3,
+        [&](std::size_t, double length) {
+            result = dual ? result + length : std::max(result, length);
+        });
     return result;
 }
 

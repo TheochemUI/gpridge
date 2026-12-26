@@ -86,7 +86,7 @@ public:
                 restore(snap);
                 return false;
             }
-            dir = clipAtomMaxmove(dir, max_move);
+            dir = limitBandMotion(dir, 3, max_move);
             if (!dir.allFinite()) {
                 restore(snap);
                 return false;
@@ -157,29 +157,6 @@ private:
         double alpha = kAlphaStart;
         int n_pos = 0;
     };
-
-    /// dest scale_step_atom: scale the whole step so the largest
-    /// per-atom (or leftover) displacement is at most cap.
-    /// Unweighted Cartesian Angstrom; the step is not divided by mass.
-    /// Non-positive or non-finite cap is host-zero, matching
-    /// limitBandMotion.
-    static Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& step,
-                                           double cap)
-    {
-        if (!(cap > 0.0) || !std::isfinite(cap)) {
-            return Eigen::VectorXd::Zero(step.size());
-        }
-        const Eigen::Index n = step.size();
-        double max_atom = 0.0;
-        Eigen::Index i = 0;
-        while (i + 3 <= n) {
-            max_atom = std::max(max_atom, step.segment<3>(i).norm());
-            i += 3;
-        }
-        if (i < n) max_atom = std::max(max_atom, step.tail(n - i).norm());
-        if (max_atom > cap && max_atom > 0.0) return step * (cap / max_atom);
-        return step;
-    }
 
     void ensure(std::size_t dim)
     {

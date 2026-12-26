@@ -7,15 +7,12 @@
 
 #include <rgsaddle/session.hpp>
 
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-
-#include "../linalg/SafeMath.h"
 
 #include "GPNEB.h"
 #include "RgsaddleClient.h"
@@ -138,7 +135,7 @@ public:
         }
         Eigen::VectorXd trial = interior - before;
         if (!trial.allFinite()) return reject();
-        const bool clipped = max_move > 0.0 && clipMoves(trial, max_move);
+        const bool clipped = clipAtomicMoves(trial, max_move);
         const Eigen::VectorXd next = objective.stepPositions(before, trial);
         if (!next.allFinite() || next.size() != before.size()) return reject();
         const bool retracted = clipped || (next - interior).cwiseAbs().maxCoeff() > 0.0;
@@ -214,24 +211,6 @@ private:
         } catch (const std::invalid_argument&) {
             return 0;
         }
-    }
-
-    static bool clipMoves(Eigen::VectorXd& trial, double max_move)
-    {
-        bool clipped = false;
-        std::array<double, 64> lengths;
-        const auto atoms = static_cast<std::size_t>(trial.size() / 3);
-        for (std::size_t i = 0; i < atoms; i += lengths.size()) {
-            const auto count = std::min(atoms - i, lengths.size());
-            safemath::blueNorm2Rows(trial.data() + 3 * i, count, 3, lengths.data());
-            for (std::size_t j = 0; j < count; ++j) {
-                if (lengths[j] > max_move) {
-                    trial.segment<3>(3 * (i + j)) *= max_move / lengths[j];
-                    clipped = true;
-                }
-            }
-        }
-        return clipped;
     }
 
     std::optional<rgsaddle::Band> band_;

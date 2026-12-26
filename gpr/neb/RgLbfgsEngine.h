@@ -296,8 +296,9 @@ public:
                 const Eigen::VectorXd host_proposed =
                     hostProposed(force, host_h0, sketch_idx);
                 if (!applyHostResets(objective, max_move, force, dir,
-                                     host_proposed, host_h0)) {
-                    dir = clipAtomMaxmove(dir, max_move);
+                                     host_proposed, host_h0) &&
+                    max_move > 0.0 && std::isfinite(max_move)) {
+                    dir = limitBandMotion(dir, 3, max_move);
                 }
             }
         }
@@ -364,36 +365,6 @@ public:
     }
 
 private:
-    /// dest scale_step_atom: scale the whole step so the largest
-    /// per-atom (or leftover) displacement is at most cap.
-    /// Unweighted Cartesian Angstrom; the step is not divided by mass.
-    static Eigen::VectorXd clipAtomMaxmove(const Eigen::VectorXd& step,
-                                           double cap)
-    {
-        if (!(cap > 0.0) || !std::isfinite(cap) || step.size() == 0 ||
-            !step.allFinite())
-            return step;
-        // norm() is sqrt of a sum of squares. Entries near 1e200 are finite,
-        // but the sum overflows, so norm() is +Inf, cap/Inf is 0, and
-        // step * 0 is a finite zero step that the caller then accepts.
-        // Divide by the largest absolute entry first. The scaled atom
-        // norms are then O(1) and cannot overflow.
-        const double max_abs = step.cwiseAbs().maxCoeff();
-        if (!(max_abs > 0.0) || !std::isfinite(max_abs)) return step;
-        const Eigen::VectorXd unit = step / max_abs;
-        const Eigen::Index n = unit.size();
-        double max_atom = 0.0;
-        Eigen::Index i = 0;
-        while (i + 3 <= n) {
-            max_atom = std::max(max_atom, unit.segment<3>(i).norm());
-            i += 3;
-        }
-        if (i < n) max_atom = std::max(max_atom, unit.tail(n - i).norm());
-        if (!(max_atom > 0.0) || !std::isfinite(max_atom)) return step;
-        if (max_abs * max_atom <= cap) return step;
-        return unit * (cap / max_atom);
-    }
-
     [[nodiscard]] double fallbackInverseCurvature() const
     {
         const double H0 = options_.inverse_curvature;

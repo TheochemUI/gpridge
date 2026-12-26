@@ -48,6 +48,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -243,6 +244,25 @@ inline void blueNorm2Rows(const double* data, std::size_t rows,
         out[r] = blueNorm2(data + r * cols, cols);
     }
 #endif
+}
+
+/// @brief Visit contiguous row norms with a fixed-size scratch buffer.
+/// The callback receives the row index and its Euclidean norm.
+template <class Visit>
+inline void forEachRowNorm2(const double* data, std::size_t rows,
+                            std::size_t cols, Visit visit)
+{
+    if (rows == 0) return;
+    if (!data || cols == 0 || rows > std::numeric_limits<std::size_t>::max() / cols)
+        throw std::invalid_argument("invalid row-norm buffer");
+    std::array<double, 64> lengths;
+    for (std::size_t i = 0; i < rows;) {
+        const auto count = std::min(rows - i, lengths.size());
+        blueNorm2Rows(data + cols * i, count, cols, lengths.data());
+        for (std::size_t j = 0; j < count; ++j)
+            visit(i + j, lengths[j]);
+        i += count;
+    }
 }
 
 /// @brief Kahan Sec. 12 singularity-free full angle in `[0, pi]`.

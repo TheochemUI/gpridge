@@ -6184,35 +6184,73 @@ int selectOieOracleTarget(
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
-    if (image_dof <= 0) return step.norm();
+    if (image_dof <= 0) return safemath::blueNorm2(step);
+    if (image_dof == 1) return step.cwiseAbs().maxCoeff();
 
-    double max_motion = 0.0;
-    for (Eigen::Index offset = 0; offset < step.size(); offset += image_dof) {
-        const Eigen::Index count = std::min(image_dof, step.size() - offset);
-        const Eigen::VectorXd image_step = step.segment(offset, count);
-        if (count >= 3 && count % 3 == 0) {
-            for (Eigen::Index atom = 0; atom < count; atom += 3) {
-                max_motion =
-                    std::max(max_motion, image_step.segment(atom, 3).norm());
-            }
-        } else {
-            max_motion = std::max(max_motion, image_step.norm());
-        }
+    double maximum = 0.0;
+    const auto measure = [&](const double* data, Eigen::Index images,
+                             Eigen::Index width) {
+        if (!images || !width) return;
+        const auto stride = width % 3 == 0 ? 3 : width;
+        safemath::forEachRowNorm2(data, images * (width / stride), stride,
+            [&](std::size_t, double length) {
+                maximum = std::max(maximum, length);
+            });
+    };
+    const Eigen::Index full = step.size() / image_dof;
+    measure(step.data(), full, image_dof);
+    // The last incomplete image has its own grouping.
+    measure(step.data() + full * image_dof, 1, step.size() % image_dof);
+    return maximum;
+}
+
+namespace {
+
+// A finite displacement may have a norm above DBL_MAX, or a scale
+// smaller than DBL_MIN. Normalise first in either case.
+void scaleMotion(Eigen::Ref<Eigen::VectorXd> step, double length,
+                 double cap, Eigen::Index image_dof)
+{
+    const double ratio = cap / length;
+    if (std::isnormal(ratio)) {
+        step *= ratio;
+        return;
     }
-    return max_motion;
+    const double peak = step.cwiseAbs().maxCoeff();
+    if (!std::isfinite(peak) || peak == 0.0) return;
+    step /= peak;
+    step /= maxBandMotion(step, image_dof);
+    step *= cap;
+}
+
+}  // namespace
+
+bool clipAtomicMoves(Eigen::VectorXd& trial, double max_move)
+{
+    if (!(max_move > 0.0) || trial.size() == 0) return false;
+    if (trial.size() % 3 != 0)
+        throw std::invalid_argument("a Cartesian step needs atom triples");
+    bool clipped = false;
+    safemath::forEachRowNorm2(trial.data(), trial.size() / 3, 3,
+        [&](std::size_t atom, double length) {
+            if (length > max_move) {
+                scaleMotion(trial.segment<3>(3 * atom), length, max_move, 3);
+                clipped = true;
+            }
+        });
+    return clipped;
 }
 
 Eigen::VectorXd limitBandMotion(const Eigen::VectorXd& step,
                                 Eigen::Index image_dof, double max_move)
 {
-    if (!(max_move > 0.0) || !std::isfinite(max_move)) {
+    if (!(max_move > 0.0) || !std::isfinite(max_move))
         return Eigen::VectorXd::Zero(step.size());
-    }
-    const double max_motion = maxBandMotion(step, image_dof);
-    if (max_motion > max_move && max_motion > 0.0) {
-        return step * (max_move / max_motion);
-    }
-    return step;
+    const double maximum = maxBandMotion(step, image_dof);
+    if (maximum <= max_move) return step;
+    Eigen::VectorXd limited = step;
+    scaleMotion(limited, maximum, max_move, image_dof);
+    return limited;
 }
 
 Eigen::VectorXd GlobalLBFGSObjective::difference(const Eigen::VectorXd& a,
@@ -18821,12 +18859,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         for (std::size_t k = 0; k < idx.size(); ++k)
             full(idx[k]) = part(static_cast<Eigen::Index>(k));
     };
-    auto clip_per_atom = [&](Eigen::VectorXd& step, double max_move) {
-        double largest = 0.0;
-        for (Eigen::Index g = 0; g + per <= step.size(); g += per)
-            largest = std::max(largest, step.segment(g, per).norm());
-        if (largest > max_move && largest > 0.0) step *= max_move / largest;
-    };
 
     // Pair-additive baseline over every atom, available for Cartesian bands.
     std::unique_ptr<PairSplineModel> pair;
@@ -19859,7 +19891,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     rho_hist.clear();
                     step = apply_h0(f);
                 }
-                clip_per_atom(step, max_move);
+                step = detail::limitBandMotion(step, per, max_move);
                 if (local_phase) zero_far(step);
                 // Trust spheres about the measurement bound the move: the
                 // local subspace by the adapted radius, and by half of the
@@ -19936,7 +19968,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         y_hist.clear();
                         rho_hist.clear();
                         step = apply_h0(f);
-                        clip_per_atom(step, 0.25 * max_move);
+                        step = detail::limitBandMotion(step, per, 0.25 * max_move);
                         apply_step(step);
                     }
                 } else {
