@@ -5514,11 +5514,7 @@ OCINEBResult runOCINEBRefined(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (result.neb_result.index_continue) {
                 GPNEBConfig warm = neb_config;
                 warm.has_initial_path = true;
-                warm.initial_path.resize(path.numImages(),
-                                         path.image(0).positions.size());
-                for (int i = 0; i < path.numImages(); ++i)
-                    warm.initial_path.row(i) =
-                        path.image(i).positions.transpose();
+                warm.initial_path = path.positionsMatrix();
                 warm.initial_rest_lengths.clear();
                 warm.outer_budget_per_image = false;
                 warm.band_refinement_max = 0;
@@ -5924,9 +5920,7 @@ void certifyOCINEBResult(OCINEBResult& result, NEBOracle oracle,
             // moved off the higher-index point (as far as the dimer got).
             GPNEBConfig warm = neb_config;
             warm.has_initial_path = true;
-            warm.initial_path.resize(path.numImages(), image.positions.size());
-            for (int i = 0; i < path.numImages(); ++i)
-                warm.initial_path.row(i) = path.image(i).positions.transpose();
+            warm.initial_path = path.positionsMatrix();
             certificate_calls += result.neb_result.oracle_calls;
             certificate_calls += result.dimer_oracle_calls;
             result = runOCINEB(oracle, initial, final_state, active_n_images,

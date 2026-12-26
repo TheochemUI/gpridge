@@ -60,6 +60,26 @@ std::vector<Eigen::VectorXd> interiors(gpr::neb::NEBPath& path)
 
 }  // namespace
 
+TEST(IDPPTest, CoordinatesFillEitherStorageOrderWithoutPartialWrites)
+{
+    const auto points = Eigen::MatrixXd::Random(5, 6).eval();
+    gpr::neb::NEBPath path(points);
+    EXPECT_EQ(path.positionsMatrix(), points);
+    EXPECT_EQ(path.coordinates(), points);
+    EXPECT_EQ(path.intermediatePositions(), points.middleRows(1, 3));
+    std::array<double, 30> buffer{};
+    Eigen::Map<gpr::Coord> packed(buffer.data(), 5, 6);
+    ASSERT_TRUE(path.copyPositions(packed));
+    EXPECT_EQ(packed, points);
+    packed.setConstant(11.0);
+    EXPECT_FALSE(path.copyPositions(packed, -1));
+    EXPECT_FALSE(path.copyPositions(packed, 1));
+    path.image(4).positions.conservativeResize(5);
+    EXPECT_FALSE(path.copyPositions(packed));
+    EXPECT_TRUE(packed.isConstant(11.0, 0.0));
+    EXPECT_THROW(path.positionsMatrix(), std::invalid_argument);
+}
+
 TEST(IDPPTest, ReseedingInvalidatesInteriorMeasurementsAndForces)
 {
     const Eigen::VectorXd start =
