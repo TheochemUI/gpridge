@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -47,12 +46,7 @@ public:
         double acceleration_ratio = 0.0;
     };
 
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
     static constexpr bool kHasSecondOrderApi = true;
-#else
-    static constexpr bool kHasSecondOrderApi = false;
-#endif
 
     /// @brief System geometry, species, mobility mask, and periodic cell
     /// specification.
@@ -318,11 +312,9 @@ public:
         const Eigen::VectorXd& positions) const override
     {
         return withSystemView(positions, [&](const rgdesc::SystemView& sys) {
-            const rgdesc_system_t c_sys = sys.to_c();
             Eigen::VectorXd out(descriptor_dim_);
-            checkStatus(rgdesc_eval(plan_.raw(), &c_sys, out.data(),
-                                    static_cast<std::size_t>(descriptor_dim_)),
-                        "rgdesc_eval");
+            plan_.eval_into(
+                sys, {out.data(), static_cast<std::size_t>(out.size())});
             return out;
         });
     }
@@ -361,12 +353,7 @@ public:
     /// analytic second-order derivatives.
     [[nodiscard]] bool supportsSecondOrder() const noexcept
     {
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
-        return rgdesc_supports_second_order(plan_.raw()) != 0;
-#else
-        return planSupportsSecondOrder(plan_);
-#endif
+        return plan_.supports_second_order();
     }
 
     [[nodiscard]] bool providesDirectionalJacobian() const noexcept override
@@ -452,8 +439,6 @@ public:
         if (u.isZero(0.0) || v.isZero(0.0)) {
             return Eigen::VectorXd::Zero(descriptor_dim_);
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
             const rgdesc_system_t c_sys = sys.to_c();
             Eigen::VectorXd out(descriptor_dim_);
@@ -465,9 +450,6 @@ public:
                 "rgdesc_directional_second_derivative");
             return out;
         });
-#else
-        return computeDirectionalSecondDerivativeLegacy(plan_, position, u, v);
-#endif
     }
 
     /// @brief Exact O(1) matrix-free weighted Hessian-vector product (adjoint
@@ -489,8 +471,6 @@ public:
         if (v.isZero(0.0) || w.isZero(0.0)) {
             return Eigen::VectorXd::Zero(n_dof);
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
             const rgdesc_system_t c_sys = sys.to_c();
             Eigen::VectorXd out(n_dof);
@@ -502,9 +482,6 @@ public:
                         "rgdesc_weighted_hessian_vec");
             return out;
         });
-#else
-        return directionalJacobian(position, v).transpose() * w;
-#endif
     }
 
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(
@@ -520,8 +497,6 @@ public:
         if (direction.isZero(0.0)) {
             return Eigen::MatrixXd::Zero(descriptor_dim_, n_dof);
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         return withSystemView(positions, [&](const rgdesc::SystemView& sys) {
             const rgdesc_system_t c_sys = sys.to_c();
             Eigen::MatrixXd dj(descriptor_dim_, n_dof);
@@ -538,9 +513,6 @@ public:
             }
             return dj;
         });
-#else
-        return computeDirectionalJacobianLegacy(plan_, positions, direction);
-#endif
     }
 
     /// @brief Exact Riemannian gradient `g_R = Z G_lambda^{-1} Z^T euclid_grad`
@@ -562,27 +534,20 @@ public:
         validateDofVector(euclid_grad, "euclid_grad");
         validateDamping(damping);
         validateRemoveTranslation(remove_translation);
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         const Eigen::Index n_dof = active_anchor_.size();
         if (euclid_grad.isZero(0.0)) {
             return Eigen::VectorXd::Zero(n_dof);
         }
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
-            const rgdesc_system_t c_sys = sys.to_c();
-            const PullbackMetricHandle metric =
-                createPullbackMetric(c_sys, damping, remove_translation);
+            const auto metric =
+                createPullbackMetric(sys, damping, remove_translation);
             Eigen::VectorXd out(n_dof);
             checkStatus(rgdesc_pullback_metric_riemannian_gradient(
-                            metric.get(), euclid_grad.data(),
+                            metric.raw(), euclid_grad.data(),
                             static_cast<std::size_t>(n_dof), out.data()),
                         "rgdesc_pullback_metric_riemannian_gradient");
             return out;
         });
-#else
-        throw std::runtime_error(
-            "RgdescPullbackChart::riemannianGradient requires rgdesc >= 0.2.0");
-#endif
     }
 
     /// @brief Exact matrix-free Levi-Civita Riemannian Hessian-vector product
@@ -610,29 +575,22 @@ public:
                 "RgdescPullbackChart::riemannianHessianVector requires "
                 "second-order support");
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         const Eigen::Index n_dof = active_anchor_.size();
         if (v.isZero(0.0)) {
             return Eigen::VectorXd::Zero(n_dof);
         }
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
             const rgdesc_system_t c_sys = sys.to_c();
-            const PullbackMetricHandle metric =
-                createPullbackMetric(c_sys, damping, remove_translation);
+            const auto metric =
+                createPullbackMetric(sys, damping, remove_translation);
             Eigen::VectorXd out(n_dof);
             checkStatus(rgdesc_pullback_metric_riemannian_hvp(
-                            metric.get(), plan_.raw(), &c_sys,
+                            metric.raw(), plan_.raw(), &c_sys,
                             euclid_grad.data(), euclid_hvp.data(), v.data(),
                             static_cast<std::size_t>(n_dof), out.data()),
                         "rgdesc_pullback_metric_riemannian_hvp");
             return out;
         });
-#else
-        throw std::runtime_error(
-            "RgdescPullbackChart::riemannianHessianVector requires "
-            "rgdesc >= 0.2.0");
-#endif
     }
 
     /// @brief Exact pullback metric inner product `<u_H, v_H>_{G_lambda}`
@@ -650,27 +608,15 @@ public:
         validateDofVector(v, "v");
         validateDamping(damping);
         validateRemoveTranslation(remove_translation);
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         if (u.isZero(0.0) || v.isZero(0.0)) {
             return 0.0;
         }
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
-            const rgdesc_system_t c_sys = sys.to_c();
-            const PullbackMetricHandle metric =
-                createPullbackMetric(c_sys, damping, remove_translation);
-            double inner = 0.0;
-            checkStatus(
-                rgdesc_pullback_metric_inner(
-                    metric.get(), u.data(), v.data(),
-                    static_cast<std::size_t>(active_anchor_.size()), &inner),
-                "rgdesc_pullback_metric_inner");
-            return inner;
+            const auto metric =
+                createPullbackMetric(sys, damping, remove_translation);
+            const auto size = static_cast<std::size_t>(u.size());
+            return metric.metric_inner({u.data(), size}, {v.data(), size});
         });
-#else
-        throw std::runtime_error(
-            "RgdescPullbackChart::metricInner requires rgdesc >= 0.2.0");
-#endif
     }
 
     /// @brief Exact Levi-Civita Christoffel contraction `Gamma(x)[u_H, v_H]`
@@ -692,28 +638,22 @@ public:
                 "RgdescPullbackChart::christoffel requires second-order "
                 "support");
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         const Eigen::Index n_dof = active_anchor_.size();
         if (u.isZero(0.0) || v.isZero(0.0)) {
             return Eigen::VectorXd::Zero(n_dof);
         }
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
             const rgdesc_system_t c_sys = sys.to_c();
-            const PullbackMetricHandle metric =
-                createPullbackMetric(c_sys, damping, remove_translation);
+            const auto metric =
+                createPullbackMetric(sys, damping, remove_translation);
             Eigen::VectorXd out(n_dof);
             checkStatus(
                 rgdesc_pullback_metric_christoffel(
-                    metric.get(), plan_.raw(), &c_sys, u.data(), v.data(),
+                    metric.raw(), plan_.raw(), &c_sys, u.data(), v.data(),
                     static_cast<std::size_t>(n_dof), out.data()),
                 "rgdesc_pullback_metric_christoffel");
             return out;
         });
-#else
-        throw std::runtime_error(
-            "RgdescPullbackChart::christoffel requires rgdesc >= 0.2.0");
-#endif
     }
 
     /// @brief Parameter-free directional normal curvature diagnostics along
@@ -732,25 +672,14 @@ public:
                 "RgdescPullbackChart::normalCurvature requires second-order "
                 "support");
         }
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
         return withSystemView(position, [&](const rgdesc::SystemView& sys) {
-            const rgdesc_system_t c_sys = sys.to_c();
-            const PullbackMetricHandle metric =
-                createPullbackMetric(c_sys, damping, remove_translation);
-            NormalCurvatureDiagnostics diag;
-            checkStatus(rgdesc_pullback_metric_normal_curvature(
-                            metric.get(), plan_.raw(), &c_sys, v.data(),
-                            static_cast<std::size_t>(active_anchor_.size()),
-                            &diag.kappa_normal, &diag.curvature_radius,
-                            &diag.acceleration_ratio),
-                        "rgdesc_pullback_metric_normal_curvature");
-            return diag;
+            const auto metric =
+                createPullbackMetric(sys, damping, remove_translation);
+            const auto diag = metric.normal_curvature(
+                plan_, sys, {v.data(), static_cast<std::size_t>(v.size())});
+            return NormalCurvatureDiagnostics{
+                diag.kappa_normal, diag.curvature_radius, diag.acceleration_ratio};
         });
-#else
-        throw std::runtime_error(
-            "RgdescPullbackChart::normalCurvature requires rgdesc >= 0.2.0");
-#endif
     }
 
     [[nodiscard]] const rgdesc::Plan& plan() const noexcept
@@ -792,35 +721,13 @@ private:
         throw rgdesc::Error(st, text);
     }
 
-#if defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-    (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2)
-    struct PullbackMetricDeleter {
-        void operator()(rgdesc_pullback_metric_t* metric) const noexcept
-        {
-            rgdesc_pullback_metric_free(metric);
-        }
-    };
-
-    using PullbackMetricHandle =
-        std::unique_ptr<rgdesc_pullback_metric_t, PullbackMetricDeleter>;
-
-    [[nodiscard]] PullbackMetricHandle createPullbackMetric(
-        const rgdesc_system_t& c_sys, double damping,
+    [[nodiscard]] rgdesc::PullbackMetric createPullbackMetric(
+        const rgdesc::SystemView& sys, double damping,
         bool remove_translation) const
     {
-        rgdesc_status_t status = RGDESC_OK;
-        rgdesc_pullback_metric_t* raw = rgdesc_pullback_metric_create(
-            plan_.raw(), &c_sys, nullptr, 0u, nullptr, 0u,
-            static_cast<std::uint8_t>(remove_translation ? 1u : 0u), damping,
-            &status);
-        checkStatus(status, "rgdesc_pullback_metric_create");
-        if (raw == nullptr) {
-            throw std::runtime_error(
-                "rgdesc_pullback_metric_create returned null handle");
-        }
-        return PullbackMetricHandle(raw);
+        return rgdesc::PullbackMetric::create(plan_, sys, {}, {},
+                                              remove_translation, damping);
     }
-#endif
 
     [[nodiscard]] static std::vector<std::uint32_t> sortedUniqueSpecies(
         const std::vector<int>& atomic_numbers)
@@ -906,21 +813,12 @@ private:
         const std::span<const double> pos_span(
             full_positions.data(),
             static_cast<std::size_t>(full_positions.size()));
-        const std::span<const std::uint32_t> z_span =
-            atomic_numbers_u32_.empty()
-                ? std::span<const std::uint32_t>{}
-                : std::span<const std::uint32_t>(atomic_numbers_u32_.data(),
-                                                 atomic_numbers_u32_.size());
-        const std::span<const std::uint8_t> mask_span =
-            moving_mask_.empty()
-                ? std::span<const std::uint8_t>{}
-                : std::span<const std::uint8_t>(moving_mask_.data(),
-                                                moving_mask_.size());
-        if (any_periodic_) {
+        if (any_periodic_)
             return rgdesc::SystemView::triclinic(pos_span, cell_row_major_,
-                                                 periodic_, z_span, mask_span);
-        }
-        return rgdesc::SystemView::free(pos_span, z_span, mask_span);
+                                                 periodic_, atomic_numbers_u32_,
+                                                 moving_mask_);
+        return rgdesc::SystemView::free(pos_span, atomic_numbers_u32_,
+                                        moving_mask_);
     }
 
     template <typename Fn>
@@ -935,108 +833,6 @@ private:
         const Eigen::VectorXd full = scatterFullPositions(positions);
         return std::forward<Fn>(fn)(makeSystemView(full));
     }
-
-#if !(defined(RGDESC_VERSION_MAJOR) && defined(RGDESC_VERSION_MINOR) && \
-      (RGDESC_VERSION_MAJOR > 0 || RGDESC_VERSION_MINOR >= 2))
-    template <typename PlanT>
-    static constexpr bool kPlanHasSecondOrder =
-        requires(const PlanT& p, const rgdesc::SystemView& sys,
-                 std::span<const double> u, std::span<const double> v) {
-            {
-                p.supports_second_order()
-            } -> std::convertible_to<bool>;
-            {
-                p.directional_second_derivative(sys, u, v)
-            } -> std::same_as<std::vector<double>>;
-        };
-
-    template <typename PlanT>
-    [[nodiscard]] static bool planSupportsSecondOrder(
-        const PlanT& plan) noexcept
-    {
-        if constexpr (kPlanHasSecondOrder<PlanT>) {
-            return plan.supports_second_order();
-        } else {
-            (void)plan;
-            return false;
-        }
-    }
-
-    template <typename PlanT>
-    [[nodiscard]] Eigen::VectorXd computeDirectionalSecondDerivativeLegacy(
-        const PlanT& plan, const Eigen::VectorXd& position,
-        const Eigen::VectorXd& u, const Eigen::VectorXd& v) const
-    {
-        if constexpr (kPlanHasSecondOrder<PlanT>) {
-            return withSystemView(position, [&](const rgdesc::SystemView& sys) {
-                const std::vector<double> d2 =
-                    plan.directional_second_derivative(
-                        sys,
-                        std::span<const double>(
-                            u.data(), static_cast<std::size_t>(u.size())),
-                        std::span<const double>(
-                            v.data(), static_cast<std::size_t>(v.size())));
-                if (static_cast<Eigen::Index>(d2.size()) != descriptor_dim_) {
-                    throw std::runtime_error(
-                        "RgdescPullbackChart directional second derivative "
-                        "dimension mismatch");
-                }
-                return Eigen::VectorXd(Eigen::Map<const Eigen::VectorXd>(
-                    d2.data(), descriptor_dim_));
-            });
-        } else {
-            (void)plan;
-            (void)position;
-            (void)u;
-            (void)v;
-            throw std::runtime_error(
-                "RgdescPullbackChart requires rgdesc >= 0.2.0 for "
-                "second-order derivatives");
-        }
-    }
-
-    template <typename PlanT>
-    [[nodiscard]] Eigen::MatrixXd computeDirectionalJacobianLegacy(
-        const PlanT& plan, const Eigen::VectorXd& positions,
-        const Eigen::VectorXd& direction) const
-    {
-        if constexpr (kPlanHasSecondOrder<PlanT>) {
-            const Eigen::Index n_dof = active_anchor_.size();
-            return withSystemView(
-                positions, [&](const rgdesc::SystemView& sys) {
-                    const std::span<const double> v_span(
-                        direction.data(), static_cast<std::size_t>(n_dof));
-                    Eigen::MatrixXd dj(descriptor_dim_, n_dof);
-                    std::vector<double> basis(static_cast<std::size_t>(n_dof),
-                                              0.0);
-                    for (Eigen::Index col = 0; col < n_dof; ++col) {
-                        basis[static_cast<std::size_t>(col)] = 1.0;
-                        const std::vector<double> d2 =
-                            plan.directional_second_derivative(
-                                sys,
-                                std::span<const double>(basis.data(),
-                                                        basis.size()),
-                                v_span);
-                        if (static_cast<Eigen::Index>(d2.size()) !=
-                            descriptor_dim_) {
-                            throw std::runtime_error(
-                                "RgdescPullbackChart directional Jacobian "
-                                "dimension mismatch");
-                        }
-                        dj.col(col) = Eigen::Map<const Eigen::VectorXd>(
-                            d2.data(), descriptor_dim_);
-                        basis[static_cast<std::size_t>(col)] = 0.0;
-                    }
-                    return dj;
-                });
-        } else {
-            (void)plan;
-            (void)positions;
-            (void)direction;
-            return Eigen::MatrixXd{};
-        }
-    }
-#endif
 
     rgdesc::Plan plan_;
     Eigen::VectorXd full_anchor_;
