@@ -16,7 +16,7 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "acquisition.kind"
-type = "string: `ucb`, `imspe`, `ei`, `max_variance`, `max_force`, `thompson`, `priorityCascade`, `priority_cascade`, `tpe`, `psbax`"
+type = "string: `maxVariance`, `maxForce`, `ucb`, `thompsonSampling`, `imspe`, `expectedImprovement`, `priorityCascade`, `tpe`, `psbax`, `ei`, `max_variance`, `max_force`, `thompson`, `priority_cascade`"
 default = "`tpe`"
 doc = "One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. The loader and `--acquisition` both accept `max_force`."
 capnp = "NebParams.acquisition"
@@ -135,8 +135,8 @@ surfaces = ["toml", "capnp", "cli"]
 key = "band.convergence_force_norm"
 type = "string: `auto`, `l2`, `linf`, `max_force_on_atom`"
 default = "`auto`"
-doc = "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria."
-capnp = "dynamic:rgpot.PotentialConfig"
+doc = "Force norm: auto, l2, linf or max_force_on_atom. Default auto keeps the atomic saddle and Euclidean whole-band criteria. The rgconf aliases `norm`, `max_component` and `fmax` select the last three norms in that order."
+capnp = "NebParams.forceNorm"
 cli = "`--convergence-force-norm`"
 surfaces = ["toml", "capnp", "cli"]
 
@@ -476,9 +476,9 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "band.mode"
-type = "string: `standard`, `aie`, `oie`, `gp_aie`, `gp_oie`"
-default = "`gp_oie`"
-doc = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local`; pass `--nebmode gp_local` on the command line."
+type = "string: `standard`, `aie`, `oie`, `gpAie`, `gpOie`, `gp_aie`, `gp_oie`"
+default = "`gpOie`"
+doc = "The `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes the band methods. Select `gp_local` on the command line with `--nebmode gp_local`."
 capnp = "NebParams.mode"
 cli = "`--nebmode`"
 surfaces = ["toml", "capnp", "cli"]
@@ -629,16 +629,16 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "gp.hyperparameter_mode"
-type = "string: `map_lbfgs`, `lbfgs`, `bb`, `scg`, `inla`"
+type = "string: `mapLbfgs`, `scg`, `inla`, `map_lbfgs`, `lbfgs`, `bb`"
 default = "unset"
-doc = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs`."
+doc = "Select `mapLbfgs` (also `map_lbfgs`, `lbfgs` or `bb`), `scg` or `inla`. The command line also accepts `rgmin_scg` and `rgmin:<method>`. With no key, the classic profiles (`chemgp`, `gprd_zbl`) use `scg`. Other profiles use `rgmin:lbfgs`."
 capnp = "HyperparameterOptimization.workflowMode"
 cli = "`--hyperparameter-mode`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "gp.hyperparameter_objective"
-type = "string: `loo`, `loocv`, `loo_cv`, `blockLoo`, `block_loo`, `local-loo`, `local_loo`, `nlml`"
+type = "string: `nlml`, `loo`, `blockLoo`, `loocv`, `loo_cv`, `block_loo`, `local-loo`, `local_loo`"
 default = "`nlml`"
 doc = "One of loo (or loocv, loo_cv), local-loo (or local_loo), nlml. Default nlml when unset."
 capnp = "HyperparameterOptimization.objective"
@@ -845,7 +845,7 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "oracle.metatomic.so3_policy"
-type = "string: `raw`, `always`, `adaptive`"
+type = "string: `raw`, `adaptive`, `always`"
 default = "`adaptive`"
 doc = "One of raw, adaptive, always. Invalid values exit with an error."
 capnp = "MetatomicConfig.so3Policy"
@@ -1043,7 +1043,7 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "trust.metric"
-type = "string: `max1dlog`, `max_1d_log`, `rmsd`, `emd`"
+type = "string: `max1DLog`, `rmsd`, `emd`, `max1dlog`, `max_1d_log`"
 default = "`emd`"
 doc = "One of max1dlog (or max_1d_log), rmsd, emd. Default emd (Earth Mover's Distance, the production certificate)."
 capnp = "NebTrust.metric"
@@ -1133,7 +1133,7 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "uncertainty.mode"
-type = "string: `laplace`, `laplace-slice`, `laplace_slice`, `eb`, `svgd`, `bma`, `map`"
+type = "string: `map`, `laplace`, `laplaceSlice`, `bma`, `svgd`, `eb`, `laplace-slice`, `laplace_slice`"
 default = "`map`"
 doc = "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error."
 capnp = "Uncertainty.mode"
@@ -1169,9 +1169,9 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "uncertainty.variance_arm"
-type = "string: `psis`, `psis-random`, `psis_random`, `delta`, `delta-method`, `delta_method`, `none`, `psis-deterministic`, `psis_deterministic`"
-default = "`psis-deterministic`"
-doc = "Variance arm of the Laplace posterior: `psis-deterministic`, `psis` (random draws; also `psis-random`), `delta` (also `delta-method`) or `none`. One key replaces the `--use-psis-laplace`, `--use-psis-deterministic` and `--use-delta-method` triplet."
+type = "string: `psisDeterministic`, `psisRandom`, `deltaMethod`, `none`, `psis`, `psis-random`, `psis_random`, `delta`, `delta-method`, `delta_method`, `psis-deterministic`, `psis_deterministic`"
+default = "`psisDeterministic`"
+doc = "Select the variance estimator for the Laplace posterior. This key combines the `--use-psis-laplace`, `--use-psis-deterministic` and `--use-delta-method` flags. The `psis` spelling selects random draws."
 capnp = "Uncertainty.varianceArm"
 cli = "`--use-psis-laplace`, `--use-psis-deterministic`, `--use-delta-method`"
 surfaces = ["toml", "capnp", "cli"]

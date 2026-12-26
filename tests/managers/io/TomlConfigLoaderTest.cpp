@@ -249,6 +249,40 @@ TEST(TomlConfigLoader, ResolvesCatalogEnumsByNameBeforeWritingTheWire)
     std::remove(path.c_str());
 }
 
+TEST(TomlConfigLoader, DocumentedEnumAliasesGiveTheSameBinaryMessage)
+{
+    std::ifstream input("tests/data/config_enum_aliases.tsv");
+    ASSERT_TRUE(input.good());
+    std::string key, canonical, alias;
+    std::size_t rows = 0;
+    while (input >> key >> canonical >> alias) {
+        SCOPED_TRACE(key + " = " + alias);
+        const auto dot = key.rfind('.');
+        ASSERT_NE(dot, std::string::npos);
+        const auto prefix =
+            "[" + key.substr(0, dot) + "]\n" + key.substr(dot + 1) + " = '";
+        auto encode = [&](const std::string& token) {
+            const auto path = writeTempToml(prefix + token + "'\n");
+            capnp::MallocMessageBuilder message;
+            try {
+                gpr::io::loadInputParametersFromToml(path, message);
+            } catch (...) {
+                std::remove(path.c_str());
+                throw;
+            }
+            std::remove(path.c_str());
+            const auto words = capnp::messageToFlatArray(message);
+            const auto bytes = words.asBytes();
+            return std::string(reinterpret_cast<const char*>(bytes.begin()),
+                               bytes.size());
+        };
+        EXPECT_EQ(encode(alias), encode(canonical));
+        ++rows;
+    }
+    EXPECT_TRUE(input.eof());
+    EXPECT_GT(rows, 0u);
+}
+
 TEST(TomlConfigLoader, RoundTripRepresentativeFields)
 {
     const std::string toml = R"toml(

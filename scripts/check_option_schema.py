@@ -38,16 +38,9 @@ def _text(path: Path) -> str:
 
 def expected_options():
     try:
-        loader = _text(config.LOADER)
-        schema_text = _text(config.SCHEMA)
-    except OSError as error:
+        keys, rows, problems = config.canonical_rows()
+    except (OSError, UnicodeError) as error:
         return {}, [f"cannot read canonical schema sources: {error}"]
-    structs = config.parse_schema(schema_text)
-    keys = config.parse_loader(loader, structs)
-    overrides = config.cli.load_overrides()
-    problems = config.Problems()
-    config.check_allow_lists(keys, config.parse_allow_lists(loader), problems)
-    rows = config.build_rows(keys, structs, loader, overrides, problems)
     if problems:
         return {}, [
             f"canonical reference is invalid: {problem}" for problem in problems

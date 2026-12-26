@@ -532,13 +532,14 @@ verify = ["drivers/gprd/Cli.cpp::Option(\"--actdist-fro\")", "gpr/AtomicDimer.h:
 # ---------------------------------------------------------------------------
 
 [config.key."band.mode"]
-meaning = "Band method; the `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes each value. The loader does not accept `gp_local`; pass `--nebmode gp_local` on the command line."
+meaning = "The `--nebmode` row of the {doc}`gprn reference </reference/cli_reference_gprn>` describes the band methods. Select `gp_local` on the command line with `--nebmode gp_local`."
 reason = "The TOML loader and the --nebmode flag accept different value sets."
-verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"gp_oie\") return gpr::schema::NebMode::GP_OIE;"]
-absent = ["managers/io/TomlConfigLoader.cpp::\"gp_local\""]
+verify = ["managers/io/TomlConfigLoader.cpp::wireEnum<gpr::schema::NebMode>", "schema/params.capnp::gpOie @4"]
+absent = ["schema/params.capnp::gpLocal @"]
 
 [config.key."band.convergence_force_norm"]
 type = "string: `auto`, `l2`, `linf`, `max_force_on_atom`"
+note = "The rgconf aliases `norm`, `max_component` and `fmax` select the last three norms in that order."
 default = "`auto`"
 reason = "The field is a union (automatic or selected norm) without a scalar schema default; an empty string and `auto` select the automatic norm."
 verify = ["gpr/auxiliary/ForceNorm.h::if (name.empty() || name == \"auto\") return std::nullopt;"]
@@ -581,18 +582,19 @@ verify = ["drivers/gprn/Setup.cpp::params.tolerance_sol.value = gp_opt_tol;", "d
 
 [config.key."gp.hyperparameter_mode"]
 default = "unset"
-meaning = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg`, `inla`. `rgmin_scg` and `rgmin:<method>` are command-line only. Without the key the mode follows the model profile, as for the flag: `scg` for the classic profiles (`chemgp`, `gprd_zbl`), otherwise `rgmin:lbfgs`."
+meaning = "Select `mapLbfgs` (also `map_lbfgs`, `lbfgs` or `bb`), `scg` or `inla`. The command line also accepts `rgmin_scg` and `rgmin:<method>`. With no key, the classic profiles (`chemgp`, `gprd_zbl`) use `scg`. Other profiles use `rgmin:lbfgs`."
 reason = "The schema default is unset. It is not copied to the driver unless the key is written (the explicit flag), so an absent key leaves the flag unset."
 verify = [
   "managers/io/TomlConfigLoader.cpp::optimizer.setWorkflowModeExplicit(!!(*table)[\"hyperparameter_mode\"]);",
   "drivers/gprn/ConfigFile.cpp::if (optimizer.getWorkflowModeExplicit() ||",
-  "managers/io/TomlConfigLoader.cpp::throw std::invalid_argument(\"Unknown gp.hyperparameter_mode: \" + s);",
+  "managers/io/TomlConfigLoader.cpp::wireEnum<gpr::schema::HyperparameterWorkflowMode>",
+  "schema/params.capnp::mapLbfgs @0",
 ]
 
 [config.key."uncertainty.variance_arm"]
-meaning = "Variance arm of the Laplace posterior: `psis-deterministic`, `psis` (random draws; also `psis-random`), `delta` (also `delta-method`) or `none`. One key replaces the `--use-psis-laplace`, `--use-psis-deterministic` and `--use-delta-method` triplet."
+meaning = "Select the variance estimator for the Laplace posterior. This key combines the `--use-psis-laplace`, `--use-psis-deterministic` and `--use-delta-method` flags. The `psis` spelling selects random draws."
 reason = "The key collapses three flags into one enumeration."
-verify = ["managers/io/TomlConfigLoader.cpp::// Collapses the --use-psis-laplace / --use-psis-deterministic /"]
+verify = ["managers/io/TomlConfigLoader.cpp::wireEnum<gpr::schema::VarianceArm>", "schema/params.capnp::psisRandom @1"]
 
 [config.key."uncertainty.rff_features"]
 type = 'integer or `"auto"`'
@@ -600,7 +602,7 @@ verify = ["managers/io/TomlConfigLoader.cpp::if (text->get() != \"auto\")"]
 
 [config.key."acquisition.kind"]
 note = "The loader and `--acquisition` both accept `max_force`."
-verify = ["managers/io/TomlConfigLoader.cpp::if (s == \"max_force\") return gpr::schema::AcquisitionType::MAX_FORCE;", "drivers/gprn/Cli.cpp::if (s == \"max_force\") return gpr::neb::AcquisitionType::MaxForce;"]
+verify = ["managers/io/TomlConfigLoader.cpp::wireEnum<gpr::schema::AcquisitionType>", "tests/data/config_enum_aliases.tsv::acquisition.kind\tmaxForce\tmax_force", "drivers/gprn/Cli.cpp::if (s == \"max_force\") return gpr::neb::AcquisitionType::MaxForce;"]
 
 [config.key."band.mmf.ci_stability_count"]
 meaning = "Stored in the schema field `NebMmf.ciStabilityCount`. gprn does not read the field and has no flag for it; the loader accepts the key for compatibility with the schema."
