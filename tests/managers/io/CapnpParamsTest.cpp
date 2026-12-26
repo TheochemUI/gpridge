@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
 #include "CapnpParamsTest.h"
 
 #include <capnp/any.h>
@@ -242,6 +246,43 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     EXPECT_DOUBLE_EQ(via.T_dimer.value, 0.017);
     EXPECT_EQ(via.i_dist.value, 2);
     EXPECT_DOUBLE_EQ(via.gp_sigma2.value, 2.5e-4);
+    std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, LegacyBinaryKeepsCallerOptionsAndRejectsUnknownNorms)
+{
+    using Norm = ::ConvergenceForceNorm;
+    const auto path =
+        std::filesystem::temp_directory_path() / "legacy-binary-dimer.toml";
+    auto write = [&](Norm norm) {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        legacy.getProblem().setConvergenceForceNorm(norm);
+        legacy.getProblem().setActdistFro(7.0);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto raw = bytes.asBytes();
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+        ASSERT_TRUE(out.good());
+    };
+    gpr::InputParameters direct;
+    direct.use_rigid_null_deflation.value = true;
+    const Norm norms[] = {Norm::L2_NORM, Norm::LINF_NORM,
+                          Norm::MAX_FORCE_ON_ATOM};
+    int expected = 0;
+    for (auto norm: norms) {
+        write(norm);
+        gpr::io::loadParametersFromCapnp(path.string(), direct);
+        EXPECT_EQ(direct.convergence_force_norm.value, expected++);
+        EXPECT_TRUE(direct.use_rigid_null_deflation.value);
+        EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 7.0);
+    }
+    direct.actdist_fro.value = 9.0;
+    write(static_cast<Norm>(65535));
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(path.string(), direct),
+                 std::runtime_error);
+    EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 9.0);
     std::filesystem::remove(path);
 }
 
