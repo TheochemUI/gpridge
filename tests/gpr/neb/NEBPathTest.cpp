@@ -3252,6 +3252,60 @@ void stampRisingProfile(gpr::neb::NEBPath& path)
     }
 }
 
+TEST(NEBPathTest, AnchorNormalizesRestLengthsOnEachSide)
+{
+    using gpr::neb::NEBPath;
+    gpr::EigenMatrix rows = gpr::EigenMatrix::Zero(5, 3);
+    rows.col(0) << 0.0, 0.25, 3.0, 5.0, 7.0;
+    const double large = std::numeric_limits<double>::max();
+    const std::vector<double> rest{large, large / 2, 1e-240, 3e-240};
+    const std::vector<Eigen::MatrixXd> metric(4, Eigen::Matrix3d::Identity());
+    for (const bool pullback: {false, true}) {
+        NEBPath path(rows, 0.1);
+        stampSurrogateState(path, 0.25);
+        path.setSpringRestLengths(rest);
+        const double deviation =
+            pullback ? path.reparametrizeByMetricArcLengthKeepingImage(metric, 2)
+                     : path.reparametrizeByArcLengthKeepingImage(2);
+        EXPECT_NEAR(deviation, 1.75, 1e-14);
+        EXPECT_NEAR(path.image(1).positions(0), 2.0, 1e-14);
+        EXPECT_NEAR(path.image(3).positions(0), 4.0, 1e-14);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(0), 3.0);
+        EXPECT_TRUE(path.image(2).evaluated);
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    auto q = uniformInverseDistanceBand();
+    q.setSpringRestLengths(rest);
+    const double start = bondInverseDistance(q, 0);
+    const double anchor = bondInverseDistance(q, 2);
+    const double end = bondInverseDistance(q, 4);
+    EXPECT_GT(q.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+                  2, {}, 2),
+              0.0);
+    EXPECT_NEAR(bondInverseDistance(q, 1), std::lerp(start, anchor, 2.0 / 3),
+                1e-12);
+    EXPECT_NEAR(bondInverseDistance(q, 3), std::lerp(anchor, end, 0.25), 1e-12);
+}
+
+TEST(NEBPathTest, CartesianResamplingPreservesPinnedAndCoincidentImages)
+{
+    gpr::EigenMatrix rows = gpr::EigenMatrix::Zero(6, 3);
+    rows.col(0) << 0.0, 0.0, 0.0, 1.0, 1.0, 6.0;
+    gpr::neb::NEBPath path(rows, 0.1);
+    stampSurrogateState(path, 0.25);
+    EXPECT_NEAR(path.reparametrizeByArcLengthKeepingImage(2), 1.5, 1e-14);
+    for (int i: {0, 1, 2, 5}) {
+        EXPECT_DOUBLE_EQ(path.image(i).positions(0), rows(i, 0));
+        EXPECT_TRUE(path.image(i).evaluated);
+    }
+    EXPECT_NEAR(path.image(3).positions(0), 2.0, 1e-14);
+    EXPECT_NEAR(path.image(4).positions(0), 4.0, 1e-14);
+    expectClearedSurrogateState(path, 3);
+    expectClearedSurrogateState(path, 4);
+}
+
 TEST(NEBPathTest, ArcLengthReparametrizationUsesSpringCoordinates)
 {
     {
