@@ -1,0 +1,1 @@
+`bench_local_gp` measures local GP likelihoods, derivatives, conditional variances, predictions and conditioning with partial gradients. Use `--values` to compare fitted models and predictions between builds.
