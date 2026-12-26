@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -187,26 +188,22 @@ inline void exact_sum_bcast(ExactSum* sums, int count,
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    constexpr int kDigits = ExactSum::kLimbs;
-    if (kDigits < 1 || count > std::numeric_limits<int>::max() / kDigits)
+    constexpr int width = ExactSum::kReductionWords;
+    if (count > std::numeric_limits<int>::max() / width)
         throw std::length_error("exact reduction exceeds MPI count");
-    std::vector<std::int64_t> digits(static_cast<std::size_t>(count) * kDigits);
-    std::vector<double> nonfinite(static_cast<std::size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        sums[i].normalize();
-        std::copy_n(sums[i].limbs(), kDigits,
-                    digits.data() + static_cast<std::size_t>(i) * kDigits);
-        nonfinite[static_cast<std::size_t>(i)] = sums[i].nonfinite();
-    }
-    MPI_Allreduce(MPI_IN_PLACE, digits.data(), static_cast<int>(digits.size()),
-                  MPI_INT64_T, MPI_SUM, context.comm);
-    MPI_Allreduce(MPI_IN_PLACE, nonfinite.data(), count, MPI_DOUBLE, MPI_SUM,
-                  context.comm);
-    for (int i = 0; i < count; ++i) {
-        sums[i].assignLimbs(digits.data() +
-                            static_cast<std::size_t>(i) * kDigits);
-        sums[i].setNonfinite(nonfinite[static_cast<std::size_t>(i)]);
-    }
+    const int size = count * width;
+    // A single trace or log determinant needs no heap storage. Each row
+    // carries both infinity signs through the same integer reduction.
+    std::int64_t single[width];
+    std::unique_ptr<std::int64_t[]> batch;
+    if (count > 1)
+        batch = std::make_unique_for_overwrite<std::int64_t[]>(size);
+    auto* words = count == 1 ? single : batch.get();
+    for (int i = 0; i < count; ++i)
+        sums[i].packReduction(words + i * width);
+    MPI_Allreduce(MPI_IN_PLACE, words, size, MPI_INT64_T, MPI_SUM, context.comm);
+    for (int i = 0; i < count; ++i)
+        sums[i].assignReduction(words + i * width);
 #else
     (void)sums;
     throw std::logic_error("distributed reduction requires MPI");
