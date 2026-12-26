@@ -1,20 +1,5 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 236783a0a3d8487c9dd057b1ed60cc0ea2d63d1e
-# develop at 236783a0 (v3.9.0+, rgconf v0.4.0 schemas, Zhou cutoff fix). Potentials.capnp is rgconf's
-# potential.capnp, which carries the orca arm and ORCAParams, and this
-# revision includes ORCACPot. eba7181d is an ancestor: ipi_driver_ase is
-# registered only when the python3 that runs it can import pytest, numpy
-# and ase. Engine ABI is 1.11 (layout revision 1), the C ABI is 1.11
-# (layout revision 1) and librgpot's soversion is 11. use_openmp=false
-# builds rgpot serially with no OpenMP edge on its consumers. Halfshell,
-# the potential libraries, the Fortran kernels and rgpot_consumer_args
-# are compiled with contraction off in this revision, so the fp-contract
-# overlay is not applied. The fast pair list is gone, so the fastnlist
-# overlays are not applied. The factory copies Cap'n Proto words as
-# bytes, so the message-ownership overlay is not applied.
-# engine-abi-header exports engine_abi_header for this subproject.
-# detail-exp-tab records rgpot::eam::detail::kExpTab. This compiler
-# emits that table as a unique symbol, and the pin's detail baseline
-# does not list it.
-diff_files = rgpot/engine-abi-header.patch, rgpot/detail-exp-tab.patch
+revision = cc3358c563e3512f4e1b0444b0b9ca9110469d19
+# The engine ABI header is exported by rgpot. The EAM table is part of
+# rgsafemath. Match rgconf to CppCore/rgpot/rpc/schema.pin.

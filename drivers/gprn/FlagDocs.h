@@ -626,7 +626,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Return frozen atoms outside the activation radius to the inactive set. "
      "An explicit positive --nn-frozen takes precedence."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
-     "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
+     "Compact Sexpat pair features with linkcell cutoff lists. Zero keeps "
      "unbounded inverse distances for a molecule and, in a periodic "
      "cell, cuts at half the shortest lattice-row spacing, past which "
      "the minimum image changes. Default 0."},

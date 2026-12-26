@@ -41,7 +41,11 @@ def test_build_scalapack_real_task_skips_slate_and_owns_cargo():
     assert "SLURM_CPUS_PER_TASK" in command
     assert "${HOME}/.cargo/bin" in command
     meson = (repo / "meson.build").read_text()
-    assert "get_variable('vesin_dep')" in meson
+    for package in ("linkcell", "minimage"):
+        assert f"{package}_dep = dependency(\n    '{package}'," in meson
+        assert f"gpridge_deps += {package}_dep" in meson
+    assert "get_variable('vesin_dep')" not in meson
+    assert "get_variable('vesin_int')" not in meson
     assert "has_variable" not in meson
     assert "find_library(\n        'vesin'" not in meson
     assert "find_library('vesin'" not in meson

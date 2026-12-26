@@ -29,6 +29,8 @@ REQUIRED = (
     "subprojects/packagefiles/highway/meson.build",
     "subprojects/packagefiles/minimage/install-as-subproject.patch",
     "subprojects/packagefiles/nlohmann_json/meson.build",
+)
+OBSOLETE = (
     "subprojects/packagefiles/rgpot/engine-abi-header.patch",
     "subprojects/packagefiles/rgpot/detail-exp-tab.patch",
 )
@@ -108,6 +110,8 @@ class SdistWrapOverlayTest(unittest.TestCase):
         for path in REQUIRED:
             self.assertIn(path, entries)
             self.assertTrue((ROOT / path).is_file(), path)
+        for path in OBSOLETE:
+            self.assertNotIn(path, entries)
         self.assertEqual(set(entries), set(discovered_overlays(ROOT)))
 
     def test_git_archive_layout_regains_diff_and_patch_directory(self):
@@ -337,16 +341,23 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "project(",
             )
         if (rgpot / ".git").exists():
-            self._archive_and_apply(
+            root = self._archive_and_apply(
                 rgpot,
                 "rgpot.wrap",
                 "rgpot",
                 "meson.build",
                 "engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')",
+                upstream=True,
             )
+            header = Path("CppCore/rgpot/EAM/arm_exp.hpp")
+            adapter = (root / "subprojects/rgpot" / header).read_text(encoding="utf-8")
+            self.assertEqual(adapter, (rgpot / header).read_text(encoding="utf-8"))
+            self.assertIn("#include <rgsafemath_scalar.hpp>", adapter)
+            self.assertIn("rgsafemath::exp_table(", adapter)
+            self.assertNotIn("kExpTab", adapter)
 
     def _archive_and_apply(
-        self, checkout, wrap_name, package_name, marker_file, marker
+        self, checkout, wrap_name, package_name, marker_file, marker, *, upstream=False
     ):
         # The returned root has to outlive this call. A TemporaryDirectory
         # context manager deletes the tree as the function returns.
@@ -369,7 +380,9 @@ class SdistWrapOverlayTest(unittest.TestCase):
             if (archived / marker_file).is_file()
             else ""
         )
-        if checkout.name != "gpulite":
+        if upstream:
+            self.assertIn(marker, before)
+        elif checkout.name != "gpulite":
             self.assertNotIn(marker, before)
         else:
             self.assertFalse((archived / marker_file).is_file())
@@ -384,6 +397,8 @@ class SdistWrapOverlayTest(unittest.TestCase):
         self.hook.apply_overlays(root)
         after = (archived / marker_file).read_text(encoding="utf-8")
         self.assertIn(marker, after)
+        if upstream:
+            self.assertEqual(before, after)
         self.hook.apply_overlays(root)
         self.assertEqual((archived / marker_file).read_text(encoding="utf-8"), after)
         return root
