@@ -241,10 +241,11 @@ endif
 # rgsaddle is required. The wrap checks out the pinned revision; its meson
 # file publishes the C header. The shared library is cargo-built below and
 # linked. A missing toolchain or a failed wrap stops configure here.
-rgsaddle_proj = subproject('rgsaddle', required: false)
+# Starting with 3.1, the spring taper includes a maximum at either endpoint.
+rgsaddle_proj = subproject('rgsaddle', version: '>=3.1.0', required: false)
 if not rgsaddle_proj.found()
     error(
-        'rgsaddle is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
+        'rgsaddle >= 3.1.0 is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
     )
 endif
 _rgsaddle_inc = rgsaddle_proj.get_variable('rgsaddle_inc')

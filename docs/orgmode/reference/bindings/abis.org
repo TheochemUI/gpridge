@@ -83,7 +83,8 @@ gpridge.check_abi()
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
 is linked (ABI major 2, minor 75 or later). =RgsaddleClient::load= checks
-that stamp. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
+that stamp. Meson requires rgsaddle 3.1.0 or later for the spring rule
+that includes both endpoints in the maximum. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
 index-test selection. The linked library runs the test.
 
 ** Rust crate

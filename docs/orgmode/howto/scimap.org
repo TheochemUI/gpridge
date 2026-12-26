@@ -22,6 +22,9 @@ With [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath]] enabled, its sc
 
 GPRidge calls [[https://github.com/OmniPotentRPC/rgmin][rgmin]] for numerical optimization and [[https://github.com/OmniPotentRPC/rgsaddle][rgsaddle]] for path and saddle solvers.
 The dimer uses rgsaddle to compute rotational forces, estimate a trial angle and reflect a force along the mode.
+On a measured band, rgsaddle sets the variable spring constants relative to the lower endpoint.
+The highest image can be an endpoint.
+A band with both measured and predicted energies keeps the nominal spring constant.
 For SOAP, [[https://github.com/OmniPotentRPC/rgdesc][rgdesc]] supplies a derivative block for each moving atom in a center's neighborhood.
 A frozen atom still contributes an environment to the energy.
 The [[file:../reference/bindings/abis.org][native library requirements]] list the compatible versions.

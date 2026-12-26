@@ -352,6 +352,39 @@ double cumulativeTargetArc(const std::vector<double>& s,
     return arc;
 }
 
+// A mixed band keeps its nominal stiffness throughout surrogate relaxation.
+// Fully measured bands and profiles without measurement flags use the same
+// endpoint reference, including an uphill path with no interior peak.
+std::vector<double> weightedSprings(const std::vector<Image>& images,
+                                    double k_min, double k_max)
+{
+    if (images.size() < 3 || k_min == k_max) return {};
+    const bool measured = images.front().evaluated;
+    if (std::any_of(images.begin(), images.end(), [measured](const Image& im) {
+            return im.evaluated != measured || !std::isfinite(im.energy);
+        }))
+        return {};
+
+    std::vector<double> energies;
+    energies.reserve(images.size());
+    for (const auto& im: images) energies.push_back(im.energy);
+    std::vector<double> stiffness(images.size() - 1);
+    RgsaddleClient::requireCompatible();
+    // The C kernel requires ordered positive bounds. GPRidge also accepts
+    // a zero floor. In that case read the taper on [1, 2] and map it back.
+    const bool direct = k_min > 0.0 && k_min < k_max;
+    const auto status = rgsaddle_energy_weighted_spring_ks(
+        energies.data(), energies.size(), direct ? k_min : 1.0,
+        direct ? k_max : 2.0, RGSADDLE_ENERGY_REFERENCE_LOWER_ENDPOINT,
+        stiffness.data());
+    if (status != RGSADDLE_OK)
+        throw std::runtime_error(std::string("rgsaddle weighted springs: ") +
+                                 rgsaddle_status_name(status));
+    if (!direct)
+        for (double& k: stiffness) k = std::lerp(k_min, k_max, k - 1.0);
+    return stiffness;
+}
+
 // Empty coordinates keep the full chord. A set is the weighted spring
 // length; the caller removes a free crystal's net translation first.
 double springArcLength(const Eigen::VectorXd& delta,
@@ -942,89 +975,17 @@ bool NEBPath::hasForceVariance(int i) const
 
 void NEBPath::computeNEBForces()
 {
-    // Energy-weighted variable spring constants. The constant-k
-    // formulation lets images bunch together in low-energy basins
-    // (the spring contracts equally everywhere; near the saddle the
-    // chain is stretched by the climb force without compensating
-    // stiffening). With variable k tied to image energy the springs
-    // stiffen where the band needs cohesion (around high-energy
-    // images, i.e. the saddle region) and slacken in the basins.
-    //
-    // Per-spring k between adjacent images j-1 and j:
-    //   E_pair = max(E_j, E_{j-1})
-    //   energy_range = E_max - E_ref
-    //   if energy_range < 1e-10 or E_pair <= E_ref:
-    //     k_pair = k_min
-    //   else:
-    //     alpha   = clamp((E_max - E_pair) / energy_range, 0, 1)
-    //     k_pair  = (1 - alpha) * k_max + alpha * k_min
-    // with k_max = spring_constant_, k_min = 0.1 * k_max,
-    // E_ref = min(reactant.E, product.E), E_max = max over the path
-    // including endpoints. Saddle-adjacent springs get k_max (alpha
-    // = 0); basin-adjacent springs collapse to k_min (alpha = 1).
-    //
-    // Per-image NEB spring force with two distinct adjacent k's:
-    //   F_spring(i) = (k_+ * d_+ - k_- * d_-) * tau
-    // where k_+ is the spring between images i and i+1, k_- between
-    // images i-1 and i.
     const int n = numImages();
     const double k_max = spring_constant_;
     const double k_min =
         (spring_constant_min_ >= 0.0) ? spring_constant_min_ : 0.1 * k_max;
-    // Energy weighting only on a fully measured (or fully legacy) profile.
-    // Enabling it on GP-OIE bands (measured endpoints, predicted interior)
-    // was tried on 2026-09-07 and rejected: eOn's rule weights against the
-    // lower endpoint, so on an exothermic cell (02_hcch, product 2.2 eV
-    // below the reactant) every image crowded onto the reactant plateau,
-    // the descent was left to two images, and the climbing image settled
-    // on a 0.107 eV plateau saddle while the 0.21 eV ridge sat unresolved
-    // between them. The band's resolution is set at refinement time by the
-    // chord-leak equidistribution instead (resamplePathByRestLengths).
-    const bool any_measured =
-        std::any_of(images_.begin(), images_.end(),
-                    [](const Image& image) { return image.evaluated; });
-    const bool complete_measured_profile =
-        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
-            return std::isfinite(image.energy) && image.evaluated;
-        });
-    const bool finite_legacy_profile =
-        !any_measured &&
-        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
-            return std::isfinite(image.energy);
-        });
-    const bool use_energy_weighting =
-        energy_weighted_springs_ &&
-        (complete_measured_profile || finite_legacy_profile);
-
-    // eOn's weighted-spring strategy scales the stiffness over the full
-    // reaction-energy interval, using the lower endpoint as its reference.
-    // Ordered comparisons raise invalid on a quiet NaN, so the reduction
-    // runs only when every image energy is already known finite. That is
-    // also the only case that weights springs; kSpring does not read
-    // these values otherwise.
-    double E_ref = 0.0;
-    double E_max = 0.0;
-    if (use_energy_weighting) {
-        E_ref = std::min(images_[0].energy, images_[n - 1].energy);
-        E_max = E_ref;
-        for (int i = 0; i < n; ++i) {
-            E_max = std::max(E_max, images_[i].energy);
-        }
-    }
-    const double energy_range = E_max - E_ref;
-
-    auto kSpring = [&](int j) -> double {
-        // Spring between images j-1 and j; j is the "upper" image
-        // for index purposes. Valid for j in [1, n-1].
-        if (!use_energy_weighting) return k_max;
-        const double E_pair =
-            std::max(images_[j].energy, images_[j - 1].energy);
-        if (energy_range < 1e-10) return k_min;
-        if (E_pair <= E_ref) return k_min;
-        double alpha = (E_max - E_pair) / energy_range;
-        if (alpha < 0.0) alpha = 0.0;
-        if (alpha > 1.0) alpha = 1.0;
-        return (1.0 - alpha) * k_max + alpha * k_min;
+    const bool has_rest_lengths =
+        static_cast<int>(spring_rest_lengths_.size()) == n - 1;
+    std::vector<double> springs;
+    if (energy_weighted_springs_ && !has_rest_lengths && !use_geometric_spring_)
+        springs = weightedSprings(images_, k_min, k_max);
+    const auto stiffness = [&](int segment) {
+        return springs.empty() ? k_max : springs[segment];
     };
 
     for (int i = 1; i < n - 1; ++i) {
@@ -1140,7 +1101,7 @@ void NEBPath::computeNEBForces()
                                        ? spring_length(delta_minus)
                                        : delta_minus.norm();
             double F_spring;
-            if (static_cast<int>(spring_rest_lengths_.size()) == n - 1) {
+            if (has_rest_lengths) {
                 // Rest lengths: uniform k_max, each segment pulled toward
                 // its own rest length, so the equilibrium spacing is the
                 // rest length plus a common offset.
@@ -1160,9 +1121,8 @@ void NEBPath::computeNEBForces()
                 F_spring =
                     spring_constant_ * (d_plus * d_plus - d_minus * d_minus);
             } else {
-                const double k_plus = kSpring(i + 1);
-                const double k_minus = kSpring(i);
-                F_spring = k_plus * d_plus - k_minus * d_minus;
+                F_spring =
+                    stiffness(i) * d_plus - stiffness(i - 1) * d_minus;
             }
 
             if (restricted_springs) {
