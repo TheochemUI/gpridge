@@ -1,3 +1,4 @@
-Local GP bands use rgpot's scalar exponential for covariance values and
-length-scale fits. This removes a dependence on the host exponential that
-could change which observations enter the finite history.
+Local GP bands share rgsafemath's scalar exponential and logarithm for
+the covariance, log determinant and length-scale fit. One-bit differences
+in these functions could change which observations enter the finite history.
+The scalar header works with the compiled kernels enabled or disabled.
