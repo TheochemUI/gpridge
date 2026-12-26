@@ -69,6 +69,7 @@
 #ifdef GPR_HAS_RGSAFEMATH
 #include <rgsafemath.hpp>
 #endif
+#include <rgsafemath_exact.hpp>
 
 // Keep GPR_SAFEMATH_NO_CONTRACT empty so GCC/Clang preserve full -O3 inlining;
 // FP contraction on inline EFT fallbacks is prevented by detail::roundBarrier
@@ -1075,28 +1076,25 @@ GPR_SAFEMATH_NO_CONTRACT inline double dot2(const double* a, const double* b,
 #endif
 }
 
-/// @brief Rank- and permutation-invariant reproducible summation.
-///
-/// Delegates to `rgsafemath::repro_sum` (exact radix-2^32 superaccumulator)
-/// when `GPR_HAS_RGSAFEMATH` is enabled, else falls back to `sum2`.
+namespace detail {
+#ifdef GPR_HAS_RGSAFEMATH
+namespace reproducible = ::rgsafemath;
+#else
+namespace reproducible = ::rgsafemath::portable;
+#endif
+}  // namespace detail
+
+/// @brief Sum binary64 terms exactly and round once, independent of order.
 [[nodiscard]] inline double reproSum(const double* data, std::size_t n) noexcept
 {
-#ifdef GPR_HAS_RGSAFEMATH
-    return rgsafemath::repro_sum(data, n);
-#else
-    return sum2(data, n);
-#endif
+    return detail::reproducible::repro_sum(data, n);
 }
 
 /// @brief Rank- and permutation-invariant reproducible inner product.
 [[nodiscard]] inline double reproDot(const double* a, const double* b,
                                      std::size_t n) noexcept
 {
-#ifdef GPR_HAS_RGSAFEMATH
-    return rgsafemath::repro_dot(a, b, n);
-#else
-    return dot2(a, b, n);
-#endif
+    return detail::reproducible::repro_dot(a, b, n);
 }
 
 /// @brief Rump-Ogita-Oishi faithful accurate summation (`FastAccSum`).
@@ -1106,7 +1104,7 @@ GPR_SAFEMATH_NO_CONTRACT inline double dot2(const double* a, const double* b,
 #ifdef GPR_HAS_RGSAFEMATH
     return rgsafemath_fast_acc_sum(data, n);
 #else
-    return sum2(data, n);
+    return reproSum(data, n);
 #endif
 }
 
@@ -1117,7 +1115,7 @@ GPR_SAFEMATH_NO_CONTRACT inline double dot2(const double* a, const double* b,
 #ifdef GPR_HAS_RGSAFEMATH
     return rgsafemath_exact_sum_sign(data, n);
 #else
-    const double s = sum2(data, n);
+    const double s = reproSum(data, n);
     if (s > 0.0) return 1;
     if (s < 0.0) return -1;
     return 0;
@@ -1843,97 +1841,38 @@ struct OzakiGemmResult {
 #endif
 }
 
-/// @brief Streaming rank-invariant superaccumulator wrapping
-/// `rgsafemath::ReproAcc` (exact radix-2^32 bins when `GPR_HAS_RGSAFEMATH` is
-/// enabled, compensated Sum2 fallback otherwise).
+/// @brief Exact streaming reduction over the full binary64 product range.
 class ReproAccumulator {
 public:
-    ReproAccumulator() noexcept = default;
-
-    /// @brief Accumulate a single double-precision scalar into the
-    /// superaccumulator.
-    GPR_SAFEMATH_NO_CONTRACT inline void add(double x) noexcept
+    void add(double x) noexcept
     {
-#ifdef GPR_HAS_RGSAFEMATH
         acc_.add(x);
-#else
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-        const double t = detail::roundBarrier(sum_ + x);
-        const double v = detail::roundBarrier(t - sum_);
-        comp_ += (sum_ - detail::roundBarrier(t - v)) + (x - v);
-        sum_ = t;
-#endif
     }
 
-    /// @brief Accumulate a contiguous slice of `n` doubles into the
-    /// superaccumulator.
-    inline void addSlice(const double* xs, std::size_t n) noexcept
+    void addSlice(const double* xs, std::size_t n) noexcept
     {
-        if (xs == nullptr || n == 0) return;
-#ifdef GPR_HAS_RGSAFEMATH
-        acc_.add_slice(xs, n);
-#else
-        for (std::size_t i = 0; i < n; ++i)
-            add(xs[i]);
-#endif
+        if (xs && n) acc_.add_slice(xs, n);
     }
 
-    /// @brief Accumulate the exact error-free product `a * b` into the
-    /// superaccumulator.
-    GPR_SAFEMATH_NO_CONTRACT inline void addProd(double a, double b) noexcept
+    void addProd(double a, double b) noexcept
     {
-#ifdef GPR_HAS_RGSAFEMATH
         acc_.add_prod(a, b);
-#else
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-        const double p = detail::roundBarrier(a * b);
-        const double ep = std::fma(a, b, -p);
-        const double t = detail::roundBarrier(sum_ + p);
-        const double v = detail::roundBarrier(t - sum_);
-        comp_ += ((sum_ - detail::roundBarrier(t - v)) + (p - v)) + ep;
-        sum_ = t;
-#endif
     }
 
-    /// @brief Merge another superaccumulator associatively into `*this`.
-    GPR_SAFEMATH_NO_CONTRACT inline void merge(
-        const ReproAccumulator& other) noexcept
+    void merge(const ReproAccumulator& other) noexcept
     {
-#ifdef GPR_HAS_RGSAFEMATH
         acc_.merge(other.acc_);
-#else
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-        const double t = detail::roundBarrier(sum_ + other.sum_);
-        const double v = detail::roundBarrier(t - sum_);
-        comp_ += ((sum_ - detail::roundBarrier(t - v)) + (other.sum_ - v)) +
-                 other.comp_;
-        sum_ = t;
-#endif
     }
 
-    /// @brief Round the exact superaccumulator state to IEEE-754 binary64.
-    [[nodiscard]] inline double finalize() const noexcept
+    [[nodiscard]] double finalize() const noexcept
     {
-#ifdef GPR_HAS_RGSAFEMATH
         return acc_.finalize();
-#else
-        return sum_ + comp_;
-#endif
     }
 
 private:
-#ifdef GPR_HAS_RGSAFEMATH
-    rgsafemath::ReproAcc acc_;
-#else
-    double sum_ = 0.0;
-    double comp_ = 0.0;
-#endif
+    // The C ABI accumulator spans single values. A streamed product
+    // needs both exponent tails until all partitions have merged.
+    ::rgsafemath::portable::ReproAcc acc_;
 };
 
 /// @brief Eigen vector overload for cancellation-free `1 - sum(probs)`.
