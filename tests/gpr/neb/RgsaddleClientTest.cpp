@@ -546,6 +546,81 @@ TEST(RgsaddleClientTest, AppliesTrialThroughStepPositions)
         << "rgsaddle must not plant raw rgmin trial x";
 }
 
+TEST(RgsaddleClientTest, PeriodicBandProjectsOnlyTheMovingAtoms)
+{
+    gpr::neb::GPNEBConfig config;
+    config.band_engine = gpr::neb::GPNEBConfig::BandEngineKind::Rgsaddle;
+    config.spring_constant = 2.5;
+    config.moving_atoms = {0, 1};
+    config.cell = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    gpr::EigenMatrix images(3, 6);
+    images << 0, 2, 0, 9.6, 0, 0,
+              0, 2, 0, 0.1, 0, 0,
+              0, 2, 0, 1.6, 0, 0;
+    gpr::neb::NEBPath path(images, config.spring_constant);
+    path.setPeriodicCell(config.cell);
+    path.setMovingAtoms(config.moving_atoms);
+    gpr::neb::detail::NEBBandObjective objective(path, [] { return true; });
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::detail::RgsaddleBandEngine engine;
+    ASSERT_TRUE(engine.bind(client, path, config, false));
+    engine.setSurface([](void*, rgsaddle_surface_request_t* req) {
+        // A force on the fixed substrate cannot enter the band residual.
+        for (int64_t i = 0; i < req->n_images; ++i) {
+            const double x = req->positions[6 * i + 3];
+            const double k = std::acos(-1.0) / 5.0;
+            req->energies[i] = std::sin(k * x);
+            Eigen::Map<Eigen::VectorXd> g(req->gradients + 6 * i, 6);
+            g << 0, 100, 0, k * std::cos(k * x), 0, 0;
+        }
+        return RGSADDLE_OK;
+    }, nullptr);
+    ASSERT_TRUE(engine.step(objective, config.lbfgs_max_move));
+    const auto& middle = path.image(1).positions;
+    EXPECT_EQ(middle.head<3>(), images.row(1).head<3>().transpose());
+    const double x = middle[3];
+    EXPECT_GT(x, 0.1);
+    // The free atom sees the left endpoint at -0.4 across the cell face.
+    EXPECT_NEAR(engine.lastMaxForce(),
+                config.spring_constant * ((1.6 - x) - (x + 0.4)), 1e-12);
+    EXPECT_EQ(path.image(0).positions, images.row(0).transpose());
+    EXPECT_EQ(path.image(2).positions, images.row(2).transpose());
+}
+
+TEST(RgsaddleClientTest, HostActivationChangesSpringToClimbingForce)
+{
+    gpr::neb::GPNEBConfig config;
+    config.band_engine = gpr::neb::GPNEBConfig::BandEngineKind::Rgsaddle;
+    config.spring_constant = 1.5;
+    gpr::EigenMatrix images(3, 3);
+    images << -1, 0, 0, 0.2, 0, 0, 2, 0, 0;
+    gpr::neb::RgsaddleClient client;
+    gpr::neb::detail::RgsaddleBandEngine engine;
+    engine.setSurface([](void*, rgsaddle_surface_request_t* req) {
+        for (int64_t i = 0; i < req->n_images; ++i) {
+            const double x = req->positions[3 * i];
+            req->energies[i] = -x * x;
+            Eigen::Map<Eigen::Vector3d> g(req->gradients + 3 * i);
+            g << -2 * x, 0, 0;
+        }
+        return RGSADDLE_OK;
+    }, nullptr);
+    for (const bool climbing: {false, true}) {
+        gpr::neb::NEBPath path(images, config.spring_constant);
+        gpr::neb::detail::NEBBandObjective objective(path, [] { return true; });
+        ASSERT_TRUE(engine.bind(client, path, config, climbing));
+        ASSERT_TRUE(engine.step(objective, config.lbfgs_max_move));
+        const double x = path.image(1).positions[0];
+        if (climbing) {
+            EXPECT_LT(x, 0.2);
+            EXPECT_NEAR(engine.lastMaxForce(), 2 * x, 1e-12);
+        } else {
+            EXPECT_GT(x, 0.2);
+            EXPECT_NEAR(engine.lastMaxForce(), 1.5 * (1 - 2 * x), 1e-12);
+        }
+    }
+}
+
 TEST(RgsaddleClientTest, HostRetractsRgTrial)
 {
     class Retract : public gpr::neb::detail::GlobalLBFGSObjective {
