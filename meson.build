@@ -2535,8 +2535,8 @@ endif
 # gpridge's linkcell subproject is another revision. The minimage subproject
 # installs libminimage.so into libdir itself, so its library is reused when
 # its headers equal rgpot's vendored copy.
-# No link line names these two libraries. A program that evaluates a rgpot
-# potential lists them in link_depends, so building it alone builds them too.
+# RgpotFactory lives in libgpridge. Its runtime dependencies belong on that
+# target so every consumer can evaluate a potential when built alone.
 rgpot_neighbour_link_depends = []
 if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
     'with_tests',
@@ -3245,7 +3245,7 @@ libgpridge = library(
     link_with: gpridge_link_with,
     link_whole: [core_math_project.get_variable('core_math_lib')] + gpridge_link_whole,
     link_language: 'cpp',
-    link_depends: openblas_uma_link_depends,
+    link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
     build_rpath: rgsaddle_build_rpath,
     install_rpath: rgsaddle_install_rpath,
     install: get_option('do_install'),
@@ -3801,7 +3801,7 @@ if build_drivers
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
+        link_depends: openblas_uma_link_depends,
         build_rpath: gprd_build_rpath,
         install_rpath: gprd_install_rpath,
         install: true,
@@ -3853,7 +3853,7 @@ if build_drivers
         cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
+        link_depends: openblas_uma_link_depends,
         build_rpath: gprn_rpath,
         install_rpath: gprn_install_rpath,
         install: true,
