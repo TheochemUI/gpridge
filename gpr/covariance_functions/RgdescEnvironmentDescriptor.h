@@ -23,7 +23,6 @@
 
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
-#include "../linalg/SafeMath.h"
 #include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
@@ -190,13 +189,14 @@ private:
     static void copyFeatures(Eigen::MatrixXd& values, Eigen::Index center,
                              std::span<const double> features)
     {
-        const double norm =
-            safemath::blueNorm2(features.data(), features.size());
-        if (!(norm > 0.0) || !std::isfinite(norm))
+        // rgdesc normalizes the power spectrum. Reject missing or invalid
+        // features without reducing a second norm over every center.
+        const Eigen::Map<const Eigen::RowVectorXd> row(
+            features.data(), static_cast<Eigen::Index>(features.size()));
+        if (!row.allFinite() || (row.array() == 0.0).all())
             throw std::runtime_error(
                 "SOAP environment must have finite nonzero norm");
-        values.row(center) = Eigen::Map<const Eigen::RowVectorXd>(
-            features.data(), static_cast<Eigen::Index>(features.size()));
+        values.row(center) = row;
     }
 
     template <class Result>
