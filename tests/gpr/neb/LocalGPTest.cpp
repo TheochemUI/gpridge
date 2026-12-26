@@ -98,6 +98,48 @@ TEST(LocalCartesianGP, LikelihoodAndFitAgreeWithTheDifferentiatedObjective)
     }
 }
 
+TEST(LocalCartesianGP, PredictionMayReuseThePositionBuffer)
+{
+    const auto gp = trainedBowl(6, 11, 0);
+    ASSERT_TRUE(gp.ready());
+    Eigen::VectorXd x(3), expected;
+    x << 0.18, -0.23, 0.31;
+    double energy = 0.0, reused = 0.0;
+    gp.predict(x, energy, expected);
+    gp.predict(x, reused, x);
+    ASSERT_TRUE(expected.allFinite());
+    EXPECT_EQ(reused, energy);
+    EXPECT_EQ(x, expected);
+}
+
+TEST(LocalCartesianGP, AcceptedFactorMatchesFreshConditioning)
+{
+    auto gp = trainedBowl(7, 37, 0);
+    const Eigen::VectorXd x = Eigen::Vector3d(0.34, -0.16, 0.45);
+    for (const int steps: {0, 4}) {
+        for (double signal: {1.0, 0.3, 1.0e7}) {
+            gp.setHyperparameters(signal, 0.84);
+            const double fitted = gp.fit(steps);
+            ASSERT_TRUE(gp.ready());
+            EXPECT_EQ(fitted, gp.negativeLogMarginalLikelihood());
+            double energy, fresh;
+            Eigen::VectorXd gradient, expected;
+            gp.predict(x, energy, gradient);
+            const double variance = gp.energyVariance(x);
+
+            // Resetting even the same parameters invalidates every row.
+            gp.setHyperparameters(gp.signalVariance(), gp.lengthScale());
+            ASSERT_FALSE(gp.ready());
+            gp.condition();
+            ASSERT_TRUE(gp.ready());
+            gp.predict(x, fresh, expected);
+            EXPECT_EQ(energy, fresh);
+            EXPECT_EQ(gradient, expected);
+            EXPECT_EQ(variance, gp.energyVariance(x));
+        }
+    }
+}
+
 TEST(LocalCartesianGP, InterpolatesEnergyAndGradientOfTheBowl)
 {
     auto gp = trainedBowl(24, 3, 20);
