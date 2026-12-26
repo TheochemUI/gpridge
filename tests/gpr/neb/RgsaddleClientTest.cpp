@@ -226,6 +226,88 @@ TEST(RgsaddleClientTest, ActiveGpSurfaceServesMorseForce)
         EXPECT_NEAR(g[k], -F[k], 1e-12);
 }
 
+TEST(RgsaddleClientTest, SurrogateEvaluatesABandInOnePrediction)
+{
+    auto session = makeSession();
+    const double positions[] = {0, 0, 0, 0.72, 0.03, 0.01,
+                                0, 0, 0, 0.79, 0.02, 0.06,
+                                0, 0, 0, 0.84, 0.05, 0.07};
+    for (const int i: {0, 2}) {
+        double energy, forces[6];
+        const double* row = positions + 6 * i;
+        ASSERT_EQ(MorseOracle{}(2, row, kZ, kBox, &energy, forces), 0);
+        session->appendObservation(Eigen::Map<const Eigen::VectorXd>(row, 6),
+                                   energy, -Eigen::Map<Eigen::VectorXd>(forces, 6));
+    }
+    session->refreshCovarianceCache();
+    gpr::neb::GprRgsaddleUser user{&session->gp};
+    double energies[3] = {};
+    double gradients[18] = {};
+    rgsaddle_surface_request_t req{};
+    req.version.major = RGSADDLE_ABI_MAJOR;
+    req.n_images = 3;
+    req.n_atoms = 2;
+    req.positions = positions;
+    req.energies = energies;
+    req.gradients = gradients;
+    const auto calls = session->gp.getNumberOfPotentialCalls();
+    ASSERT_EQ(gpr::neb::gprRgsaddleSurface(&user, &req), RGSADDLE_OK);
+    EXPECT_EQ(session->gp.getNumberOfPotentialCalls() - calls, 1u);
+    for (int i = 0; i < 3; ++i) {
+        gpr::Observation row;
+        row.R = Eigen::Map<const Eigen::RowVectorXd>(positions + 6 * i, 6);
+        session->gp.calculatePotentialDispatched(row);
+        EXPECT_NEAR(energies[i], row.E(0, 0), 1e-12);
+        for (int k = 0; k < 6; ++k)
+            EXPECT_NEAR(gradients[6 * i + k], row.G(0, k), 1e-12);
+    }
+
+    // A per-image request still carries the length of the enclosing band.
+    double energy, gradient[6];
+    req.flags = RGSADDLE_REQ_ONE_IMAGE;
+    req.image = 1;
+    req.positions = positions + 6;
+    req.energies = &energy;
+    req.gradients = gradient;
+    ASSERT_EQ(gpr::neb::gprRgsaddleSurface(&user, &req), RGSADDLE_OK);
+    EXPECT_NEAR(energy, energies[1], 1e-12);
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(gradient[k], gradients[6 + k], 1e-12);
+
+    req.flags = 0;
+    req.n_images = std::numeric_limits<int64_t>::max();
+    EXPECT_EQ(gpr::neb::gprRgsaddleSurface(&user, &req), RGSADDLE_SHAPE);
+}
+
+TEST(RgsaddleClientTest, InvalidBandCannotAcquireAnObservation)
+{
+    auto session = makeSession();
+    pot::ActiveGP gp(session, MorseOracle{});
+    gpr::neb::ActiveGpRgsaddleUser user;
+    user.gp = &gp;
+    user.atomic_nrs = kZ;
+    user.box = kBox;
+    double positions[] = {0, 0, 0, 0.8, 0, 0, 0, 0, 0, 0.9, 0,
+                          std::numeric_limits<double>::quiet_NaN()};
+    double energies[] = {42, 43};
+    double gradients[12] = {};
+    rgsaddle_surface_request_t req{};
+    req.version.major = RGSADDLE_ABI_MAJOR;
+    req.n_images = 2;
+    req.n_atoms = 2;
+    req.positions = positions;
+    req.energies = energies;
+    req.gradients = gradients;
+    EXPECT_EQ(gpr::neb::activeGpRgsaddleSurface(&user, &req),
+              RGSADDLE_NON_FINITE);
+    EXPECT_EQ(gp.oracleCalls(), 0);
+    EXPECT_EQ(gp.trainingSize(), 0);
+    EXPECT_DOUBLE_EQ(energies[0], 42);
+    EXPECT_DOUBLE_EQ(energies[1], 43);
+    for (double g: gradients)
+        EXPECT_DOUBLE_EQ(g, 0);
+}
+
 TEST(RgsaddleClientTest, LoadsWhenLibrarySet)
 {
     gpr::neb::RgsaddleClient client;
