@@ -136,58 +136,64 @@ endif
 # Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
 # a toolchain without them is an error. Rust is required: rgmin, minimage
 # and linkcell call cargo.
+_rust_minimum = fs.read('scripts/rust-version').strip()
 if not add_languages('rust', native: false, required: false)
-    error(
-        'gpridge requires Rust 1.89 or newer, with rustc and cargo on PATH, to build rgmin',
-    )
+    error('gpridge requires Rust @0@ or newer, with rustc and cargo'.format(_rust_minimum))
 endif
-if add_languages('rust', native: false, required: false)
-    _rust_sysroot = run_command(
-        meson.get_compiler('rust').cmd_array(),
-        '--print',
-        'sysroot',
-        check: true,
-    ).stdout().strip()
-    _cargo_path = find_program(
-        _rust_sysroot / 'bin' / 'cargo',
-        required: true,
-    ).full_path()
-    _rustc_path = find_program(
-        _rust_sysroot / 'bin' / 'rustc',
-        required: true,
-    ).full_path()
-    _source_root = meson.current_source_dir()
-    foreach _quoted : [_cargo_path, _rustc_path, _source_root]
-        if _quoted.contains('\'')
-            error(
-                'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
-                    _quoted,
-                ),
-            )
-        endif
-    endforeach
-    configure_file(
-        input: 'scripts/cargo_zstd.sh.in',
-        output: 'cargo_zstd.sh',
-        configuration: {
-            'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
-        },
-    )
-    meson.override_find_program(
-        'cargo',
-        find_program(
-            configure_file(
-                input: 'scripts/cargo_with_cache.sh.in',
-                output: 'cargo_with_cache.sh',
-                configuration: {
-                    'CARGO': _cargo_path,
-                    'RUSTC': _rustc_path,
-                    'SOURCE_ROOT': _source_root,
-                },
-            ),
+_rustc = meson.get_compiler('rust')
+if _rustc.version().version_compare('<' + _rust_minimum)
+    error(
+        'gpridge requires Rust @0@ or newer, found @1@'.format(
+            _rust_minimum,
+            _rustc.version(),
         ),
     )
 endif
+_rust_sysroot = run_command(
+    _rustc.cmd_array(),
+    '--print',
+    'sysroot',
+    check: true,
+).stdout().strip()
+_cargo_path = find_program(
+    _rust_sysroot / 'bin' / 'cargo',
+    required: true,
+).full_path()
+_rustc_path = find_program(
+    _rust_sysroot / 'bin' / 'rustc',
+    required: true,
+).full_path()
+_source_root = meson.current_source_dir()
+foreach _quoted : [_cargo_path, _rustc_path, _source_root]
+    if _quoted.contains('\'')
+        error(
+            'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
+                _quoted,
+            ),
+        )
+    endif
+endforeach
+configure_file(
+    input: 'scripts/cargo_zstd.sh.in',
+    output: 'cargo_zstd.sh',
+    configuration: {
+        'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+    },
+)
+meson.override_find_program(
+    'cargo',
+    find_program(
+        configure_file(
+            input: 'scripts/cargo_with_cache.sh.in',
+            output: 'cargo_with_cache.sh',
+            configuration: {
+                'CARGO': _cargo_path,
+                'RUSTC': _rustc_path,
+                'SOURCE_ROOT': _source_root,
+            },
+        ),
+    ),
+)
 
 # The anneal pin's default header target writes include/anneal-core.h into
 # the wrap checkout. The parent compiles the build-tree header. This
@@ -1893,7 +1899,7 @@ endif
 rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
     error(
-        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.89 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.',
+        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs libclang. Set LIBCLANG_PATH to the directory that contains libclang.so.',
     )
 endif
 rgmin_link_dep = []
@@ -2812,24 +2818,7 @@ if gpr_wheel_libs
     endif
 endif
 
-# librgsaddle.so is the linked C ABI (cargo --features capi), the same
-# cargo rustc shape rgmin's meson uses. The checkout does not build this
-# library itself. Configure fails when the Rust toolchain Meson will
-# actually invoke is missing or older than 1.89; a cargo failure fails
-# the build.
-if not add_languages('rust', native: false, required: false)
-    error(
-        'rgsaddle is required but rustc was not found, so librgsaddle cannot be built',
-    )
-endif
-_rgsaddle_rustc = meson.get_compiler('rust')
-if _rgsaddle_rustc.version().version_compare('<1.89')
-    error(
-        'rgsaddle requires rustc 1.89 or newer; found @0@'.format(
-            _rgsaddle_rustc.version(),
-        ),
-    )
-endif
+# librgsaddle uses the compiler selected for the Cargo wrapper.
 _rgsaddle_cargo = find_program('cargo', required: false)
 if not _rgsaddle_cargo.found()
     error(
@@ -2843,7 +2832,7 @@ _rgsaddle_src = meson.current_source_dir() / 'subprojects' / 'rgsaddle'
 _rgsaddle_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 _rgsaddle_so_name = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
 _rgsaddle_rust_host = ''
-foreach _line : run_command(_rgsaddle_rustc, '-vV', check: true).stdout().split(
+foreach _line : run_command(_rustc, '-vV', check: true).stdout().split(
     '\n',
 )
     if _line.startswith('host: ')

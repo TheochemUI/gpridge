@@ -62,11 +62,11 @@ GPR_PREFIX      = "$PIXI_PROJECT_ROOT/install"
 # uses the raw HDF5 C API directly -- covered by the EESSI HDF5 module.)
 
 # Rust (cargo, rustc): rgmin, anneal, rgsaddle, rgsafemath, readcon-core and
-# readcon-db are built with Cargo during `meson setup`, and rgsafemath/rgsaddle
-# declare rust-version 1.89. The foss bundle has no Rust. This manifest installs
+# readcon-db are built with Cargo during `meson setup`, and readcon-db
+# requires Rust 1.91.1. The foss bundle has no Rust. This manifest installs
 # no libclang (rgmin's default `highs` feature needs one) and no cbindgen
 # (anneal needs >= 0.29).
-rust      = ">=1.89"
+rust      = ">=1.91.1"
 
 # Google Highway (libhwy): SIMD abstractions used by the Highway-accelerated
 # distance/covariance kernels (meson -Duse_highway=enabled). Not in EESSI.

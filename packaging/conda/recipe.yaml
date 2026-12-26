@@ -30,8 +30,8 @@ requirements:
     - cmake
     - pkg-config
     - git
-    # rgsafemath and rgsaddle declare rust-version 1.89.
-    - rust >=1.89
+    # The bundled readcon-db sets the Rust minimum.
+    - rust >=1.91.1
     - clang
     - libclang
     # rgdesc builds rgconf with feature capnp-wire, so that build script
