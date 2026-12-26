@@ -22,10 +22,11 @@ meson subprojects download --sourcedir "$work" rgpot
 find "$work/subprojects/rgpot" -name meson.build -exec sed -i \
     's/\brgpot_dep_no_openmp\b/_rgpot_serial_dep/; s/\bvesin_dep\b/_rgpot_vesin/' {} +
 
-# Its minimage does not name the library that it compiles, like that of a parent
-# with only the headers, which links the crate itself.
-cp "$source_root/subprojects/minimage.wrap" "$work/subprojects/"
-cp -r "$source_root/subprojects/packagefiles" "$work/subprojects/"
+# It has its own minimage as well, without the patch of gpridge that installs it
+# from a subproject. It does not name the library that it compiles, like that of
+# a parent with only the headers, which links the crate itself.
+grep -v '^diff_files' "$source_root/subprojects/minimage.wrap" \
+    >"$work/subprojects/minimage.wrap"
 meson subprojects download --sourcedir "$work" minimage
 sed -i 's/\bminimage_cargo\b/_minimage_parts/g' \
     "$work/subprojects/minimage/meson.build"
@@ -38,4 +39,24 @@ meson test -C "$work/build" --no-rebuild --verbose uses_gpridge
 meson install -C "$work/build" --no-rebuild --quiet
 for name in liblinkcell.so libminimage.so; do
     cmp "$work/build/$name" "$work/prefix/lib/$name"
+done
+
+# A parent with no wrap of its own gets both libraries from gpridge, and the
+# header and the pkg-config file that gpridge.pc and the public headers need.
+# The install plan shows that without a second build.
+plain=$work/plain
+mkdir -p "$plain/subprojects"
+cp "$here/plain/meson.build" "$plain/"
+ln -s "$source_root" "$plain/subprojects/gpridge"
+for configure in setup 'setup --reconfigure'; do
+    # The second time, Meson has written redirects to the wraps of gpridge.
+    meson $configure "$plain/build" "$plain" --prefix "$plain/prefix" --libdir lib
+    planned=$(meson introspect --installed "$plain/build")
+    for name in lib/liblinkcell.so lib/libminimage.so include/minimage.h \
+        lib/pkgconfig/minimage.pc; do
+        if ! grep -qF "\"$plain/prefix/$name\"" <<<"$planned"; then
+            echo "gpridge does not install $name for a parent without it" >&2
+            exit 1
+        fi
+    done
 done

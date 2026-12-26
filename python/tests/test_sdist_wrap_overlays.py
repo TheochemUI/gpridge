@@ -326,7 +326,7 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "minimage.wrap",
                 "minimage",
                 "meson.build",
-                "gpridge-leaves-minimage",
+                "_install = true",
             )
         if (gpulite / ".git").exists():
             self._archive_and_apply(

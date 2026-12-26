@@ -625,15 +625,30 @@ if rgsafemath_dep.found()
     gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
 endif
 
+# A parent project can bring a linkcell and a minimage of its own, as a wrap or
+# as a directory. Meson then doesn't use the wraps of gpridge. When it does use
+# them it writes a redirect to them below the parent.
+parent_wraps = {}
+foreach name : ['linkcell', 'minimage']
+    _wrap = wrap_source_root / name + '.wrap'
+    _redirect = 'filename = @0@/subprojects/@1@.wrap'.format(
+        fs.name(meson.project_source_root()),
+        name,
+    )
+    parent_wraps += {
+        name: meson.is_subproject()
+        and (
+            fs.exists(_wrap) ? not fs.read(_wrap).contains(_redirect) : fs.is_dir(wrap_source_root / name)
+        ),
+    }
+endforeach
 # liblinkcell and libminimage for librgpot, built and installed further down.
 ship_rgpot_neighbours = (
     get_option('rgpot_neighbour_libs')
-    .disable_auto_if(meson.is_subproject())
+    .disable_auto_if(parent_wraps['linkcell'] or parent_wraps['minimage'])
     .allowed()
 )
 if not ship_rgpot_neighbours
-    # The patch of the minimage wrap reads this and installs nothing.
-    meson.override_dependency('gpridge-leaves-minimage', declare_dependency())
     message(
         'liblinkcell and libminimage, which librgpot loads from its own directory, are left to the parent project (rgpot_neighbour_libs)',
     )
@@ -2208,8 +2223,8 @@ if anneal_opt.enabled() and rgmin_found
         if get_option('with_tests')
             anneal_test_cargo = find_program('cargo', required: true)
             anneal_test_manifest = (
-                wrap_source_root / 'anneal' / 'Cargo.toml'
-            )
+                fs.is_dir(wrap_source_root / 'anneal') ? wrap_source_root : meson.project_source_root() / 'subprojects'
+            ) / 'anneal' / 'Cargo.toml'
             # One target directory for the harness build and the run. The
             # test profile keeps debug assertions and overflow checks, so it
             # is a separate graph from the release archive above. It leaves
@@ -2638,13 +2653,13 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
-# A parent project that has the two libraries installs them under the same
-# names, so a subproject leaves them to the parent unless it asks for them.
+# A parent project with its own linkcell or minimage installs them under the
+# same names, so gpridge leaves them to it unless it asks for them.
 # The script fetches linkcell with git, so a build that neither installs nor
 # tests, such as the meson-python wheel, does not run it.
-# gpridge's linkcell subproject is another revision. The minimage subproject
-# installs libminimage.so into libdir itself, so its library is reused when
-# its headers equal rgpot's vendored copy.
+# gpridge's linkcell subproject is another revision. The minimage wrap of
+# gpridge installs libminimage.so into libdir itself, so its library is reused
+# when its headers equal rgpot's vendored copy.
 # No link line names these two libraries. A program that evaluates a rgpot
 # potential lists them in link_depends, so building it alone builds them too.
 rgpot_neighbour_link_depends = []
@@ -2665,7 +2680,9 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
             '--minimage-built',
             _neighbour_minimage.full_path(),
         ]
-        _neighbour_install_dir = [get_option('libdir'), false]
+        if not parent_wraps['minimage']
+            _neighbour_install_dir = [get_option('libdir'), false]
+        endif
     endif
     _rgpot_neighbour_libs = custom_target(
         'rgpot_neighbour_libs',
