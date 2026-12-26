@@ -69,6 +69,7 @@ class Corpus { };
 #include "optimization/MeasuredCubicStencil.h"
 #include "optimization/MeasuredCurvatureMetric.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
+#include "optimization/CartesianMasses.h"
 #include "optimization/PhysicalCurvatureBasis.h"
 #include "optimization/QuadraticFrame.h"
 #include "optimization/RestrictedPartitionedRfo.h"
@@ -2897,9 +2898,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     std::unique_ptr<RgsaddleIndex1, decltype(&rgsaddle_index1_free)> index1(
         nullptr, &rgsaddle_index1_free);
     if (measured_hessian) {
-        Eigen::VectorXd coordinate_masses(dof);
-        for (Eigen::Index k = 0; k < dof; ++k)
-            coordinate_masses(k) = masses(k / 3);
+        const Eigen::VectorXd coordinate_masses =
+            gpr::optim::cartesianMasses(masses);
         // Row-major, as the C entry point reads it.
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
             hessian = 0.5 * (escape_hessian_ + escape_hessian_.transpose());
@@ -3118,13 +3118,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         return false;
     const Eigen::VectorXd masses =
         gpr::optim::movingAtomicMasses(atoms_config, dof / 3);
-    Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        root(k) = std::sqrt(masses(k / 3));
-    const Eigen::MatrixXd inverse_mass_weight =
-        root.cwiseInverse() * root.cwiseInverse().transpose();
-    const Eigen::MatrixXd cartesian_model =
-        0.5 * (cartesian_hessian + cartesian_hessian.transpose());
+    const Eigen::VectorXd root = gpr::optim::cartesianMassRoots(masses);
+    const Eigen::VectorXd inverse_root = root.cwiseInverse();
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
         gpr::Coord geometry(1, positions.size());
         geometry.row(0) = positions.transpose();
@@ -3135,8 +3130,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // projects it onto the vibrational complement of rigid motion at the
     // current geometry, so the rotation a long walk accumulates against a
     // basis fixed at the start does not appear as a flat mode.
-    Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
+    Eigen::MatrixXd model =
+        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
+            .cwiseProduct(inverse_root * inverse_root.transpose());
     if (secant_config_.seed_curvature) {
+        const Eigen::MatrixXd inverse_mass_weight =
+            inverse_root * inverse_root.transpose();
         const gpr::optim::SecantSeedStatus seeded =
             gpr::optim::seedHessianFromSecant(
                 model, secant_hessian_, inverse_mass_weight,

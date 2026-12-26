@@ -4818,6 +4818,7 @@ if get_option('do_install')
             'LikGaussian.inl',
         ],
         'gpr/optimization': [
+            'CartesianMasses.h',
             'CoordinateResolution.h',
             'GPMinimizer.h',
             'HarmonicPrefactor.h',

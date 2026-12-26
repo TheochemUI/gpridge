@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "CartesianMasses.h"
+
 namespace gpr::optim {
 
 /// Largest singular value of `matrix`, using JacobiSVD for small matrices
@@ -1022,9 +1024,7 @@ PairRitzProbe probePairRitz(const Eigen::VectorXd& center,
         !center.allFinite() || !masses.allFinite() || !u.allFinite() ||
         !v.allFinite() || (masses.array() <= 0.0).any())
         return out;
-    Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        root(k) = std::sqrt(masses(k / 3));
+    const Eigen::VectorXd root = cartesianMassRoots(masses);
     Eigen::VectorXd yu = root.cwiseProduct(u);
     if (!(yu.norm() > 0.0)) return out;
     yu.normalize();
@@ -1116,9 +1116,7 @@ SubspaceRitzProbe probeSubspaceRitz(const Eigen::VectorXd& center,
         !masses.allFinite() || !candidates.allFinite() ||
         (masses.array() <= 0.0).any())
         return out;
-    Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        root(k) = std::sqrt(masses(k / 3));
+    const Eigen::VectorXd root = cartesianMassRoots(masses);
     std::vector<Eigen::VectorXd> kept;
     for (Eigen::Index c = 0; c < candidates.cols(); ++c) {
         Eigen::VectorXd y = root.cwiseProduct(candidates.col(c));
@@ -1392,9 +1390,10 @@ inline Eigen::MatrixXd forceStopLowestModes(const StencilIndex& index,
     if (!index.valid || index.modes.cols() == 0 || count <= 0) return {};
     const Eigen::Index dof = index.modes.rows();
     const Eigen::Index n = std::min(count, index.modes.cols());
-    Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        root(k) = std::sqrt(masses(k / 3));
+    if (dof == 0 || masses.size() * 3 != dof || !masses.allFinite() ||
+        (masses.array() <= 0.0).any() || !index.modes.leftCols(n).allFinite())
+        return {};
+    const Eigen::VectorXd root = cartesianMassRoots(masses);
     Eigen::MatrixXd cartesian(dof, n);
     for (Eigen::Index j = 0; j < n; ++j) {
         Eigen::VectorXd direction = index.modes.col(j).cwiseQuotient(root);
