@@ -382,6 +382,38 @@ TEST(SafeMathTest, LogSumExpIsOverflowFreeAndExact)
     }
 }
 
+TEST(SafeMathTest, ReproducibleSumsRetainTheLastBitAcrossAllSplits)
+{
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    std::vector<double> terms{0x1p1000, 0x1p200, tiny, -0x1p200, -0x1p1000};
+    std::sort(terms.begin(), terms.end());
+    do {
+        ASSERT_EQ(gpr::safemath::reproSum(terms.data(), terms.size()), tiny);
+        ASSERT_EQ(gpr::safemath::exactSumSign(terms.data(), terms.size()), 1);
+        for (std::size_t cut = 0; cut <= terms.size(); ++cut) {
+            gpr::safemath::ReproAccumulator left, right;
+            left.addSlice(terms.data(), cut);
+            right.addSlice(terms.data() + cut, terms.size() - cut);
+            left.merge(right);
+            ASSERT_EQ(left.finalize(), tiny);
+        }
+    } while (std::next_permutation(terms.begin(), terms.end()));
+}
+
+TEST(SafeMathTest, ReproducibleProductsCancelOutsideBinary64)
+{
+    const double big = std::numeric_limits<double>::max();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double x[] = {big, tiny, -big, tiny};
+    const double y[] = {big, 0.5, big, 0.5};
+    EXPECT_EQ(gpr::safemath::reproDot(x, y, 4), tiny);
+    gpr::safemath::ReproAccumulator parts[2];
+    for (int i = 0; i < 4; ++i)
+        parts[i / 2].addProd(x[i], y[i]);
+    parts[0].merge(parts[1]);
+    EXPECT_EQ(parts[0].finalize(), tiny);
+}
+
 TEST(SafeMathTest, ReproSumAndReproDotAreExactAndPermutationInvariant)
 {
     std::vector<double> vals = {1e16, 1.0, -1e16, 0.25, 1e-12, -1e-12, 0.75};
