@@ -328,7 +328,8 @@ rgsaddle_status_t activeGpRgsaddleSurface(void* user,
     auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
     if (!ctx || !ctx->gp || !ctx->atomic_nrs) return RGSADDLE_NULL_SESSION;
     // Each acquisition may affect the next image. Preserve the request order.
-    return detail::evaluateSurface(req, [&](const auto& positions, Observation& batch) {
+    return detail::evaluateSurface(req, [&](const auto& positions,
+                                            Observation& batch) {
         batch.E.resize(1, positions.rows());
         batch.G.resize(positions.rows(), positions.cols());
         for (Eigen::Index i = 0; i < positions.rows(); ++i) {
@@ -350,11 +351,12 @@ rgsaddle_status_t gprRgsaddleSurface(void* user,
 {
     auto* ctx = static_cast<GprRgsaddleUser*>(user);
     if (!ctx || !ctx->gp) return RGSADDLE_NULL_SESSION;
-    return detail::evaluateSurface(req, [&](const auto& positions, Observation& batch) {
-        batch.R = positions;
-        ctx->gp->calculatePotentialDispatched(batch);
-        return RGSADDLE_OK;
-    });
+    return detail::evaluateSurface(
+        req, [&](const auto& positions, Observation& batch) {
+            batch.R = positions;
+            ctx->gp->calculatePotentialDispatched(batch);
+            return RGSADDLE_OK;
+        });
 }
 
 }  // namespace neb

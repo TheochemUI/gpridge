@@ -58,7 +58,8 @@ TEST(BayesianQuadratureCalibration, IndependentTailsRetainTheirLogDensity)
     const auto report = model.calibrateLoo(mass);
     EXPECT_NEAR(report.mean_log_predictive_density,
                 -0.5 * (std::log(2.0 * std::acos(-1.0)) +
-                        values.squaredNorm() / values.size()), 1e-11);
+                        values.squaredNorm() / values.size()),
+                1e-11);
     ASSERT_GT(std::erfc(8.19 / std::sqrt(2.0)), 1.0 - mass);
     EXPECT_EQ(report.empirical_coverage, 0.75);
     EXPECT_EQ(model.calibrateLoo(1e-20).empirical_coverage, 0.25);
@@ -109,8 +110,8 @@ TEST(BayesianQuadratureCalibration, CoincidentTailsRetainTheirLogDensity)
     // Conditioning on the other reading at zero halves the latent
     // variance and gives half its value as the mean.
     const double pi = std::acos(-1.0);
-    const double paired = -std::log(3.0 * pi) -
-                          (100.0 * 100.0 + 50.0 * 50.0) / 3.0;
+    const double paired =
+        -std::log(3.0 * pi) - (100.0 * 100.0 + 50.0 * 50.0) / 3.0;
     const double isolated = -std::log(4.0 * pi);
     EXPECT_NEAR(model.calibrateLoo(0.95).mean_log_predictive_density,
                 (paired + isolated) / 4.0, 1e-11);

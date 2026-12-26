@@ -2912,7 +2912,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         config.force_tol = stop_citeria_dimer.force;
         config.fd_dr = std::max(dimer_sep, 1.0e-3);
         index1.reset(client.index1Create(&config, n_atoms, start.data(),
-                                         hessian.data(), coordinate_masses.data()));
+                                         hessian.data(),
+                                         coordinate_masses.data()));
     }
     if (index1 == nullptr &&
         !fallback.bind(client, n_atoms, start.data(), masses.data(),
@@ -2922,12 +2923,14 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         return false;
     const auto session_step = [&](gpr_rgsaddle_report_t& out) {
         if (index1 != nullptr)
-            return client.index1Step(index1.get(), &AtomicDimer::orderOneSurface,
-                                     this, &out) == 0;
+            return client.index1Step(index1.get(),
+                                     &AtomicDimer::orderOneSurface, this,
+                                     &out) == 0;
         return fallback.step(&AtomicDimer::orderOneSurface, this, out);
     };
     const auto session_position = [&](double* out) {
-        if (index1 != nullptr) return client.index1Position(index1.get(), out) == 0;
+        if (index1 != nullptr)
+            return client.index1Position(index1.get(), out) == 0;
         return fallback.position(out);
     };
     gpr_rgsaddle_report_t report{};

@@ -5,12 +5,11 @@
 #ifndef GPR_NEB_RGSADDLE_BAND_ENGINE_H_
 #define GPR_NEB_RGSADDLE_BAND_ENGINE_H_
 
-#include <rgsaddle/session.hpp>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <rgsaddle/session.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -52,7 +51,8 @@ public:
         const auto count = bandSize(n_images, n_atoms);
         if (!count || !positions) return false;
         return bind(client, n_images, n_atoms,
-                    std::vector<double>(positions, positions + count), method, gate);
+                    std::vector<double>(positions, positions + count), method,
+                    gate);
     }
 
     /// @brief Transfer packed positions and copy the host's atom mask.
@@ -64,7 +64,8 @@ public:
     {
         if (!client.loaded() || positions.empty() ||
             positions.size() != bandSize(n_images, n_atoms) ||
-            (!moving.empty() && moving.size() != static_cast<std::size_t>(n_atoms)))
+            (!moving.empty() &&
+             moving.size() != static_cast<std::size_t>(n_atoms)))
             return false;
         switch (method) {
             case Method::Fire:
@@ -95,8 +96,8 @@ public:
             // Use the default metric with its energy scale estimated at the
             // first step. A single atom has no neighbour distance.
             if (method == Method::Ode12rExp &&
-                client.bandSetExpPrecon(candidate.native(), 0.0, 0.0, 0.0, 0.0) !=
-                    RGSADDLE_OK)
+                client.bandSetExpPrecon(candidate.native(), 0.0, 0.0, 0.0,
+                                        0.0) != RGSADDLE_OK)
                 return false;
             band_.emplace(std::move(candidate));
         } catch (const std::runtime_error&) {
@@ -132,7 +133,8 @@ public:
         if (!band_ || !surface_) return false;
         const Eigen::VectorXd before = objective.positions();
         if (before.size() != interior_dof_ || !before.allFinite()) return false;
-        auto interior = Eigen::Map<Eigen::VectorXd>(full_.data() + stride_, interior_dof_);
+        auto interior =
+            Eigen::Map<Eigen::VectorXd>(full_.data() + stride_, interior_dof_);
         const auto reject = [&] {
             interior = before;
             rgsaddle_band_reset(band_->native());
@@ -156,7 +158,8 @@ public:
         if (next.size() != before.size() || !next.allFinite() ||
             !objective.stepAdmissible(before, next))
             return reject();
-        const bool retracted = clipped || (next - interior).cwiseAbs().maxCoeff() > 0.0;
+        const bool retracted =
+            clipped || (next - interior).cwiseAbs().maxCoeff() > 0.0;
         interior = next;
         try {
             // Retraction leaves the GP and the endpoint energies intact.

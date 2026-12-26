@@ -4,10 +4,9 @@
 
 #pragma once
 
-#include <rgsaddle/session.hpp>
-
 #include <cstdint>
 #include <optional>
+#include <rgsaddle/session.hpp>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -19,8 +18,10 @@ namespace gpr::neb {
 /// @brief Invert the lowest mode on a host surface with rgsaddle.
 class RgMinMode {
 public:
-    enum class Kind { Dimer = RGSADDLE_MINMODE_DIMER,
-                      Lanczos = RGSADDLE_MINMODE_LANCZOS };
+    enum class Kind {
+        Dimer = RGSADDLE_MINMODE_DIMER,
+        Lanczos = RGSADDLE_MINMODE_LANCZOS
+    };
 
     /// OCINEB uses a dimer even when the separate index test uses Lanczos.
     static constexpr Kind kOciBurstKind = Kind::Dimer;
@@ -37,12 +38,14 @@ public:
 
     bool bind(RgsaddleClient& client, int64_t n_atoms, const double* position,
               const double* mode, double force_tol, Kind kind = Kind::Dimer,
-              int32_t force_gate = RGSADDLE_FORCE_MAX_ATOM, int32_t max_rotations = 16,
-              double rotation_tol = 1e-3)
+              int32_t force_gate = RGSADDLE_FORCE_MAX_ATOM,
+              int32_t max_rotations = 16, double rotation_tol = 1e-3)
     {
         if (!client.loaded() || !client.hasMinMode() || n_atoms < 1 ||
-            !position || !mode || (kind != Kind::Lanczos && kind != Kind::Dimer) ||
-            force_gate < RGSADDLE_FORCE_L2 || force_gate > RGSADDLE_FORCE_MAX_ATOM)
+            !position || !mode ||
+            (kind != Kind::Lanczos && kind != Kind::Dimer) ||
+            force_gate < RGSADDLE_FORCE_L2 ||
+            force_gate > RGSADDLE_FORCE_MAX_ATOM)
             return false;
 
         auto cfg = rgsaddle::minmode_config();
@@ -57,7 +60,8 @@ public:
         if (force_tol > 0.0) cfg.force_tol = force_tol;
         try {
             rgsaddle::MinMode candidate(cfg, n_atoms, position, mode);
-            candidate.set_force_gate(static_cast<rgsaddle_force_gate_t>(force_gate));
+            candidate.set_force_gate(
+                static_cast<rgsaddle_force_gate_t>(force_gate));
             session_.emplace(std::move(candidate));
         } catch (const std::runtime_error&) {
             return false;
@@ -66,7 +70,8 @@ public:
         return true;
     }
 
-    bool step(rgsaddle_surface_fn surface, void* user, rgsaddle_report_t& report)
+    bool step(rgsaddle_surface_fn surface, void* user,
+              rgsaddle_report_t& report)
     {
         // The host needs the evaluation count in the full C report.
         return session_ && surface &&
@@ -77,7 +82,8 @@ public:
     bool position(double* out) const
     {
         return session_ && out &&
-               rgsaddle_minmode_position(session_->native(), out) == RGSADDLE_OK;
+               rgsaddle_minmode_position(session_->native(), out) ==
+                   RGSADDLE_OK;
     }
 
     [[nodiscard]] int64_t nAtoms() const noexcept

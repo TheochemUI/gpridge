@@ -10,7 +10,6 @@
 #include <string>
 
 #include "../Enums.h"
-
 #include "rgsaddle_c_abi.h"
 
 namespace pot {

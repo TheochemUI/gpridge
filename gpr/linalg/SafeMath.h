@@ -253,7 +253,8 @@ inline void forEachRowNorm2(const double* data, std::size_t rows,
                             std::size_t cols, Visit visit)
 {
     if (rows == 0) return;
-    if (!data || cols == 0 || rows > std::numeric_limits<std::size_t>::max() / cols)
+    if (!data || cols == 0 ||
+        rows > std::numeric_limits<std::size_t>::max() / cols)
         throw std::invalid_argument("invalid row-norm buffer");
     std::array<double, 64> lengths;
     for (std::size_t i = 0; i < rows;) {

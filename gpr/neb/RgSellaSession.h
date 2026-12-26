@@ -20,7 +20,8 @@ public:
     SellaSession(const SellaSession&) = delete;
     SellaSession& operator=(const SellaSession&) = delete;
 
-    bool step(rgsaddle_surface_fn surface, void* user, rgsaddle_report_t& report)
+    bool step(rgsaddle_surface_fn surface, void* user,
+              rgsaddle_report_t& report)
     {
         return session_ && surface &&
                Step(session_.get(), surface, user, &report) == RGSADDLE_OK;
@@ -39,19 +40,19 @@ public:
 protected:
     template <class Config, class Create>
     bool bindSession(RgsaddleClient& client, Create create, Config cfg,
-                     int64_t n_atoms, const double* position, const double* masses,
-                     double force_tol, int32_t force_gate)
+                     int64_t n_atoms, const double* position,
+                     const double* masses, double force_tol, int32_t force_gate)
     {
         if (!client.loaded() || n_atoms < 1 || !position || !masses ||
-            force_gate < RGSADDLE_FORCE_L2 || force_gate > RGSADDLE_FORCE_MAX_ATOM)
+            force_gate < RGSADDLE_FORCE_L2 ||
+            force_gate > RGSADDLE_FORCE_MAX_ATOM)
             return false;
 
         cfg.version.major = RGSADDLE_ABI_MAJOR;
         cfg.delta = 0.1;
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
         cfg.force_gate = static_cast<rgsaddle_force_gate_t>(force_gate);
-        auto* candidate =
-            (client.*create)(&cfg, n_atoms, position, masses);
+        auto* candidate = (client.*create)(&cfg, n_atoms, position, masses);
         if (!candidate) return false;
         session_.reset(candidate);
         n_atoms_ = n_atoms;

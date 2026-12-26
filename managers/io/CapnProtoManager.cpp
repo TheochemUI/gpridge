@@ -5,6 +5,7 @@
 #include "CapnProtoManager.h"
 
 #include <capnp/any.h>
+
 #include <array>
 #include <cstddef>
 #include <stdexcept>
@@ -206,8 +207,8 @@ void overlayLegacyDimerReader(capnp::MessageReader& reader,
     dimer.setDivisorTdimerGP(problem.getDivisorTdimerGP());
     dimer.setMidpointMaxDisp(problem.getMidpointMaxDisp());
     dimer.setRatioAtLimit(problem.getRatioAtLimit());
-    dimer.setConvergenceForceNorm(encodeForceNorm(
-        decodeForceNorm<std::runtime_error>(
+    dimer.setConvergenceForceNorm(
+        encodeForceNorm(decodeForceNorm<std::runtime_error>(
             problem.getConvergenceForceNorm(),
             "Unknown convergence force norm in configuration")));
     {

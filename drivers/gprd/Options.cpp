@@ -373,7 +373,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     dimer.setOracleBatchChunk(cli.oracle_batch_chunk);
     // An automatic selection preserves the norm from the parameter file.
     try {
-        if (const auto norm = gpr::io::parseForceNormOption(cli.convergence_force_norm))
+        if (const auto norm =
+                gpr::io::parseForceNormOption(cli.convergence_force_norm))
             dimer.setConvergenceForceNorm(static_cast<int>(*norm));
     } catch (const std::invalid_argument& err) {
         std::cerr << "Error: " << err.what() << "\n";
