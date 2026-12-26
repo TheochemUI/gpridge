@@ -22,6 +22,7 @@
 #include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/optimization/SketchedHessianH0.h"
 #include "../../../managers/MpiLifetime.h"
 #include "../../support/MappedFiles.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -203,6 +204,32 @@ TEST(MpiStartTest, TheChoiceOfTheCallerStays)
     const Launch launch({{"OMPI_MCA_btl", "self,tcp"}});
     EXPECT_EQ(transportsDuringStart(), "self,tcp");
     EXPECT_EQ(environment("OMPI_MCA_btl"), "self,tcp");
+}
+
+TEST(SketchedHessianTest, FailedRebuildInvalidatesTheFactors)
+{
+    gpr::optim::SketchedHessianH0 sketch(6, 3, 42);
+    const Eigen::VectorXd q = Eigen::VectorXd::LinSpaced(6, 1.0, 6.0);
+    auto identity = [](const Eigen::VectorXd& v) { return v; };
+    sketch.rebuild(identity);
+    ASSERT_TRUE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd&) -> Eigen::VectorXd {
+                     throw std::runtime_error("invalid Hessian action");
+                 }),
+                 std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 0.5).isApprox(0.5 * q));
+    sketch.rebuild(identity);
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
+                     return Eigen::VectorXd::Constant(
+                         v.size(), std::numeric_limits<double>::quiet_NaN());
+                 }),
+                 std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    sketch.rebuild(identity);
+    EXPECT_TRUE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
 }
 
 TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
