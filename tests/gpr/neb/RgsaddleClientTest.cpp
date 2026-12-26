@@ -237,7 +237,8 @@ TEST(RgsaddleClientTest, SurrogateEvaluatesABandInOnePrediction)
         const double* row = positions + 6 * i;
         ASSERT_EQ(MorseOracle{}(2, row, kZ, kBox, &energy, forces), 0);
         session->appendObservation(Eigen::Map<const Eigen::VectorXd>(row, 6),
-                                   energy, -Eigen::Map<Eigen::VectorXd>(forces, 6));
+                                   energy,
+                                   -Eigen::Map<Eigen::VectorXd>(forces, 6));
     }
     session->refreshCovarianceCache();
     gpr::neb::GprRgsaddleUser user{&session->gp};
@@ -287,8 +288,9 @@ TEST(RgsaddleClientTest, InvalidBandCannotAcquireAnObservation)
     user.gp = &gp;
     user.atomic_nrs = kZ;
     user.box = kBox;
-    double positions[] = {0, 0, 0, 0.8, 0, 0, 0, 0, 0, 0.9, 0,
-                          std::numeric_limits<double>::quiet_NaN()};
+    double positions[] = {0, 0,   0, 0.8,
+                          0, 0,   0, 0,
+                          0, 0.9, 0, std::numeric_limits<double>::quiet_NaN()};
     double energies[] = {42, 43};
     double gradients[12] = {};
     rgsaddle_surface_request_t req{};
@@ -486,12 +488,13 @@ TEST(RgsaddleClientTest, RejectedRebindKeepsTheAcceptedPosition)
         double out[3] = {};
         EXPECT_EQ(session.nAtoms(), 1);
         ASSERT_TRUE(session.position(out));
-        for (int i = 0; i < 3; ++i) EXPECT_EQ(out[i], start[i]);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_EQ(out[i], start[i]);
     };
     const auto sella = [&](auto& session) {
         ASSERT_TRUE(session.bind(client, 1, start, masses, 1e-3));
-        EXPECT_FALSE(session.bind(client, 1, mode, masses, 1e-3,
-                                  RGSADDLE_FORCE_MW_L2));
+        EXPECT_FALSE(
+            session.bind(client, 1, mode, masses, 1e-3, RGSADDLE_FORCE_MW_L2));
         check(session);
     };
     RgSellaMin minimum;
@@ -500,8 +503,8 @@ TEST(RgsaddleClientTest, RejectedRebindKeepsTheAcceptedPosition)
     sella(saddle);
     RgMinMode dimer;
     ASSERT_TRUE(dimer.bind(client, 1, start, mode, 1e-3));
-    EXPECT_FALSE(dimer.bind(client, 1, mode, mode, 1e-3,
-                            RgMinMode::Kind::Dimer, RGSADDLE_FORCE_MW_L2));
+    EXPECT_FALSE(dimer.bind(client, 1, mode, mode, 1e-3, RgMinMode::Kind::Dimer,
+                            RGSADDLE_FORCE_MW_L2));
     check(dimer);
 }
 
@@ -525,12 +528,12 @@ TEST(RgsaddleClientTest, BandRefusesUnknownMethod)
     ASSERT_TRUE(client.load()) << client.lastMessage();
     const double positions[9] = {0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.6, 0.0, 0.0};
     Band engine;
-    EXPECT_FALSE(engine.bind(client, 3, 1, positions,
-                             static_cast<Band::Method>(-1)));
-    EXPECT_FALSE(engine.bind(client, 3, std::numeric_limits<int64_t>::max(),
-                             positions));
-    EXPECT_FALSE(engine.bind(client, 3, 1, std::vector<double>(8),
-                             Band::Method::Fire));
+    EXPECT_FALSE(
+        engine.bind(client, 3, 1, positions, static_cast<Band::Method>(-1)));
+    EXPECT_FALSE(
+        engine.bind(client, 3, std::numeric_limits<int64_t>::max(), positions));
+    EXPECT_FALSE(
+        engine.bind(client, 3, 1, std::vector<double>(8), Band::Method::Fire));
 }
 
 TEST(RgsaddleClientTest, AppliesTrialThroughStepPositions)
@@ -554,9 +557,7 @@ TEST(RgsaddleClientTest, PeriodicBandProjectsOnlyTheMovingAtoms)
     config.moving_atoms = {0, 1};
     config.cell = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     gpr::EigenMatrix images(3, 6);
-    images << 0, 2, 0, 9.6, 0, 0,
-              0, 2, 0, 0.1, 0, 0,
-              0, 2, 0, 1.6, 0, 0;
+    images << 0, 2, 0, 9.6, 0, 0, 0, 2, 0, 0.1, 0, 0, 0, 2, 0, 1.6, 0, 0;
     gpr::neb::NEBPath path(images, config.spring_constant);
     path.setPeriodicCell(config.cell);
     path.setMovingAtoms(config.moving_atoms);
@@ -564,17 +565,19 @@ TEST(RgsaddleClientTest, PeriodicBandProjectsOnlyTheMovingAtoms)
     gpr::neb::RgsaddleClient client;
     gpr::neb::detail::RgsaddleBandEngine engine;
     ASSERT_TRUE(engine.bind(client, path, config, false));
-    engine.setSurface([](void*, rgsaddle_surface_request_t* req) {
-        // A force on the fixed substrate cannot enter the band residual.
-        for (int64_t i = 0; i < req->n_images; ++i) {
-            const double x = req->positions[6 * i + 3];
-            const double k = std::acos(-1.0) / 5.0;
-            req->energies[i] = std::sin(k * x);
-            Eigen::Map<Eigen::VectorXd> g(req->gradients + 6 * i, 6);
-            g << 0, 100, 0, k * std::cos(k * x), 0, 0;
-        }
-        return RGSADDLE_OK;
-    }, nullptr);
+    engine.setSurface(
+        [](void*, rgsaddle_surface_request_t* req) {
+            // A force on the fixed substrate cannot enter the band residual.
+            for (int64_t i = 0; i < req->n_images; ++i) {
+                const double x = req->positions[6 * i + 3];
+                const double k = std::acos(-1.0) / 5.0;
+                req->energies[i] = std::sin(k * x);
+                Eigen::Map<Eigen::VectorXd> g(req->gradients + 6 * i, 6);
+                g << 0, 100, 0, k * std::cos(k * x), 0, 0;
+            }
+            return RGSADDLE_OK;
+        },
+        nullptr);
     ASSERT_TRUE(engine.step(objective, config.lbfgs_max_move));
     const auto& middle = path.image(1).positions;
     EXPECT_EQ(middle.head<3>(), images.row(1).head<3>().transpose());
@@ -596,15 +599,17 @@ TEST(RgsaddleClientTest, HostActivationChangesSpringToClimbingForce)
     images << -1, 0, 0, 0.2, 0, 0, 2, 0, 0;
     gpr::neb::RgsaddleClient client;
     gpr::neb::detail::RgsaddleBandEngine engine;
-    engine.setSurface([](void*, rgsaddle_surface_request_t* req) {
-        for (int64_t i = 0; i < req->n_images; ++i) {
-            const double x = req->positions[3 * i];
-            req->energies[i] = -x * x;
-            Eigen::Map<Eigen::Vector3d> g(req->gradients + 3 * i);
-            g << -2 * x, 0, 0;
-        }
-        return RGSADDLE_OK;
-    }, nullptr);
+    engine.setSurface(
+        [](void*, rgsaddle_surface_request_t* req) {
+            for (int64_t i = 0; i < req->n_images; ++i) {
+                const double x = req->positions[3 * i];
+                req->energies[i] = -x * x;
+                Eigen::Map<Eigen::Vector3d> g(req->gradients + 3 * i);
+                g << -2 * x, 0, 0;
+            }
+            return RGSADDLE_OK;
+        },
+        nullptr);
     for (const bool climbing: {false, true}) {
         gpr::neb::NEBPath path(images, config.spring_constant);
         gpr::neb::detail::NEBBandObjective objective(path, [] { return true; });

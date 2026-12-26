@@ -191,7 +191,8 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
         throw std::runtime_error("Could not stat configuration: " + path);
     }
     if (!S_ISREG(file_stats.st_mode)) {
-        throw std::runtime_error("Configuration is not a regular file: " + path);
+        throw std::runtime_error("Configuration is not a regular file: " +
+                                 path);
     }
     if (file_stats.st_size <= 0 ||
         static_cast<std::uintmax_t>(file_stats.st_size) >

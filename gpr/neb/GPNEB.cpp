@@ -6193,9 +6193,9 @@ double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
         if (!images || !width) return;
         const auto stride = width % 3 == 0 ? 3 : width;
         safemath::forEachRowNorm2(data, images * (width / stride), stride,
-            [&](std::size_t, double length) {
-                maximum = std::max(maximum, length);
-            });
+                                  [&](std::size_t, double length) {
+                                      maximum = std::max(maximum, length);
+                                  });
     };
     const Eigen::Index full = step.size() / image_dof;
     measure(step.data(), full, image_dof);
@@ -6208,8 +6208,8 @@ namespace {
 
 // A finite displacement may have a norm above DBL_MAX, or a scale
 // smaller than DBL_MIN. Normalise first in either case.
-void scaleMotion(Eigen::Ref<Eigen::VectorXd> step, double length,
-                 double cap, Eigen::Index image_dof)
+void scaleMotion(Eigen::Ref<Eigen::VectorXd> step, double length, double cap,
+                 Eigen::Index image_dof)
 {
     const double ratio = cap / length;
     if (std::isnormal(ratio)) {
@@ -6232,12 +6232,13 @@ bool clipAtomicMoves(Eigen::VectorXd& trial, double max_move)
         throw std::invalid_argument("a Cartesian step needs atom triples");
     bool clipped = false;
     safemath::forEachRowNorm2(trial.data(), trial.size() / 3, 3,
-        [&](std::size_t atom, double length) {
-            if (length > max_move) {
-                scaleMotion(trial.segment<3>(3 * atom), length, max_move, 3);
-                clipped = true;
-            }
-        });
+                              [&](std::size_t atom, double length) {
+                                  if (length > max_move) {
+                                      scaleMotion(trial.segment<3>(3 * atom),
+                                                  length, max_move, 3);
+                                      clipped = true;
+                                  }
+                              });
     return clipped;
 }
 
@@ -6527,7 +6528,7 @@ void NEBBandObjective::respace()
 }
 
 bool RgsaddleBandEngine::bind(RgsaddleClient& client, const NEBPath& path,
-                               const GPNEBConfig& config, bool climbing)
+                              const GPNEBConfig& config, bool climbing)
 {
     Method method;
     switch (config.band_engine) {
@@ -11180,7 +11181,8 @@ GPNEBResult runGpOieNeb(
         if (use_rgsaddle && rgsaddle_climbing != ci_active) {
             // A climbing session has a different projection. Recreate it
             // only at a phase change, with the current band and endpoints.
-            if (!rgsaddle_engine.bind(rgsaddle_client, path, config, ci_active)) {
+            if (!rgsaddle_engine.bind(rgsaddle_client, path, config,
+                                      ci_active)) {
                 neb_log() << "rg-saddle bind refused\n";
                 return std::move(result);
             }
@@ -19993,7 +19995,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         y_hist.clear();
                         rho_hist.clear();
                         step = apply_h0(f);
-                        step = detail::limitBandMotion(step, per, 0.25 * max_move);
+                        step =
+                            detail::limitBandMotion(step, per, 0.25 * max_move);
                         apply_step(step);
                     }
                 } else {

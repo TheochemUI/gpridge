@@ -5377,9 +5377,9 @@ TEST(OCINEBControllerTest, ExplicitBandForceCriterionReachesTheDimer)
     band.n_atoms = 2;
     const gpr::neb::OCINEBConfig cfg;
     gpr::AtomsConfiguration atoms;
-    for (auto norm: {ConvergenceNormType::L2_NORM,
-                     ConvergenceNormType::LINF_NORM,
-                     ConvergenceNormType::MAX_FORCE_ON_ATOM}) {
+    for (auto norm:
+         {ConvergenceNormType::L2_NORM, ConvergenceNormType::LINF_NORM,
+          ConvergenceNormType::MAX_FORCE_ON_ATOM}) {
         band.convergence_force_norm = norm;
         const auto params =
             gpr::neb::detail::buildDimerParameters(band, cfg, atoms);

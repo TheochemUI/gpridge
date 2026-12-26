@@ -21,7 +21,7 @@ namespace gpr::neb::detail {
 /// Each GP observation has one energy and three derivatives per atom.
 template <typename Evaluate>
 rgsaddle_status_t evaluateSurface(rgsaddle_surface_request_t* req,
-                                 Evaluate&& evaluate) noexcept
+                                  Evaluate&& evaluate) noexcept
 {
     if (!req || !req->positions || !req->energies || !req->gradients ||
         req->n_images <= 0 || req->n_atoms <= 0)

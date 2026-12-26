@@ -405,7 +405,8 @@ CliArgs parseCli(int argc, char** argv)
                            a.convergence_force_norm = gpr::forceNormName(
                                gpr::io::parseForceNormOption(value));
                        } catch (const std::invalid_argument&) {
-                           rejectFlagValue("--convergence-force-norm", std::string(value));
+                           rejectFlagValue("--convergence-force-norm",
+                                           std::string(value));
                        }
                    }));
     intOpt("--max-iterations", a.max_iterations);

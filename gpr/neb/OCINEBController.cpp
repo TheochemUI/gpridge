@@ -1874,8 +1874,8 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     }
     parameters.T_dimer.value = resolveOciForceTolerance(oci_config);
     if (neb_config.convergence_force_norm || neb_config.n_atoms > 0) {
-        parameters.convergence_force_norm.value = static_cast<int>(
-            neb_config.convergence_force_norm.value_or(
+        parameters.convergence_force_norm.value =
+            static_cast<int>(neb_config.convergence_force_norm.value_or(
                 ConvergenceNormType::MAX_FORCE_ON_ATOM));
     }
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;

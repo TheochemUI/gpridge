@@ -10,9 +10,9 @@ namespace gpr::neb {
 
 /// @brief Run a partitioned RFO saddle search on the host surface.
 class RgSellaSaddle
-    : public detail::SellaSession<RgsaddleSellaSaddle, rgsaddle_sella_saddle_free,
-                                  rgsaddle_sella_saddle_step,
-                                  rgsaddle_sella_saddle_position> {
+    : public detail::SellaSession<
+          RgsaddleSellaSaddle, rgsaddle_sella_saddle_free,
+          rgsaddle_sella_saddle_step, rgsaddle_sella_saddle_position> {
 public:
     bool bind(RgsaddleClient& client, int64_t n_atoms, const double* position,
               const double* masses, double force_tol,

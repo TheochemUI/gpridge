@@ -143,14 +143,13 @@ TEST(TomlConfigLoader, ResolveCommandLineNormThroughTheBandCatalog)
     for (const auto* name: {"linf", "linf_norm", "maxComponentLinf",
                             "max_component", "MAX_COMPONENT"})
         EXPECT_EQ(parseForceNormOption(name), Norm::LINF_NORM) << name;
-    for (const auto* name: {"max_force_on_atom", "maxForceOnAtom",
-                            "maxAtomL2", "fmax", "MAX_ATOM"})
+    for (const auto* name: {"max_force_on_atom", "maxForceOnAtom", "maxAtomL2",
+                            "fmax", "MAX_ATOM"})
         EXPECT_EQ(parseForceNormOption(name), Norm::MAX_FORCE_ON_ATOM) << name;
     for (const auto* name: {"", "auto", "Auto", "AUTO"})
         EXPECT_EQ(parseForceNormOption(name), std::nullopt) << name;
     for (const auto* name: {"rmsAtom", "rmsComponent", "unknown", "--help"})
-        EXPECT_THROW(parseForceNormOption(name), std::invalid_argument)
-            << name;
+        EXPECT_THROW(parseForceNormOption(name), std::invalid_argument) << name;
     EXPECT_THROW(parseForceNormOption(std::string("l2\0linf", 7)),
                  std::invalid_argument);
 }
@@ -210,17 +209,17 @@ TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 
 TEST(TomlConfigLoader, ResolvesCatalogEnumsByNameBeforeWritingTheWire)
 {
-    for (const char* text: {
-             "[band]\nmode = 'gpAie'\n"
-             "[gp]\nhyperparameter_mode = 'mapLbfgs'\n"
-             "[uncertainty]\nmode = 'laplaceSlice'\nvariance_arm = 'psisRandom'\n"
-             "[acquisition]\nkind = 'expectedImprovement'\n"
-             "[trust]\nmetric = 'max1DLog'\n",
-             "[band]\nmode = 'gp_aie'\n"
-             "[gp]\nhyperparameter_mode = 'bb'\n"
-             "[uncertainty]\nmode = 'laplace-slice'\nvariance_arm = 'psis'\n"
-             "[acquisition]\nkind = 'ei'\n"
-             "[trust]\nmetric = 'max_1d_log'\n"}) {
+    for (const char* text:
+         {"[band]\nmode = 'gpAie'\n"
+          "[gp]\nhyperparameter_mode = 'mapLbfgs'\n"
+          "[uncertainty]\nmode = 'laplaceSlice'\nvariance_arm = 'psisRandom'\n"
+          "[acquisition]\nkind = 'expectedImprovement'\n"
+          "[trust]\nmetric = 'max1DLog'\n",
+          "[band]\nmode = 'gp_aie'\n"
+          "[gp]\nhyperparameter_mode = 'bb'\n"
+          "[uncertainty]\nmode = 'laplace-slice'\nvariance_arm = 'psis'\n"
+          "[acquisition]\nkind = 'ei'\n"
+          "[trust]\nmetric = 'max_1d_log'\n"}) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;
@@ -232,7 +231,8 @@ TEST(TomlConfigLoader, ResolvesCatalogEnumsByNameBeforeWritingTheWire)
         EXPECT_EQ(band.getMode(), gpr::schema::NebMode::GP_AIE);
         EXPECT_EQ(band.getAcquisition(),
                   gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT);
-        EXPECT_EQ(band.getTrust().getMetric(), gpr::schema::DistanceMetric::MAX1_D_LOG);
+        EXPECT_EQ(band.getTrust().getMetric(),
+                  gpr::schema::DistanceMetric::MAX1_D_LOG);
         EXPECT_TRUE(params.getOptimizer().getWorkflowModeExplicit());
         EXPECT_EQ(params.getOptimizer().getWorkflowMode(),
                   gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS);

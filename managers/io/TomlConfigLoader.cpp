@@ -6,6 +6,7 @@
 
 #ifdef USE_CAPNP
 #include <capnp/dynamic.h>
+#include <rgconf.h>
 
 #include <algorithm>
 #include <cctype>
@@ -13,10 +14,11 @@
 #include <cstdint>
 #include <fstream>
 #include <functional>
-#include <map>
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -26,10 +28,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <rgconf.h>
-
-#include <nlohmann/json.hpp>
 
 #include "ForceNormCodec.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
@@ -277,7 +275,8 @@ public:
             } else if constexpr (std::is_integral_v<T>) {
                 if (auto number = jsonInteger<T>(value)) return store(*number);
             } else if constexpr (std::is_floating_point_v<T>) {
-                if (auto number = jsonFloat(value); number && std::isfinite(*number))
+                if (auto number = jsonFloat(value);
+                    number && std::isfinite(*number))
                     return store(*number);
             } else {
                 static_assert(std::is_same_v<T, std::string>);
@@ -296,7 +295,8 @@ public:
     }
 
 private:
-    std::map<std::string_view, std::function<void(const nlohmann::json&)>> stores_;
+    std::map<std::string_view, std::function<void(const nlohmann::json&)>>
+        stores_;
 };
 
 auto nonnegative(std::string_view name)
@@ -320,8 +320,8 @@ template <class Enum>
 Enum wireEnum(const std::string& name)
 {
     const auto schema = capnp::Schema::from<Enum>();
-    KJ_IF_MAYBE(item, schema.findEnumerantByName(
-        kj::StringPtr(name.c_str(), name.size()))) {
+    KJ_IF_MAYBE (item, schema.findEnumerantByName(
+                           kj::StringPtr(name.c_str(), name.size()))) {
         return static_cast<Enum>(item->getOrdinal());
     }
     throw std::invalid_argument("No wire enumerant for rgconf value: " + name);
@@ -346,7 +346,8 @@ std::string lowerCase(std::string s)
     return s;
 }
 
-void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::NebParams::Builder neb)
+void populateBand(const toml::table& root, WireBindings& bindings,
+                  gpr::schema::NebParams::Builder neb)
 {
     const auto* band = tableAt(root, "band");
     if (!band) return;
@@ -398,15 +399,19 @@ void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::
     bindings.setIfPresent<std::string>(
         *band, "irc_saddle_hessian", "gpridge.bandExtensions.ircSaddleHessian",
         [neb](const auto& name) mutable {
-            neb.setIrcSaddleHessian(wireEnum<gpr::schema::IrcSaddleHessian>(name));
+            neb.setIrcSaddleHessian(
+                wireEnum<gpr::schema::IrcSaddleHessian>(name));
         });
     bindings.setIfPresent<std::string>(
-        *band, "vibrational_stencil", "gpridge.bandExtensions.vibrationalStencil",
+        *band, "vibrational_stencil",
+        "gpridge.bandExtensions.vibrationalStencil",
         [neb](const auto& name) mutable {
-            neb.setVibrationalStencil(wireEnum<gpr::schema::VibrationalStencil>(name));
+            neb.setVibrationalStencil(
+                wireEnum<gpr::schema::VibrationalStencil>(name));
         });
     bindings.setIfPresent<double>(
-        *band, "converged_force", "band.convergence.forceToleranceEvPerAngstrom",
+        *band, "converged_force",
+        "band.convergence.forceToleranceEvPerAngstrom",
         nonnegative("band.converged_force"),
         [neb](const auto& value) mutable { neb.setConvergedForce(value); });
     bindings.setIfPresent<std::string>(
@@ -429,25 +434,32 @@ void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::
             neb.setSpringConstantMin(value);
             return;
         }
-        bindings.bind<double>("band.spring.ewKMinEvPerAngstrom2",
+        bindings.bind<double>(
+            "band.spring.ewKMinEvPerAngstrom2",
             [neb](auto number) mutable { neb.setSpringConstantMin(number); });
     });
     setIfPresent<bool>(*band, "geometric_spring", [&](bool) {
-        bindings.bind<std::string>("band.spring.kind", [neb](const auto& name) mutable {
-            neb.setGeometricSpring(name == "geometric");
-        });
+        bindings.bind<std::string>(
+            "band.spring.kind", [neb](const auto& name) mutable {
+                neb.setGeometricSpring(name == "geometric");
+            });
     });
     bindings.setIfPresent<bool>(
         *band, "climbing_image", "band.climbingImage.enabled",
         [neb](const auto& value) mutable { neb.setClimbingImage(value); });
     bindings.setIfPresent<bool>(
-        *band, "climbing_image_converged_only", "band.climbingImage.convergedOnlyOnClimbingImage",
-        [neb](const auto& value) mutable { neb.setClimbingImageConvergedOnly(value); });
+        *band, "climbing_image_converged_only",
+        "band.climbingImage.convergedOnlyOnClimbingImage",
+        [neb](const auto& value) mutable {
+            neb.setClimbingImageConvergedOnly(value);
+        });
     bindings.setIfPresent<double>(
-        *band, "ci_activation_tol", "band.climbingImage.triggerForceEvPerAngstrom",
+        *band, "ci_activation_tol",
+        "band.climbingImage.triggerForceEvPerAngstrom",
         [neb](const auto& value) mutable { neb.setCiActivationTol(value); });
     bindings.setIfPresent<double>(
-        *band, "ci_activation_factor", "band.climbingImage.triggerRelativeFactor",
+        *band, "ci_activation_factor",
+        "band.climbingImage.triggerRelativeFactor",
         [neb](const auto& value) mutable { neb.setCiActivationFactor(value); });
     setIfPresent<bool>(*band, "idpp",
                        [&](const auto& value) { neb.setIdpp(value); });
@@ -478,7 +490,8 @@ void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::
         *band, "endpoint_assign", "gpridge.bandExtensions.endpointAssign",
         [neb](const auto& value) mutable { neb.setEndpointAssign(value); });
     bindings.setIfPresent<double>(
-        *band, "endpoint_assign_kmax", "gpridge.bandExtensions.endpointAssignKmax",
+        *band, "endpoint_assign_kmax",
+        "gpridge.bandExtensions.endpointAssignKmax",
         [neb](const auto& value) mutable { neb.setEndpointAssignKmax(value); });
     bindings.setIfPresent<bool>(
         *band, "midrun_realign", "gpridge.bandExtensions.midrunRealign",
@@ -502,52 +515,77 @@ void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::
              "sketch_h0_eps"},
             "band.lbfgs");
         auto options = neb.getLbfgs();
-        bindings.setIfPresent<double>(
-            *table, "max_move", "band.optimizer.maxAtomMoveAngstrom",
-            nonnegative("band.lbfgs.max_move"),
-            [options](const auto& value) mutable { options.setMaxMove(value); });
+        bindings.setIfPresent<double>(*table, "max_move",
+                                      "band.optimizer.maxAtomMoveAngstrom",
+                                      nonnegative("band.lbfgs.max_move"),
+                                      [options](const auto& value) mutable {
+                                          options.setMaxMove(value);
+                                      });
         bindings.setIfPresent<int32_t>(
             *table, "memory", "band.optimizer.lbfgs.memory",
             nonnegative("band.lbfgs.memory"),
             [options](const auto& value) mutable { options.setMemory(value); });
+        bindings.setIfPresent<double>(*table, "inverse_curvature",
+                                      "band.optimizer.lbfgs.inverseCurvature",
+                                      [options](const auto& value) mutable {
+                                          options.setInverseCurvature(value);
+                                      });
         bindings.setIfPresent<double>(
-            *table, "inverse_curvature", "band.optimizer.lbfgs.inverseCurvature",
-            [options](const auto& value) mutable { options.setInverseCurvature(value); });
-        bindings.setIfPresent<double>(
-            *table, "finite_difference", "band.optimizer.lbfgs.finiteDifferenceStep",
-            [options](const auto& value) mutable { options.setFiniteDifference(value); });
-        bindings.setIfPresent<bool>(
-            *table, "auto_scale", "band.optimizer.lbfgs.autoScale",
-            [options](const auto& value) mutable { options.setAutoScale(value); });
-        bindings.setIfPresent<bool>(
-            *table, "angle_reset", "band.optimizer.lbfgs.angleReset",
-            [options](const auto& value) mutable { options.setAngleReset(value); });
-        bindings.setIfPresent<bool>(
-            *table, "distance_reset", "band.optimizer.lbfgs.distanceReset",
-            [options](const auto& value) mutable { options.setDistanceReset(value); });
-        bindings.setIfPresent<int32_t>(
-            *table, "sketch_history", "band.optimizer.lbfgs.sketchHistory",
-            nonnegative("band.lbfgs.sketch_history"),
-            [options](const auto& value) mutable { options.setSketchHistory(value); });
+            *table, "finite_difference",
+            "band.optimizer.lbfgs.finiteDifferenceStep",
+            [options](const auto& value) mutable {
+                options.setFiniteDifference(value);
+            });
+        bindings.setIfPresent<bool>(*table, "auto_scale",
+                                    "band.optimizer.lbfgs.autoScale",
+                                    [options](const auto& value) mutable {
+                                        options.setAutoScale(value);
+                                    });
+        bindings.setIfPresent<bool>(*table, "angle_reset",
+                                    "band.optimizer.lbfgs.angleReset",
+                                    [options](const auto& value) mutable {
+                                        options.setAngleReset(value);
+                                    });
+        bindings.setIfPresent<bool>(*table, "distance_reset",
+                                    "band.optimizer.lbfgs.distanceReset",
+                                    [options](const auto& value) mutable {
+                                        options.setDistanceReset(value);
+                                    });
+        bindings.setIfPresent<int32_t>(*table, "sketch_history",
+                                       "band.optimizer.lbfgs.sketchHistory",
+                                       nonnegative("band.lbfgs.sketch_history"),
+                                       [options](const auto& value) mutable {
+                                           options.setSketchHistory(value);
+                                       });
         setIfPresent<uint64_t>(*table, "sketch_seed", [&](auto value) {
             if (value > 9007199254740992ull) {
                 options.setSketchSeed(value);
                 return;
             }
             bindings.bind<uint64_t>("band.optimizer.lbfgs.sketchSeed",
-                [options](auto number) mutable { options.setSketchSeed(number); });
+                                    [options](auto number) mutable {
+                                        options.setSketchSeed(number);
+                                    });
         });
-        bindings.setIfPresent<int32_t>(
-            *table, "sketch_h0_rank", "band.optimizer.lbfgs.sketchH0Rank",
-            nonnegative("band.lbfgs.sketch_h0_rank"),
-            [options](const auto& value) mutable { options.setSketchH0Rank(value); });
-        bindings.setIfPresent<double>(
-            *table, "sketch_h0_eps", "band.optimizer.lbfgs.sketchH0Epsilon",
-            [options](const auto& value) mutable { options.setSketchH0Eps(value); });
+        bindings.setIfPresent<int32_t>(*table, "sketch_h0_rank",
+                                       "band.optimizer.lbfgs.sketchH0Rank",
+                                       nonnegative("band.lbfgs.sketch_h0_rank"),
+                                       [options](const auto& value) mutable {
+                                           options.setSketchH0Rank(value);
+                                       });
+        bindings.setIfPresent<double>(*table, "sketch_h0_eps",
+                                      "band.optimizer.lbfgs.sketchH0Epsilon",
+                                      [options](const auto& value) mutable {
+                                          options.setSketchH0Eps(value);
+                                      });
         bindings.setIfPresent<double>(
             *table, "newton_agreement", "band.optimizer.lbfgs.newtonAgreement",
-            [](auto value) { gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(value); },
-            [options](const auto& value) mutable { options.setNewtonAgreement(value); });
+            [](auto value) {
+                gpr::neb::GPNEBConfig::requireLbfgsNewtonAgreement(value);
+            },
+            [options](const auto& value) mutable {
+                options.setNewtonAgreement(value);
+            });
     }
     if (const auto* table = tableAt(*band, "mmf")) {
         rejectUnknownKeys(
@@ -559,58 +597,86 @@ void populateBand(const toml::table& root, WireBindings& bindings, gpr::schema::
             "band.mmf");
         auto options = neb.getMmf();
         setIfPresent<bool>(*table, "use_mmf", [&](bool) {
-            bindings.bind<std::string>("band.refine.ociNeb.mode", [options](const auto& name) mutable {
-                options.setUseMmf(name != "disabled");
-            });
+            bindings.bind<std::string>(
+                "band.refine.ociNeb.mode", [options](const auto& name) mutable {
+                    options.setUseMmf(name != "disabled");
+                });
         });
-        bindings.setIfPresent<bool>(
-            *table, "rg_minmode_dimer", "gpridge.bandExtensions.rgMinmodeDimer",
-            [options](const auto& value) mutable { options.setRgMinmodeDimer(value); });
+        bindings.setIfPresent<bool>(*table, "rg_minmode_dimer",
+                                    "gpridge.bandExtensions.rgMinmodeDimer",
+                                    [options](const auto& value) mutable {
+                                        options.setRgMinmodeDimer(value);
+                                    });
         bindings.setIfPresent<double>(
-            *table, "trigger_force", "band.refine.ociNeb.triggerForceEvPerAngstrom",
-            [options](const auto& value) mutable { options.setTriggerForce(value); });
+            *table, "trigger_force",
+            "band.refine.ociNeb.triggerForceEvPerAngstrom",
+            [options](const auto& value) mutable {
+                options.setTriggerForce(value);
+            });
         bindings.setIfPresent<double>(
-            *table, "trigger_factor", "band.refine.ociNeb.triggerRelativeFactor",
-            [options](const auto& value) mutable { options.setTriggerFactor(value); });
+            *table, "trigger_factor",
+            "band.refine.ociNeb.triggerRelativeFactor",
+            [options](const auto& value) mutable {
+                options.setTriggerFactor(value);
+            });
         setIfPresent<int64_t>(*table, "max_steps", [&](auto value) {
-            if (value < 0 || value > std::numeric_limits<std::uint32_t>::max()) {
+            if (value < 0 ||
+                value > std::numeric_limits<std::uint32_t>::max()) {
                 options.setMaxSteps(value);
                 return;
             }
             bindings.bind<int64_t>("band.refine.ociNeb.maxSteps",
-                [options](auto number) mutable { options.setMaxSteps(number); });
+                                   [options](auto number) mutable {
+                                       options.setMaxSteps(number);
+                                   });
         });
         // Deprecated alias: the envelope status is not user provenance.
         setIfPresent<int64_t>(
             *table, "ci_stability_count",
             [&](const auto& value) { options.setCiStabilityCount(value); });
-        bindings.setIfPresent<double>(
-            *table, "angle_tol", "band.refine.ociNeb.angleToleranceCos",
-            [options](const auto& value) mutable { options.setAngleTol(value); });
-        bindings.setIfPresent<int32_t>(
-            *table, "max_phases", "band.refine.ociNeb.maxPhases",
-            nonnegative("band.mmf.max_phases"),
-            [options](const auto& value) mutable { options.setMaxPhases(value); });
-        bindings.setIfPresent<int32_t>(
-            *table, "max_inner_iter", "band.refine.ociNeb.maxInnerIterations",
-            nonnegative("band.mmf.max_inner_iter"),
-            [options](const auto& value) mutable { options.setMaxInnerIter(value); });
+        bindings.setIfPresent<double>(*table, "angle_tol",
+                                      "band.refine.ociNeb.angleToleranceCos",
+                                      [options](const auto& value) mutable {
+                                          options.setAngleTol(value);
+                                      });
+        bindings.setIfPresent<int32_t>(*table, "max_phases",
+                                       "band.refine.ociNeb.maxPhases",
+                                       nonnegative("band.mmf.max_phases"),
+                                       [options](const auto& value) mutable {
+                                           options.setMaxPhases(value);
+                                       });
+        bindings.setIfPresent<int32_t>(*table, "max_inner_iter",
+                                       "band.refine.ociNeb.maxInnerIterations",
+                                       nonnegative("band.mmf.max_inner_iter"),
+                                       [options](const auto& value) mutable {
+                                           options.setMaxInnerIter(value);
+                                       });
         bindings.setIfPresent<int32_t>(
             *table, "max_rot_iter", "band.refine.ociNeb.maxRotationIterations",
             nonnegative("band.mmf.max_rot_iter"),
-            [options](const auto& value) mutable { options.setMaxRotIter(value); });
-        bindings.setIfPresent<bool>(
-            *table, "eval_image1", "band.refine.ociNeb.evaluateImage1",
-            [options](const auto& value) mutable { options.setEvalImage1(value); });
-        bindings.setIfPresent<double>(
-            *table, "perturb", "band.refine.ociNeb.perturbationAngstrom",
-            [options](const auto& value) mutable { options.setPerturb(value); });
-        bindings.setIfPresent<bool>(
-            *table, "keep_improving", "band.refine.ociNeb.keepImproving",
-            [options](const auto& value) mutable { options.setKeepImproving(value); });
-        bindings.setIfPresent<double>(
-            *table, "imspe_soft_threshold", "band.refine.ociNeb.imspeSoftThreshold",
-            [options](const auto& value) mutable { options.setImspeSoftThreshold(value); });
+            [options](const auto& value) mutable {
+                options.setMaxRotIter(value);
+            });
+        bindings.setIfPresent<bool>(*table, "eval_image1",
+                                    "band.refine.ociNeb.evaluateImage1",
+                                    [options](const auto& value) mutable {
+                                        options.setEvalImage1(value);
+                                    });
+        bindings.setIfPresent<double>(*table, "perturb",
+                                      "band.refine.ociNeb.perturbationAngstrom",
+                                      [options](const auto& value) mutable {
+                                          options.setPerturb(value);
+                                      });
+        bindings.setIfPresent<bool>(*table, "keep_improving",
+                                    "band.refine.ociNeb.keepImproving",
+                                    [options](const auto& value) mutable {
+                                        options.setKeepImproving(value);
+                                    });
+        bindings.setIfPresent<double>(*table, "imspe_soft_threshold",
+                                      "band.refine.ociNeb.imspeSoftThreshold",
+                                      [options](const auto& value) mutable {
+                                          options.setImspeSoftThreshold(value);
+                                      });
     }
 }
 
@@ -654,24 +720,36 @@ void populateGp(const toml::table& root, WireBindings& bindings,
         *table, "noise_sigma2", "surrogateGp.likelihoodNoiseVariance",
         nonnegative("gp.noise_sigma2"),
         [model](const auto& value) mutable { model.setNoiseSigma2(value); });
-    bindings.setIfPresent<bool>(
-        *table, "no_output_norm", "surrogateGp.disableOutputNormalization",
-        [model](const auto& value) mutable { model.setDisableOutputNormalization(value); });
-    bindings.setIfPresent<bool>(
-        *table, "zbl_prior_mean", "surrogateGp.useZblPriorMean",
-        [model](const auto& value) mutable { model.setUseZblPriorMean(value); });
-    bindings.setIfPresent<bool>(
-        *table, "use_rigid_null_deflation", "surrogateGp.useRigidNullDeflation",
-        [model](const auto& value) mutable { model.setUseRigidNullDeflation(value); });
-    bindings.setIfPresent<bool>(
-        *table, "profile_predict_mean", "surrogateGp.profilePredictMean",
-        [model](const auto& value) mutable { model.setProfilePredictMean(value); });
-    bindings.setIfPresent<bool>(
-        *table, "profile_energy_split", "surrogateGp.profileEnergySplit",
-        [model](const auto& value) mutable { model.setProfileEnergySplit(value); });
-    bindings.setIfPresent<bool>(
-        *table, "profile_gradient_split", "surrogateGp.profileGradientSplit",
-        [model](const auto& value) mutable { model.setProfileGradientSplit(value); });
+    bindings.setIfPresent<bool>(*table, "no_output_norm",
+                                "surrogateGp.disableOutputNormalization",
+                                [model](const auto& value) mutable {
+                                    model.setDisableOutputNormalization(value);
+                                });
+    bindings.setIfPresent<bool>(*table, "zbl_prior_mean",
+                                "surrogateGp.useZblPriorMean",
+                                [model](const auto& value) mutable {
+                                    model.setUseZblPriorMean(value);
+                                });
+    bindings.setIfPresent<bool>(*table, "use_rigid_null_deflation",
+                                "surrogateGp.useRigidNullDeflation",
+                                [model](const auto& value) mutable {
+                                    model.setUseRigidNullDeflation(value);
+                                });
+    bindings.setIfPresent<bool>(*table, "profile_predict_mean",
+                                "surrogateGp.profilePredictMean",
+                                [model](const auto& value) mutable {
+                                    model.setProfilePredictMean(value);
+                                });
+    bindings.setIfPresent<bool>(*table, "profile_energy_split",
+                                "surrogateGp.profileEnergySplit",
+                                [model](const auto& value) mutable {
+                                    model.setProfileEnergySplit(value);
+                                });
+    bindings.setIfPresent<bool>(*table, "profile_gradient_split",
+                                "surrogateGp.profileGradientSplit",
+                                [model](const auto& value) mutable {
+                                    model.setProfileGradientSplit(value);
+                                });
     auto optimizer = params.getOptimizer();
     // Omitted keys leave the caller's profile choice. The envelope does not
     // carry these presence bits.
@@ -680,33 +758,42 @@ void populateGp(const toml::table& root, WireBindings& bindings,
     bindings.setIfPresent<std::string>(
         *table, "hyperparameter_mode", "surrogateGp.hyperparameterWorkflow",
         [optimizer](const auto& name) mutable {
-            optimizer.setWorkflowMode(wireEnum<gpr::schema::HyperparameterWorkflowMode>(name));
+            optimizer.setWorkflowMode(
+                wireEnum<gpr::schema::HyperparameterWorkflowMode>(name));
         });
     bindings.setIfPresent<std::string>(
-        *table, "hyperparameter_objective", "surrogateGp.hyperparameterObjective",
+        *table, "hyperparameter_objective",
+        "surrogateGp.hyperparameterObjective",
         [optimizer](const auto& name) mutable {
-            optimizer.setObjective(wireEnum<gpr::schema::HyperparameterObjective>(name));
+            optimizer.setObjective(
+                wireEnum<gpr::schema::HyperparameterObjective>(name));
         });
     bindings.setIfPresent<int32_t>(
         *table, "max_iter", "surrogateGp.maxIterations",
-        nonnegative("gp.max_iter"),
-        [optimizer](const auto& value) mutable { optimizer.setMaxIter(value); });
+        nonnegative("gp.max_iter"), [optimizer](const auto& value) mutable {
+            optimizer.setMaxIter(value);
+        });
     bindings.setIfPresent<double>(
         *table, "tol_func", "surrogateGp.functionTolerance",
-        nonnegative("gp.tol_func"),
-        [optimizer](const auto& value) mutable { optimizer.setTolFunc(value); });
+        nonnegative("gp.tol_func"), [optimizer](const auto& value) mutable {
+            optimizer.setTolFunc(value);
+        });
     bindings.setIfPresent<double>(
         *table, "tol_sol", "surrogateGp.solutionTolerance",
         nonnegative("gp.tol_sol"),
         [optimizer](const auto& value) mutable { optimizer.setTolSol(value); });
     auto priors = optimizer.getLengthScalePriors();
-    bindings.setIfPresent<bool>(
-        *table, "ls_prior", "surrogateGp.lengthScalePrior",
-        [priors](const auto& value) mutable { priors.setLengthScalePrior(value); });
+    bindings.setIfPresent<bool>(*table, "ls_prior",
+                                "surrogateGp.lengthScalePrior",
+                                [priors](const auto& value) mutable {
+                                    priors.setLengthScalePrior(value);
+                                });
     auto hssvd = params.getHsSvd();
-    bindings.setIfPresent<bool>(
-        *table, "principled_nugget", "surrogateGp.principledNugget",
-        [hssvd](const auto& value) mutable { hssvd.setPrincipledNugget(value); });
+    bindings.setIfPresent<bool>(*table, "principled_nugget",
+                                "surrogateGp.principledNugget",
+                                [hssvd](const auto& value) mutable {
+                                    hssvd.setPrincipledNugget(value);
+                                });
     bindings.setIfPresent<double>(
         *table, "kappa_max", "surrogateGp.kappaMax",
         [hssvd](const auto& value) mutable { hssvd.setKappaMax(value); });
@@ -721,26 +808,42 @@ void populateGp(const toml::table& root, WireBindings& bindings,
             *options, "use_solver", "surrogateGp.hsSvd.useSolver",
             [hssvd](const auto& value) mutable { hssvd.setUseSolver(value); });
         bindings.setIfPresent<bool>(
-            *options, "use_objective_contractions", "surrogateGp.hsSvd.useObjectiveContractions",
-            [hssvd](const auto& value) mutable { hssvd.setUseObjectiveContractions(value); });
-        bindings.setIfPresent<double>(
-            *options, "dual_chop_tol", "surrogateGp.hsSvd.dualChopTolerance",
-            [hssvd](const auto& value) mutable { hssvd.setDualChopTol(value); });
+            *options, "use_objective_contractions",
+            "surrogateGp.hsSvd.useObjectiveContractions",
+            [hssvd](const auto& value) mutable {
+                hssvd.setUseObjectiveContractions(value);
+            });
+        bindings.setIfPresent<double>(*options, "dual_chop_tol",
+                                      "surrogateGp.hsSvd.dualChopTolerance",
+                                      [hssvd](const auto& value) mutable {
+                                          hssvd.setDualChopTol(value);
+                                      });
         bindings.setIfPresent<int32_t>(
-            *options, "dual_randomized_sketch", "surrogateGp.hsSvd.dualRandomizedSketch",
+            *options, "dual_randomized_sketch",
+            "surrogateGp.hsSvd.dualRandomizedSketch",
             nonnegative("gp.hssvd.dual_randomized_sketch"),
-            [hssvd](const auto& value) mutable { hssvd.setDualRandomizedSketch(value); });
-        bindings.setIfPresent<bool>(
-            *options, "dual_lapack_rrr", "surrogateGp.hsSvd.dualLapackRrr",
-            [hssvd](const auto& value) mutable { hssvd.setDualLapackRrr(value); });
+            [hssvd](const auto& value) mutable {
+                hssvd.setDualRandomizedSketch(value);
+            });
+        bindings.setIfPresent<bool>(*options, "dual_lapack_rrr",
+                                    "surrogateGp.hsSvd.dualLapackRrr",
+                                    [hssvd](const auto& value) mutable {
+                                        hssvd.setDualLapackRrr(value);
+                                    });
         bindings.setIfPresent<int32_t>(
-            *options, "local_active_set_size", "surrogateGp.hsSvd.localActiveSetSize",
+            *options, "local_active_set_size",
+            "surrogateGp.hsSvd.localActiveSetSize",
             nonnegative("gp.hssvd.local_active_set_size"),
-            [hssvd](const auto& value) mutable { hssvd.setLocalActiveSetSize(value); });
+            [hssvd](const auto& value) mutable {
+                hssvd.setLocalActiveSetSize(value);
+            });
         bindings.setIfPresent<int32_t>(
-            *options, "local_posterior_active_set_size", "surrogateGp.hsSvd.localPosteriorActiveSetSize",
+            *options, "local_posterior_active_set_size",
+            "surrogateGp.hsSvd.localPosteriorActiveSetSize",
             nonnegative("gp.hssvd.local_posterior_active_set_size"),
-            [hssvd](const auto& value) mutable { hssvd.setLocalPosteriorActiveSetSize(value); });
+            [hssvd](const auto& value) mutable {
+                hssvd.setLocalPosteriorActiveSetSize(value);
+            });
     }
     using Field = gpr::schema::GpInitializationField;
     std::vector<Field> configured_fields;
@@ -757,14 +860,17 @@ void populateGp(const toml::table& root, WireBindings& bindings,
         fields.set(i, configured_fields[i]);
 
     auto linalg = params.getLinearAlgebra();
-    bindings.setIfPresent<int32_t>(
-        *table, "scalapack_block_size", "linearAlgebra.scalapackBlockSize",
-        nonnegative("gp.scalapack_block_size"),
-        [linalg](const auto& value) mutable { linalg.setScalapackBlockSize(value); });
+    bindings.setIfPresent<int32_t>(*table, "scalapack_block_size",
+                                   "linearAlgebra.scalapackBlockSize",
+                                   nonnegative("gp.scalapack_block_size"),
+                                   [linalg](const auto& value) mutable {
+                                       linalg.setScalapackBlockSize(value);
+                                   });
     bindings.setIfPresent<int32_t>(
         *table, "scalapack_nprow", "linearAlgebra.scalapackNprow",
-        nonnegative("gp.scalapack_nprow"),
-        [linalg](const auto& value) mutable { linalg.setScalapackNprow(value); });
+        nonnegative("gp.scalapack_nprow"), [linalg](const auto& value) mutable {
+            linalg.setScalapackNprow(value);
+        });
 }
 
 void populateUncertainty(const toml::table& root, WireBindings& bindings,
@@ -791,10 +897,12 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
         });
     if (const auto node = (*table)["rff_features"]) {
         constexpr auto error =
-            "uncertainty.rff_features must be a non-negative integer or \"auto\"";
+            "uncertainty.rff_features must be a non-negative integer or "
+            "\"auto\"";
         if (const auto* text = node.as_string()) {
             if (text->get() != "auto") throw std::invalid_argument(error);
-            bindings.bind<std::string>("uncertainty.rffFeatures",
+            bindings.bind<std::string>(
+                "uncertainty.rffFeatures",
                 [options, error](const auto& name) mutable {
                     if (name != "auto" && name != "autoSelect")
                         throw std::invalid_argument(error);
@@ -803,7 +911,8 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
         } else {
             setIfPresent<int32_t>(*table, "rff_features", [&](int32_t value) {
                 if (value < 0) throw std::invalid_argument(error);
-                bindings.bind<nlohmann::json>("uncertainty.rffFeatures",
+                bindings.bind<nlohmann::json>(
+                    "uncertainty.rffFeatures",
                     [options, error](const auto& resolved) mutable {
                         if (resolved == "disabled")
                             options.setRffFeatures(0);
@@ -817,9 +926,17 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
         }
     }
     bindings.setIfPresent<double>(
-        *table, "rff_force_tol_fraction", "uncertainty.rffForceToleranceFraction",
-        [](auto value) { if (!std::isfinite(value) || value < 0.0 || value >= 1.0) { throw std::invalid_argument( "uncertainty.rff_force_tol_fraction must be in [0, 1)"); } },
-        [options](const auto& value) mutable { options.setRffForceTolFraction(value); });
+        *table, "rff_force_tol_fraction",
+        "uncertainty.rffForceToleranceFraction",
+        [](auto value) {
+            if (!std::isfinite(value) || value < 0.0 || value >= 1.0) {
+                throw std::invalid_argument(
+                    "uncertainty.rff_force_tol_fraction must be in [0, 1)");
+            }
+        },
+        [options](const auto& value) mutable {
+            options.setRffForceTolFraction(value);
+        });
     bindings.setIfPresent<double>(
         *table, "accept_tau", "uncertainty.acceptTau",
         [options](const auto& value) mutable { options.setAcceptTau(value); });
@@ -829,14 +946,20 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
             return;
         }
         bindings.bind<double>("uncertainty.acceptTauRelative",
-            [options](auto number) mutable { options.setAcceptTauRelative(number); });
+                              [options](auto number) mutable {
+                                  options.setAcceptTauRelative(number);
+                              });
     });
-    bindings.setIfPresent<double>(
-        *table, "inner_unc_relative", "uncertainty.innerUncertaintyRelative",
-        [options](const auto& value) mutable { options.setInnerUncRelative(value); });
-    bindings.setIfPresent<bool>(
-        *table, "stable_posterior_variance", "uncertainty.stablePosteriorVariance",
-        [options](const auto& value) mutable { options.setStablePosteriorVariance(value); });
+    bindings.setIfPresent<double>(*table, "inner_unc_relative",
+                                  "uncertainty.innerUncertaintyRelative",
+                                  [options](const auto& value) mutable {
+                                      options.setInnerUncRelative(value);
+                                  });
+    bindings.setIfPresent<bool>(*table, "stable_posterior_variance",
+                                "uncertainty.stablePosteriorVariance",
+                                [options](const auto& value) mutable {
+                                    options.setStablePosteriorVariance(value);
+                                });
 }
 
 void populateAcquisition(const toml::table& root, WireBindings& bindings,
@@ -851,8 +974,7 @@ void populateAcquisition(const toml::table& root, WireBindings& bindings,
                        "theta_shift_skip_auto"},
                       "acquisition");
     bindings.setIfPresent<std::string>(
-        *table, "kind", "acquisition.kind",
-        [neb](const auto& name) mutable {
+        *table, "kind", "acquisition.kind", [neb](const auto& name) mutable {
             neb.setAcquisition(wireEnum<gpr::schema::AcquisitionType>(name));
         });
     bindings.setIfPresent<bool>(
@@ -866,16 +988,19 @@ void populateAcquisition(const toml::table& root, WireBindings& bindings,
         nonnegative("acquisition.oie_evals"),
         [neb](const auto& value) mutable { neb.setOieEvals(value); });
     bindings.setIfPresent<int32_t>(
-        *table, "per_image_min_train", "acquisition.perImageMinimumTrainingRows",
+        *table, "per_image_min_train",
+        "acquisition.perImageMinimumTrainingRows",
         nonnegative("acquisition.per_image_min_train"),
         [neb](const auto& value) mutable { neb.setPerImageMinTrain(value); });
     bindings.setIfPresent<int32_t>(
         *table, "per_image_knn", "acquisition.perImageKnn",
         nonnegative("acquisition.per_image_knn"),
         [neb](const auto& value) mutable { neb.setPerImageKnn(value); });
-    bindings.setIfPresent<double>(
-        *table, "imspe_refit_skip_relative_tol", "acquisition.imspeRefitSkipRelativeTolerance",
-        [neb](const auto& value) mutable { neb.setImspeRefitSkipRelativeTol(value); });
+    bindings.setIfPresent<double>(*table, "imspe_refit_skip_relative_tol",
+                                  "acquisition.imspeRefitSkipRelativeTolerance",
+                                  [neb](const auto& value) mutable {
+                                      neb.setImspeRefitSkipRelativeTol(value);
+                                  });
     bindings.setIfPresent<double>(
         *table, "theta_shift_skip_tol", "acquisition.thetaShiftSkipTolerance",
         [neb](const auto& value) mutable { neb.setThetaShiftSkipTol(value); });
@@ -884,7 +1009,8 @@ void populateAcquisition(const toml::table& root, WireBindings& bindings,
         [neb](const auto& value) mutable { neb.setThetaShiftSkipAuto(value); });
 }
 
-void populateTrust(const toml::table& root, WireBindings& bindings, gpr::schema::NebParams::Builder neb)
+void populateTrust(const toml::table& root, WireBindings& bindings,
+                   gpr::schema::NebParams::Builder neb)
 {
     const auto* table = tableAt(root, "trust");
     if (!table) return;
@@ -895,35 +1021,41 @@ void populateTrust(const toml::table& root, WireBindings& bindings, gpr::schema:
                       "trust");
     auto options = neb.getTrust();
     bindings.setIfPresent<std::string>(
-        *table, "metric", "trust.metric",
-        [options](const auto& name) mutable {
+        *table, "metric", "trust.metric", [options](const auto& name) mutable {
             options.setMetric(wireEnum<gpr::schema::DistanceMetric>(name));
         });
-    bindings.setIfPresent<bool>(
-        *table, "use_adaptive", "trust.useAdaptive",
-        [options](const auto& value) mutable { options.setUseAdaptive(value); });
+    bindings.setIfPresent<bool>(*table, "use_adaptive", "trust.useAdaptive",
+                                [options](const auto& value) mutable {
+                                    options.setUseAdaptive(value);
+                                });
     bindings.setIfPresent<double>(
         *table, "radius", "trust.radius",
         [options](const auto& value) mutable { options.setRadius(value); });
     bindings.setIfPresent<double>(
         *table, "adaptive_A", "trust.adaptiveA",
         [options](const auto& value) mutable { options.setAdaptiveA(value); });
-    bindings.setIfPresent<double>(
-        *table, "adaptive_floor", "trust.adaptiveFloor",
-        [options](const auto& value) mutable { options.setAdaptiveFloor(value); });
+    bindings.setIfPresent<double>(*table, "adaptive_floor",
+                                  "trust.adaptiveFloor",
+                                  [options](const auto& value) mutable {
+                                      options.setAdaptiveFloor(value);
+                                  });
     bindings.setIfPresent<double>(
         *table, "t_min", "trust.minimumRadius",
         [options](const auto& value) mutable { options.setTMin(value); });
-    bindings.setIfPresent<double>(
-        *table, "delta_explore", "trust.explorationDelta",
-        [options](const auto& value) mutable { options.setDeltaExplore(value); });
+    bindings.setIfPresent<double>(*table, "delta_explore",
+                                  "trust.explorationDelta",
+                                  [options](const auto& value) mutable {
+                                      options.setDeltaExplore(value);
+                                  });
     bindings.setIfPresent<int32_t>(
         *table, "half_life", "trust.halfLifeRows",
         nonnegative("trust.half_life"),
         [options](const auto& value) mutable { options.setHalfLife(value); });
-    bindings.setIfPresent<double>(
-        *table, "ratio_at_limit", "trust.ratioAtLimit",
-        [options](const auto& value) mutable { options.setRatioAtLimit(value); });
+    bindings.setIfPresent<double>(*table, "ratio_at_limit",
+                                  "trust.ratioAtLimit",
+                                  [options](const auto& value) mutable {
+                                      options.setRatioAtLimit(value);
+                                  });
     bindings.setIfPresent<bool>(
         *table, "scalefree_trust", "trust.scaleFree",
         [neb](const auto& value) mutable { neb.setScalefreeTrust(value); });
@@ -1151,12 +1283,16 @@ void populateOracle(const toml::table& root, WireBindings& bindings,
                       {"model", "device", "rotations", "so3_probe",
                        "so3_policy", "uncertainty_threshold"},
                       "oracle.metatomic");
-    bindings.setIfPresent<std::string>(
-        *table, "model", "potential.metatomic.modelPath",
-        [params](const auto& value) mutable { params.setModel(value.c_str()); });
-    bindings.setIfPresent<std::string>(
-        *table, "device", "potential.metatomic.device",
-        [params](const auto& value) mutable { params.setDevice(value.c_str()); });
+    bindings.setIfPresent<std::string>(*table, "model",
+                                       "potential.metatomic.modelPath",
+                                       [params](const auto& value) mutable {
+                                           params.setModel(value.c_str());
+                                       });
+    bindings.setIfPresent<std::string>(*table, "device",
+                                       "potential.metatomic.device",
+                                       [params](const auto& value) mutable {
+                                           params.setDevice(value.c_str());
+                                       });
     auto options = params.getMetatomic();
     bindings.setIfPresent<int32_t>(
         *table, "rotations", "potential.metatomic.nSymmetryRotations",
@@ -1168,11 +1304,14 @@ void populateOracle(const toml::table& root, WireBindings& bindings,
     bindings.setIfPresent<std::string>(
         *table, "so3_policy", "gpridge.bandExtensions.metatomicSo3Policy",
         [options](const auto& name) mutable {
-            options.setSo3Policy(wireEnum<gpr::schema::MetatomicSo3Policy>(name));
+            options.setSo3Policy(
+                wireEnum<gpr::schema::MetatomicSo3Policy>(name));
         });
-    bindings.setIfPresent<double>(
-        *table, "uncertainty_threshold", "potential.metatomic.uncertaintyThreshold",
-        [options](const auto& value) mutable { options.setUncertaintyThreshold(value); });
+    bindings.setIfPresent<double>(*table, "uncertainty_threshold",
+                                  "potential.metatomic.uncertaintyThreshold",
+                                  [options](const auto& value) mutable {
+                                      options.setUncertaintyThreshold(value);
+                                  });
 }
 
 void populateRun(const toml::table& root, WireBindings& bindings,
@@ -1187,21 +1326,28 @@ void populateRun(const toml::table& root, WireBindings& bindings,
          "max_iterations", "converged_force", "trace_band_history",
          "trace_con_output", "use_prune", "gp_init"},
         "run");
-    bindings.setIfPresent<std::string>(
-        *table, "reactant", "conIo.reactantPath",
-        [params](const auto& value) mutable { params.setReactant(value.c_str()); });
-    bindings.setIfPresent<std::string>(
-        *table, "product", "conIo.productPath",
-        [params](const auto& value) mutable { params.setProduct(value.c_str()); });
-    bindings.setIfPresent<std::string>(
-        *table, "output", "gpridge.run.outputPath",
-        [params](const auto& value) mutable { params.setOutput(value.c_str()); });
-    bindings.setIfPresent<std::string>(
-        *table, "gp_init", "gpridge.run.gpInit",
-        [params](const auto& value) mutable { params.setGpInit(value.c_str()); });
-    bindings.setIfPresent<std::string>(
-        *table, "con_output", "gpridge.run.conOutputPath",
-        [params](const auto& value) mutable { params.setConOutput(value.c_str()); });
+    bindings.setIfPresent<std::string>(*table, "reactant", "conIo.reactantPath",
+                                       [params](const auto& value) mutable {
+                                           params.setReactant(value.c_str());
+                                       });
+    bindings.setIfPresent<std::string>(*table, "product", "conIo.productPath",
+                                       [params](const auto& value) mutable {
+                                           params.setProduct(value.c_str());
+                                       });
+    bindings.setIfPresent<std::string>(*table, "output",
+                                       "gpridge.run.outputPath",
+                                       [params](const auto& value) mutable {
+                                           params.setOutput(value.c_str());
+                                       });
+    bindings.setIfPresent<std::string>(*table, "gp_init", "gpridge.run.gpInit",
+                                       [params](const auto& value) mutable {
+                                           params.setGpInit(value.c_str());
+                                       });
+    bindings.setIfPresent<std::string>(*table, "con_output",
+                                       "gpridge.run.conOutputPath",
+                                       [params](const auto& value) mutable {
+                                           params.setConOutput(value.c_str());
+                                       });
     bindings.setIfPresent<uint32_t>(
         *table, "seed", "runtime.randomSeed",
         [params](const auto& value) mutable { params.setSeed(value); });
@@ -1210,7 +1356,8 @@ void populateRun(const toml::table& root, WireBindings& bindings,
         nonnegative("run.max_iterations"),
         [neb](const auto& value) mutable { neb.setMaxIterations(value); });
     bindings.setIfPresent<double>(
-        *table, "converged_force", "band.convergence.forceToleranceEvPerAngstrom",
+        *table, "converged_force",
+        "band.convergence.forceToleranceEvPerAngstrom",
         nonnegative("run.converged_force"),
         [neb](const auto& value) mutable { neb.setConvergedForce(value); });
     auto trace = params.getTrace();
@@ -1219,7 +1366,10 @@ void populateRun(const toml::table& root, WireBindings& bindings,
         [trace](const auto& value) mutable { trace.setBandHistory(value); });
     bindings.setIfPresent<std::string>(
         *table, "trace_con_output", "gpridge.run.traceConOutputPath",
-        [trace](const auto& value) mutable { trace.setTraceConPath(value.c_str()); trace.setGeometriesConV2(!value.empty()); });
+        [trace](const auto& value) mutable {
+            trace.setTraceConPath(value.c_str());
+            trace.setGeometriesConV2(!value.empty());
+        });
     setIfPresent<bool>(*table, "use_prune", [&](bool value) {
         (void)value;
         params.getPruning().setUsePrune(false);
@@ -1244,13 +1394,18 @@ void populateLinalg(const toml::table& root, WireBindings& bindings,
         });
     bindings.setIfPresent<int32_t>(
         *table, "threads", "linearAlgebra.threads",
-        [](auto value) { if (value < 1) throw std::invalid_argument("linalg.threads must be at least 1"); },
+        [](auto value) {
+            if (value < 1)
+                throw std::invalid_argument(
+                    "linalg.threads must be at least 1");
+        },
         [linalg](const auto& value) mutable { linalg.setThreads(value); });
     bindings.setIfPresent<std::string>(
         *table, "training_product", "linearAlgebra.trainingProductLibrary",
-        [linalg](const auto& value) mutable { linalg.setTrainingProductLibrary(value.c_str()); });
+        [linalg](const auto& value) mutable {
+            linalg.setTrainingProductLibrary(value.c_str());
+        });
 }
-
 
 toml::table* childTable(toml::table& parent, std::string_view key)
 {
@@ -1351,7 +1506,8 @@ struct RgconfBuffer {
 };
 
 nlohmann::json resolveExplicitFields(const char* text, const char* path,
-                                     int argc = 0, const char* const* argv = nullptr)
+                                     int argc = 0,
+                                     const char* const* argv = nullptr)
 {
     RgconfBuffer buffer;
     const int status = rgconf_resolve_toml_with_cli_json(
@@ -1392,11 +1548,11 @@ void resolveWithRgconf(const toml::table& root, const std::string& path,
     sanitizeForRgconf(sanitized);
     std::ostringstream formatted;
     formatted << toml::toml_formatter{sanitized};
-    const auto values = resolveExplicitFields(formatted.str().c_str(), path.c_str());
+    const auto values =
+        resolveExplicitFields(formatted.str().c_str(), path.c_str());
     for (const auto& [key, value]: values.items())
         bindings.apply(bandField(key), value);
 }
-
 
 }  // namespace
 
@@ -1409,10 +1565,13 @@ std::optional<ConvergenceNormType> parseForceNormOption(std::string_view value)
     if (name.find('\0') == std::string::npos && !name.starts_with("--")) {
         const char* args[] = {"--convergence-force-norm", name.c_str()};
         try {
-            const auto fields = resolveExplicitFields(nullptr, nullptr, 2, args);
+            const auto fields =
+                resolveExplicitFields(nullptr, nullptr, 2, args);
             for (const auto& [key, field]: fields.items()) {
-                if (bandField(key) == "band.convergence.norm" && field.is_string())
-                    return gpr::parseForceNorm(field.get_ref<const std::string&>());
+                if (bandField(key) == "band.convergence.norm" &&
+                    field.is_string())
+                    return gpr::parseForceNorm(
+                        field.get_ref<const std::string&>());
             }
         } catch (const std::invalid_argument& error) {
             throw std::invalid_argument("unknown convergence force norm: " +
