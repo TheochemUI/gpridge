@@ -901,6 +901,7 @@ PROJECT_OPTIONS = (
     "use_lammps",
     "use_cp2k",
     "use_rgpot_skala",
+    "rgpot_neighbour_libs",
     "use_mpi",
     "use_cutlass",
     "cutlass_include_dir",
