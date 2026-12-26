@@ -161,8 +161,6 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
 
 gpr::GPModelProfile parseModelProfile(const std::string& profile);
 
-int parseConvergenceForceNorm(const std::string& norm);
-
 void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer);
 
 bool applySeedKernel(const char* seed_archive_dir, atmd::AtomicDimer& dimer,

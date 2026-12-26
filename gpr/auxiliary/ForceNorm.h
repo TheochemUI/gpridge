@@ -18,11 +18,14 @@ namespace gpr {
 inline std::optional<ConvergenceNormType> parseForceNorm(std::string_view name)
 {
     if (name.empty() || name == "auto") return std::nullopt;
-    if (name == "l2" || name == "l2_norm" || name == "l2Norm")
+    if (name == "l2" || name == "l2_norm" || name == "l2Norm" ||
+        name == "l2Euclidean")
         return ConvergenceNormType::L2_NORM;
-    if (name == "linf" || name == "linf_norm" || name == "linfNorm")
+    if (name == "linf" || name == "linf_norm" || name == "linfNorm" ||
+        name == "maxComponentLinf")
         return ConvergenceNormType::LINF_NORM;
-    if (name == "max_force_on_atom" || name == "maxForceOnAtom")
+    if (name == "max_force_on_atom" || name == "maxForceOnAtom" ||
+        name == "maxAtomL2")
         return ConvergenceNormType::MAX_FORCE_ON_ATOM;
     throw std::invalid_argument("unknown convergence force norm: " +
                                 std::string(name));

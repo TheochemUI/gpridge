@@ -3385,8 +3385,12 @@ if get_option('use_capnp')
     tomlplusplus_dep = subproject('tomlplusplus').get_variable(
         'tomlplusplus_dep',
     )
-    # rgconf v0.4.0 is the resolver. nlohmann_json_dep is the same wrap the tests use.
-    rgconf_dep = dependency('rgconf', fallback: ['rgconf', 'rgconf_dep'])
+    # The legacy TOML profile needs bool_to_mmf_mode and auto_as_unset.
+    rgconf_dep = dependency(
+        'rgconf',
+        version: '>=0.6.0',
+        fallback: ['rgconf', 'rgconf_dep'],
+    )
     nlohmann_json_dep = dependency(
         'nlohmann_json',
         fallback: ['nlohmann_json', 'nlohmann_json_dep'],

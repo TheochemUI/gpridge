@@ -31,6 +31,7 @@
 #include <nlohmann/json.hpp>
 #endif
 
+#include "ForceNormCodec.h"
 #include "gpr/auxiliary/ForceNorm.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/GPNEB.h"
@@ -198,6 +199,16 @@ void storeUnlessRgconf(Store&& store)
     std::forward<Store>(store)();
 }
 #endif
+
+void setBandForceNorm(gpr::schema::NebParams::Builder neb,
+                      std::string_view name)
+{
+    auto field = neb.initForceNorm();
+    if (const auto norm = gpr::parseForceNorm(name))
+        field.setSelected(encodeForceNorm(*norm));
+    else
+        field.setAutomatic();
+}
 
 gpr::schema::VibrationalStencil parseVibrationalStencilToml(
     const std::string& value)
@@ -372,29 +383,7 @@ void populateBand(const toml::table& root, gpr::schema::NebParams::Builder neb)
     });
     setIfPresent<
         std::string>(*band, "convergence_force_norm", [&](const auto& value) {
-        const auto norm = gpr::parseForceNorm(value);
-        // "auto" is auto_as_unset, so the envelope does not write it.
-        if (!norm) {
-            neb.initForceNorm().setAutomatic();
-            return;
-        }
-        storeUnlessRgconf([&] {
-            auto field = neb.initForceNorm();
-            switch (*norm) {
-                case ConvergenceNormType::L2_NORM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::L2_NORM);
-                    break;
-                case ConvergenceNormType::LINF_NORM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
-                    break;
-                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-                    break;
-            }
-        });
+        storeUnlessRgconf([&] { setBandForceNorm(neb, value); });
     });
     setIfPresent<int32_t>(*band, "max_iterations", [&](const auto& value) {
         rejectNegative(value, "band.max_iterations");
@@ -1301,6 +1290,11 @@ void sanitizeForRgconf(toml::table& root)
         }
     }
     if (auto* band = childTable(root, "band")) {
+        // The driver accepts the empty string as an automatic selection.
+        // rgconf uses the explicit token for its auto_as_unset transform.
+        if (auto* norm = band->get_as<std::string>("convergence_force_norm");
+            norm && norm->get().empty())
+            norm->get() = "auto";
         // imageCount = nimages + 2, and the catalog bounds it to [3, 1000].
         // Out-of-band wire values (already checked against int32_t) stay on
         // the gpridge message without tripping rgconf's physical band limit.
@@ -1480,32 +1474,7 @@ void applyExplicitField(const std::string& key, const nlohmann::json& value,
     }
     if (key == "band.convergence.norm" ||
         key == "band.optimizer.convergence.norm") {
-        setText([&](const std::string& name) {
-            const auto legacy =
-                legacyOf(name, {{"l2Euclidean", "l2"},
-                                {"maxComponentLinf", "linf"},
-                                {"maxAtomL2", "max_force_on_atom"}});
-            const auto norm = gpr::parseForceNorm(legacy);
-            auto field = neb.initForceNorm();
-            if (!norm) {
-                field.setAutomatic();
-                return;
-            }
-            switch (*norm) {
-                case ConvergenceNormType::L2_NORM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::L2_NORM);
-                    break;
-                case ConvergenceNormType::LINF_NORM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::LINF_NORM);
-                    break;
-                case ConvergenceNormType::MAX_FORCE_ON_ATOM:
-                    field.setSelected(
-                        gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-                    break;
-            }
-        });
+        setText([&](const std::string& name) { setBandForceNorm(neb, name); });
         return;
     }
     if (key == "band.climbingImage.enabled") {

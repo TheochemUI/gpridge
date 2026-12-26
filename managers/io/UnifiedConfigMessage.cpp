@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 
+#include "ForceNormCodec.h"
 #include "TomlConfigLoader.h"
 #include "gpr/ParameterDefaults.h"
 
@@ -128,19 +129,8 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     dimer.setDivisorTdimerGP(defaults.divisor_T_dimer_gp.value);
     dimer.setMidpointMaxDisp(defaults.disp_max.value);
     dimer.setRatioAtLimit(defaults.ratio_at_limit.value);
-    switch (defaults.convergence_force_norm.value) {
-        case 1:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::LINF_NORM);
-            break;
-        case 2:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-            break;
-        default:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::L2_NORM);
-    }
+    dimer.setConvergenceForceNorm(encodeForceNorm(
+        static_cast<ConvergenceNormType>(defaults.convergence_force_norm.value)));
 }
 
 }  // namespace
