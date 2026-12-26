@@ -113,6 +113,18 @@ struct MpiContext {
         return fromCommunicator(MPI_COMM_WORLD);
     }
 #endif
+
+    /// @brief Borrow the world while MPI is active and stay local otherwise.
+    [[nodiscard]] static MpiContext activeWorld()
+    {
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        int initialized = 0, finalized = 0;
+        MPI_Initialized(&initialized);
+        MPI_Finalized(&finalized);
+        if (initialized && !finalized) return world();
+#endif
+        return local();
+    }
 };
 
 }  // namespace linalg

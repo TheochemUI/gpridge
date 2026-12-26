@@ -4,12 +4,13 @@
 
 #include "SketchedHessianH0.h"
 
+#include "../linalg/CollectiveAssembly.h"
 #include "../numerics/SplitMix64.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include <vector>
+#include <span>
 
 namespace gpr {
 namespace optim {
@@ -25,6 +26,8 @@ SketchedHessianH0::SketchedHessianH0(int n_dof, int sketch_rank, uint64_t seed,
         throw std::invalid_argument(
             "SketchedHessianH0: n_dof must be positive");
     }
+    if (tikhonov_eps_ < 0.0 || !std::isfinite(tikhonov_eps_))
+        throw std::invalid_argument("SketchedHessianH0: invalid regularizer");
     Omega_.resize(n_dof_, sketch_rank_);
     Y_.setZero(n_dof_, sketch_rank_);
 
@@ -37,59 +40,44 @@ SketchedHessianH0::SketchedHessianH0(int n_dof, int sketch_rank, uint64_t seed,
 
 void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp)
 {
-    if (!hvp) {
-        throw std::invalid_argument(
-            "SketchedHessianH0::rebuild: HvP functor is null");
-    }
+    rebuild(hvp, linalg::MpiContext::activeWorld());
+}
 
-    int rank = 0;
-    int nprocs = 1;
-#ifdef GPR_HAVE_MPI
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
-
-    // Column-distribute the k Y-columns across ranks. Each rank
-    // evaluates a disjoint slice of HvPs; no rank duplicates work
-    // unless k < nprocs (then trailing ranks idle, as expected for
-    // very small sketches).
-    Eigen::MatrixXd Y_local = Eigen::MatrixXd::Zero(n_dof_, sketch_rank_);
-    for (int j = 0; j < sketch_rank_; ++j) {
-        if (j % nprocs == rank) {
-            Y_local.col(j) = hvp(Omega_.col(j));
+void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp,
+                                const linalg::MpiContext& owners)
+{
+    ready_ = false;
+    // Each column has exactly one writer. Share exceptions before reducing
+    // any columns, including on ranks with no work when k < nprocs.
+    std::span<Eigen::MatrixXd> columns(&Y_, 1);
+    linalg::assembleCollectively(owners, columns, [&] {
+        if (!hvp)
+            throw std::invalid_argument(
+                "SketchedHessianH0::rebuild: HvP functor is null");
+        if (owners.is_distributed()) Y_.setZero();
+        for (Eigen::Index j = owners.rank; j < sketch_rank_; j += owners.nprocs) {
+            const auto action = hvp(Omega_.col(j));
+            if (action.size() != n_dof_)
+                throw std::invalid_argument(
+                    "SketchedHessianH0::rebuild: wrong Hessian product size");
+            if (!action.allFinite())
+                throw std::runtime_error(
+                    "SketchedHessianH0::rebuild: non-finite Hessian product");
+            Y_.col(j) = action;
         }
-    }
+    });
 
-#ifdef GPR_HAVE_MPI
-    if (mpi_up && nprocs > 1) {
-        // Single Allreduce-SUM stitches the disjoint column stripes
-        // into a globally-replicated Y. Cheaper than Allgather with
-        // strided source offsets and degenerates correctly when
-        // sketch_rank < nprocs (idle ranks contribute zeros).
-        Y_.resize(n_dof_, sketch_rank_);
-        MPI_Allreduce(Y_local.data(), Y_.data(),
-                      static_cast<int>(Y_local.size()), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
-    } else
-#endif
-    {
-        Y_ = std::move(Y_local);
-    }
-
-    // Mid = Omega^T Y. Tiny (k x k); replicated on every rank from
-    // identical Omega and Y. Symmetrise to absorb FD asymmetry, then
-    // LDLT with a Tikhonov shift so the apply stays defined when the
-    // HvP range is rank-deficient (Frangella-Tropp-Udell 2023, eq.
-    // 2.4).
+    // Symmetrise the projected Hessian to absorb finite-difference error.
     Eigen::MatrixXd mid = Omega_.transpose() * Y_;
     mid = (0.5 * (mid + mid.transpose())).eval();
     mid.diagonal().array() += tikhonov_eps_;
+    if (!mid.allFinite())
+        throw std::runtime_error(
+            "SketchedHessianH0::rebuild: non-finite projected Hessian");
     mid_ldlt_.compute(mid);
-    if (mid_ldlt_.info() != Eigen::Success) {
+    if (mid_ldlt_.info() != Eigen::Success ||
+        !mid_ldlt_.vectorD().allFinite() ||
+        (mid_ldlt_.vectorD().array() == 0.0).any()) {
         throw std::runtime_error(
             "SketchedHessianH0::rebuild: LDLT of Nystrom mid-matrix failed");
     }
@@ -99,15 +87,11 @@ void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp)
 Eigen::VectorXd SketchedHessianH0::apply(const Eigen::VectorXd& q,
                                          double gamma_residual) const
 {
-    if (!ready_) {
-        // Fall back to the legacy scalar H0 when the sketch hasn't
-        // been built yet (first L-BFGS step of the first outer iter).
-        return gamma_residual * q;
-    }
     if (q.size() != n_dof_) {
         throw std::invalid_argument(
             "SketchedHessianH0::apply: q size mismatch with n_dof");
     }
+    if (!ready_) return gamma_residual * q;
     const Eigen::VectorXd Otq = Omega_.transpose() * q;
     const Eigen::VectorXd Ytq = Y_.transpose() * q;
     const Eigen::VectorXd rhs = Otq - gamma_residual * Ytq;
