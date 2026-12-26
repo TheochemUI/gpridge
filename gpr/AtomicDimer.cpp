@@ -27,6 +27,7 @@ class Corpus { };
 #include "linalg/CanonicalEigen.h"
 #include "linalg/SafeMath.h"
 #include "neb/OracleStencil.h"
+#include "neb/RgsaddleSurface.h"
 #include "neb/VibrationalIndexGate.h"
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
 #include <mpi.h>
@@ -2851,18 +2852,12 @@ rgsaddle_status_t AtomicDimer::orderOneSurface(
     auto* dimer = static_cast<AtomicDimer*>(user);
     if (dimer == nullptr || request == nullptr || request->n_images != 1)
         return RGSADDLE_NULL_SESSION;
-    const Eigen::Index dof = 3 * request->n_atoms;
-    gpr::Observation point;
-    point.R.resize(1, dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        point.R(0, k) = request->positions[k];
-    dimer->calculateApproximatePotential(point);
-    if (point.E.size() == 0 || point.G.cols() != dof || !point.G.allFinite())
-        return RGSADDLE_NULL_SESSION;
-    request->energies[0] = point.E(0, 0);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        request->gradients[k] = point.G(0, k);
-    return RGSADDLE_OK;
+    return gpr::neb::detail::evaluateSurface(
+        request, [&](const auto& positions, gpr::Observation& point) {
+            point.R = positions;
+            dimer->calculateApproximatePotential(point);
+            return RGSADDLE_OK;
+        });
 }
 
 bool AtomicDimer::escapeByOrderOneSaddleSession(
