@@ -177,7 +177,9 @@ jobs:
           test "${#sdists[@]}" -eq 1
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
-          uv pip install --python "$dir/bin/python" "${sdists[0]}"
+          # Ignore the checkout [tool.uv] setting that disables build isolation
+          # for gpridge, so this clean venv installs meson-python.
+          uv pip install --no-config --python "$dir/bin/python" "${sdists[0]}"
           "$dir/bin/python" -m gpridge.wheel_smoke
 
   install_vendored_sdist:
@@ -225,7 +227,9 @@ jobs:
           export CARGO_HOME="$src/subprojects/cargo-home"
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
-          uv pip install --python "$dir/bin/python" "$src"
+          # Ignore the checkout [tool.uv] setting that disables build isolation
+          # for gpridge, so this clean venv installs meson-python.
+          uv pip install --no-config --python "$dir/bin/python" "$src"
           "$dir/bin/python" -m gpridge.wheel_smoke
 
   publish:

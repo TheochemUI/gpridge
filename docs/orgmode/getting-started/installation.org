@@ -238,6 +238,7 @@ The =install_sdist= job installs the PyPI source distribution on an Ubuntu runne
 
 Checked: not run for this page, because it is a full source build.
 The =install_sdist= and =install_vendored_sdist= jobs of =.github/workflows/wheels.yml= install both source archives and run the smoke test, and the pixi =build= task above uses the same configuration as an editable install.
+Both jobs pass =--no-config= to =uv pip install=, so the =no-build-isolation-package= setting in the checkout's =pyproject.toml= does not apply and the clean environment keeps build isolation.
 
 ** Prebuilt wheels
 
