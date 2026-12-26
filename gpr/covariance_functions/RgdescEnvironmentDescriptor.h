@@ -11,16 +11,19 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
-#include <numeric>
 #include <rgdesc.hpp>
 #include <set>
+#include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "../../structures/Structures.h"
 #include "../auxiliary/MinImage.h"
+#include "../linalg/SafeMath.h"
 #include "SpeciesEnvironmentKernel.h"
 
 namespace gpr {
@@ -89,26 +92,39 @@ public:
         }
     }
 
-    /// Keep frozen environments in the energy sum while differentiating only
-    /// the moving Cartesian coordinates supplied by the GP. With gradients
-    /// disabled, values and species retain their layout and jacobians is empty.
+    /// @brief Keep every center and differentiate the moving coordinates.
     static SpeciesEnvironmentKernel::Descriptor forConfiguration(
         const AtomsConfiguration& configuration, double cutoff = 4.0,
         bool gradients = true)
     {
-        auto supported =
-            forConfigurationSupported(configuration, cutoff, gradients);
-        return [supported =
-                    std::move(supported)](const Eigen::VectorXd& positions) {
-            return denseEnvironments(supported(positions));
-        };
+        return configured<AtomicEnvironments>(configuration, cutoff, gradients);
     }
 
-    /// Cartesian derivatives retain their original moving-coordinate indices
-    /// without allocating absent rows for each atomic environment.
+    /// @brief Keep derivative rows indexed by moving Cartesian coordinate.
     static SpeciesEnvironmentKernel::SupportedDescriptor
     forConfigurationSupported(const AtomsConfiguration& configuration,
                               double cutoff = 4.0, bool gradients = true)
+    {
+        return configured<SupportedAtomicEnvironments>(configuration, cutoff,
+                                                       gradients);
+    }
+
+    [[nodiscard]] AtomicEnvironments operator()(
+        const Eigen::VectorXd& positions, bool gradients = true) const
+    {
+        return evaluate<AtomicEnvironments>(positions, {}, gradients);
+    }
+
+    [[nodiscard]] SupportedAtomicEnvironments supported(
+        const Eigen::VectorXd& positions, bool gradients = true) const
+    {
+        return evaluate<SupportedAtomicEnvironments>(positions, {}, gradients);
+    }
+
+private:
+    template <class Result>
+    static std::function<Result(const Eigen::VectorXd&)> configured(
+        const AtomsConfiguration& configuration, double cutoff, bool gradients)
     {
         const Eigen::Index atoms = configuration.atomicNrs.size();
         const bool all_moving = configuration.atoms_mov.type.size() == atoms &&
@@ -144,11 +160,19 @@ public:
         }
         auto descriptor = std::make_shared<RgdescEnvironmentDescriptor>(
             std::move(numbers), cutoff, cell, periodic);
-        Eigen::VectorXd fixed = Eigen::VectorXd::Zero(3 * atoms);
-        if (configuration.positions.size() == 3 * atoms)
-            fixed = Eigen::Map<const Eigen::VectorXd>(
-                configuration.positions.data(), configuration.positions.size());
-        return [descriptor, moving = std::move(moving), fixed,
+        // rgdesc numbers moving atoms in input order. Construct both the
+        // mask and the gather list once, in that order, for all GP queries.
+        if (moving.size() == static_cast<std::size_t>(atoms))
+            return [descriptor, gradients](const Eigen::VectorXd& positions) {
+                return descriptor->evaluate<Result>(positions, {}, gradients);
+            };
+
+        std::vector<std::uint8_t> mask(static_cast<std::size_t>(atoms), 0u);
+        for (const auto atom: moving) mask[static_cast<std::size_t>(atom)] = 1u;
+        Eigen::VectorXd fixed = Eigen::Map<const Eigen::VectorXd>(
+            configuration.positions.data(), configuration.positions.size());
+        return [descriptor, moving = std::move(moving), fixed = std::move(fixed),
+                mask = std::move(mask),
                 gradients](const Eigen::VectorXd& positions) {
             if (positions.size() !=
                 3 * static_cast<Eigen::Index>(moving.size()))
@@ -158,196 +182,104 @@ public:
             for (std::size_t atom = 0; atom < moving.size(); ++atom)
                 all.segment<3>(3 * moving[atom]) =
                     positions.segment<3>(3 * static_cast<Eigen::Index>(atom));
-            return descriptor->evaluate(all, moving, gradients);
+            return descriptor->evaluate<Result>(all, mask, gradients);
         };
     }
 
-    [[nodiscard]] AtomicEnvironments operator()(
-        const Eigen::VectorXd& positions, bool gradients = true) const
+    static void copyFeatures(Eigen::MatrixXd& values, Eigen::Index center,
+                             std::span<const double> features)
     {
-        return denseEnvironments(supported(positions, gradients));
+        const double norm =
+            safemath::blueNorm2(features.data(), features.size());
+        if (!(norm > 0.0) || !std::isfinite(norm))
+            throw std::runtime_error(
+                "SOAP environment must have finite nonzero norm");
+        values.row(center) = Eigen::Map<const Eigen::RowVectorXd>(
+            features.data(), static_cast<Eigen::Index>(features.size()));
     }
 
-    [[nodiscard]] SupportedAtomicEnvironments supported(
-        const Eigen::VectorXd& positions, bool gradients = true) const
+    template <class Result>
+    [[nodiscard]] Result evaluate(const Eigen::VectorXd& positions,
+                                  std::span<const std::uint8_t> mask,
+                                  bool gradients) const
     {
-        std::vector<Eigen::Index> atoms;
-        if (gradients) {
-            atoms.resize(atomic_numbers_.size());
-            std::iota(atoms.begin(), atoms.end(), Eigen::Index{0});
-        }
-        return evaluate(positions, atoms, gradients);
-    }
-
-private:
-    [[nodiscard]] SupportedAtomicEnvironments evaluate(
-        const Eigen::VectorXd& positions,
-        const std::vector<Eigen::Index>& derivative_atoms, bool gradients) const
-    {
-        const auto n_atoms = static_cast<Eigen::Index>(atomic_numbers_.size());
-        if (positions.size() != 3 * n_atoms || !positions.allFinite())
+        const auto atoms = atomic_numbers_.size();
+        if (positions.size() != 3 * static_cast<Eigen::Index>(atoms) ||
+            !positions.allFinite())
             throw std::invalid_argument(
                 "SOAP positions must match the element list");
 
-        std::vector<std::uint8_t> moving_mask;
-        if (gradients) {
-            moving_mask.assign(static_cast<std::size_t>(n_atoms), 0u);
-            for (const Eigen::Index atom: derivative_atoms) {
-                if (atom < 0 || atom >= n_atoms)
-                    throw std::invalid_argument(
-                        "SOAP derivative atom index out of range");
-                moving_mask[static_cast<std::size_t>(atom)] = 1u;
-            }
-        }
-
-        const std::span<const double> pos_span(
+        const std::span<const double> pos(
             positions.data(), static_cast<std::size_t>(positions.size()));
-        const std::span<const std::uint32_t> z_span(atomic_numbers_u32_.data(),
-                                                    atomic_numbers_u32_.size());
-        const std::span<const std::uint8_t> mask_span =
-            gradients ? std::span<const std::uint8_t>(moving_mask.data(),
-                                                      moving_mask.size())
-                      : std::span<const std::uint8_t>{};
-
-        const rgdesc::SystemView sys =
-            any_periodic_
-                ? rgdesc::SystemView::triclinic(pos_span, cell_row_major_,
-                                                periodic_, z_span, mask_span)
-                : rgdesc::SystemView::free(pos_span, z_span, mask_span);
-
-        SupportedAtomicEnvironments result;
+        const auto sys = any_periodic_
+                             ? rgdesc::SystemView::triclinic(
+                                   pos, cell_row_major_, periodic_,
+                                   atomic_numbers_u32_, mask)
+                             : rgdesc::SystemView::free(pos, atomic_numbers_u32_,
+                                                        mask);
+        Result result;
         result.atomic_numbers = atomic_numbers_;
-
         if (!gradients) {
-            const std::vector<double> vals = plan_.eval(sys);
-            if (vals.empty() ||
-                vals.size() % static_cast<std::size_t>(n_atoms) != 0u)
-                throw std::runtime_error(
-                    "rgdesc SOAP output dimension does not divide n_atoms");
-            const auto n_features = static_cast<Eigen::Index>(
-                vals.size() / static_cast<std::size_t>(n_atoms));
-            result.values.resize(n_atoms, n_features);
-            for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
-                for (Eigen::Index f = 0; f < n_features; ++f) {
-                    result.values(atom, f) =
-                        vals[static_cast<std::size_t>(atom * n_features + f)];
-                }
-            }
+            const auto values = plan_.eval(sys);
+            if (values.empty() || values.size() % atoms != 0)
+                throw std::runtime_error("invalid rgdesc SOAP feature shape");
+            const auto width = values.size() / atoms;
+            result.values.resize(atoms, width);
+            for (std::size_t c = 0; c < atoms; ++c)
+                copyFeatures(result.values, c,
+                             {values.data() + c * width, width});
             return result;
         }
 
-        const rgdesc::EvalResult eval_res = plan_.eval_with_jacobian(sys);
-        if (eval_res.dim == 0u ||
-            eval_res.dim % static_cast<std::size_t>(n_atoms) != 0u)
-            throw std::runtime_error(
-                "rgdesc SOAP output dimension does not divide n_atoms");
-        const auto n_features = static_cast<Eigen::Index>(
-            eval_res.dim / static_cast<std::size_t>(n_atoms));
-        const auto n_dof = static_cast<Eigen::Index>(eval_res.n_dof);
-        if (n_dof != 3 * static_cast<Eigen::Index>(derivative_atoms.size()))
-            throw std::runtime_error(
-                "rgdesc SOAP Jacobian DOF mismatch with moving atoms");
-
-        result.values.resize(n_atoms, n_features);
-        result.dimensions = n_dof;
-        result.support.resize(static_cast<std::size_t>(n_atoms));
-        result.jacobians.reserve(static_cast<std::size_t>(n_atoms));
-
-        // Build exact mapping from rgdesc's ascending moving-atom order back
-        // to the caller's derivative_atoms index order.
-        std::vector<Eigen::Index> asc_to_caller;
-        asc_to_caller.reserve(derivative_atoms.size());
-        std::vector<Eigen::Index> atom_to_caller(
-            static_cast<std::size_t>(n_atoms), -1);
-        for (std::size_t idx = 0; idx < derivative_atoms.size(); ++idx) {
-            atom_to_caller[static_cast<std::size_t>(derivative_atoms[idx])] =
-                static_cast<Eigen::Index>(idx);
+        static_assert(gpr::Coord::IsRowMajor);
+        const auto env = plan_.eval_sparse(sys);
+        if (env.n_centers() != atoms || env.d_atom() == 0)
+            throw std::runtime_error("invalid rgdesc SOAP feature shape");
+        const auto moving = sys.n_moving();
+        const auto width = static_cast<Eigen::Index>(env.d_atom());
+        constexpr bool sparse =
+            std::is_same_v<Result, SupportedAtomicEnvironments>;
+        result.values.resize(atoms, width);
+        result.jacobians.resize(atoms);
+        if constexpr (sparse) {
+            result.dimensions = static_cast<Eigen::Index>(3 * moving);
+            result.support.resize(atoms);
         }
-        for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
-            if (moving_mask[static_cast<std::size_t>(atom)] != 0u) {
-                asc_to_caller.push_back(
-                    atom_to_caller[static_cast<std::size_t>(atom)]);
+        for (std::size_t c = 0; c < atoms; ++c) {
+            if (env.center_index(c) != c ||
+                env.center_species(c) != atomic_numbers_u32_[c])
+                throw std::runtime_error("inconsistent rgdesc SOAP center");
+            copyFeatures(result.values, c, env.features(c));
+            const auto support = env.support(c);
+            auto& jac = result.jacobians[c];
+            if constexpr (sparse) {
+                jac.resize(3 * support.size(), width);
+                result.support[c].reserve(3 * support.size());
+            } else {
+                jac.setZero(3 * moving, width);
             }
-        }
 
-        const Eigen::Index n_mov =
-            static_cast<Eigen::Index>(derivative_atoms.size());
-        for (Eigen::Index atom = 0; atom < n_atoms; ++atom) {
-            const std::size_t base =
-                static_cast<std::size_t>(atom * n_features);
-            for (Eigen::Index f = 0; f < n_features; ++f) {
-                result.values(atom, f) =
-                    eval_res.values[base + static_cast<std::size_t>(f)];
-            }
-            const double norm = result.values.row(atom).norm();
-            if (!(norm > 0.0) || !std::isfinite(norm))
-                throw std::runtime_error(
-                    "SOAP environment must have finite nonzero norm");
-
-            // Identify active moving-atom support rows (nonzero Jacobian rows)
-            // so SupportedAtomicEnvironments stays sparse without copying
-            // identically-zero rows for out-of-cutoff atoms.
-            std::vector<std::pair<Eigen::Index, Eigen::Index>> active_cols;
-            active_cols.reserve(static_cast<std::size_t>(n_mov));
-            for (Eigen::Index m = 0; m < n_mov; ++m) {
-                bool nonzero = false;
-                for (Eigen::Index f = 0; f < n_features && !nonzero; ++f) {
-                    const std::size_t row = base + static_cast<std::size_t>(f);
-                    for (Eigen::Index xyz = 0; xyz < 3; ++xyz) {
-                        if (eval_res.jac(row, static_cast<std::size_t>(
-                                                  3 * m + xyz)) != 0.0) {
-                            nonzero = true;
-                            break;
-                        }
-                    }
-                }
-                if (nonzero) {
-                    active_cols.emplace_back(
-                        asc_to_caller[static_cast<std::size_t>(m)], m);
+            // rgdesc packs one contiguous [x,y,z] by feature block per
+            // neighbor. Isolated moving centers can have a zero self block.
+            Eigen::Index rows = 0;
+            for (std::size_t k = 0; k < support.size(); ++k) {
+                if (support[k] >= moving)
+                    throw std::runtime_error("invalid rgdesc SOAP support");
+                const auto start = static_cast<Eigen::Index>(3 * support[k]);
+                const Eigen::Map<const gpr::Coord> block(
+                    env.derivative(c, k, 0).data(), 3, width);
+                if constexpr (sparse) {
+                    if (block.isZero(0.0)) continue;
+                    auto& indices = result.support[c];
+                    indices.insert(indices.end(), {start, start + 1, start + 2});
+                    jac.template middleRows<3>(rows) = block;
+                    rows += 3;
+                } else {
+                    jac.template middleRows<3>(start) = block;
                 }
             }
-            std::sort(
-                active_cols.begin(), active_cols.end(),
-                [](const auto& a, const auto& b) { return a.first < b.first; });
-
-            auto& sup = result.support[static_cast<std::size_t>(atom)];
-            sup.reserve(3 * active_cols.size());
-            Eigen::MatrixXd jac(
-                3 * static_cast<Eigen::Index>(active_cols.size()), n_features);
-            for (std::size_t s = 0; s < active_cols.size(); ++s) {
-                const Eigen::Index caller_m = active_cols[s].first;
-                const Eigen::Index rgdesc_m = active_cols[s].second;
-                for (Eigen::Index xyz = 0; xyz < 3; ++xyz) {
-                    sup.push_back(3 * caller_m + xyz);
-                    const Eigen::Index out_row =
-                        3 * static_cast<Eigen::Index>(s) + xyz;
-                    const std::size_t col =
-                        static_cast<std::size_t>(3 * rgdesc_m + xyz);
-                    for (Eigen::Index f = 0; f < n_features; ++f) {
-                        jac(out_row, f) = eval_res.jac(
-                            base + static_cast<std::size_t>(f), col);
-                    }
-                }
-            }
-            result.jacobians.push_back(std::move(jac));
-        }
-        return result;
-    }
-
-    static AtomicEnvironments denseEnvironments(
-        SupportedAtomicEnvironments rows)
-    {
-        AtomicEnvironments result;
-        result.atomic_numbers = std::move(rows.atomic_numbers);
-        result.values = std::move(rows.values);
-        result.jacobians.reserve(rows.jacobians.size());
-        for (std::size_t atom = 0; atom < rows.jacobians.size(); ++atom) {
-            Eigen::MatrixXd dense =
-                Eigen::MatrixXd::Zero(rows.dimensions, result.values.cols());
-            for (std::size_t row = 0; row < rows.support[atom].size(); ++row)
-                dense.row(rows.support[atom][row]) =
-                    rows.jacobians[atom].row(static_cast<Eigen::Index>(row));
-            result.jacobians.push_back(std::move(dense));
+            if constexpr (sparse)
+                if (rows != jac.rows()) jac.conservativeResize(rows, width);
         }
         return result;
     }
