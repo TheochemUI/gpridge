@@ -168,11 +168,12 @@ private:
             };
 
         std::vector<std::uint8_t> mask(static_cast<std::size_t>(atoms), 0u);
-        for (const auto atom: moving) mask[static_cast<std::size_t>(atom)] = 1u;
+        for (const auto atom: moving)
+            mask[static_cast<std::size_t>(atom)] = 1u;
         Eigen::VectorXd fixed = Eigen::Map<const Eigen::VectorXd>(
             configuration.positions.data(), configuration.positions.size());
-        return [descriptor, moving = std::move(moving), fixed = std::move(fixed),
-                mask = std::move(mask),
+        return [descriptor, moving = std::move(moving),
+                fixed = std::move(fixed), mask = std::move(mask),
                 gradients](const Eigen::VectorXd& positions) {
             if (positions.size() !=
                 3 * static_cast<Eigen::Index>(moving.size()))
@@ -211,12 +212,11 @@ private:
 
         const std::span<const double> pos(
             positions.data(), static_cast<std::size_t>(positions.size()));
-        const auto sys = any_periodic_
-                             ? rgdesc::SystemView::triclinic(
-                                   pos, cell_row_major_, periodic_,
-                                   atomic_numbers_u32_, mask)
-                             : rgdesc::SystemView::free(pos, atomic_numbers_u32_,
-                                                        mask);
+        const auto sys =
+            any_periodic_
+                ? rgdesc::SystemView::triclinic(pos, cell_row_major_, periodic_,
+                                                atomic_numbers_u32_, mask)
+                : rgdesc::SystemView::free(pos, atomic_numbers_u32_, mask);
         Result result;
         result.atomic_numbers = atomic_numbers_;
         if (!gradients) {
@@ -271,7 +271,8 @@ private:
                 if constexpr (sparse) {
                     if (block.isZero(0.0)) continue;
                     auto& indices = result.support[c];
-                    indices.insert(indices.end(), {start, start + 1, start + 2});
+                    indices.insert(indices.end(),
+                                   {start, start + 1, start + 2});
                     jac.template middleRows<3>(rows) = block;
                     rows += 3;
                 } else {

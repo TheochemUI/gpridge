@@ -114,9 +114,9 @@ TEST(NEBPathTest, StoppingNormPreservesFiniteForcesAcrossExponents)
         rows.row(1) = force.transpose();
         EXPECT_DOUBLE_EQ(gpr::forceNorm(rows.row(1), Norm::MAX_FORCE_ON_ATOM),
                          12 * scale);
-        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(-rows.row(1),
-                                            Norm::MAX_FORCE_ON_ATOM),
-                         17 * scale);
+        EXPECT_DOUBLE_EQ(
+            gpr::forceDualNorm(-rows.row(1), Norm::MAX_FORCE_ON_ATOM),
+            17 * scale);
         EXPECT_DOUBLE_EQ(gpr::forceNorm(-rows.row(1), Norm::L2_NORM),
                          13 * scale);
     }

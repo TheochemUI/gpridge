@@ -129,8 +129,9 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     dimer.setDivisorTdimerGP(defaults.divisor_T_dimer_gp.value);
     dimer.setMidpointMaxDisp(defaults.disp_max.value);
     dimer.setRatioAtLimit(defaults.ratio_at_limit.value);
-    dimer.setConvergenceForceNorm(encodeForceNorm(
-        static_cast<ConvergenceNormType>(defaults.convergence_force_norm.value)));
+    dimer.setConvergenceForceNorm(
+        encodeForceNorm(static_cast<ConvergenceNormType>(
+            defaults.convergence_force_norm.value)));
 }
 
 }  // namespace

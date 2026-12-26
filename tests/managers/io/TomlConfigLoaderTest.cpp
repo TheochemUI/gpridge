@@ -117,9 +117,9 @@ TEST(TomlConfigLoader, ResolveBandNormAliasesBeforeEncoding)
                  {"fmax", Norm::MAX_FORCE_ON_ATOM}};
     for (const auto& test: cases) {
         SCOPED_TRACE(test.name);
-        const auto path = writeTempToml(
-            std::string("[band]\nconvergence_force_norm = \"") + test.name +
-            "\"\n");
+        const auto path =
+            writeTempToml(std::string("[band]\nconvergence_force_norm = \"") +
+                          test.name + "\"\n");
         capnp::MallocMessageBuilder message;
         ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
