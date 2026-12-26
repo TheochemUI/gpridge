@@ -69,6 +69,9 @@ def build_lib(src: Path, cargo: str, filename: str) -> Path:
             "--release",
             "--locked",
             "--lib",
+            # CARGO_TARGET_DIR and build.target-dir would move the library.
+            "--target-dir",
+            str(src / "target"),
         ],
         check=True,
     )
