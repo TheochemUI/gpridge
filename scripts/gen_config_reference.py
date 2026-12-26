@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) gpridge developers
 """Generate the TOML key reference for gprn --config run.toml.
 
 Sources, all read from the working tree:
@@ -8,7 +9,9 @@ Sources, all read from the working tree:
   keys. A later call on the same key that only writes a related field is a
   side effect of that key, not a second option.
 * schema/params.capnp: the field a key writes, its default and the flag named
-  in its comment.
+  in its comment. Enum fields take their names from the wire schema.
+* tests/data/config_enum_aliases.tsv: the legacy spellings that the loader
+  tests against each canonical name.
 * docs/cli_reference.md: the gprn rows of the mapped flags, taken in process
   from scripts/gen_cli_reference.py, supply the meaning and the flag default.
 * docs/cli_overrides.toml, section [config.key."table.key"]: text that no
@@ -39,6 +42,7 @@ import gen_cli_reference as cli  # noqa: E402
 ROOT = cli.ROOT
 LOADER = ROOT / "managers" / "io" / "TomlConfigLoader.cpp"
 SCHEMA = ROOT / "schema" / "params.capnp"
+ALIASES = ROOT / "tests" / "data" / "config_enum_aliases.tsv"
 PAGE = ROOT / "docs" / "orgmode" / "reference" / "config_keys.org"
 
 # The loader's builder variables and the schema struct each one writes.
@@ -254,14 +258,28 @@ def parse_allow_lists(text: str) -> dict[str, set[str]]:
     return lists
 
 
-def enum_values(text: str, path: str) -> list[str]:
-    """String values accepted by the parse function that names this key."""
-    marker = f'"Unknown {path}: "'
-    for body in re.findall(r"^\{\n(.*?)^\}", text, re.S | re.M):
-        if marker in body:
-            values = re.findall(r'\b(?:s|value) == "([^"]+)"', body)
-            return list(dict.fromkeys(values))
-    return []
+def enum_values(schema: str, keys, structs, problems) -> dict[str, list[str]]:
+    """List wire names and their tested input spellings for each TOML key."""
+    text = re.sub(r"#.*", "", schema)
+    enums = {
+        name: re.findall(r"\b(\w+)\s+@\d+\s*;", body)
+        for name, body in re.findall(r"\benum\s+(\w+)\s*\{([^}]+)\}", text)
+    }
+    choices = {}
+    for key in keys:
+        entry = schema_entry(key, structs)
+        if key.cpp_type == "std::string" and entry and entry[0] in enums:
+            choices[key.path] = list(enums[entry[0]])
+
+    for row in ALIASES.read_text().splitlines():
+        path, canonical, alias = row.split("\t")
+        if canonical not in choices.get(path, ()):
+            problems.add(f"{path}: {canonical} is not a wire enum name")
+        elif alias in choices[path]:
+            problems.add(f"{path}: duplicate enum spelling {alias}")
+        else:
+            choices[path].append(alias)
+    return choices
 
 
 def schema_entry(key: Key, structs):
@@ -327,7 +345,7 @@ class Problems(list):
         self.append(text)
 
 
-def build_rows(keys, structs, loader_text, ov, problems: Problems):
+def build_rows(keys, structs, choices, ov, problems: Problems):
     ov_keys = ov.get("config", {}).get("key", {})
     paths = {k.path for k in keys}
     for path in ov_keys:
@@ -358,7 +376,7 @@ def build_rows(keys, structs, loader_text, ov, problems: Problems):
                 problems.add(f"{key.path}: flag {flag} is not a gprn flag")
         flags = tuple(f for f in flags if f in by_flag)
 
-        values = enum_values(loader_text, key.path)
+        values = choices.get(key.path, [])
         entry = schema_entry(key, structs)
         schema_value, why = toml_default(key, entry, values)
 
@@ -535,7 +553,8 @@ def generate() -> tuple[str, int, Problems]:
     ov = cli.load_overrides()
     problems.extend(cli.verify_strings(ov))
     loader_text = LOADER.read_text()
-    structs = parse_schema(SCHEMA.read_text())
+    schema = SCHEMA.read_text()
+    structs = parse_schema(schema)
     calls = parse_set_if_present(loader_text, structs)
     n_calls = loader_text.count("setIfPresent<")
     if len(calls) != n_calls:
@@ -544,7 +563,8 @@ def generate() -> tuple[str, int, Problems]:
         )
     keys = one_row_per_key(calls)
     check_allow_lists(keys, parse_allow_lists(loader_text), problems)
-    rows = build_rows(keys, structs, loader_text, ov, problems)
+    choices = enum_values(schema, keys, structs, problems)
+    rows = build_rows(keys, structs, choices, ov, problems)
     return render(rows), len(keys), problems
 
 
