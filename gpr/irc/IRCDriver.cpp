@@ -9,10 +9,14 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <rgsaddle/session.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "../linalg/SafeMath.h"
 #include "../neb/RgsaddleClient.h"
 #include "../neb/RgsaddleSurface.h"
 #include "../numerics/SplitMix64.h"
@@ -24,50 +28,60 @@ namespace irc {
 namespace {
 
 struct IrcSurface {
-    const GradientFn* gradient = nullptr;
-    int* evals = nullptr;
-    Eigen::Index ndof = 0;
+    const GradientFn& gradient;
+    Eigen::Index ndof;
+    int evals = 0;
     bool capture = false;
-    bool captured = false;
-    Eigen::VectorXd position;
-    Eigen::VectorXd gradient_value;
-    double energy = 0.0;
-    bool saw_last = false;
-    Eigen::VectorXd last_position;
-    Eigen::VectorXd last_gradient;
-    double last_energy = 0.0;
+    std::optional<IRCStep> first;
+    std::optional<IRCStep> last;
+
+    rgsaddle_status_t sample(IRCStep& step)
+    {
+        if (step.positions.size() != ndof) return RGSADDLE_SHAPE;
+        if (!step.positions.allFinite()) return RGSADDLE_NON_FINITE;
+        ++evals;
+        auto result = gradient(step.positions);
+        if (result.second.size() != ndof) return RGSADDLE_SHAPE;
+        if (!std::isfinite(result.first) || !result.second.allFinite())
+            return RGSADDLE_NON_FINITE;
+        step.energy = result.first;
+        step.gradient = std::move(result.second);
+        return RGSADDLE_OK;
+    }
+
+    IRCStep evaluate(Eigen::VectorXd position)
+    {
+        IRCStep step;
+        step.positions = std::move(position);
+        const auto status = sample(step);
+        if (status == RGSADDLE_SHAPE)
+            throw std::invalid_argument(
+                "IRCDriver::run: gradient length differs from the positions");
+        rgsaddle::check(status);
+        return step;
+    }
 };
 
 extern "C" rgsaddle_status_t ircSurface(void* user,
                                         rgsaddle_surface_request_t* req)
 {
     auto* surface = static_cast<IrcSurface*>(user);
-    if (!surface || !surface->gradient || !req || req->n_images != 1 ||
+    if (!surface || !req || req->n_images != 1 ||
         surface->ndof % 3 || req->n_atoms != surface->ndof / 3)
         return RGSADDLE_SHAPE;
     return neb::detail::evaluateSurface(req, [&](const auto& positions,
                                                  Observation& batch) {
-        Eigen::VectorXd position = positions.row(0).transpose();
-        const auto evaluated = (*surface->gradient)(position);
-        if (evaluated.second.size() != surface->ndof) return RGSADDLE_SHAPE;
-        if (surface->evals != nullptr) ++(*surface->evals);
-        if (!std::isfinite(evaluated.first) || !evaluated.second.allFinite())
-            return RGSADDLE_NON_FINITE;
-        batch.E.setConstant(1, 1, evaluated.first);
-        batch.G = evaluated.second.transpose();
+        IRCStep step;
+        step.positions = positions.row(0).transpose();
+        const auto status = surface->sample(step);
+        if (status != RGSADDLE_OK) return status;
+        batch.E.setConstant(1, 1, step.energy);
+        batch.G = step.gradient.transpose();
+        // The first evaluation is the start of the step. A corrector
+        // can accept a later evaluation on the same call.
         if (surface->capture) {
-            // The first evaluation is the point the step started from.
-            // A later evaluation can be the geometry the library accepts.
-            if (!surface->captured) {
-                surface->position = position;
-                surface->gradient_value = evaluated.second;
-                surface->energy = evaluated.first;
-                surface->captured = true;
-            }
-            surface->last_position = std::move(position);
-            surface->last_gradient = evaluated.second;
-            surface->last_energy = evaluated.first;
-            surface->saw_last = true;
+            auto& target = surface->first ? surface->last : surface->first;
+            target.emplace(std::move(step));
         }
         return RGSADDLE_OK;
     });
@@ -114,11 +128,7 @@ int32_t rgsaddleDirection(bool along_positive_mode,
 
 rgsaddle_irc_config_t ircConfig(const IRCOptions& options, int32_t direction)
 {
-    // Stamp the compiled header. A newer runtime reads past direction
-    // only when the stamp says those fields exist.
-    rgsaddle_irc_config_t cfg{};
-    cfg.version.major = RGSADDLE_ABI_MAJOR;
-    cfg.version.minor = RGSADDLE_ABI_MINOR;
+    auto cfg = rgsaddle::irc_config();
     cfg.dx = options.step_size;
     cfg.force_tol = options.conv_tol;
     cfg.force_gate = RGSADDLE_FORCE_MW_L2;
@@ -132,8 +142,6 @@ rgsaddle_irc_config_t ircConfig(const IRCOptions& options, int32_t direction)
     cfg.max_step = options.max_step;
     cfg.min_step = options.min_step;
     cfg.dr = options.hv_eps;
-    cfg.krylov_dim = 0;
-    cfg.eigen_kind = 0;
     return cfg;
 }
 
@@ -174,7 +182,7 @@ Eigen::VectorXd surfaceLaunchSeed(uint64_t sketch_seed,
     projectOut(weighted, rigid);
     const double floor = 64.0 * std::numeric_limits<double>::epsilon() *
                          std::max(1.0, static_cast<double>(weighted.size()));
-    if (!(weighted.norm() > floor)) {
+    if (!(safemath::blueNorm2(weighted) > floor)) {
         const Eigen::MatrixXd vibrational =
             gpr::optim::vibrationalComplement(positions, masses);
         if (vibrational.cols() > 0) weighted = vibrational.col(0);
@@ -187,19 +195,15 @@ Eigen::VectorXd surfaceLaunchSeed(uint64_t sketch_seed,
 double massWeightedCurvature(const Eigen::VectorXd& saddle,
                              const Eigen::VectorXd& kick,
                              const Eigen::VectorXd& sqrt_masses, double eps,
-                             const GradientFn& gradient)
+                             IrcSurface& surface)
 {
-    const double scale = kick.norm();
+    const double scale = safemath::blueNorm2(kick);
     if (!(scale > 0.0) || !kick.allFinite()) return 0.0;
     const Eigen::VectorXd dir = kick / scale;
-    const auto plus = gradient(saddle + eps * dir);
-    const auto minus = gradient(saddle - eps * dir);
-    if (plus.second.size() != dir.size() || minus.second.size() != dir.size()) {
-        throw std::invalid_argument(
-            "IRCDriver::run: gradient length differs from the positions");
-    }
+    const auto plus = surface.evaluate(saddle + eps * dir);
+    const auto minus = surface.evaluate(saddle - eps * dir);
     const double directional =
-        dir.dot(plus.second - minus.second) / (2.0 * eps);
+        safemath::dot2(dir, plus.gradient - minus.gradient) / (2.0 * eps);
     const double mass_norm = dir.cwiseProduct(sqrt_masses).squaredNorm();
     if (!(mass_norm > 0.0)) return 0.0;
     return directional / mass_norm;
@@ -213,45 +217,7 @@ void requireRgsaddle(gpr::neb::RgsaddleClient& client)
             client.lastMessage() +
             "). IRC does not fall back to a local stepper.");
     }
-    if (!client.hasIrc()) {
-        throw std::runtime_error(
-            "IRCDriver: the linked librgsaddle has no IRC entry points "
-            "(rgsaddle_irc_create, rgsaddle_irc_step, "
-            "rgsaddle_irc_set_direction). IRC does not fall back to a "
-            "local stepper.");
-    }
-    if (!client.hasIrcControls()) {
-        throw std::runtime_error(
-            "IRCDriver: the linked librgsaddle has no "
-            "rgsaddle_irc_set_lengths. IRC needs the carried rgsaddle "
-            "controls (adaptive Morokuma length, a kick length, and the "
-            "mass-weighted force gate). IRC does not fall back to a "
-            "local stepper.");
-    }
 }
-
-class IrcSessionGuard {
-public:
-    IrcSessionGuard(gpr::neb::RgsaddleClient& client,
-                    gpr::neb::RgsaddleClient::Irc session)
-        : client_(&client), session_(session)
-    {
-    }
-    ~IrcSessionGuard()
-    {
-        if (client_ != nullptr) client_->ircFree(session_);
-    }
-    IrcSessionGuard(const IrcSessionGuard&) = delete;
-    IrcSessionGuard& operator=(const IrcSessionGuard&) = delete;
-    gpr::neb::RgsaddleClient::Irc get() const
-    {
-        return session_;
-    }
-
-private:
-    gpr::neb::RgsaddleClient* client_;
-    gpr::neb::RgsaddleClient::Irc session_;
-};
 
 }  // namespace
 
@@ -295,6 +261,11 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         throw std::invalid_argument("IRCDriver::run: unknown IRC method");
     }
 
+    if (!saddle_positions.allFinite() ||
+        (options_.hessian_sketch_rank <= 0 && !saddle_hessian.allFinite()))
+        throw std::invalid_argument("IRCDriver::run: non-finite saddle data");
+    if (options_.max_steps < 0 || options_.mode_to_follow < 1)
+        throw std::invalid_argument("IRCDriver::run: invalid step count or mode");
     gpr::neb::RgsaddleClient client;
     requireRgsaddle(client);
 
@@ -302,6 +273,9 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                               options_.direction == IRCDirection::Both;
     const bool want_reverse = options_.direction == IRCDirection::Reverse ||
                               options_.direction == IRCDirection::Both;
+
+    if (!want_forward && !want_reverse)
+        throw std::invalid_argument("IRCDriver::run: unknown IRC direction");
 
     Eigen::VectorXd mode = Eigen::VectorXd::Zero(ndof);
     bool compensate_sign = false;
@@ -311,11 +285,6 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                 "IRCDriver::run: rgsaddle_irc_create_from_surface returns "
                 "only the lowest mode");
         }
-        if (!client.hasIrcFromSurface()) {
-            throw std::runtime_error(
-                "IRCDriver::run: the linked librgsaddle has no "
-                "rgsaddle_irc_create_from_surface");
-        }
     } else {
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(
             hessianToMassWeighted(saddle_hessian, sqrt_masses_));
@@ -323,7 +292,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
             throw std::runtime_error(
                 "IRCDriver::run: eigendecomposition of saddle Hessian failed");
         }
-        const int k = std::max(1, options_.mode_to_follow) - 1;
+        const int k = options_.mode_to_follow - 1;
         if (k >= es.eigenvalues().size()) {
             throw std::invalid_argument(
                 "IRCDriver::run: mode_to_follow exceeds available "
@@ -340,11 +309,7 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         compensate_sign = true;
     }
 
-    int evals = 0;
-    IrcSurface surface;
-    surface.gradient = &gradient_fn_;
-    surface.evals = &evals;
-    surface.ndof = ndof;
+    IrcSurface surface{gradient_fn_, ndof, 0, false, {}, {}};
 
     auto direction_code = [&](bool forward) -> int32_t {
         if (!compensate_sign)
@@ -353,7 +318,8 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
         const double kick_length = options_.initial_displacement > 0.0
                                        ? options_.initial_displacement
                                        : options_.step_size;
-        const double mw_norm = mode.cwiseProduct(sqrt_masses_).norm();
+        const double mw_norm =
+            safemath::blueNorm2(mode.cwiseProduct(sqrt_masses_));
         Eigen::VectorXd cartesian_kick = Eigen::VectorXd::Zero(mode.size());
         if (mw_norm > 1e-16) cartesian_kick = mode * (kick_length / mw_norm);
         return rgsaddleDirection(forward, cartesian_kick);
@@ -381,50 +347,34 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
                   "null"
                 : "IRCDriver::run: rgsaddle_irc_create returned null");
     }
-    IrcSessionGuard session(client, raw);
-    const int lengths = client.ircSetLengths(
-        session.get(), options_.initial_displacement, options_.max_step,
-        options_.min_step,
-        options_.method == IRCMethod::MorokumaExtended ? 1 : 0);
-    if (lengths != RGSADDLE_OK) {
-        throw std::runtime_error(
-            "IRCDriver::run: rgsaddle_irc_set_lengths failed with status " +
-            std::to_string(lengths));
-    }
-    if (options_.hessian_sketch_rank > 0) {
-        // The kick displacement is parallel to the mode Lanczos returned.
-        // Put the session back on the saddle before the branch is traced.
+    std::unique_ptr<RgsaddleIrc, decltype(&rgsaddle_irc_free)> session(
+        raw, &rgsaddle_irc_free);
+    rgsaddle::check(client.ircSetLengths(
+        session.get(), cfg.kick, cfg.max_step, cfg.min_step,
+        options_.method == IRCMethod::MorokumaExtended ? 1 : 0));
+    auto takeStep = [&] {
         surface.capture = true;
-        surface.captured = false;
-        surface.saw_last = false;
-        rgsaddle_report_t launch{};
-        const int stepped =
-            client.ircStep(session.get(), ircSurface, &surface, &launch);
-        if (stepped != RGSADDLE_OK) {
+        surface.first.reset();
+        surface.last.reset();
+        rgsaddle_report_t report{};
+        rgsaddle::check(client.ircStep(session.get(), ircSurface, &surface,
+                                      &report));
+        if (!surface.first)
             throw std::runtime_error(
-                "IRCDriver::run: rgsaddle_irc_step failed with status " +
-                std::to_string(stepped));
-        }
-        if (!surface.captured) {
-            throw std::runtime_error(
-                "IRCDriver::run: rgsaddle_irc_step did not evaluate "
-                "the surface");
-        }
-        const Eigen::VectorXd kick = surface.position - saddle_positions;
-        const int restored =
-            client.ircSetDirection(session.get(), first_direction);
-        if (restored != RGSADDLE_OK) {
-            throw std::runtime_error(
-                "IRCDriver::run: rgsaddle_irc_set_direction failed "
-                "with status " +
-                std::to_string(restored));
-        }
+                "IRCDriver::run: rgsaddle_irc_step did not evaluate the surface");
+        return report;
+    };
+    if (options_.hessian_sketch_rank > 0) {
+        // Recover the Lanczos mode from the kick and reset before tracing.
+        takeStep();
+        const Eigen::VectorXd kick = surface.first->positions - saddle_positions;
+        rgsaddle::check(client.ircSetDirection(session.get(), first_direction));
         const double eps =
             options_.hv_eps > 0.0 && std::isfinite(options_.hv_eps)
                 ? options_.hv_eps
                 : 1e-3;
         const double curvature = massWeightedCurvature(
-            saddle_positions, kick, sqrt_masses_, eps, gradient_fn_);
+            saddle_positions, kick, sqrt_masses_, eps, surface);
         if (!(std::isfinite(curvature) && curvature < 0.0)) {
             throw std::runtime_error(
                 "IRCDriver::run: requested mode is not imaginary "
@@ -434,133 +384,69 @@ IRCResult IRCDriver::run(const Eigen::VectorXd& saddle_positions,
 
     auto trace = [&]() {
         IRCBranch branch;
-        branch.path.reserve(
-            static_cast<std::size_t>(std::max(options_.max_steps, 0)) + 1);
-        const int evals_before = evals;
-        IRCStep saddle_step;
-        saddle_step.positions = saddle_positions;
+        branch.path.reserve(static_cast<std::size_t>(options_.max_steps) + 1);
+        const auto forceNorm = [&](const IRCStep& sample) {
+            return safemath::blueNorm2(
+                sample.gradient.cwiseQuotient(sqrt_masses_));
+        };
+        IRCStep saddle;
         if (options_.record_energy) {
-            const auto evaluated = gradient_fn_(saddle_positions);
-            ++evals;
-            if (evaluated.second.size() != ndof) {
-                throw std::invalid_argument(
-                    "IRCDriver::run: gradient length differs from the "
-                    "positions");
-            }
-            saddle_step.energy = evaluated.first;
-            saddle_step.gradient = evaluated.second;
-            saddle_step.g_norm =
-                evaluated.second.cwiseQuotient(sqrt_masses_).norm();
+            saddle = surface.evaluate(saddle_positions);
+            saddle.g_norm = forceNorm(saddle);
+        } else {
+            saddle.positions = saddle_positions;
         }
-        branch.path.push_back(std::move(saddle_step));
+        branch.path.push_back(std::move(saddle));
 
-        Eigen::VectorXd previous = saddle_positions;
-        double arc = 0.0;
-        for (int step = 0; step < options_.max_steps; ++step) {
-            surface.capture = true;
-            surface.captured = false;
-            surface.saw_last = false;
-            rgsaddle_report_t report{};
-            const int rc =
-                client.ircStep(session.get(), ircSurface, &surface, &report);
-            if (rc != RGSADDLE_OK) {
-                throw std::runtime_error(
-                    "IRCDriver::run: rgsaddle_irc_step failed with status " +
-                    std::to_string(rc));
-            }
-            if (!surface.captured) {
-                throw std::runtime_error(
-                    "IRCDriver::run: rgsaddle_irc_step did not evaluate "
-                    "the surface");
-            }
-            IRCStep sample;
-            sample.positions = surface.position;
-            sample.gradient = surface.gradient_value;
-            sample.energy = surface.energy;
-            sample.g_norm =
-                surface.gradient_value.cwiseQuotient(sqrt_masses_).norm();
-            arc +=
-                (surface.position - previous).cwiseProduct(sqrt_masses_).norm();
-            sample.cumulative_arc = arc;
-            previous = surface.position;
-            const bool small_gradient = sample.g_norm <= options_.conv_tol;
+        auto append = [&](IRCStep&& sample) {
+            const auto& previous = branch.path.back();
+            sample.cumulative_arc = previous.cumulative_arc +
+                safemath::blueNorm2((sample.positions - previous.positions)
+                                        .cwiseProduct(sqrt_masses_));
+            sample.g_norm = forceNorm(sample);
             branch.path.push_back(std::move(sample));
-            // The kick keeps at_minimum false, so a small force on that
-            // first sample is the saddle neighborhood. A later step that
-            // is already inside tolerance returns at_minimum without
-            // moving; that sample is the stop. The block below does not
-            // append a point the session did not leave.
-            const bool library_done =
-                report.status == RGSADDLE_STATUS_CONVERGED;
-            if (small_gradient && library_done) {
+        };
+        for (int step = 0; step < options_.max_steps; ++step) {
+            const auto report = takeStep();
+            append(std::move(*surface.first));
+            // A small force on the kick alone does not signal a minimum.
+            if (report.status != RGSADDLE_STATUS_CONVERGED) continue;
+            if (branch.path.back().g_norm <= options_.conv_tol) {
                 branch.converged = true;
                 break;
             }
-            // status 1 describes the session position after the step, which
-            // can be a later evaluation than the sample just stored. Stop
-            // only when that accepted geometry is inside conv_tol.
-            if (report.status == RGSADDLE_STATUS_CONVERGED) {
-                Eigen::VectorXd accepted(ndof);
-                if (client.ircPosition(session.get(), accepted.data()) !=
-                    RGSADDLE_OK) {
-                    throw std::runtime_error(
-                        "IRCDriver::run: rgsaddle_irc_position failed");
-                }
-                if ((accepted - branch.path.back().positions).norm() > 1e-12) {
-                    IRCStep arrived;
-                    const bool last_is_accepted =
-                        surface.saw_last &&
-                        (surface.last_position - accepted).norm() <= 1e-12;
-                    if (last_is_accepted) {
-                        arrived.positions = surface.last_position;
-                        arrived.gradient = surface.last_gradient;
-                        arrived.energy = surface.last_energy;
-                    } else {
-                        const auto evaluated = gradient_fn_(accepted);
-                        ++evals;
-                        if (evaluated.second.size() != ndof) {
-                            throw std::invalid_argument(
-                                "IRCDriver::run: gradient length differs "
-                                "from the positions");
-                        }
-                        arrived.positions = accepted;
-                        arrived.energy = evaluated.first;
-                        arrived.gradient = evaluated.second;
-                    }
-                    arrived.g_norm =
-                        arrived.gradient.cwiseQuotient(sqrt_masses_).norm();
-                    if (arrived.g_norm <= options_.conv_tol) {
-                        arc += (arrived.positions - previous)
-                                   .cwiseProduct(sqrt_masses_)
-                                   .norm();
-                        arrived.cumulative_arc = arc;
-                        previous = arrived.positions;
-                        branch.path.push_back(std::move(arrived));
-                        branch.converged = true;
-                        break;
-                    }
-                }
+
+            // A corrector can converge after the first evaluation. Use its
+            // final sample only if it is at the accepted position.
+            Eigen::VectorXd accepted(ndof);
+            rgsaddle::check(client.ircPosition(session.get(), accepted.data()));
+            auto atAccepted = [&](const IRCStep& sample) {
+                return safemath::blueNorm2(sample.positions - accepted) <=
+                       1e-12;
+            };
+            if (atAccepted(branch.path.back())) continue;
+            auto arrived = surface.last && atAccepted(*surface.last)
+                               ? std::move(*surface.last)
+                               : surface.evaluate(std::move(accepted));
+            if (forceNorm(arrived) <= options_.conv_tol) {
+                append(std::move(arrived));
+                branch.converged = true;
+                break;
             }
         }
-        branch.gradient_evals = evals - evals_before;
-        branch.final_energy =
-            branch.path.empty() ? 0.0 : branch.path.back().energy;
+        // The first requested branch pays for the shared Lanczos launch
+        // and its curvature check. Each subsequent call starts at zero.
+        branch.gradient_evals = std::exchange(surface.evals, 0);
+        branch.final_energy = branch.path.back().energy;
         return branch;
     };
 
     IRCResult out;
     if (want_forward) out.forward = trace();
     if (want_reverse) {
-        if (want_forward) {
-            const int rc =
-                client.ircSetDirection(session.get(), direction_code(false));
-            if (rc != RGSADDLE_OK) {
-                throw std::runtime_error(
-                    "IRCDriver::run: rgsaddle_irc_set_direction failed "
-                    "with status " +
-                    std::to_string(rc));
-            }
-        }
+        if (want_forward)
+            rgsaddle::check(client.ircSetDirection(session.get(),
+                                                  direction_code(false)));
         out.reverse = trace();
     }
     return out;
