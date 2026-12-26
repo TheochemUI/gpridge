@@ -12,9 +12,9 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../ml/PosteriorDerivatives.h"
+#include "CartesianMasses.h"
 #include "MeasuredCurvatureSpectrum.h"
 #include "PhysicalCurvatureBasis.h"
-#include "CartesianMasses.h"
 #include "StencilIndex.h"
 
 namespace gpr::htst {

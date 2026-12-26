@@ -24,8 +24,8 @@ struct Window {
     {
         Eigen::VectorXd x(dimensions);
         for (Eigen::Index i = 0; i < dimensions; ++i)
-            x(i) = static_cast<double>(((i + 5) * (sample + 3)) % 37 - 18) /
-                   64.0;
+            x(i) =
+                static_cast<double>(((i + 5) * (sample + 3)) % 37 - 18) / 64.0;
         return x;
     }
 

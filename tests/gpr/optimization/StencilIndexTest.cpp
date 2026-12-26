@@ -31,14 +31,17 @@ TEST(CartesianMasses, PreservesAtomOrderAndRejectsMismatchedModes)
     const auto modes = gpr::optim::forceStopLowestModes(index, masses, 1);
     ASSERT_EQ(modes.cols(), 1);
     EXPECT_EQ(modes.col(0), Eigen::VectorXd::Ones(6).normalized());
-    for (const double bad : {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
-        EXPECT_EQ(gpr::optim::forceStopLowestModes(
-                      index, Eigen::Vector2d(4.0, bad), 1).size(),
+    for (const double bad:
+         {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
+        EXPECT_EQ(gpr::optim::forceStopLowestModes(index,
+                                                   Eigen::Vector2d(4.0, bad), 1)
+                      .size(),
                   0);
     }
-    EXPECT_EQ(gpr::optim::forceStopLowestModes(
-                  index, Eigen::VectorXd::Ones(1), 1).size(),
-              0);
+    EXPECT_EQ(
+        gpr::optim::forceStopLowestModes(index, Eigen::VectorXd::Ones(1), 1)
+            .size(),
+        0);
 }
 
 // Four unit-mass atoms and a surface written in the six vibrational

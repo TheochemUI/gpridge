@@ -138,7 +138,11 @@ endif
 # and linkcell call cargo.
 _rust_minimum = fs.read('scripts/rust-version').strip()
 if not add_languages('rust', native: false, required: false)
-    error('gpridge requires Rust @0@ or newer, with rustc and cargo'.format(_rust_minimum))
+    error(
+        'gpridge requires Rust @0@ or newer, with rustc and cargo'.format(
+            _rust_minimum,
+        ),
+    )
 endif
 _rustc = meson.get_compiler('rust')
 if _rustc.version().version_compare('<' + _rust_minimum)

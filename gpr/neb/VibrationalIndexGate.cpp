@@ -98,8 +98,8 @@ gpr::optim::StencilIndex stencilIndex(const Frame& frame,
                                       const Eigen::VectorXd& positions,
                                       const Eigen::MatrixXd& directions)
 {
-    return detail::frameIndex(columns, positions, frame.masses, frame.frozen_ptr,
-                              frame.anchored, &directions);
+    return detail::frameIndex(columns, positions, frame.masses,
+                              frame.frozen_ptr, frame.anchored, &directions);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,

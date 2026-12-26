@@ -34,7 +34,7 @@ TEST(VibrationalIndexGate, AnchoredGateOnlyCountsMeasuredDirections)
     const Eigen::MatrixXd directions =
         Eigen::MatrixXd::Identity(6, 6).middleCols(3, 2);
     const Eigen::VectorXi frozen = Eigen::Vector2i(1, 0);
-    for (const bool packed : {false, true}) {
+    for (const bool packed: {false, true}) {
         const auto gate = gpr::neb::indexFromCartesianColumns(
             columns, point, masses, 0.1, nullptr, packed ? nullptr : &frozen,
             packed, &directions);

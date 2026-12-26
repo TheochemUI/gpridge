@@ -31,8 +31,8 @@ extern "C" void openblas_set_num_threads(int);
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
 #include "../ml/RgminAbi.h"
-#include "PhysicalCurvatureBasis.h"
 #include "CartesianMasses.h"
+#include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
 
 namespace gpr::optim {

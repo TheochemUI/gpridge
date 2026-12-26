@@ -172,8 +172,8 @@ TEST(LocalCartesianGP, ResolvesNoiseBelowUnitRoundoff)
     ASSERT_EQ(reach, 0x1p-22);
     const Eigen::VectorXd gradient = Eigen::VectorXd::Zero(1);
     ASSERT_TRUE(gp.add(gradient, 1.0, gradient, reach));
-    ASSERT_TRUE(gp.add(Eigen::VectorXd::Constant(1, reach), 2.0, gradient,
-                       reach));
+    ASSERT_TRUE(
+        gp.add(Eigen::VectorXd::Constant(1, reach), 2.0, gradient, reach));
     EXPECT_EQ(gp.size(), 1);
 }
 

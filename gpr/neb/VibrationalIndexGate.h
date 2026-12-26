@@ -121,14 +121,17 @@ namespace detail {
 // Frozen coordinates constrain the span of the measured directions. A
 // projection of an arbitrary displacement onto the moving rows could add
 // a direction for which the oracle never supplied an action.
-inline gpr::optim::StencilIndex frameIndex(
-    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
-    const Eigen::VectorXd& masses, const Eigen::VectorXi* frozen,
-    bool anchored, const Eigen::MatrixXd* measured)
+inline gpr::optim::StencilIndex frameIndex(const Eigen::MatrixXd& columns,
+                                           const Eigen::VectorXd& positions,
+                                           const Eigen::VectorXd& masses,
+                                           const Eigen::VectorXi* frozen,
+                                           bool anchored,
+                                           const Eigen::MatrixXd* measured)
 {
     using gpr::optim::analyzeStencilIndex;
     if (anchored || !frozen || (frozen->array() == 0).all())
-        return analyzeStencilIndex(columns, positions, masses, measured, anchored);
+        return analyzeStencilIndex(columns, positions, masses, measured,
+                                   anchored);
 
     const Eigen::Index dof = positions.size();
     if (frozen->size() != masses.size() || masses.size() * 3 != dof ||
@@ -141,7 +144,8 @@ inline gpr::optim::StencilIndex frameIndex(
         const bool fixed = (*frozen)(i) != 0;
         if (!fixed) atoms.push_back(i);
         auto& coords = fixed ? held : mobile;
-        for (int k = 0; k < 3; ++k) coords.push_back(3 * i + k);
+        for (int k = 0; k < 3; ++k)
+            coords.push_back(3 * i + k);
     }
     if (mobile.empty()) return {};
     Eigen::MatrixXd directions;
@@ -184,7 +188,8 @@ inline VibrationalIndexMeasurement measurementFromIndex(
         out.reason = "stencil index is not valid";
         return out;
     }
-    const auto verdict = classifyVibrationalIndex(index.curvatures, index.resolution);
+    const auto verdict =
+        classifyVibrationalIndex(index.curvatures, index.resolution);
     out.measured = true;
     out.pass = verdict.pass;
     out.negative = verdict.negative;
@@ -198,8 +203,9 @@ inline VibrationalIndexMeasurement measurementFromIndex(
         out.reason = "soft mode is not available";
         return out;
     }
-    Eigen::VectorXd direction = index.modes.col(verdict.soft_mode).cwiseQuotient(
-        gpr::optim::cartesianMassRoots(masses));
+    Eigen::VectorXd direction =
+        index.modes.col(verdict.soft_mode)
+            .cwiseQuotient(gpr::optim::cartesianMassRoots(masses));
     const double norm = direction.norm();
     if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
         out.reason = "soft mode has no Cartesian direction";
@@ -260,7 +266,8 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
         return out;
     }
     return detail::measurementFromIndex(
-        detail::frameIndex(columns, positions, masses, frozen, anchored, measured),
+        detail::frameIndex(columns, positions, masses, frozen, anchored,
+                           measured),
         masses, move, center_gradient);
 }
 

@@ -85,7 +85,8 @@ void report()
                 std::cout << result.atomic_numbers[atom] << ' ';
                 for (auto dof: result.support[atom])
                     std::cout << dof << ' ';
-                std::cout << '\n' << result.values.row(atom) << '\n'
+                std::cout << '\n'
+                          << result.values.row(atom) << '\n'
                           << result.jacobians[atom] << '\n';
             }
         }
