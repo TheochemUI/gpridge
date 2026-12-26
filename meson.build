@@ -3452,7 +3452,7 @@ if get_option('use_capnp')
             rgconf_link_dep,
             nlohmann_json_dep,
         ],
-        cpp_args: gpridge_args + ['-DGPRN_HAS_RGCONF'],
+        cpp_args: gpridge_args,
         link_with: param_capnp,
         link_language: 'cpp',
         install: get_option('do_install'),
