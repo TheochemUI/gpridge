@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -305,6 +306,84 @@ gpr::irc::IRCResult runSeparatingPair(uint64_t seed)
     Eigen::VectorXd saddle(6);
     saddle << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
     return driver.run(saddle, Eigen::MatrixXd::Zero(6, 6));
+}
+
+TEST(IRCDriverTest, RecordsRepresentableMassWeightedNormAcrossScales)
+{
+    using namespace gpr::irc;
+    IRCOptions options;
+    options.direction = IRCDirection::Forward;
+    options.max_steps = 0;
+    for (int exponent : {-700, 700}) {
+        const double scale = std::ldexp(1.0, exponent);
+        auto surface = [scale](const Eigen::VectorXd&) {
+            return std::pair<double, Eigen::VectorXd>{
+                0.0, Eigen::Vector3d(6 * scale, 8 * scale, 0)};
+        };
+        IRCDriver driver(surface, Eigen::VectorXd::Constant(1, 4.0), options);
+        const auto result = driver.run(Eigen::Vector3d::Zero(),
+                                       -Eigen::Matrix3d::Identity());
+        ASSERT_EQ(result.forward.path.size(), 1u);
+        EXPECT_DOUBLE_EQ(result.forward.path.front().g_norm, 5 * scale);
+    }
+}
+
+TEST(IRCDriverTest, RejectsInvalidBranchModeAndNonFiniteSaddleSamples)
+{
+    using namespace gpr::irc;
+    IRCOptions options;
+    options.max_steps = 0;
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(1);
+    const Eigen::VectorXd saddle = Eigen::Vector3d::Zero();
+    Eigen::MatrixXd hessian = Eigen::Matrix3d::Identity();
+    hessian(0, 0) = -1.0;
+    options.direction = static_cast<IRCDirection>(99);
+    EXPECT_THROW(IRCDriver(saddleEnergyGradient, masses, options)
+                     .run(saddle, hessian),
+                 std::invalid_argument);
+    options.direction = IRCDirection::Forward;
+    options.mode_to_follow = 0;
+    EXPECT_THROW(IRCDriver(saddleEnergyGradient, masses, options)
+                     .run(saddle, hessian),
+                 std::invalid_argument);
+    options.mode_to_follow = 1;
+    for (bool bad_energy : {false, true}) {
+        auto surface = [bad_energy](const Eigen::VectorXd& point) {
+            auto sample = saddleEnergyGradient(point);
+            (bad_energy ? sample.first : sample.second[0]) =
+                std::numeric_limits<double>::quiet_NaN();
+            return sample;
+        };
+        EXPECT_THROW(IRCDriver(surface, masses, options).run(saddle, hessian),
+                     std::runtime_error);
+    }
+}
+
+TEST(IRCDriverTest, CountsEverySurfaceCallAcrossBothSketchBranches)
+{
+    using namespace gpr::irc;
+    IRCOptions options;
+    options.method = IRCMethod::Morokuma;
+    options.hessian_sketch_rank = 4;
+    options.conv_tol = 1.0e-12;
+    options.max_steps = 3;
+    Eigen::VectorXd saddle(6);
+    saddle << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    for (const auto direction : {IRCDirection::Both, IRCDirection::Reverse}) {
+        int calls = 0;
+        auto counted = [&](const Eigen::VectorXd& point) {
+            ++calls;
+            return separatingPair(point);
+        };
+        options.direction = direction;
+        IRCDriver driver(counted, Eigen::VectorXd::Ones(2), options);
+        const auto result = driver.run(saddle, Eigen::MatrixXd::Zero(6, 6));
+        EXPECT_GT(result.reverse.gradient_evals, 0);
+        if (direction == IRCDirection::Reverse)
+            EXPECT_EQ(result.forward.gradient_evals, 0);
+        EXPECT_EQ(result.forward.gradient_evals + result.reverse.gradient_evals,
+                  calls);
+    }
 }
 
 TEST(IRCDriverTest, SketchSeedFollowsTheBondOnATranslationInvariantPair)
