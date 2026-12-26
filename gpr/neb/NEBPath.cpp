@@ -388,13 +388,26 @@ std::vector<double> weightedSprings(const std::vector<Image>& images,
     return stiffness;
 }
 
+// The order of the Eigen reduction enters the band trajectory, including
+// which image triggers a dimer burst. Keep it for ordinary chords. For at
+// most 2^63 entries, 2^480 bounds the sum of squares by 2^1023. Below
+// 2^-511 even the largest square is subnormal. Scale before squaring at
+// either extreme.
+double chordNorm(const Eigen::VectorXd& chord)
+{
+    if (chord.size() == 0) return 0.0;
+    const double largest = chord.cwiseAbs().maxCoeff();
+    if (largest >= 0x1p-511 && largest <= 0x1p480) return chord.norm();
+    return safemath::blueNorm2(chord);
+}
+
 // Empty coordinates keep the full chord. A set is the weighted spring
 // length; the caller removes a free crystal's net translation first.
 double springArcLength(Eigen::VectorXd delta,
                        const std::vector<Eigen::Index>& coordinates,
                        const std::vector<double>& weights)
 {
-    if (coordinates.empty()) return safemath::blueNorm2(delta);
+    if (coordinates.empty()) return chordNorm(delta);
     // The indices are sorted and distinct. Pack into the spent chord
     // without overwriting any component that still has to be read.
     for (std::size_t n = 0; n < coordinates.size(); ++n) {
@@ -918,7 +931,7 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     // NaN and poisons F_perp downstream.
     // An infinite norm also fails the unit-vector contract: Inf > 1e-10,
     // and dividing by Inf stores NaNs. Treat it like a vanished tangent.
-    const double n = safemath::blueNorm2(tau);
+    const double n = chordNorm(tau);
     if (std::isfinite(n) && n > 1e-10) {
         tau /= n;
         return tau;
@@ -927,7 +940,7 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     if (!fb.allFinite()) {
         return Eigen::VectorXd::Zero(fb.size());
     }
-    const double nf = safemath::blueNorm2(fb);
+    const double nf = chordNorm(fb);
     if (nf > 1e-10) {
         fb /= nf;
     }
@@ -941,7 +954,7 @@ double NEBPath::tangentStiffness(int i) const
     double own_weight = 0.0;
     if (!rawTangent(i, tau, tau_plus, own_weight)) return 0.0;
     const Eigen::VectorXd& gradient = images_[i].gradient;
-    const double length = safemath::blueNorm2(tau);
+    const double length = chordNorm(tau);
     if (!(length > 1e-10) || gradient.size() != tau.size() ||
         !gradient.allFinite())
         return 0.0;
@@ -1045,7 +1058,7 @@ void NEBPath::computeNEBForces()
             clearFixedComponents(mode, moving_atoms_);
             removeNetTranslation(mode);
             projectPhysicalVector(images_[i].positions, mode);
-            const double mode_norm = safemath::blueNorm2(mode);
+            const double mode_norm = chordNorm(mode);
             if (std::isfinite(mode_norm) && mode_norm > 1e-10) {
                 tau = mode / mode_norm;
             }
@@ -1346,7 +1359,7 @@ double NEBPath::maxMetricSpacingDeviation(
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i].positions, images_[i + 1].positions);
         clearFixedComponents(delta, moving_atoms_);
-        seg[static_cast<std::size_t>(i)] = safemath::blueNorm2(B * delta);
+        seg[static_cast<std::size_t>(i)] = chordNorm(B * delta);
         total += seg[static_cast<std::size_t>(i)];
     }
     if (total <= std::numeric_limits<double>::min()) return 0.0;
@@ -1412,7 +1425,7 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
         Eigen::VectorXd delta =
             segmentDisplacement(images_[i - 1].positions, images_[i].positions);
         clearFixedComponents(delta, moving_atoms_);
-        s[i] = s[i - 1] + safemath::blueNorm2(B * delta);
+        s[i] = s[i - 1] + chordNorm(B * delta);
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
