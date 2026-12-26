@@ -192,12 +192,12 @@ if [ -n "${GPRIDGE_BUILD_DIR:-}" ]; then
         ${GPR_SANITIZER_PRELOAD:+-Wl,--allow-shlib-undefined} \
         -lgpridge -lm -o muller-brown
 elif pkg-config --exists gpridge; then
-    "$cc" -std=c11 "$source" $(pkg-config --define-prefix --cflags --libs gpridge) \
+    "$cc" -std=c11 "$source" ${LDFLAGS:-} $(pkg-config --define-prefix --cflags --libs gpridge) \
         -lm -o muller-brown
 else
     library="${GPR_ENGINE_LIBRARY:-$(python -c 'from gpridge.engine import _default_library_path; print(_default_library_path())')}"
     "$cc" -std=c11 -I"$GPRIDGE_ROOT" "$source" "$library" \
-        -Wl,-rpath,"$(dirname "$library")" -lm -o muller-brown
+        -Wl,-rpath,"$(dirname "$library")" ${LDFLAGS:-} -lm -o muller-brown
 fi
 LD_PRELOAD="${GPR_SANITIZER_PRELOAD:+$GPR_SANITIZER_PRELOAD:}${LD_PRELOAD:-}" ./muller-brown
 #+end_src
