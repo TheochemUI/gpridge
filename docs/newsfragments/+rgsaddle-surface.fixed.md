@@ -1,0 +1,1 @@
+The rgsaddle callbacks reject an invalid band before acquiring any image and return only complete, finite results. The fixed GP evaluates a whole band in one prediction. An active GP keeps the order of acquisitions.

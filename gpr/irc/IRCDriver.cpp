@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "../neb/RgsaddleClient.h"
+#include "../neb/RgsaddleSurface.h"
 #include "../optimization/StencilIndex.h"
 
 namespace gpr {
@@ -40,22 +41,19 @@ extern "C" rgsaddle_status_t ircSurface(void* user,
                                         rgsaddle_surface_request_t* req)
 {
     auto* surface = static_cast<IrcSurface*>(user);
-    if (surface == nullptr || surface->gradient == nullptr || req == nullptr ||
-        req->positions == nullptr || req->energies == nullptr ||
-        req->gradients == nullptr || req->n_images != 1 ||
-        req->n_atoms * 3 != surface->ndof) {
+    if (!surface || !surface->gradient || !req || req->n_images != 1 ||
+        surface->ndof % 3 || req->n_atoms != surface->ndof / 3)
         return RGSADDLE_SHAPE;
-    }
-    try {
-        Eigen::VectorXd position(surface->ndof);
-        for (Eigen::Index i = 0; i < surface->ndof; ++i)
-            position(i) = req->positions[i];
+    return neb::detail::evaluateSurface(req, [&](const auto& positions,
+                                                 Observation& batch) {
+        Eigen::VectorXd position = positions.row(0).transpose();
         const auto evaluated = (*surface->gradient)(position);
         if (evaluated.second.size() != surface->ndof) return RGSADDLE_SHAPE;
-        req->energies[0] = evaluated.first;
-        for (Eigen::Index i = 0; i < surface->ndof; ++i)
-            req->gradients[i] = evaluated.second(i);
         if (surface->evals != nullptr) ++(*surface->evals);
+        if (!std::isfinite(evaluated.first) || !evaluated.second.allFinite())
+            return RGSADDLE_NON_FINITE;
+        batch.E.setConstant(1, 1, evaluated.first);
+        batch.G = evaluated.second.transpose();
         if (surface->capture) {
             // The first evaluation is the point the step started from.
             // A later evaluation can be the geometry the library accepts.
@@ -70,10 +68,8 @@ extern "C" rgsaddle_status_t ircSurface(void* user,
             surface->last_energy = evaluated.first;
             surface->saw_last = true;
         }
-    } catch (...) {
-        return RGSADDLE_SURFACE_FAILED;
-    }
-    return RGSADDLE_OK;
+        return RGSADDLE_OK;
+    });
 }
 
 Eigen::VectorXd buildSqrtMasses(const Eigen::VectorXd& masses)
