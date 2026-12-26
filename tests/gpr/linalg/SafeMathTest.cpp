@@ -46,6 +46,49 @@ TEST(SafeMathTest, BlueNorm2AvoidsOverflowAndUnderflow)
                 1e186);
 }
 
+TEST(SafeMathTest, MatrixNormAndAnglesExcludePaddingAndMatchCoordinates)
+{
+    using namespace gpr::safemath;
+    using Rows = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                               Eigen::RowMajor>;
+    Rows padded = Rows::Constant(2, 5, std::numeric_limits<double>::infinity());
+    auto a = padded.middleCols(1, 3);
+    a << 3.0e200, 0, 0, 0, 0, 4.0e200;
+    Eigen::MatrixXd b(2, 3);
+    b << 0, 4.0e-200, 0, 0, 0, 0;
+    EXPECT_NEAR(blueNorm2(a), 5.0e200, 1e186);
+    EXPECT_NEAR(blueNorm2(b + b), 8.0e-200, 1e-214);
+    EXPECT_NEAR(kahanAngle(a, b), M_PI / 2, 1e-15);
+    EXPECT_NEAR(kahanAcuteAxisAngle(b, -a), M_PI / 2, 1e-15);
+
+    b = a;
+    EXPECT_DOUBLE_EQ(kahanAngle(a, b), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(a, -b), 0.0);
+    EXPECT_TRUE(std::isnan(kahanAngle(a, b.transpose())));
+    EXPECT_TRUE(std::isnan(kahanAcuteAxisAngle(b.transpose(), a)));
+
+    b << 1, 2, 3, 4, 5, 6;
+    const Rows row_major = b;
+    EXPECT_DOUBLE_EQ(kahanAngle(b, row_major), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(b, -row_major), 0.0);
+    EXPECT_DOUBLE_EQ(blueNorm2(b.block(0, 1, 2, 1)), std::sqrt(29.0));
+    EXPECT_DOUBLE_EQ(kahanAngle(b.row(0), Eigen::Vector3f(1, 2, 3)), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(row_major.row(1), -b.row(1)), 0.0);
+}
+
+TEST(SafeMathTest, RowNormChecksExtentsBeforeReading)
+{
+    using gpr::safemath::blueNorm2Rows;
+    double output[2] = {1.0, 2.0};
+    blueNorm2Rows(nullptr, 2, 0, output);
+    EXPECT_EQ(output[0], 0.0);
+    EXPECT_EQ(output[1], 0.0);
+    const double x = 1.0;
+    EXPECT_THROW(blueNorm2Rows(&x, 2, std::numeric_limits<std::size_t>::max(),
+                               output),
+                 std::invalid_argument);
+}
+
 TEST(SafeMathTest, KahanFullAnglePreservesPrecisionNearZeroAndPi)
 {
     const Eigen::Vector3d a(1.0, 0.0, 0.0);
