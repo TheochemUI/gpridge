@@ -208,6 +208,47 @@ TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
     std::remove(path.c_str());
 }
 
+TEST(TomlConfigLoader, ResolvesCatalogEnumsByNameBeforeWritingTheWire)
+{
+    for (const char* text: {
+             "[band]\nmode = 'gpAie'\n"
+             "[gp]\nhyperparameter_mode = 'mapLbfgs'\n"
+             "[uncertainty]\nmode = 'laplaceSlice'\nvariance_arm = 'psisRandom'\n"
+             "[acquisition]\nkind = 'expectedImprovement'\n"
+             "[trust]\nmetric = 'max1DLog'\n",
+             "[band]\nmode = 'gp_aie'\n"
+             "[gp]\nhyperparameter_mode = 'bb'\n"
+             "[uncertainty]\nmode = 'laplace-slice'\nvariance_arm = 'psis'\n"
+             "[acquisition]\nkind = 'ei'\n"
+             "[trust]\nmetric = 'max_1d_log'\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto params =
+            message.getRoot<gpr::schema::InputParameters>().asReader();
+        const auto band = params.getMethod().getNeb();
+        EXPECT_EQ(band.getMode(), gpr::schema::NebMode::GP_AIE);
+        EXPECT_EQ(band.getAcquisition(),
+                  gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT);
+        EXPECT_EQ(band.getTrust().getMetric(), gpr::schema::DistanceMetric::MAX1_D_LOG);
+        EXPECT_TRUE(params.getOptimizer().getWorkflowModeExplicit());
+        EXPECT_EQ(params.getOptimizer().getWorkflowMode(),
+                  gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS);
+        EXPECT_EQ(params.getUncertainty().getMode(),
+                  gpr::schema::UncertaintyMode::LAPLACE_SLICE);
+        EXPECT_EQ(params.getUncertainty().getVarianceArm(),
+                  gpr::schema::VarianceArm::PSIS_RANDOM);
+    }
+    // The catalog knows gpLocal, which has no NebMode on this wire.
+    const auto path = writeTempToml("[band]\nmode = 'gpLocal'\n");
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                 std::invalid_argument);
+    std::remove(path.c_str());
+}
+
 TEST(TomlConfigLoader, RoundTripRepresentativeFields)
 {
     const std::string toml = R"toml(
