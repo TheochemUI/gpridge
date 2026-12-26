@@ -6,10 +6,8 @@ url = https://github.com/HaoZeke/anneal.git
 # tracked file fails the crate's clean-checkout check. The parent build
 # seals the static archive in its own build tree, and redirects the pin's
 # in-tree C header to the build root.
-# Latest --locked-clean commit on origin/develop (v0.12.0+): commits
-# 81e460e9f and 8a62af283 edited Cargo.toml without refreshing Cargo.lock,
-# failing `cargo rustc --locked`.
-revision = 4e20e6b39bd5741df08974f1fcef6421b45bba07
+# 0.16 with Cargo-managed network access for the partial vendor tree.
+revision = 3a74977005373a41a4480db29a921c7aa4ac4a41
 
 [provide]
 dependency_names = anneal-core

@@ -24,7 +24,7 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 
 GPRidge accepts rgmin C ABI major 1, minor 68 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
-CON string extension). The in-tree rgmin wrap declares ABI 1.78 with layout
+CON string extension). The in-tree rgmin wrap declares ABI 1.79 with layout
 revision 7, including =rgmin_bfgs_hessian_update= and
 =rgmin_sr1_hessian_update=.
 Curvature-floor refusals and the Hessian skip status are on [[file:../native_library_abi.org][Native library ABI checks]].
@@ -33,13 +33,13 @@ the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.78/7"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.79/7"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.78/7 loaded=1.78/7 status=verified
+[startup] abi library=rgmin header=1.79/7 loaded=1.79/7 status=verified
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
