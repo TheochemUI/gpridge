@@ -38,6 +38,7 @@ GPRidge switches the solver to the climbing projection when the outer search act
 A host correction to a trial restarts the optimizer while keeping the endpoint energies. A change to the fitted surface clears those energies too.
 For SOAP, [[https://github.com/OmniPotentRPC/rgdesc][rgdesc]] supplies a derivative block for each moving atom in a center's neighborhood.
 A frozen atom still contributes an environment to the energy.
+The [[file:../explanation/performance.org][SOAP benchmark]] compares local and dense derivatives at fixed coordination.
 The [[file:../reference/bindings/abis.org][native library requirements]] list the compatible versions.
 
 [[https://github.com/d-SEAMS/linkcell][LinkCell]] builds neighbour lists and [[https://github.com/lode-org/minimage][MinImage]] handles periodic distances.

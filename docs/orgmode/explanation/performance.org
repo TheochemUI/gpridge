@@ -71,6 +71,47 @@ optimisation takes 2.922 s against 2.183 s
 timers add work to every objective evaluation. They serve attribution, not
 wall-time comparison.
 
+* SOAP derivatives with moving atoms
+
+The [[file:../howto/atomic_inducing.org][atomic inducing model]] needs the derivative of each environment with
+respect to the atoms that move. An oxygen fixed in space still has an
+environment. Its hydrogen neighbours can move. In a collection of separated
+water molecules, most of the entries in a dense Jacobian are zero.
+
+=benchmarks/bench_rgdesc.cpp= places 4 or 24 water molecules 7 angstrom
+apart with each oxygen fixed. The SOAP cutoff is 4 angstrom. Each atom
+contributes 275 features. Adding molecules here increases the number of
+environments at fixed local coordination. The table gives elapsed
+milliseconds per evaluation of all environments and their derivatives.
+Each entry is the median of six runs with the first and third quartiles
+in brackets.
+
+| Output      | Atoms | GPRidge f850418cc, rgdesc 0.3.1 | GPRidge d1565fc0a, rgdesc 0.4.5 |
+|-------------+-------+---------------------------------+---------------------------------|
+| Local rows  |    12 |            0.636 [0.634, 0.637] |            0.525 [0.524, 0.555] |
+| Local rows  |    72 |            7.227 [7.100, 7.267] |            3.601 [3.592, 3.606] |
+| Dense       |    12 |            0.660 [0.659, 0.662] |            0.613 [0.612, 0.614] |
+| Dense       |    72 |            8.294 [8.147, 8.544] |            7.903 [7.853, 7.952] |
+
+Both revisions produce the same two layouts. To return local rows,
+the first computes a dense Jacobian and scans it for nonzero blocks.
+The second reads the blocks from =rgdesc::Plan::eval_sparse=. At 72 atoms
+the second takes half the time. The change includes the library upgrade.
+
+Each process runs both sizes for one output layout and retains one
+sample during the timed calls. The median peak resident size falls from
+31.0 to 9.8 MiB for local rows. For dense output it rises from 51.7 to
+71.7 MiB. The dense interface still copies a complete Jacobian into
+the matrices for individual centres. A caller that needs every row
+should budget for both copies.
+
+The release builds used GCC 12.4 and Google Benchmark 1.9.5 on one
+core of a Xeon Gold 6248R with one thread per library. The runs followed
+the order A, B, B, A three times. Each size had a half-second warmup
+and a minimum measurement time of one second. The timings exclude
+plan construction, fitting and the path search. A compact structure
+can put many more atoms inside each cutoff.
+
 * The path of one hyperparameter evaluation
 
 The hyperparameter fit calls =evaluateEnergyAndGradient= once per optimizer
