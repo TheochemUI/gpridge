@@ -7,9 +7,9 @@ small set of inducing environments, so only matrices of the inducing size are
 factored. This guide shows the C++ class on a toy descriptor, reads what it
 reports, and gives the command-line switch for the drivers.
 
-*Status:* implemented, opt-in, experimental. The default is off. The model
-has no validated production speedup claim, and no measured accuracy or speed
-number for it is recorded in the repository (=docs/atomic_environments.md=).
+*Status:* experimental. The default is off. The [[file:../explanation/performance.org][SOAP benchmark]] measures
+descriptor assembly. It does not measure the cost or accuracy of a search
+with the atomic posterior.
 It is reachable from the C++ API and from the =gprn= and =gprd= command lines.
 It has no TOML key, C function, Fortran entry point or Python name. See
 [[file:../explanation/methods/approximations.org][Methods: approximations]] for the wider record of sparse and inducing methods.
@@ -189,15 +189,18 @@ Three points about the numbers.
 
 * Run it from the drivers
 
-The driver builds the descriptors with featomic (SOAP), selects the inducing
-environments and runs the same posterior.
+The drivers use rgdesc for SOAP when the build includes it. They use
+featomic when only that library is available. The basis selection needs
+only descriptor values. The fit uses derivative blocks for the moving atoms
+in each environment, including environments centred on fixed atoms.
 
-#+begin_src bash :eval no :why needs a build with featomic and a SOAP-capable run, which the default build does not require
+#+begin_src bash :eval no :why needs a build with rgdesc or featomic and a SOAP-capable run
 gprn --potential lj --gp-nonperiodic true --gp-atomic-environments true \
      --gp-observation-archive off reactant.con product.con
 #+end_src
 
-The build option is =use_featomic= (default =auto=). Without it,
+The build options =use_rgdesc= and =use_featomic= both default to =auto=.
+Without either library,
 =GaussianProcessRegression::setAtomicEnvironmentModel(true)= throws
 =std::invalid_argument= (=tests/gpr/ml/AtomicEnvironmentModelTest.cpp=). The fit
 reports an error for any uncertainty mode but MAP, for noise fitting, for
