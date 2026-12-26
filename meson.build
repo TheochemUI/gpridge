@@ -573,6 +573,9 @@ rgsafemath_dep = dependency(
 if rgsafemath_dep.found()
     gpridge_deps += rgsafemath_dep
     gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
+    if rgsafemath_dep.version().version_compare('>=0.12.0')
+        gpridge_args += ['-DGPR_HAS_RGSAFEMATH_STATS']
+    endif
 endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet

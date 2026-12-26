@@ -20,6 +20,8 @@ For example, the band setting ~convergence_force_norm = "maxAtomL2"~ selects the
 With an explicit norm, the band, the OCINEB dimer and the optional rgsaddle index test and refinement all use that norm.
 An automatic selection preserves each search's default. For example, a molecular dimer checks the largest force on any atom.
 With [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath]] enabled, its scaled Euclidean norms keep representable forces measurable even when their squares underflow or overflow.
+From rgsafemath 0.12, Bayesian quadrature uses its inverse normal survival function and log beta for leave-one-out calibration.
+GPRidge sums predictive densities in log space so a rare observation keeps its contribution to the score.
 
 GPRidge calls [[https://github.com/OmniPotentRPC/rgmin][rgmin]] for numerical optimization and [[https://github.com/OmniPotentRPC/rgsaddle][rgsaddle]] for path and saddle solvers.
 The dimer uses rgsaddle to compute rotational forces, estimate a trial angle and reflect a force along the mode.
