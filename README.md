@@ -18,7 +18,7 @@ The nudged elastic band (NEB) and dimer method share observations between the pa
 
 ## C++ library and command-line tools
 
-On Linux x86-64, install Pixi, Rust 1.89 or newer, and libclang.
+On Linux x86-64, install Pixi, Rust 1.91.1 or newer, and libclang.
 Build `gprn` for path searches and `gprd` for saddle refinement.
 
 ```bash :eval no :why clones and builds the full project in the native CI job
