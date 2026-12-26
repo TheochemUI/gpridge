@@ -2921,7 +2921,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     }
     if (index1 == nullptr &&
         !fallback.bind(client, n_atoms, start.data(), masses.data(),
-                       stop_citeria_dimer.force, /*force_gate=*/2,
+                       stop_citeria_dimer.force,
+                       gpr::neb::rgsaddleForceGate(convergence_force_norm),
                        /*order=*/1))
         return false;
     const auto session_step = [&](gpr_rgsaddle_report_t& out) {

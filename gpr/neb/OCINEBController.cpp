@@ -1873,9 +1873,10 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
             parameters.dist_sp.value[0] = canonical.dist_sp.value[0];
     }
     parameters.T_dimer.value = resolveOciForceTolerance(oci_config);
-    if (neb_config.n_atoms > 0) {
-        parameters.convergence_force_norm.value =
-            static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    if (neb_config.convergence_force_norm || neb_config.n_atoms > 0) {
+        parameters.convergence_force_norm.value = static_cast<int>(
+            neb_config.convergence_force_norm.value_or(
+                ConvergenceNormType::MAX_FORCE_ON_ATOM));
     }
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
@@ -3231,7 +3232,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             local_spacing_to(ci_image_idx + 1));
 
     path.computeNEBForces();
-    const double pre_neb_force = path.nebForce(ci_image_idx).norm();
+    const double pre_neb_force = path.nebForceMagnitude(ci_image_idx);
     const double pre_force = path.saddleForce(ci_image_idx);
     result.previousForce = pre_force;
 
@@ -3257,7 +3258,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             if (n_atoms >= 1 && dof == 3 * n_atoms &&
                 minmode.bind(dest, n_atoms, savedPositions.data(),
                              initialMode.data(), cfg_.force_tolerance,
-                             RgMinMode::kOciBurstKind, 2,
+                             RgMinMode::kOciBurstKind,
+                             rgsaddleForceGate(path.convergenceForceNorm(dof)),
                              std::max(1, cfg_.dimer_max_rot_iter), 1e-3)) {
                 GprRgsaddleUser surface_user;
                 surface_user.gp = &session.gp;
@@ -3301,7 +3303,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                             path.image(ci_image_idx).evaluated = true;
                             path.computeNEBForces();
                             result.status = MMFStatus::Helped;
-                            result.newForce = saddleForceMagnitude(rg_gradient);
+                            result.newForce = path.forceMagnitude(rg_gradient);
                             result.final_mode_curvature = rg_report.curvature;
                             const Eigen::VectorXd rg_tangent =
                                 path.tangentAt(ci_image_idx);
@@ -3542,7 +3544,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         path.image(ci_image_idx).gradient = g_final;
         path.image(ci_image_idx).evaluated = true;
         path.computeNEBForces();
-        return path.nebForce(ci_image_idx).norm();
+        return path.nebForceMagnitude(ci_image_idx);
     }();
     const bool helped_force_improves = std::isfinite(helped_neb_force) &&
                                        std::isfinite(pre_neb_force) &&
@@ -3614,7 +3616,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             std::isfinite(dimerFinalEnergy) && dimer_final_pos.allFinite() &&
             g_final.size() == dimer_final_pos.size() && g_final.allFinite();
         const double helped_commit_force =
-            helped_commit_finite ? saddleForceMagnitude(g_final)
+            helped_commit_finite ? path.forceMagnitude(g_final)
                                  : std::numeric_limits<double>::infinity();
         if (!helped_commit_finite || !std::isfinite(helped_commit_force)) {
             path.image(ci_image_idx).positions = savedPositions;
@@ -3825,10 +3827,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 path.image(ci_image_idx).gradient = true_G;
                 path.image(ci_image_idx).evaluated = true;
                 path.computeNEBForces();
-                return path.nebForce(ci_image_idx).norm();
+                return path.nebForceMagnitude(ci_image_idx);
             }();
             const double phase_raw_force =
-                true_G.size() > 0 ? saddleForceMagnitude(true_G)
+                true_G.size() > 0 ? path.forceMagnitude(true_G)
                                   : std::numeric_limits<double>::infinity();
             // Best residual at the phase (min of NEB and raw). Baseline is
             // max(pre_neb, pre_raw); a phase that improves either metric can
@@ -3926,11 +3928,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                             path.image(ci_image_idx).gradient = probe_G;
                             path.image(ci_image_idx).evaluated = true;
                             path.computeNEBForces();
-                            return path.nebForce(ci_image_idx).norm();
+                            return path.nebForceMagnitude(ci_image_idx);
                         }();
                         const double probe_raw =
                             probe_G.size() > 0
-                                ? saddleForceMagnitude(probe_G)
+                                ? path.forceMagnitude(probe_G)
                                 : std::numeric_limits<double>::infinity();
                         double probe_recovery_force =
                             std::numeric_limits<double>::infinity();
@@ -4099,7 +4101,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                     : std::numeric_limits<double>::infinity();
             const double best_force =
                 (best_grad.size() > 0)
-                    ? saddleForceMagnitude(best_grad)
+                    ? path.forceMagnitude(best_grad)
                     : std::numeric_limits<double>::infinity();
             const bool reject_uncertified_handback =
                 !(selected_candidate != recovery_candidates.end() &&
@@ -4235,7 +4237,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // ---- Adaptive threshold update ----
     path.computeNEBForces();
-    const double post_neb_force = path.nebForce(ci_image_idx).norm();
+    const double post_neb_force = path.nebForceMagnitude(ci_image_idx);
     const double threshold_pre_force =
         detail::mmfThresholdForce(pre_neb_force, pre_force);
     const double threshold_post_force =
@@ -4315,14 +4317,14 @@ void runOciNebOuterIteration(
         caller_hook(path, ci_image_idx, outer_iter, sess, converged,
                     trap_detected);
     path.computeNEBForces();
-    const double conv_force = path.nebForce(ci_image_idx).norm();
+    const double conv_force = path.nebForceMagnitude(ci_image_idx);
     // The adaptive MMF branch compares the band convergence force
     // against its learned threshold. An exact current saddle stencil
     // is a separate handoff proof because the dimer consumes that
     // local true-PES geometry directly.
     double band_conv_force = conv_force;
     for (int i = 1; i < path.numImages() - 1; ++i) {
-        band_conv_force = std::max(band_conv_force, path.nebForce(i).norm());
+        band_conv_force = std::max(band_conv_force, path.nebForceMagnitude(i));
     }
 
     // Track stability (mirrors eOn).
@@ -5028,7 +5030,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (!(ci_image_idx > 0 && ci_image_idx < path.numImages() - 1)) {
                 return;
             }
-            const double ci_force = path.nebForce(ci_image_idx).norm();
+            const double ci_force = path.nebForceMagnitude(ci_image_idx);
             detail::MmfPosteriorActionFingerprint action =
                 controller->previewMmfAction(sess, path, ci_image_idx,
                                              neb_config);
@@ -5085,6 +5087,8 @@ IndexEscapeResult runIndexEscapeGpDimer(
     if (x_seed.size() == 0 || g_seed.size() != x_seed.size() ||
         mode_seed.size() != x_seed.size() || !std::isfinite(e_seed))
         return out;
+    const auto seed_norm = neb_config.convergence_force_norm.value_or(
+        gpr::defaultForceNorm(g_seed.size()));
     // The seed row was appended by the caller; the surrogate (and its
     // HS-SVD basis) must cover it before the dimer reads curvature there.
     (void)session.refitGPIfTrainingChanged(/*reinit_seeds=*/false);
@@ -5103,7 +5107,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
             Eigen::VectorXd g_gp(x_seed.size());
             for (Eigen::Index j = 0; j < x_seed.size(); ++j)
                 g_gp(j) = probe.G(0, j);
-            resid = (g_gp - g_seed).norm();
+            resid = gpr::forceNorm(g_gp - g_seed, seed_norm);
         }
         if (probe.E.size() > 0) e_gp = probe.E(0, 0);
         // The dimer predicts the midpoint and image 1 in one two-row batch;
@@ -5122,7 +5126,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
                 Eigen::VectorXd g0(x_seed.size());
                 for (Eigen::Index j = 0; j < x_seed.size(); ++j)
                     g0(j) = batch.G(0, j);
-                batch_resid = (g0 - g_seed).norm();
+                batch_resid = gpr::forceNorm(g0 - g_seed, seed_norm);
             }
         }
         gpr::Observation vprobe;
@@ -5140,7 +5144,7 @@ IndexEscapeResult runIndexEscapeGpDimer(
                           ? vprobe.E(0, 0)
                           : std::numeric_limits<double>::quiet_NaN())
                   << " sigma2=" << model.gp().getSigma2()
-                  << " true_force=" << saddleForceMagnitude(g_seed)
+                  << " true_force=" << gpr::forceNorm(g_seed, seed_norm)
                   << " ceiling=" << energy_ceiling << std::endl;
     }
 

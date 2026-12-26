@@ -6,7 +6,10 @@
 #define GPR_NEB_RGSADDLE_CLIENT_H_
 
 #include <cstdint>
+#include <stdexcept>
 #include <string>
+
+#include "../Enums.h"
 
 #include "rgsaddle_c_abi.h"
 
@@ -17,6 +20,20 @@ class ActiveGP;
 namespace gpr {
 class GaussianProcessRegression;
 namespace neb {
+
+/// @brief Map the selected convergence norm to the linked solver's force gate.
+constexpr rgsaddle_force_gate_t rgsaddleForceGate(ConvergenceNormType norm)
+{
+    switch (norm) {
+        case ConvergenceNormType::L2_NORM:
+            return RGSADDLE_FORCE_L2;
+        case ConvergenceNormType::LINF_NORM:
+            return RGSADDLE_FORCE_LINF;
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return RGSADDLE_FORCE_MAX_ATOM;
+    }
+    throw std::invalid_argument("invalid convergence force norm");
+}
 
 /// Call site for the linked librgsaddle. The library is a build
 /// dependency, so the symbols are bound at link time. `load` checks the

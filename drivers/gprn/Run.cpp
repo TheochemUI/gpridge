@@ -427,9 +427,9 @@ int runGprn(int argc, char** argv)
     const bool atomic_neb_convergence =
         !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
+    const auto selected_force_norm = gpr::parseForceNorm(cli.convergence_force_norm);
     const ConvergenceNormType adaptive_so3_force_norm =
-        gpr::parseForceNorm(cli.convergence_force_norm)
-            .value_or(atomic_neb_convergence
+        selected_force_norm.value_or(atomic_neb_convergence
                           ? ConvergenceNormType::MAX_FORCE_ON_ATOM
                           : ConvergenceNormType::L2_NORM);
     auto adaptive_so3_session =
@@ -735,8 +735,7 @@ int runGprn(int argc, char** argv)
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
-    config.convergence_force_norm =
-        gpr::parseForceNorm(cli.convergence_force_norm);
+    config.convergence_force_norm = selected_force_norm;
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
@@ -1734,6 +1733,8 @@ int runGprn(int argc, char** argv)
                 surface_user.oracle = &oracle;
                 surface_user.wall_clock_limit = wall_clock_limit;
                 gpr_rgsaddle_report_t report{};
+                const auto force_gate = gpr::neb::rgsaddleForceGate(
+                    selected_force_norm.value_or(gpr::defaultForceNorm(x.size())));
                 const auto index_kind =
                     gpr::neb::RgMinMode::indexTestKind(cli.index_test);
                 const int index_rotations =
@@ -1745,7 +1746,7 @@ int runGprn(int argc, char** argv)
                 } else if ((mode /= mode_norm).size() == 0 ||
                            !minmode.bind(rgsaddle, n_atoms, x.data(),
                                          mode.data(), cli.converged_force,
-                                         index_kind, 2, index_rotations,
+                                         index_kind, force_gate, index_rotations,
                                          kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
                 } else if (!minmode.step(&oracleRgsaddleSurface, &surface_user,
@@ -1808,7 +1809,7 @@ int runGprn(int argc, char** argv)
                         refine_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t prfo_report{};
                         if (!prfo.bind(rgsaddle, n_atoms, x.data(),
-                                       masses.data(), cli.converged_force)) {
+                                       masses.data(), cli.converged_force, force_gate)) {
                             std::cout << "P-RFO refine: session refused\n";
                         } else {
                             int taken = 0;
@@ -1848,7 +1849,7 @@ int runGprn(int argc, char** argv)
                         min_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t min_report{};
                         if (!settle.bind(rgsaddle, n_atoms, x.data(),
-                                         masses.data(), cli.converged_force)) {
+                                         masses.data(), cli.converged_force, force_gate)) {
                             std::cout << "SellaMin: session refused\n";
                         } else {
                             int taken = 0;

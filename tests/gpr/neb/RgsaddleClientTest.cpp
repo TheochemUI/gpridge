@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -422,6 +423,19 @@ TEST(RgsaddleClientTest, RejectedRebindKeepsTheAcceptedPosition)
     check(dimer);
 }
 
+TEST(RgsaddleClientTest, EachSearchNormHasAnExplicitForceGate)
+{
+    using gpr::neb::rgsaddleForceGate;
+    EXPECT_EQ(rgsaddleForceGate(ConvergenceNormType::L2_NORM),
+              RGSADDLE_FORCE_L2);
+    EXPECT_EQ(rgsaddleForceGate(ConvergenceNormType::LINF_NORM),
+              RGSADDLE_FORCE_LINF);
+    EXPECT_EQ(rgsaddleForceGate(ConvergenceNormType::MAX_FORCE_ON_ATOM),
+              RGSADDLE_FORCE_MAX_ATOM);
+    EXPECT_THROW(rgsaddleForceGate(static_cast<ConvergenceNormType>(-1)),
+                 std::invalid_argument);
+}
+
 TEST(RgsaddleClientTest, BandRefusesUnknownMethod)
 {
     using Band = gpr::neb::detail::RgsaddleBandEngine;
@@ -431,6 +445,10 @@ TEST(RgsaddleClientTest, BandRefusesUnknownMethod)
     Band engine;
     EXPECT_FALSE(engine.bind(client, 3, 1, positions,
                              static_cast<Band::Method>(-1)));
+    EXPECT_FALSE(engine.bind(client, 3, std::numeric_limits<int64_t>::max(),
+                             positions));
+    EXPECT_FALSE(engine.bind(client, 3, 1, std::vector<double>(8),
+                             Band::Method::Fire));
 }
 
 TEST(RgsaddleClientTest, AppliesTrialThroughStepPositions)
