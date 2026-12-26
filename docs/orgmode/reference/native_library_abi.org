@@ -64,7 +64,10 @@ the library stamp.
 The same two checks refuse an rgmin that was built without its =highs= cargo
 feature. rgmin keeps a step inside bounds with HiGHS only. The L-BFGS fits of
 the hyperparameters have bounds, so all of them would fail. The errors name
-HiGHS and the option =-Drgmin:rgmin_features=capi,highs=.
+HiGHS and how to build rgmin with it. For an installed rgmin, Meson runs a
+small program that asks the library. The run-time check alone remains in a
+cross build that cannot run such a program, and for the rgmin of a parent
+project that does not set =rgmin_has_highs=.
 
 ** rgpot-core
 

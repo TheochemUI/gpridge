@@ -2001,8 +2001,8 @@ if rgmin_dep.found()
     if rgmin_dep.type_name() == 'internal'
         rgmin_sub = subproject('rgmin', required: false)
         if rgmin_sub.found()
-            # The rgmin of a parent project may not say. The run-time check
-            # in gpr/ml/RgminAbi.h then finds it.
+            # The rgmin of a parent project may not say, and it is not built
+            # yet. The run-time check in gpr/ml/RgminAbi.h then finds it.
             if not rgmin_sub.get_variable('rgmin_has_highs', true)
                 error(
                     'gpridge needs rgmin with HiGHS, which keeps the hyperparameters of an L-BFGS fit inside their bounds: without it every such fit fails. Leave -Drgmin:rgmin_features at capi,highs and set LIBCLANG_PATH to the directory that contains libclang.so.',
@@ -2037,6 +2037,30 @@ if rgmin_dep.found()
             prefix: rgmin_abi_prefix,
             dependencies: rgmin_dep,
         )
+        # Only the library itself knows. When the probe cannot build or
+        # start, the run-time check in gpr/ml/RgminAbi.h is left.
+        if meson.can_run_host_binaries()
+            rgmin_probe_args = ['-I' + meson.project_source_root()]
+            rgmin_libdir = rgmin_dep.get_variable(
+                pkgconfig: 'libdir',
+                default_value: '',
+            )
+            if rgmin_libdir != '' and host_machine.system() != 'windows'
+                rgmin_probe_args += '-Wl,-rpath,' + rgmin_libdir
+            endif
+            rgmin_probe = rgmin_cpp.run(
+                '''#include "gpr/ml/RgminAbi.h"
+int main() { return gpr::rgmin_abi::missingHighs().empty() ? 0 : 3; }''',
+                args: rgmin_probe_args,
+                dependencies: rgmin_dep,
+                name: 'installed rgmin has HiGHS',
+            )
+            if rgmin_probe.compiled() and rgmin_probe.returncode() == 3
+                error(
+                    'gpridge needs rgmin with HiGHS, which keeps the hyperparameters of an L-BFGS fit inside their bounds: without it every such fit fails. The installed rgmin has none. Install it again with --features capi,highs, or build the bundled one with --force-fallback-for=rgmin.',
+                )
+            endif
+        endif
     endif
     if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 68
         error(
