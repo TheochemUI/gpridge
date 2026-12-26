@@ -2860,30 +2860,32 @@ rgsaddle_status_t AtomicDimer::orderOneSurface(
         });
 }
 
+gpr::neb::RgsaddleClient& AtomicDimer::saddleClient()
+{
+    if (!kappa_dimer_client_)
+        kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
+    return *kappa_dimer_client_;
+}
+
 bool AtomicDimer::escapeByOrderOneSaddleSession(
     const gpr::Observation& midpoint, pot::PotentialWrapper& potential,
     gpr::Observation& recovery)
 {
-    if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->loaded()) return false;
-        kappa_dimer_client_ = std::move(client);
-    }
-    auto& client = *kappa_dimer_client_;
-    if (!client.hasSellaSaddle() || midpoint.R.rows() != 1 ||
-        gpr_model == nullptr)
+    const Eigen::Index dof = midpoint.R.cols();
+    if (midpoint.R.rows() != 1 || dof < 3 || dof % 3 != 0 ||
+        !midpoint.R.allFinite() || !gpr_model)
         return false;
+    auto& client = saddleClient();
+    if (!client.hasSellaSaddle()) return false;
+    const auto n_atoms = dof / 3;
+    const Eigen::VectorXd masses =
+        gpr::optim::movingAtomicMasses(atoms_config, n_atoms);
     // The surrogate carries the measured pair once it is refit on those
     // rows; the order-one search then runs on the surrogate, and only the
     // point it returns is measured.
     curvature_requires_full_refit_ = true;
     refitGPRModel(false, midpoint, gpr::Coord(), false);
-    const Eigen::Index dof = midpoint.R.cols();
-    const int64_t n_atoms = static_cast<int64_t>(dof / 3);
-    Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
-    if (atoms_config.atomic_masses.size() == n_atoms)
-        masses = atoms_config.atomic_masses;
-    const Eigen::VectorXd start = midpoint.R.row(0).transpose();
+    const Eigen::Map<const Eigen::VectorXd> start(midpoint.R.data(), dof);
     // The restricted-step partitioned RFO starts from the measured
     // Hessian and updates it by Bofill from the surrogate gradients.
     // Without that session or that Hessian the older order-one session,
@@ -2903,8 +2905,8 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
             hessian = 0.5 * (escape_hessian_ + escape_hessian_.transpose());
         gpr_rgsaddle_index1_config_t config{};
         config.version.major = GPR_RGSADDLE_ABI_MAJOR;
-        config.update = 1;
-        config.mode = 1;
+        config.update = RGSADDLE_HESS_BOFILL;
+        config.mode = RGSADDLE_NICHOLS_INDEX1;
         config.trust_radius = std::isfinite(transition_param.max_step_length) &&
                                       transition_param.max_step_length > 0.0
                                   ? transition_param.max_step_length
@@ -2939,18 +2941,17 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     // test every surrogate translation of the dimer passes; the search
     // stops at the last iterate inside it, and that point is measured.
     // The number of physical directions bounds the iteration.
-    Eigen::VectorXd position(dof);
+    gpr::Coord candidate(1, dof);
     Eigen::VectorXd accepted = start;
     for (Eigen::Index step = 0; step < dof; ++step) {
-        if (!session_step(report) || !session_position(position.data()) ||
-            !position.allFinite())
+        if (!session_step(report) || !session_position(candidate.data()) ||
+            !candidate.allFinite())
             break;
-        gpr::Coord candidate(1, dof);
-        candidate.row(0) = position.transpose();
         gpr::Index_t outside = 0;
         if (isInterAtomicDistanceTooBig(candidate, all_obs.R, outside)) break;
-        accepted = position;
-        if (report.status == 1 || report.max_force <= stop_citeria_dimer.force)
+        accepted = candidate.row(0).transpose();
+        if (report.status == RGSADDLE_STATUS_CONVERGED ||
+            report.max_force <= stop_citeria_dimer.force)
             break;
     }
     escape_hessian_.resize(0, 0);
@@ -3373,8 +3374,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         auto start = std::chrono::steady_clock::now();
         calculateApproximatePotential(guess);
         walk_mean_seconds += seconds_since(start);
-        if (guess.E.size() != 1 || !guess.E.allFinite() ||
-            guess.G.rows() != 1 || guess.G.cols() != dof ||
+        if (!guess.hasSurfaceShape(1, dof) || !guess.E.allFinite() ||
             !guess.G.allFinite())
             return false;
         variance_probe_scratch_.R = guess.R;
@@ -4886,12 +4886,9 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    const Eigen::Map<const Eigen::VectorXd> v(orient.data(), orient.size());
-    const Eigen::Map<const Eigen::VectorXd> v_old(orient_old.data(),
-                                                  orient_old.size());
-    // Dimer axis is unsigned; use Kahan §12 acute angle so tiny rotations
-    // retain full 53-bit precision without acos(|u.v|) catastrophic loss.
-    const double angle = gpr::safemath::kahanAcuteAxisAngle(v, v_old);
+    // A dimer and its sign flip describe the same axis.
+    const double angle =
+        gpr::safemath::kahanAcuteAxisAngle(orient, orient_old);
     return std::isfinite(angle) && angle < stop_criteria;
 }
 
@@ -4904,10 +4901,15 @@ bool AtomicDimer::isRotationCurvatureInformative(
 double AtomicDimer::exactEmdDuplicateThreshold(
     const gpr::Coord& query) const noexcept
 {
-    if (query.size() == 0 || !query.allFinite())
-        return std::sqrt(std::numeric_limits<double>::epsilon());
-    return std::sqrt(std::numeric_limits<double>::epsilon()) *
-           std::max(1.0, query.norm());
+    const double floor = std::sqrt(std::numeric_limits<double>::epsilon());
+    const double norm = gpr::safemath::blueNorm2(query);
+    if (std::isfinite(norm)) return floor * std::max(1.0, norm);
+    if (!query.allFinite()) return floor;
+    // The norm itself can overflow while the scaled threshold still fits.
+    double scaled = 0.0;
+    for (Eigen::Index i = 0; i < query.size(); ++i)
+        scaled = std::hypot(scaled, floor * query.data()[i]);
+    return scaled;
 }
 
 void AtomicDimer::setKappaDimer(double beta)
@@ -4920,14 +4922,11 @@ void AtomicDimer::setKappaDimer(double beta)
         kappa_dimer_client_.reset();
         return;
     }
-    if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->hasKappaDimer())
-            throw std::runtime_error(
-                "kappa dimer requires the linked rgsaddle kappa force ABI: " +
-                client->lastMessage());
-        kappa_dimer_client_ = std::move(client);
-    }
+    const auto& client = saddleClient();
+    if (!client.hasKappaDimer())
+        throw std::runtime_error(
+            "kappa dimer requires the linked rgsaddle kappa force ABI: " +
+            client.lastMessage());
     kappa_dimer_beta_ = beta;
     if (rgmin_trans_) rgmin_trans_->forget();
 }
@@ -5020,9 +5019,8 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         }
     };
     // Pass the minor from the linked library.
-    const std::uint32_t kappa_abi_minor =
-        std::max(kappa_dimer_client_->abiMinor(),
-                 gpr::neb::RgsaddleClient::kMinimumAbiMinor);
+    auto& client = saddleClient();
+    const std::uint32_t kappa_abi_minor = client.abiMinor();
     gpr_rgsaddle_kappa_config_t config{
         {GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
         kappa_dimer_beta_,
@@ -5032,7 +5030,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         14};
     gpr_rgsaddle_kappa_report_t report{};
     gpr::Coord force(1, dof);
-    const int status = kappa_dimer_client_->kappaDimerForce(
+    const int status = client.kappaDimerForce(
         &config, dof, gradient.data(), orient.data(), excluded.cols(),
         excluded.data(), callback, &action, force.data(), &report);
     if (status != 0) {

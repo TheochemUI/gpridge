@@ -16145,6 +16145,52 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
               fitted_theta);
 }
 
+void AtomicDimerTest::verifyEscapeGeometryChecks()
+{
+    initializeRecoveryCommunicator();
+    const auto reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    std::size_t calls = 0;
+    auto oracle = surface.oracle(calls);
+    const auto fits = dimer.gp_optimize_calls_;
+    gpr::Observation midpoint, recovery;
+    midpoint.R = reference.leftCols(8);
+    EXPECT_FALSE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    midpoint.R = reference;
+    midpoint.R(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    EXPECT_EQ(fits, dimer.gp_optimize_calls_);
+    EXPECT_EQ(calls, 0u);
+    EXPECT_EQ(recovery.R.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, MalformedEscapeLeavesModelAndOracleUntouched)
+{
+    verifyEscapeGeometryChecks();
+}
+
+void AtomicDimerTest::verifyDuplicateThreshold()
+{
+    const double floor = std::sqrt(std::numeric_limits<double>::epsilon());
+    gpr::Coord query(1, 3);
+    query << 3e200, 4e200, 0.0;
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor * 5e200);
+    const double largest = std::numeric_limits<double>::max();
+    query << largest, largest, 0;
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query),
+                     std::sqrt(2.0) * (floor * largest));
+    query(0, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor);
+    query.setZero();
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor);
+}
+
+TEST_F(AtomicDimerTest, DuplicateThresholdScalesLargeCoordinatesBeforeOverflow)
+{
+    verifyDuplicateThreshold();
+}
+
 TEST_F(AtomicDimerTest, SuccessfulSurrogateEscapeConditionsEndpoint)
 {
     verifySuccessfulSurrogateEscapeConditionsEndpoint(false);

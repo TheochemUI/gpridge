@@ -2215,6 +2215,7 @@ private:
     bool uncertainty_aware_rotation_ = false;
     double kappa_dimer_beta_ = 0.0;
     bool kappa_dimer_refining_ = false;
+    gpr::neb::RgsaddleClient& saddleClient();
     std::unique_ptr<gpr::neb::RgsaddleClient> kappa_dimer_client_;
     // Owned rgmin translation session. A pointer keeps the public layout
     // stable.
