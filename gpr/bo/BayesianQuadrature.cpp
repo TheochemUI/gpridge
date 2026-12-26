@@ -197,12 +197,14 @@ double centralNormalQuantile(double probability)
 #endif
 }
 
-double predictiveLogDensity(double residual, double variance, double degrees)
+long double predictiveLogDensity(double residual, double variance, double degrees)
 {
     if (!(degrees > 2.0)) {
-        const double z = residual / std::sqrt(variance);
-        return -0.5 * (std::log(2.0 * std::acos(-1.0)) + std::log(variance)) -
-               0.5 * z * z;
+        // A log density can exceed the range of double even when the
+        // average over observations fits. Keep the quadratic term wide.
+        const long double z = residual / std::sqrt(static_cast<long double>(variance));
+        return -0.5L * (std::log(2.0 * std::acos(-1.0)) + std::log(variance)) -
+               0.5L * z * z;
     }
 
     // nu * scale^2 = (nu - 2) * variance for the predictive Student t.
@@ -3106,6 +3108,7 @@ public:
         struct Prediction {
             double mean;
             double variance;
+            long double log_term;
         };
         std::vector<Prediction> predictions;
         std::vector<double> log_terms;
@@ -3114,7 +3117,6 @@ public:
         log_terms.reserve(posteriors_.size());
         weights.reserve(posteriors_.size());
         long double sum = 0.0L;
-        long double sum_squared = 0.0L;
         long double log_density = 0.0L;
         int covered = 0;
         for (Eigen::Index observation = 0; observation < points_.rows();
@@ -3221,12 +3223,12 @@ public:
                         throw std::runtime_error(
                             "leave-one-out precision is not positive");
                     }
-                    const double density = predictiveLogDensity(
+                    const auto density = predictiveLogDensity(
                         values_[observation] - node_mean, node_variance,
                         node.student_t ? node.tp_degrees : 0.0);
-                    predictions.push_back({node_mean, node_variance});
+                    predictions.push_back({node_mean, node_variance,
+                                           std::log(node.weight) + density});
                     weights.push_back(node.weight);
-                    log_terms.push_back(std::log(node.weight) + density);
                 }
             } else {
                 for (const Posterior& posterior: posteriors_) {
@@ -3295,22 +3297,36 @@ public:
                         throw std::runtime_error(
                             "leave-one-out precision is not positive");
                     }
-                    const double density = predictiveLogDensity(
+                    const auto density = predictiveLogDensity(
                         residual, node_variance, degrees);
-                    predictions.push_back({node_mean, node_variance});
-                    // Removing one likelihood from each full-data posterior
-                    // weight gives the unnormalised leave-one-out weights.
-                    log_terms.push_back(std::log(posterior.weight) - density);
+                    // Removing the likelihood recovers the unnormalised
+                    // leave-one-out weights from the full posterior.
+                    predictions.push_back({node_mean, node_variance,
+                                           std::log(posterior.weight) - density});
                 }
+            }
+
+            // Center before narrowing. The largest term then contributes
+            // exactly one to the exponential sum, even in the far tail.
+            if (predictions.empty())
+                throw std::runtime_error("leave-one-out mixture has no finite weight");
+            const auto offset = std::ranges::max_element(
+                predictions, {}, &Prediction::log_term)->log_term;
+            if (!std::isfinite(offset))
+                throw std::runtime_error("leave-one-out density is not finite");
+            constexpr long double lowest = std::numeric_limits<double>::lowest();
+            for (const auto& prediction: predictions)
+                log_terms.push_back(static_cast<double>(
+                    std::max(prediction.log_term - offset, lowest)));
+            if (!merged_cluster) {
                 weights.resize(log_terms.size());
                 if (!gpr::safemath::softmaxWeights(
                         log_terms.data(), log_terms.size(), weights.data()))
                     throw std::runtime_error("leave-one-out mixture has no finite weight");
             }
-
             // Refitted weights integrate the held-out density directly.
             // With full-data weights its reciprocal is the normaliser above.
-            const double log_sum = gpr::safemath::logSumExp(
+            const long double log_sum = offset + gpr::safemath::logSumExp(
                 log_terms.data(), log_terms.size());
             log_density += merged_cluster ? log_sum : -log_sum;
             long double mean = 0.0L;
@@ -3333,13 +3349,23 @@ public:
             }
             report.z_scores[static_cast<std::size_t>(observation)] = score;
             sum += score;
-            sum_squared += score * score;
             if (std::abs(score) <= quantile) ++covered;
         }
         const double count = static_cast<double>(points_.rows());
         report.mean_standardized_residual = static_cast<double>(sum / count);
-        report.rms_standardized_residual =
-            std::sqrt(static_cast<double>(sum_squared / count));
+        const double norm = gpr::safemath::blueNorm2(
+            report.z_scores.data(), report.z_scores.size());
+        report.rms_standardized_residual = norm / std::sqrt(count);
+        if (std::isinf(norm)) {
+            // The norm can exceed the range even when the RMS fits.
+            log_terms.resize(report.z_scores.size());
+            std::ranges::transform(report.z_scores, log_terms.begin(),
+                                   [root = std::sqrt(count)](double z) {
+                                       return z / root;
+                                   });
+            report.rms_standardized_residual =
+                gpr::safemath::blueNorm2(log_terms.data(), log_terms.size());
+        }
         report.calibration_scale = report.rms_standardized_residual;
         report.empirical_coverage = covered / count;
         int calibrated = 0;
@@ -3349,8 +3375,9 @@ public:
             if (std::abs(score) <= quantile * scale) ++calibrated;
         }
         report.calibrated_coverage = calibrated / count;
+        constexpr long double floor = std::numeric_limits<double>::lowest();
         report.mean_log_predictive_density =
-            static_cast<double>(log_density / count);
+            static_cast<double>(std::max(log_density / count, floor));
         return report;
     }
 
