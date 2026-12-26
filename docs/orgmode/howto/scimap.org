@@ -28,6 +28,9 @@ The dimer uses rgsaddle to compute rotational forces, estimate a trial angle and
 On a measured band, rgsaddle sets the variable spring constants relative to the lower endpoint.
 The highest image can be an endpoint.
 A band with both measured and predicted energies keeps the nominal spring constant.
+The optional rgsaddle inner solver uses that spring, the periodic cell and the moving-atom mask.
+GPRidge switches the solver to the climbing projection when the outer search activates the climbing image.
+A host correction to a trial restarts the optimizer while keeping the endpoint energies. A change to the fitted surface clears those energies too.
 For SOAP, [[https://github.com/OmniPotentRPC/rgdesc][rgdesc]] supplies a derivative block for each moving atom in a center's neighborhood.
 A frozen atom still contributes an environment to the energy.
 The [[file:../reference/bindings/abis.org][native library requirements]] list the compatible versions.

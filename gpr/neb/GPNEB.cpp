@@ -6526,6 +6526,57 @@ void NEBBandObjective::respace()
     clean_ = false;
 }
 
+bool RgsaddleBandEngine::bind(RgsaddleClient& client, const NEBPath& path,
+                               const GPNEBConfig& config, bool climbing)
+{
+    Method method;
+    switch (config.band_engine) {
+        case GPNEBConfig::BandEngineKind::Rgsaddle:
+            method = Method::Fire;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleRtr:
+            method = Method::Rtr;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
+            method = Method::Ode12r;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
+            method = Method::Ode12rExp;
+            break;
+        default:
+            return false;
+    }
+    const int images = path.numImages();
+    if (images < 3) return false;
+    const Eigen::Index dof = path.image(0).positions.size();
+    if (dof < 3 || dof % 3 != 0) return false;
+    const auto count = bandSize(images, dof / 3);
+    if (!count) return false;
+    std::vector<double> positions(count);
+    for (int i = 0; i < images; ++i) {
+        const auto& p = path.image(i).positions;
+        if (p.size() != dof) return false;
+        std::copy_n(p.data(), dof, positions.data() + i * dof);
+    }
+    auto cfg = rgsaddle::band_config();
+    cfg.spring_k = config.spring_constant;
+    cfg.memory = config.lbfgs_memory;
+    cfg.max_move = config.lbfgs_max_move;
+    cfg.force_tol = config.conv_tol;
+    if (path.usesPeriodicCell()) cfg.cell = config.cell.data();
+    if ((!path.usesPeriodicCell() && !path.molecularRigidMotion()) ||
+        config.frozen_positions.size() > 0)
+        cfg.flags |= RGSADDLE_BAND_KEEP_TRANSLATION;
+    if (climbing) {
+        // The outer search owns the force gate and arms the next pass.
+        cfg.flags |= RGSADDLE_BAND_CI_AFTER;
+        cfg.ci_trigger_force = std::numeric_limits<double>::infinity();
+    }
+    return bind(client, images, dof / 3, std::move(positions), method,
+                rgsaddleForceGate(path.convergenceForceNorm(dof)), cfg,
+                config.moving_atoms);
+}
+
 bool NEBBandObjective::refresh(bool finite_difference_step)
 {
     if (!finite_difference_step && clean_) return true;
@@ -10237,48 +10288,12 @@ GPNEBResult runGpOieNeb(
     detail::RgsaddleBandEngine rgsaddle_engine;
     GprRgsaddleUser rgsaddle_user;
     const bool use_rgsaddle = GPNEBConfig::isRgsaddleEngine(config.band_engine);
+    std::optional<bool> rgsaddle_climbing;
     if (use_rgsaddle) {
-        if (!rgsaddle_client.load()) {
+        if (!rgsaddle_client.loaded()) {
             neb_log() << "rg-saddle requested but the linked rgsaddle "
                          "ABI stamp was rejected ("
                       << rgsaddle_client.lastMessage() << ")\n";
-            return std::move(result);
-        }
-        const int n_im = path.numImages();
-        const Eigen::Index dof = n_im > 0 ? path.image(0).positions.size() : 0;
-        if (n_im < 3 || dof < 3 || dof % 3 != 0) {
-            neb_log() << "rg-saddle refused: band too small\n";
-            return std::move(result);
-        }
-        std::vector<double> packed(rgsaddle::checked_count(n_im, dof));
-        for (int i = 0; i < n_im; ++i) {
-            const Eigen::VectorXd& p = path.image(i).positions;
-            if (p.size() != dof) {
-                neb_log() << "rg-saddle refused: image size mismatch\n";
-                return std::move(result);
-            }
-            std::copy(p.data(), p.data() + dof,
-                      packed.begin() + static_cast<std::ptrdiff_t>(i) * dof);
-        }
-        detail::RgsaddleBandEngine::Method rg_method =
-            detail::RgsaddleBandEngine::Method::Fire;
-        switch (config.band_engine) {
-            case GPNEBConfig::BandEngineKind::RgsaddleRtr:
-                rg_method = detail::RgsaddleBandEngine::Method::Rtr;
-                break;
-            case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
-                rg_method = detail::RgsaddleBandEngine::Method::Ode12r;
-                break;
-            case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
-                rg_method = detail::RgsaddleBandEngine::Method::Ode12rExp;
-                break;
-            default:
-                break;
-        }
-        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, std::move(packed),
-                                  rg_method, rgsaddleForceGate(
-                                      path.convergenceForceNorm(dof)))) {
-            neb_log() << "rg-saddle bind refused\n";
             return std::move(result);
         }
         rgsaddle_user.gp = &gp;
@@ -11162,7 +11177,17 @@ GPNEBResult runGpOieNeb(
         };
         const int certified_ci_idx_at_outer_start =
             ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
-        band_stepper.reset();
+        if (use_rgsaddle && rgsaddle_climbing != ci_active) {
+            // A climbing session has a different projection. Recreate it
+            // only at a phase change, with the current band and endpoints.
+            if (!rgsaddle_engine.bind(rgsaddle_client, path, config, ci_active)) {
+                neb_log() << "rg-saddle bind refused\n";
+                return std::move(result);
+            }
+            rgsaddle_climbing = ci_active;
+        } else {
+            band_stepper.reset();
+        }
         trust.setTrainingData(training_obs.R);
         double trust_threshold =
             config.rho_trust
