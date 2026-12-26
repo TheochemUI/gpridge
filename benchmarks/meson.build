@@ -15,6 +15,17 @@ if linalg_backend not in ['scalapack', 'slate']
     )
 endif
 
+if rgdesc_dep.found()
+    executable(
+        'bench_rgdesc',
+        'bench_rgdesc.cpp',
+        dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
+        link_language: 'cpp',
+        install: false,
+    )
+endif
+
 executable(
     'bench_training_product',
     'bench_training_product.cpp',
