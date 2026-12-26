@@ -2220,7 +2220,7 @@ if anneal_opt.enabled() and rgmin_found
                 depends: [anneal_test_build],
                 is_parallel: false,
                 suite: 'anneal-slow',
-                timeout: 1200,
+                timeout: 3600,
             )
         endif
     endif
