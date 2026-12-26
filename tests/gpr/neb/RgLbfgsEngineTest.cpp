@@ -2086,6 +2086,41 @@ TEST(RgLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
         << "sketched dest two-loop still used every dest pair";
 }
 
+TEST(TwoLoopRecursion, SelectedPairsPreserveOrderAndConsumeOnlySampledDraws)
+{
+    std::uint64_t state = 0;
+    for (const int keep: {-1, 0, 3, 4}) {
+        EXPECT_TRUE(gpr::optim::fillSketchIndices(3, keep, 0, state).empty());
+        EXPECT_EQ(state, 0u);
+    }
+    const auto sampled = gpr::optim::fillSketchIndices(3, 2, 0, state);
+    EXPECT_EQ(sampled, sampleSketchHistoryIndices(3, 2, 1));
+    EXPECT_EQ(state, 1ULL + 2 * 0x9E3779B97F4A7C15ULL);
+    const auto previous = state;
+    EXPECT_EQ(gpr::optim::fillSketchIndices(3, 2, 0, state),
+              sampleSketchHistoryIndices(3, 2, previous));
+
+    const std::deque<Eigen::VectorXd> s{Eigen::Vector2d(1.0, 2.0),
+                                        Eigen::Vector2d(4.0, 1.0),
+                                        Eigen::Vector2d(2.0, -1.0)};
+    const std::deque<Eigen::VectorXd> y{Eigen::Vector2d(1.0, 1.0),
+                                        Eigen::Vector2d(3.0, 1.0),
+                                        Eigen::Vector2d(5.0, -3.0)};
+    const std::deque<double> rho{1.0 / 3, 1.0 / 13, 1.0 / 13};
+    const Eigen::Vector2d force(3.0, -7.0);
+    const std::vector<std::size_t> indices{0, 2};
+    const auto reference = gpr::optim::twoLoopRecursion(
+        {s[0], s[2]}, {y[0], y[2]}, {rho[0], rho[2]}, force, 0.5);
+    EXPECT_EQ(gpr::optim::twoLoopRecursion(s, y, rho, force, 0.5, indices),
+              reference);
+    const std::vector<std::vector<std::size_t>> invalid{{0, 0}, {1, 0}, {1, 3}};
+    for (const auto& bad: invalid) {
+        EXPECT_THROW((void)gpr::optim::twoLoopRecursion(s, y, rho, force, 0.5,
+                                                        bad),
+                     std::invalid_argument);
+    }
+}
+
 TEST(TwoLoopRecursion, InvalidCurvatureCannotMasqueradeAsAnExcludedImage)
 {
     Eigen::VectorXd s(4), y(4);

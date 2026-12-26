@@ -16,9 +16,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 #include "../ml/RgminAbi.h"
+#include "../numerics/SplitMix64.h"
 
 namespace gpr::optim {
 
@@ -61,6 +63,26 @@ double barzilaiBorweinInverseScale(const Eigen::VectorXd& s,
 #endif
 }
 
+std::vector<std::size_t> fillSketchIndices(std::size_t count, int keep,
+                                            std::uint64_t seed,
+                                            std::uint64_t& state)
+{
+    if (keep <= 0 || static_cast<std::size_t>(keep) >= count) return {};
+    if (state == 0) state = seed == 0 ? 1 : seed;
+    std::vector<std::size_t> indices(count);
+    std::iota(indices.begin(), indices.end(), std::size_t{0});
+    // Partial Fisher-Yates selects the pairs. Both sweeps need them in
+    // chronological order, independent of the order in which they fell.
+    const auto k = static_cast<std::size_t>(keep);
+    for (std::size_t i = 0; i < k; ++i) {
+        const auto pick = i + numerics::SplitMix64::advance(state) % (count - i);
+        std::swap(indices[i], indices[pick]);
+    }
+    indices.resize(k);
+    std::sort(indices.begin(), indices.end());
+    return indices;
+}
+
 namespace {
 
 using ApplyH0 = std::function<Eigen::VectorXd(const Eigen::VectorXd&)>;
@@ -87,7 +109,7 @@ Eigen::VectorXd directionFromHistory(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
     const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
-    double scale, const ApplyH0* apply)
+    double scale, const ApplyH0* apply, std::span<const std::size_t> indices)
 {
     const auto n = static_cast<std::size_t>(force.size());
     if (n == 0 || s_hist.size() != y_hist.size() ||
@@ -96,8 +118,14 @@ Eigen::VectorXd directionFromHistory(
             "rgmin L-BFGS direction: history does not match the force");
     }
     rgmin_abi::requireCompatibleLibrary();
-    ::rgmin::LbfgsPairs pairs(n, s_hist.size());
-    for (std::size_t k = 0; k < s_hist.size(); ++k) {
+    const auto count = indices.empty() ? s_hist.size() : indices.size();
+    ::rgmin::LbfgsPairs pairs(n, count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto k = indices.empty() ? i : indices[i];
+        if (!indices.empty() &&
+            (k >= s_hist.size() || (i > 0 && k <= indices[i - 1]))) {
+            throw std::invalid_argument("invalid L-BFGS history selection");
+        }
         const auto& s = s_hist[k];
         const auto& y = y_hist[k];
         if (s.size() != y.size()) {
@@ -131,11 +159,21 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
                                  const std::deque<double>& rho_hist,
                                  const Eigen::VectorXd& force, double H0)
 {
+    return twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0, {});
+}
+
+Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
+    double H0, std::span<const std::size_t> indices)
+{
     if (!(H0 > 0.0) || !std::isfinite(H0)) {
         throw std::runtime_error(
             "rgmin L-BFGS direction: H0 scale is not positive");
     }
-    return directionFromHistory(s_hist, y_hist, rho_hist, force, H0, nullptr);
+    return directionFromHistory(s_hist, y_hist, rho_hist, force, H0, nullptr,
+                                indices);
 }
 
 Eigen::VectorXd twoLoopRecursion(
@@ -144,7 +182,8 @@ Eigen::VectorXd twoLoopRecursion(
     const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
     const ApplyH0& apply_H0)
 {
-    return directionFromHistory(s_hist, y_hist, rho_hist, force, 0.0, &apply_H0);
+    return directionFromHistory(s_hist, y_hist, rho_hist, force, 0.0, &apply_H0,
+                                {});
 }
 
 }  // namespace gpr::optim
