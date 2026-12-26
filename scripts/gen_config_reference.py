@@ -51,6 +51,7 @@ ROOT_BUILDERS = {"params": "InputParameters", "neb": "NebParams"}
 # Schema fields that the loader reaches through a chained call the parser
 # cannot follow: key path -> (struct, field).
 SCHEMA_FIELD_OVERRIDES = {
+    "band.convergence_force_norm": ("NebParams", "forceNorm"),
     "run.use_prune": ("Pruning", "usePrune"),
     "oracle.plugin.plugin_name": ("OraclePlugin", "pluginName"),
     "oracle.plugin.library_path": ("OraclePlugin", "libraryPath"),
@@ -141,7 +142,10 @@ def parse_schema(text: str) -> dict[str, dict[str, tuple[str, str, str]]]:
             stack.append(m.group(1))
             structs.setdefault(m.group(1), {})
             continue
-        if re.match(r"\s*(\w+\s*:)?union\s*\{|\s*enum \w+\s*\{", line):
+        group = re.match(r"\s*(?:(\w+)\s*:\s*)?union\s*\{", line)
+        if group or re.match(r"\s*enum \w+\s*\{", line):
+            if group and group[1] and stack and stack[-1]:
+                structs[stack[-1]][group[1]] = ("union", "", comment)
             stack.append("")
             continue
         if "}" in line and stack:
@@ -241,10 +245,6 @@ def parse_set_if_present(text: str, structs) -> list[Key]:
     return keys
 
 
-def parse_loader(text: str, structs) -> list[Key]:
-    return one_row_per_key(parse_set_if_present(text, structs))
-
-
 def parse_allow_lists(text: str) -> dict[str, set[str]]:
     """Table path -> keys of each rejectUnknownKeys allow-list."""
     lists: dict[str, set[str]] = {}
@@ -271,7 +271,7 @@ def enum_values(schema: str, keys, structs, problems) -> dict[str, list[str]]:
         if key.cpp_type == "std::string" and entry and entry[0] in enums:
             choices[key.path] = list(enums[entry[0]])
 
-    for row in ALIASES.read_text().splitlines():
+    for row in ALIASES.read_text(encoding="utf-8").splitlines():
         path, canonical, alias = row.split("\t")
         if canonical not in choices.get(path, ()):
             problems.add(f"{path}: {canonical} is not a wire enum name")
@@ -548,23 +548,29 @@ def render(rows) -> str:
     return "\n".join(out)
 
 
-def generate() -> tuple[str, int, Problems]:
+def canonical_rows():
+    """Read the same keys, types and defaults for the guide and catalogue."""
     problems = Problems()
     ov = cli.load_overrides()
     problems.extend(cli.verify_strings(ov))
-    loader_text = LOADER.read_text()
-    schema = SCHEMA.read_text()
+    loader_text = LOADER.read_text(encoding="utf-8")
+    schema = SCHEMA.read_text(encoding="utf-8")
     structs = parse_schema(schema)
     calls = parse_set_if_present(loader_text, structs)
     n_calls = loader_text.count("setIfPresent<")
     if len(calls) != n_calls:
         problems.add(
-            f"parsed {len(calls)} keys from {n_calls} setIfPresent calls; extend parse_loader for the new call shape"
+            f"parsed {len(calls)} keys from {n_calls} setIfPresent calls; extend parse_set_if_present for the new call shape"
         )
     keys = one_row_per_key(calls)
     check_allow_lists(keys, parse_allow_lists(loader_text), problems)
     choices = enum_values(schema, keys, structs, problems)
     rows = build_rows(keys, structs, choices, ov, problems)
+    return keys, rows, problems
+
+
+def generate() -> tuple[str, int, Problems]:
+    keys, rows, problems = canonical_rows()
     return render(rows), len(keys), problems
 
 
@@ -590,7 +596,7 @@ def main() -> int:
         print("\n".join(f"  {p}" for p in problems), file=sys.stderr)
         return 1
     if args.check:
-        if not PAGE.exists() or PAGE.read_text() != page:
+        if not PAGE.exists() or PAGE.read_text(encoding="utf-8") != page:
             print(
                 f"{PAGE.relative_to(ROOT)} is stale; run python scripts/gen_config_reference.py --write",
                 file=sys.stderr,
