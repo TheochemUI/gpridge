@@ -211,7 +211,7 @@ double massWeightedCurvature(const Eigen::VectorXd& saddle,
 
 void requireRgsaddle(gpr::neb::RgsaddleClient& client)
 {
-    if (!client.load()) {
+    if (!client.loaded()) {
         throw std::runtime_error(
             "IRCDriver: rgsaddle is required and is not available (" +
             client.lastMessage() +

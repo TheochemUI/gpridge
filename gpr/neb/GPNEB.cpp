@@ -10243,11 +10243,6 @@ GPNEBResult runGpOieNeb(
                                                    energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
-    // rg-saddle is the linked librgsaddle. The band engine stays
-    // opt-in; rg-lbfgs and rg-fire are the rgmin engines. Bofill
-    // records the index-test choice and calls the linked symbol.
-    if (!config.rgsaddle_library.empty())
-        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     RgsaddleClient rgsaddle_client;
     detail::RgsaddleBandEngine rgsaddle_engine;
     GprRgsaddleUser rgsaddle_user;
@@ -20561,8 +20556,6 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
-    if (!config.rgsaddle_library.empty())
-        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         std::cout << "[startup] path_seed engine=rgsaddle\n";
         if (config.use_sidpp) {

@@ -3247,11 +3247,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     const Eigen::VectorXd initialMode = *initial_mode;
 
-    if (!neb_config.rgsaddle_library.empty())
-        optim::setBofillRgsaddleLibrary(neb_config.rgsaddle_library.c_str());
     if (cfg_.rg_minmode_dimer) {
         RgsaddleClient dest;
-        if (dest.load()) {
+        if (dest.hasMinMode()) {
             const Eigen::Index dof = savedPositions.size();
             const int64_t n_atoms = dof / 3;
             RgMinMode minmode;

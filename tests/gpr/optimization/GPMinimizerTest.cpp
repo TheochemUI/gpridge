@@ -8,6 +8,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -186,6 +187,27 @@ TEST(GPMinimizerTest, StaleLayoutIsRefusedBeforeTheOracle)
     expect_refuse(config.abi_version, config.config_bytes,
                   config.result_bytes + 8);
     EXPECT_EQ(calls, 0);
+}
+
+TEST(SecantHessianTest, ConcurrentBofillCallsShareOnlyTheLinkedAbi)
+{
+    using namespace gpr::optim;
+    std::vector<std::future<void>> runs;
+    for (int i = 1; i <= 4; ++i) {
+        runs.emplace_back(std::async(std::launch::async, [i] {
+            const std::string path(64 * i, 'x');
+            const Eigen::Vector2d step(1, 0), change(i + 1, i);
+            for (int repeat = 0; repeat < 32; ++repeat) {
+                setBofillRgsaddleLibrary(repeat % 2 ? path.c_str() : nullptr);
+                Eigen::MatrixXd h = Eigen::MatrixXd::Identity(2, 2);
+                ASSERT_TRUE(SecantHessian::update(
+                    h, SecantHessianMethod::Bofill, step, change));
+                EXPECT_TRUE((h * step).isApprox(change, 1e-14));
+                EXPECT_TRUE(h.isApprox(h.transpose(), 1e-14));
+            }
+        }));
+    }
+    for (auto& run: runs) run.get();
 }
 
 TEST(SecantHessianTest, RecoversOneDimensionalQuadraticExactly)

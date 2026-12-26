@@ -69,7 +69,7 @@ public:
     /// rgsaddle_band_set_exp_precon (ABI minor 22) is in the library.
     [[nodiscard]] bool hasBandExpPrecon() const noexcept
     {
-        return true;
+        return loaded();
     }
     /// Per-image exponential metric on the band solver. Nonpositive a,
     /// c_stab, r_cut_factor take the dest defaults; mu <= 0 is estimated.
@@ -102,11 +102,11 @@ public:
     void index1Free(Index1 sess);
     [[nodiscard]] bool hasIndex1() const noexcept
     {
-        return true;
+        return loaded();
     }
     [[nodiscard]] bool hasSellaSaddle() const noexcept
     {
-        return true;
+        return loaded();
     }
 
     MinMode minModeCreate(const rgsaddle_minmode_config_t* cfg, int64_t n_atoms,
@@ -118,7 +118,7 @@ public:
     void minModeFree(MinMode sess);
     [[nodiscard]] bool hasMinMode() const noexcept
     {
-        return true;
+        return loaded();
     }
 
     using Irc = RgsaddleIrc*;
@@ -126,18 +126,18 @@ public:
     /// are in the linked library.
     [[nodiscard]] bool hasIrc() const noexcept
     {
-        return true;
+        return loaded();
     }
     /// rgsaddle_irc_create_from_surface. The Lanczos kick needs it.
     [[nodiscard]] bool hasIrcFromSurface() const noexcept
     {
-        return true;
+        return loaded();
     }
     /// rgsaddle_irc_set_lengths. Adaptive Morokuma, the separate kick
     /// length and the mass-weighted force gate are in the linked library.
     [[nodiscard]] bool hasIrcControls() const noexcept
     {
-        return true;
+        return loaded();
     }
     int ircSetLengths(Irc session, double kick, double max_step,
                       double min_step, int adaptive);
@@ -164,7 +164,7 @@ public:
     /// the library.
     [[nodiscard]] bool hasPathSeeds() const noexcept
     {
-        return true;
+        return loaded();
     }
     /// rgsaddle_idpp_fixed_path. `mask` is NULL or one byte per atom, 1 for
     /// an atom held at the reactant coordinates. `out` holds n_images rows.
@@ -183,7 +183,7 @@ public:
 
     [[nodiscard]] bool hasKappaDimer() const noexcept
     {
-        return true;
+        return loaded();
     }
     int kappaDimerForce(const rgsaddle_kappa_config_t* config, int64_t dof,
                         const double* gradient, const double* mode,
@@ -193,7 +193,7 @@ public:
     /// rgsaddle_hessian_bofill is in the linked library.
     [[nodiscard]] bool hasHessianBofill() const noexcept
     {
-        return true;
+        return loaded();
     }
     /// Row-major n by n Hessian, updated only when the runtime accepts.
     int hessianBofill(int64_t n, const double* step, const double* dgradient,
