@@ -7,14 +7,14 @@ The barrier, about 2 eV, is large enough that a straight line between the endpoi
 #+begin_export rst
 .. figure:: /_figures/gpridge/hcn/height-web.png
    :alt: HCN to HNC isomerisation on the UMA-S-1.1 energy surface in RMSD progress and deviation coordinates, shown in plan view and 3D energy relief with dashed relative variance contours and reactant, saddle and product structures.
-   :target: https://gpridge.rgoswami.me/hcn.html
+   :target: https://gpridge.rgoswami.me/viewers/hcn.html
 
    The 20-image HCN to HNC band in RMSD reaction-valley coordinates (plan and
    3D relief). Dots mark the 42 archived UMA oracle evaluations used to fit
    the Matérn energy surface, dashed contours mark relative variances of 0.05,
    0.50 and 0.95, and the strip identifies the reactant, highest interior
    image (image 7, 2.034 eV) and HNC product.
-   `Interactive viewer <https://gpridge.rgoswami.me/hcn.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/hcn.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/hcn/height.pdf>`__.
 #+end_export
 

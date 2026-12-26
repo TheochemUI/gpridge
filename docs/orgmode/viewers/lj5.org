@@ -1,0 +1,22 @@
+#+TITLE: Five atoms exchange sites
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Start at *Reactant* and find the two axial sites of the trigonal bipyramid.
+Use *Highest interior image* to jump to image 4.
+Turn the cluster until you can see the square base of the pyramid.
+Then select *Product* and check which atoms occupy the axial sites.
+
+In *Plan*, the white path crosses contours of the fitted energy.
+Switch to *Height* to see the barrier of about 0.623 eV along this band.
+The dashed curves mark relative variance in the fit.
+
+#+begin_export rst
+.. raw:: html
+
+   <iframe title="Lennard-Jones pentamer pseudorotation" src="../lj5.html"
+           width="100%" height="960" loading="lazy" referrerpolicy="no-referrer"
+           style="display:block;border:0;max-width:100%;margin-block:1rem"></iframe>
+   <p><a href="../lj5.html" download>Download the offline viewer</a></p>
+#+end_export
+
+[[file:../tutorials/gprn_lj_pentamer.org][Run the pentamer band]] for the input files, settings and a description of the calculation.

@@ -122,12 +122,12 @@ The files are:
 #+begin_export rst
 .. figure:: /_figures/gpridge/lj5/plan-web.png
    :alt: Plan view of the Lennard-Jones pentamer energy surface in RMSD progress and deviation coordinates with dashed relative variance contours and three cluster structures below.
-   :target: https://gpridge.rgoswami.me/lj5.html
+   :target: https://gpridge.rgoswami.me/viewers/lj5.html
 
    RMSD reaction-valley landscape for the Lennard-Jones pentamer. The
    converged band crosses the square-pyramidal climbing image (0.623 eV)
    inside the 0.05 relative-variance corridor.
-   `Interactive viewer <https://gpridge.rgoswami.me/lj5.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/lj5.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/plan.pdf>`__.
 #+end_export
 

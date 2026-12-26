@@ -1,0 +1,21 @@
+#+TITLE: Follow hydrogen from carbon to nitrogen
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Select *Reactant* and find the hydrogen next to carbon.
+Step through the images with the arrow buttons and watch the position of the hydrogen.
+At *Product* the hydrogen sits next to nitrogen.
+
+Select *Highest interior image* and switch to *Height*.
+Image 7 lies about 2.034 eV above the reactant in this calculation.
+Use *Plan* to see where the path runs between the sampled geometries.
+
+#+begin_export rst
+.. raw:: html
+
+   <iframe title="Hydrogen cyanide isomerisation" src="../hcn.html"
+           width="100%" height="960" loading="lazy" referrerpolicy="no-referrer"
+           style="display:block;border:0;max-width:100%;margin-block:1rem"></iframe>
+   <p><a href="../hcn.html" download>Download the offline viewer</a></p>
+#+end_export
+
+[[file:../tutorials/uma_band.org][Run the HCN band]] for the input files, settings and a description of the calculation.
