@@ -209,21 +209,69 @@ GPR_SAFEMATH_NO_CONTRACT inline bool verifyNoFpContraction() noexcept
     return blueNorm2(v.data(), static_cast<std::size_t>(v.size()));
 }
 
-/// @brief Eigen overload for Blue's overflow/underflow-safe Euclidean 2-norm.
+namespace detail {
+
+// A block can have unit inner stride and gaps between columns or rows.
+// Keep temporary storage alive only for the duration of the kernel call.
+template <bool RowMajor, class Derived, class Kernel>
+[[nodiscard]] inline double withDenseDoubles(const Eigen::MatrixBase<Derived>& v,
+                                              const Kernel& kernel)
+{
+    if constexpr (std::is_same_v<typename Derived::Scalar, double> &&
+                  (Derived::Flags & Eigen::DirectAccessBit) != 0) {
+        const bool same_order = bool(Derived::IsRowMajor) == RowMajor ||
+                                v.rows() == 1 || v.cols() == 1;
+        if (same_order && v.derived().innerStride() == 1 &&
+            (v.outerSize() <= 1 || v.derived().outerStride() == v.innerSize()))
+            return kernel(v.derived().data());
+    }
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                        RowMajor ? Eigen::RowMajor : Eigen::ColMajor>
+        dense = v.derived().template cast<double>();
+    return kernel(dense.data());
+}
+
+using AngleKernel = double (*)(const double*, const double*,
+                               std::size_t) noexcept;
+
+template <typename A, typename B>
+[[nodiscard]] inline double matrixAngle(const Eigen::MatrixBase<A>& a,
+                                         const Eigen::MatrixBase<B>& b,
+                                         AngleKernel kernel)
+{
+    const bool vectors = (a.rows() == 1 || a.cols() == 1) &&
+                         (b.rows() == 1 || b.cols() == 1);
+    if (a.size() == 0 || a.size() != b.size() ||
+        (!vectors && (a.rows() != b.rows() || a.cols() != b.cols())))
+        return std::numeric_limits<double>::quiet_NaN();
+
+    // Pair the same coordinates even when the storage orders differ.
+    constexpr bool rows = A::IsRowMajor && B::IsRowMajor;
+    return withDenseDoubles<rows>(a, [&](const double* x) {
+        return withDenseDoubles<rows>(b, [&](const double* y) {
+            return kernel(x, y, static_cast<std::size_t>(a.size()));
+        });
+    });
+}
+
+inline bool validRowExtents(std::size_t rows, std::size_t cols) noexcept
+{
+    constexpr auto max = std::numeric_limits<std::ptrdiff_t>::max() /
+                         sizeof(double);
+    return rows == 0 || (rows <= max && cols <= max / rows);
+}
+
+}  // namespace detail
+
+/// @brief Overflow-safe Euclidean vector norm or Frobenius matrix norm.
 template <typename Derived>
 [[nodiscard]] inline double blueNorm2(const Eigen::MatrixBase<Derived>& v)
 {
     if (v.size() == 0) return 0.0;
-    if constexpr (std::is_same_v<typename Derived::Scalar, double> &&
-                  (Derived::Flags & Eigen::DirectAccessBit) != 0 &&
-                  Derived::IsVectorAtCompileTime) {
-        if (v.derived().innerStride() == 1) {
-            return blueNorm2(v.derived().data(),
-                             static_cast<std::size_t>(v.size()));
-        }
-    }
-    const Eigen::VectorXd vec = v.derived().template cast<double>();
-    return blueNorm2(vec.data(), static_cast<std::size_t>(vec.size()));
+    return detail::withDenseDoubles<Derived::IsRowMajor>(
+        v, [&](const double* data) {
+            return blueNorm2(data, static_cast<std::size_t>(v.size()));
+        });
 }
 
 /// @brief Batched Euclidean 2-norms for each row of a contiguous row-major
@@ -232,6 +280,8 @@ inline void blueNorm2Rows(const double* data, std::size_t rows,
                           std::size_t cols, double* out)
 {
     if (rows == 0) return;
+    if (!detail::validRowExtents(rows, cols))
+        throw std::invalid_argument("safemath::blueNorm2Rows invalid extent");
     if (out == nullptr || (cols > 0 && data == nullptr)) {
         throw std::invalid_argument("safemath::blueNorm2Rows null pointer");
     }
@@ -241,7 +291,7 @@ inline void blueNorm2Rows(const double* data, std::size_t rows,
     }
 #else
     for (std::size_t r = 0; r < rows; ++r) {
-        out[r] = blueNorm2(data + r * cols, cols);
+        out[r] = cols ? blueNorm2(data + r * cols, cols) : 0.0;
     }
 #endif
 }
@@ -253,8 +303,7 @@ inline void forEachRowNorm2(const double* data, std::size_t rows,
                             std::size_t cols, Visit visit)
 {
     if (rows == 0) return;
-    if (!data || cols == 0 ||
-        rows > std::numeric_limits<std::size_t>::max() / cols)
+    if (!data || cols == 0 || !detail::validRowExtents(rows, cols))
         throw std::invalid_argument("invalid row-norm buffer");
     std::array<double, 64> lengths;
     for (std::size_t i = 0; i < rows;) {
@@ -266,21 +315,12 @@ inline void forEachRowNorm2(const double* data, std::size_t rows,
     }
 }
 
-/// @brief Kahan Sec. 12 singularity-free full angle in `[0, pi]`.
-///
-/// Computes `2 * atan2(||u - v||, ||u + v||)` on unit vectors `u` and `v`,
-/// preserving full 53-bit precision near both `0` and `pi` (where
-/// `acos(u . v)` loses half its mantissa bits). Returns NaN on empty,
-/// mismatched, zero-norm, or non-finite inputs.
-[[nodiscard]] inline double kahanAngle(const double* a, const double* b,
-                                       std::size_t n) noexcept
+#ifndef GPR_HAS_RGSAFEMATH
+namespace detail {
+
+inline double chordAngle(const double* a, const double* b,
+                         std::size_t n, bool acute) noexcept
 {
-    if (a == nullptr || b == nullptr || n == 0) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-#ifdef GPR_HAS_RGSAFEMATH
-    return rgsafemath_angle_rad(a, b, n);
-#else
     const double na = blueNorm2(a, n);
     const double nb = blueNorm2(b, n);
     if (!(na > 0.0) || !(nb > 0.0) || !std::isfinite(na) ||
@@ -338,7 +378,31 @@ inline void forEachRowNorm2(const double* data, std::size_t rows,
     const double ns = (max_s > 0.0 && (sum_s + comp_s) > 0.0)
                           ? std::ldexp(std::sqrt(sum_s + comp_s), exp_s)
                           : 0.0;
-    return 2.0 * std::atan2(nd, ns);
+    if (!std::isfinite(nd) || !std::isfinite(ns))
+        return std::numeric_limits<double>::quiet_NaN();
+    return acute && ns < nd ? 2.0 * std::atan2(ns, nd)
+                            : 2.0 * std::atan2(nd, ns);
+}
+
+}  // namespace detail
+#endif
+
+/// @brief Kahan Sec. 12 singularity-free full angle in `[0, pi]`.
+///
+/// Computes `2 * atan2(||u - v||, ||u + v||)` on unit vectors `u` and `v`,
+/// preserving full 53-bit precision near both `0` and `pi` (where
+/// `acos(u . v)` loses half its mantissa bits). Returns NaN on empty,
+/// mismatched, zero-norm, or non-finite inputs.
+[[nodiscard]] inline double kahanAngle(const double* a, const double* b,
+                                       std::size_t n) noexcept
+{
+    if (a == nullptr || b == nullptr || n == 0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+#ifdef GPR_HAS_RGSAFEMATH
+    return rgsafemath_angle_rad(a, b, n);
+#else
+    return detail::chordAngle(a, b, n, false);
 #endif
 }
 
@@ -357,13 +421,7 @@ template <typename DerivedA, typename DerivedB>
 [[nodiscard]] inline double kahanAngle(const Eigen::MatrixBase<DerivedA>& a,
                                        const Eigen::MatrixBase<DerivedB>& b)
 {
-    if (a.size() != b.size() || a.size() == 0) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    const Eigen::VectorXd va = a.derived().template cast<double>();
-    const Eigen::VectorXd vb = b.derived().template cast<double>();
-    return kahanAngle(va.data(), vb.data(),
-                      static_cast<std::size_t>(va.size()));
+    return detail::matrixAngle(a, b, kahanAngle);
 }
 
 /// @brief Kahan Sec. 12 singularity-free acute axis angle in `[0, pi/2]`.
@@ -382,67 +440,7 @@ template <typename DerivedA, typename DerivedB>
 #ifdef GPR_HAS_RGSAFEMATH
     return rgsafemath_acute_angle_rad(a, b, n);
 #else
-    const double nv = blueNorm2(a, n);
-    const double nv_old = blueNorm2(b, n);
-    if (!(nv > 0.0) || !(nv_old > 0.0) || !std::isfinite(nv) ||
-        !std::isfinite(nv_old)) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    int exp_v = 0;
-    int exp_old = 0;
-    (void)std::frexp(nv, &exp_v);
-    (void)std::frexp(nv_old, &exp_old);
-    const double nv_s = std::ldexp(nv, -exp_v);
-    const double nv_old_s = std::ldexp(nv_old, -exp_old);
-    double max_d = 0.0;
-    double max_s = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        const double u = std::ldexp(a[i], -exp_v) / nv_s;
-        const double u_old = std::ldexp(b[i], -exp_old) / nv_old_s;
-        if (!std::isfinite(u) || !std::isfinite(u_old)) {
-            return std::numeric_limits<double>::quiet_NaN();
-        }
-        max_d = std::max(max_d, std::abs(u - u_old));
-        max_s = std::max(max_s, std::abs(u + u_old));
-    }
-    int exp_d = 0;
-    int exp_s = 0;
-    if (max_d > 0.0) (void)std::frexp(max_d, &exp_d);
-    if (max_s > 0.0) (void)std::frexp(max_s, &exp_s);
-    double sum_d = 0.0, comp_d = 0.0;
-    double sum_s = 0.0, comp_s = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        const double u = std::ldexp(a[i], -exp_v) / nv_s;
-        const double u_old = std::ldexp(b[i], -exp_old) / nv_old_s;
-        if (max_d > 0.0) {
-            const double sd = std::ldexp(u - u_old, -exp_d);
-            const double pd = detail::roundBarrier(sd * sd);
-            const double epd = std::fma(sd, sd, -pd);
-            const double td = detail::roundBarrier(sum_d + pd);
-            const double vd = detail::roundBarrier(td - sum_d);
-            comp_d += (sum_d - detail::roundBarrier(td - vd)) + (pd - vd) + epd;
-            sum_d = td;
-        }
-        if (max_s > 0.0) {
-            const double ss = std::ldexp(u + u_old, -exp_s);
-            const double ps = detail::roundBarrier(ss * ss);
-            const double eps = std::fma(ss, ss, -ps);
-            const double ts = detail::roundBarrier(sum_s + ps);
-            const double vs = detail::roundBarrier(ts - sum_s);
-            comp_s += (sum_s - detail::roundBarrier(ts - vs)) + (ps - vs) + eps;
-            sum_s = ts;
-        }
-    }
-    const double nd = (max_d > 0.0 && (sum_d + comp_d) > 0.0)
-                          ? std::ldexp(std::sqrt(sum_d + comp_d), exp_d)
-                          : 0.0;
-    const double ns = (max_s > 0.0 && (sum_s + comp_s) > 0.0)
-                          ? std::ldexp(std::sqrt(sum_s + comp_s), exp_s)
-                          : 0.0;
-    if (!std::isfinite(nd) || !std::isfinite(ns)) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    return (nd <= ns) ? (2.0 * std::atan2(nd, ns)) : (2.0 * std::atan2(ns, nd));
+    return detail::chordAngle(a, b, n, true);
 #endif
 }
 
@@ -463,13 +461,7 @@ template <typename DerivedA, typename DerivedB>
     const Eigen::MatrixBase<DerivedA>& v,
     const Eigen::MatrixBase<DerivedB>& v_old)
 {
-    if (v.size() != v_old.size() || v.size() == 0) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    const Eigen::VectorXd va = v.derived().template cast<double>();
-    const Eigen::VectorXd vb = v_old.derived().template cast<double>();
-    return kahanAcuteAxisAngle(va.data(), vb.data(),
-                               static_cast<std::size_t>(va.size()));
+    return detail::matrixAngle(v, v_old, kahanAcuteAxisAngle);
 }
 
 /// @brief Machler (2012) cancellation-free `ln(1 - exp(-a))` for `a > 0`.
