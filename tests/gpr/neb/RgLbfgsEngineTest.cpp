@@ -2086,6 +2086,29 @@ TEST(RgLbfgsEngineTest, SketchHistoryMatchesHostTwoLoopOnSketchedPairs)
         << "sketched dest two-loop still used every dest pair";
 }
 
+TEST(TwoLoopRecursion, InvalidCurvatureCannotMasqueradeAsAnExcludedImage)
+{
+    Eigen::VectorXd s(4), y(4);
+    s << 2.0, 1.0, 1.0, 3.0;
+    y << 1.0, std::numeric_limits<double>::infinity(), -2.0, 4.0;
+    const Eigen::VectorXd s0 = s, y0 = y;
+    gpr::optim::excludeNonPositiveCurvatureBlock(s, y, 1, 2);
+    EXPECT_EQ(s, s0);
+    EXPECT_EQ(y, y0);
+
+    y[1] = 1.0;
+    gpr::optim::excludeNonPositiveCurvatureBlock(s, y, 1, 2);
+    EXPECT_EQ(s, Eigen::Vector4d(2.0, 0.0, 0.0, 3.0));
+    EXPECT_EQ(y, Eigen::Vector4d(1.0, 0.0, 0.0, 4.0));
+}
+
+TEST(TwoLoopRecursion, MismatchedSecantsCannotSeedTheInverseScale)
+{
+    const Eigen::VectorXd s = Eigen::VectorXd::Ones(2);
+    const Eigen::VectorXd y = Eigen::VectorXd::Ones(3);
+    EXPECT_EQ(gpr::optim::barzilaiBorweinInverseScale(s, y, 0.125), 0.125);
+}
+
 TEST(TwoLoopRecursion, LengthMismatchSurfacesRgminLastError)
 {
     Eigen::VectorXd force(2);
