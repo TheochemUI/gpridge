@@ -48,10 +48,14 @@ plain=$work/plain
 mkdir -p "$plain/subprojects"
 cp "$here/plain/meson.build" "$plain/"
 ln -s "$source_root" "$plain/subprojects/gpridge"
-for configure in setup 'setup --reconfigure'; do
-    # The second time, Meson has written redirects to the wraps of gpridge.
-    meson $configure "$plain/build" "$plain" --prefix "$plain/prefix" --libdir lib
-    planned=$(meson introspect --installed "$plain/build")
+for build in first redirects checkouts; do
+    # The second time, Meson has written redirects to the wraps of gpridge, and
+    # the third time only their checkouts are left.
+    if [ $build = checkouts ]; then
+        rm "$plain/subprojects/linkcell.wrap" "$plain/subprojects/minimage.wrap"
+    fi
+    meson setup "$plain/$build" "$plain" --prefix "$plain/prefix" --libdir lib
+    planned=$(meson introspect --installed "$plain/$build")
     for name in lib/liblinkcell.so lib/libminimage.so include/minimage.h \
         lib/pkgconfig/minimage.pc; do
         if ! grep -qF "\"$plain/prefix/$name\"" <<<"$planned"; then

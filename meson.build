@@ -627,26 +627,32 @@ endif
 
 # A parent project can bring a linkcell and a minimage of its own, as a wrap or
 # as a directory. Meson then doesn't use the wraps of gpridge. When it does use
-# them it writes a redirect to them below the parent.
-parent_wraps = {}
+# them it writes a redirect to them below the parent, and leaves a hash file in
+# the checkout.
+parent_wraps = []
 foreach name : ['linkcell', 'minimage']
     _wrap = wrap_source_root / name + '.wrap'
+    _checkout = wrap_source_root / name
     _redirect = 'filename = @0@/subprojects/@1@.wrap'.format(
         fs.name(meson.project_source_root()),
         name,
     )
-    parent_wraps += {
-        name: meson.is_subproject()
-        and (
-            fs.exists(_wrap) ? not fs.read(_wrap).contains(_redirect) : fs.is_dir(wrap_source_root / name)
-        ),
-    }
+    if not meson.is_subproject()
+        continue
+    elif fs.exists(_wrap)
+        _own = not fs.read(_wrap).contains(_redirect)
+    else
+        _own = fs.is_dir(_checkout) and not fs.exists(
+            _checkout / '.meson-subproject-wrap-hash.txt',
+        )
+    endif
+    if _own
+        parent_wraps += name
+    endif
 endforeach
 # liblinkcell and libminimage for librgpot, built and installed further down.
 ship_rgpot_neighbours = (
-    get_option('rgpot_neighbour_libs')
-    .disable_auto_if(parent_wraps['linkcell'] or parent_wraps['minimage'])
-    .allowed()
+    get_option('rgpot_neighbour_libs').disable_auto_if(parent_wraps.length() > 0).allowed()
 )
 if not ship_rgpot_neighbours
     message(
@@ -2680,7 +2686,7 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
             '--minimage-built',
             _neighbour_minimage.full_path(),
         ]
-        if not parent_wraps['minimage']
+        if 'minimage' not in parent_wraps
             _neighbour_install_dir = [get_option('libdir'), false]
         endif
     endif
