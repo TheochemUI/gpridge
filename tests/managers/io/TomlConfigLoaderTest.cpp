@@ -103,6 +103,65 @@ std::string loadError(const std::string& path)
 
 constexpr const char* kNoRevision = "matches no InputParameters revision";
 
+TEST(TomlConfigLoader, ResolveBandNormAliasesBeforeEncoding)
+{
+    using Norm = gpr::schema::ConvergenceForceNorm;
+    const struct {
+        const char* name;
+        Norm expected;
+    } cases[] = {{"l2Euclidean", Norm::L2_NORM},
+                 {"maxComponentLinf", Norm::LINF_NORM},
+                 {"maxAtomL2", Norm::MAX_FORCE_ON_ATOM},
+                 {"norm", Norm::L2_NORM},
+                 {"max_component", Norm::LINF_NORM},
+                 {"fmax", Norm::MAX_FORCE_ON_ATOM}};
+    for (const auto& test: cases) {
+        SCOPED_TRACE(test.name);
+        const auto path = writeTempToml(
+            std::string("[band]\nconvergence_force_norm = \"") + test.name +
+            "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        auto words = capnp::messageToFlatArray(message);
+        capnp::FlatArrayMessageReader reader(words.asPtr());
+        const auto field = reader.getRoot<gpr::schema::InputParameters>()
+                               .getMethod()
+                               .getNeb()
+                               .getForceNorm();
+        ASSERT_TRUE(field.isSelected());
+        EXPECT_EQ(field.getSelected(), test.expected);
+    }
+}
+
+TEST(TomlConfigLoader, AutomaticNormDoesNotImportAResolverDefault)
+{
+    for (const std::string name: {"", "auto", "AUTO"}) {
+        SCOPED_TRACE(name);
+        const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
+                                        name + "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto neb =
+            message.getRoot<gpr::schema::InputParameters>().getMethod().getNeb();
+        EXPECT_TRUE(neb.getForceNorm().isAutomatic());
+    }
+}
+
+TEST(TomlConfigLoader, RejectResolvedNormWithoutAWireRepresentation)
+{
+    for (const std::string name: {"rmsAtom", "rmsComponent"}) {
+        SCOPED_TRACE(name);
+        const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
+                                        name + "\"\n");
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
 TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 {
     for (const std::string norm: {"auto", "l2", "linf", "max_force_on_atom"}) {
