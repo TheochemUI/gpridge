@@ -682,7 +682,7 @@ bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
                               double alpha)
 {
     RgsaddleClient runtime;
-    if (!runtime.load() || !runtime.hasPathSeeds()) {
+    if (!runtime.hasPathSeeds()) {
         throw std::runtime_error("rgsaddle path seed: " +
                                  runtime.lastMessage());
     }

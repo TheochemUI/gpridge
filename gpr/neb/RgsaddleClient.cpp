@@ -10,10 +10,39 @@
 
 #include "../potentials/ActiveGP.h"
 #include "RgsaddleSurface.h"
+#include "gpr/NativeAbi.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/optimization/SecantHessian.h"
 
 namespace gpr {
+namespace {
+
+struct SaddleLibrary {
+    int status;
+    native_abi::Stamp<neb::RgsaddleClient> version;
+
+    bool covers(std::uint32_t minor) const noexcept
+    {
+        return status == RGSADDLE_OK &&
+               version.covers({RGSADDLE_ABI_MAJOR, minor});
+    }
+};
+
+const SaddleLibrary& linkedSaddle()
+{
+    static const SaddleLibrary library = [] {
+        rgsaddle_version_t version{};
+        const int status = rgsaddle_abi_stamp(&version);
+        return SaddleLibrary{status, {version.major, version.minor}};
+    }();
+    return library;
+}
+
+// The Bofill kernel predates the band and path APIs.
+constexpr std::uint32_t kHessianBofillAbiMinor = 3;
+
+}  // namespace
+
 namespace neb {
 
 RgsaddleClient::RgsaddleClient()
@@ -31,19 +60,19 @@ bool RgsaddleClient::load(const std::string&)
 {
     major_ = 0;
     minor_ = 0;
-    rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) != RGSADDLE_OK) {
+    const auto& library = linkedSaddle();
+    if (library.status != RGSADDLE_OK) {
         message_ = "rgsaddle_abi_stamp failed";
         return false;
     }
-    if (ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
+    if (!library.covers(kMinimumAbiMinor)) {
         message_ = "rgsaddle requires ABI major " +
                    std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
                    std::to_string(kMinimumAbiMinor) + " or later";
         return false;
     }
-    major_ = ver.major;
-    minor_ = ver.minor;
+    major_ = library.version.major;
+    minor_ = library.version.minor;
     message_.clear();
     return true;
 }
@@ -361,26 +390,9 @@ rgsaddle_status_t gprRgsaddleSurface(void* user,
 
 }  // namespace neb
 
-namespace {
-
-std::string& bofillLibraryOverride()
+std::string optim::bofillRgsaddleAbiRefusal()
 {
-    static std::string path;
-    return path;
-}
-
-// rgsaddle_hessian_bofill shipped when the header's ABI minor became 3.
-// The pinned rgsaddle.h still declares that signature.
-constexpr std::uint32_t kHessianBofillAbiMinor = 3;
-
-std::string& bofillAbiRefusalSlot()
-{
-    static std::string text;
-    return text;
-}
-
-std::string formatBofillAbiRefusal(int stamp, const rgsaddle_version_t& ver)
-{
+    const auto& [stamp, ver] = linkedSaddle();
     std::string text = "rgsaddle_hessian_bofill requires rgsaddle ABI major " +
                        std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
                        std::to_string(kHessianBofillAbiMinor) + "; found ";
@@ -393,20 +405,7 @@ std::string formatBofillAbiRefusal(int stamp, const rgsaddle_version_t& ver)
     return text;
 }
 
-}  // namespace
-
-std::string optim::bofillRgsaddleAbiRefusal()
-{
-    if (!bofillAbiRefusalSlot().empty()) return bofillAbiRefusalSlot();
-    rgsaddle_version_t ver{};
-    const int stamp = rgsaddle_abi_stamp(&ver);
-    return formatBofillAbiRefusal(stamp, ver);
-}
-
-void optim::setBofillRgsaddleLibrary(const char* path)
-{
-    bofillLibraryOverride() = path == nullptr ? std::string() : path;
-}
+void optim::setBofillRgsaddleLibrary(const char*) {}
 
 int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
                                        const double* step,
@@ -415,17 +414,7 @@ int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
     if (n < 1 || hessian == nullptr || step == nullptr ||
         gradient_change == nullptr)
         return 0;
-    // The recorded path is the index-test choice. The Hessian update is
-    // the linked symbol, present from ABI minor 3.
-    (void)bofillLibraryOverride();
-    rgsaddle_version_t ver{};
-    const int stamp = rgsaddle_abi_stamp(&ver);
-    if (stamp != RGSADDLE_OK || ver.major != RGSADDLE_ABI_MAJOR ||
-        ver.minor < kHessianBofillAbiMinor) {
-        bofillAbiRefusalSlot() = formatBofillAbiRefusal(stamp, ver);
-        return -1;
-    }
-    bofillAbiRefusalSlot().clear();
+    if (!linkedSaddle().covers(kHessianBofillAbiMinor)) return -1;
     const int status =
         rgsaddle_hessian_bofill(n, step, gradient_change, hessian);
     return status == RGSADDLE_OK ? 1 : 0;

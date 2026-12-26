@@ -2866,7 +2866,7 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
 {
     if (!kappa_dimer_client_) {
         auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->load()) return false;
+        if (!client->loaded()) return false;
         kappa_dimer_client_ = std::move(client);
     }
     auto& client = *kappa_dimer_client_;
@@ -4922,7 +4922,7 @@ void AtomicDimer::setKappaDimer(double beta)
     }
     if (!kappa_dimer_client_) {
         auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->load() || !client->hasKappaDimer())
+        if (!client->hasKappaDimer())
             throw std::runtime_error(
                 "kappa dimer requires the linked rgsaddle kappa force ABI: " +
                 client->lastMessage());
