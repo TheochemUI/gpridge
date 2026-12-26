@@ -374,7 +374,7 @@ if cpp_compiler.has_link_argument('-ldl')
     gpridge_deps += declare_dependency(link_args: ['-ldl'])
 endif
 
-# rgpot ships its water and vesin potentials as Fortran static archives.
+# rgpot supplies Fortran static archives for water potentials.
 # Meson links the Fortran runtime automatically only for a target that has
 # Fortran sources of its own, and every consumer here pins link_language to
 # 'cpp', so an executable that instantiates one of those potentials fails on
@@ -2753,8 +2753,6 @@ if get_option('do_install')
         get_option('bindir'),
     )
 endif
-# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
-gpridge_deps += rgpot_proj.get_variable('vesin_dep')
 
 # Apply the selected architecture to the C math kernels as well as C++.
 core_math_c_args = get_option('c_args')
@@ -3091,15 +3089,6 @@ if sbom_enabled
     _rgpot_lib = rgpot_proj.get_variable('rgpot')
     sbom_library_targets += _rgpot_lib
     sbom_library_specs += 'rgpot@@rgpot@@@@' + _rgpot_lib.full_path()
-    # Vendored vesin is an internal dependency. A system vesin has no
-    # in-tree archive and is hashed only if Meson recorded it as external.
-    # vesin_dep inherits rgpot's project version, so it is not vesin's.
-    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
-    if _vesin_dep.type_name() == 'internal'
-        _vesin_lib = rgpot_proj.get_variable('vesin_int')
-        sbom_library_targets += _vesin_lib
-        sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
-    endif
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
     # Rewritten only when its bytes change; the generator's depfile lists it.
     run_command(

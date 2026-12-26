@@ -38,7 +38,7 @@ inline double minimumPairDistance(const Eigen::VectorXd& positions,
     return minimum;
 }
 
-/// Minimum distance capped at the contact radius. Vesin supplies candidates;
+/// Minimum distance capped at the contact radius. linkcell supplies candidates.
 /// MinImage owns their distances. Frozen atoms follow the moving coordinates,
 /// and frozen-frozen contacts do not constrain the moving domain.
 inline double minimumContactDistance(const Eigen::VectorXd& positions,
