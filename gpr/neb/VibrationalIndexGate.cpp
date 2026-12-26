@@ -98,13 +98,8 @@ gpr::optim::StencilIndex stencilIndex(const Frame& frame,
                                       const Eigen::VectorXd& positions,
                                       const Eigen::MatrixXd& directions)
 {
-    if (frame.frozen_ptr == nullptr)
-        return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
-                                               &directions, frame.anchored);
-    const Eigen::MatrixXd moving = stencilDirections(
-        frame, positions, gpr::optim::VibrationalStencil::Vibrational);
-    return gpr::optim::analyzeStencilIndex(columns, positions, frame.masses,
-                                           &moving, /*anchored=*/true);
+    return detail::frameIndex(columns, positions, frame.masses, frame.frozen_ptr,
+                              frame.anchored, &directions);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,

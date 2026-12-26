@@ -10,6 +10,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -22,7 +23,7 @@ namespace gpr::optim {
 /// hundreds of degrees of freedom while preserving full-precision bounds.
 inline double largestSingularValue(const Eigen::MatrixXd& matrix)
 {
-    if (matrix.size() == 0) return 0.0;
+    if (matrix.size() == 0 || matrix.isZero(0.0)) return 0.0;
     const Eigen::Index dim = std::min(matrix.rows(), matrix.cols());
     if (dim < 32) {
         return Eigen::JacobiSVD<Eigen::MatrixXd>(matrix).singularValues()(0);
@@ -127,86 +128,102 @@ inline StencilIndex analyzeStencilIndex(
         !positions.allFinite() || !masses.allFinite() ||
         (masses.array() <= 0.0).any())
         return out;
-    // Every atom is frozen: no coordinate is left to have a curvature.
-    if (anchored && measured != nullptr && measured->cols() == 0) return out;
-    Eigen::VectorXd inverse_root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        inverse_root(k) = 1.0 / std::sqrt(masses(k / 3));
-    const Eigen::MatrixXd weight = inverse_root * inverse_root.transpose();
-    const Eigen::MatrixXd antisymmetric =
-        (0.5 * (columns - columns.transpose())).cwiseProduct(weight);
-    out.hessian = (0.5 * (columns + columns.transpose())).cwiseProduct(weight);
-    const bool reduced = measured != nullptr && measured->rows() == dof &&
-                         measured->cols() > 0 && measured->cols() < dof &&
-                         measured->allFinite();
+    if (measured && (measured->rows() != dof || measured->cols() == 0 ||
+                     !measured->allFinite()))
+        return out;
+
+    const bool full = !measured ||
+                      (measured->cols() == dof && measured->isIdentity(0.0));
+    const Eigen::VectorXd root = cartesianMassRoots(masses);
+    const Eigen::VectorXd inverse_root = root.cwiseInverse();
+    // Form each pair once. The same weight and midpoint reach both triangles.
+    // A finite pair near the top of the exponent range can overflow a sum.
+    Eigen::MatrixXd antisymmetric(dof, dof);
+    out.hessian.resize(dof, dof);
+    for (Eigen::Index j = 0; j < dof; ++j) {
+        const double right = inverse_root(j);
+        out.hessian(j, j) = columns(j, j) * (right * right);
+        antisymmetric(j, j) = 0.0;
+        for (Eigen::Index i = j + 1; i < dof; ++i) {
+            const double a = columns(i, j);
+            const double b = columns(j, i);
+            const double weight = inverse_root(i) * right;
+            const double sym = std::midpoint(a, b) * weight;
+            const double skew = std::midpoint(a, -b) * weight;
+            out.hessian(i, j) = out.hessian(j, i) = sym;
+            antisymmetric(i, j) = skew;
+            antisymmetric(j, i) = -skew;
+        }
+    }
+    if (!out.hessian.allFinite() || !antisymmetric.allFinite()) return out;
+
     Eigen::MatrixXd vibrational;
-    if (reduced) {
-        Eigen::VectorXd root(dof);
-        for (Eigen::Index k = 0; k < dof; ++k)
-            root(k) = std::sqrt(masses(k / 3));
+    if (!full) {
         const Eigen::MatrixXd weighted = root.asDiagonal() * (*measured);
         if (!weighted.allFinite()) return out;
-        // Unpivoted Householder Q completes a rank-deficient set with
-        // directions that were not measured, so a collinear stencil reads
-        // rebuilt Hessian columns. Keep the numerical column space.
-        // 1e-8 is relative to the largest pivot, the same floor the Ritz
-        // probes use after normalizing a direction.
+        // Even a square stencil can repeat a direction. Keep only the
+        // numerical column space, with the same floor as the Ritz probes.
         Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(weighted);
         qr.setThreshold(1e-8);
         const Eigen::Index rank = qr.rank();
         if (rank <= 0) return out;
-        const Eigen::MatrixXd image =
-            qr.householderQ() * Eigen::MatrixXd::Identity(dof, rank);
-        if (!image.allFinite()) return out;
-        const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
-        out.resolution = largestSingularValue(block);
-        // A periodic stencil also measures the rotations, which are not
-        // symmetries there; the spectrum still leaves them out, as it does
-        // for a complete stencil. Directions that do not span the
-        // complement (frozen atoms, other masses) keep their own image.
-        if (anchored) {
-            vibrational = image;
-        } else {
-            vibrational = vibrationalComplement(positions, masses);
-            if (vibrational.rows() != dof) return out;
-            const double outside =
-                (vibrational - image * (image.transpose() * vibrational))
-                    .norm();
-            if (vibrational.cols() == 0 || !(outside <= 1e-8))
-                vibrational = image;
+        if (rank < dof) {
+            Eigen::MatrixXd image =
+                qr.householderQ() * Eigen::MatrixXd::Identity(dof, rank);
+            if (!image.allFinite()) return out;
+            const Eigen::MatrixXd block = image.transpose() * antisymmetric * image;
+            if (!block.allFinite()) return out;
+            out.resolution = largestSingularValue(block);
+            // A periodic stencil can span the vibrational complement and
+            // rotations. Test resolution on the measured space even then.
+            if (anchored) {
+                vibrational = std::move(image);
+            } else {
+                vibrational = vibrationalComplement(positions, masses);
+                if (vibrational.rows() != dof) return out;
+                const double outside =
+                    (vibrational - image * (image.transpose() * vibrational)).norm();
+                if (vibrational.cols() == 0 || !(outside <= 1e-8))
+                    vibrational = std::move(image);
+            }
         }
-    } else {
-        out.resolution = largestSingularValue(antisymmetric);
-        if (anchored)
-            vibrational = Eigen::MatrixXd::Identity(dof, dof);
-        else
-            vibrational = vibrationalComplement(positions, masses);
     }
-    if (vibrational.rows() != dof) return out;
-    const Eigen::MatrixXd projected =
-        vibrational.transpose() * out.hessian * vibrational;
-    // A molecule whose rigid motions already span every coordinate has an
-    // empty vibrational block. LAPACKE's DSYEV rejects that 0-by-0 problem
-    // (LDA = 0), and Eigen's solver reads off a 0x0 temporary. A non-finite
-    // projection is not a spectrum either. Leave the index invalid, which
-    // is what a failed solve reports, without calling the solver.
-    if (projected.rows() == 0 || projected.cols() == 0 ||
-        !projected.allFinite())
-        return out;
-    // Materialize before the solver. Passing the expression straight in
-    // makes Eigen's norm reduction read off the end of a temporary.
-    const Eigen::MatrixXd symmetric = 0.5 * (projected + projected.transpose());
-    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(symmetric);
-    if (spectrum.info() != Eigen::Success) return out;
+    if (vibrational.size() == 0) {
+        out.resolution = largestSingularValue(antisymmetric);
+        if (!anchored) vibrational = vibrationalComplement(positions, masses);
+    }
+    if (!std::isfinite(out.resolution)) return out;
+
+    // A complete anchored stencil is already in the eigenproblem's basis.
+    // Avoid constructing an identity and multiplying by it three times.
+    const bool direct = anchored && vibrational.size() == 0;
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum;
+    if (direct) {
+        spectrum.compute(out.hessian);
+    } else {
+        if (vibrational.rows() != dof || vibrational.cols() == 0) return out;
+        Eigen::MatrixXd projected = vibrational.transpose() * out.hessian * vibrational;
+        if (!projected.allFinite()) return out;
+        // SelfAdjointEigenSolver reads the lower triangle.
+        for (Eigen::Index j = 0; j < projected.cols(); ++j)
+            for (Eigen::Index i = j + 1; i < projected.rows(); ++i)
+                projected(i, j) = std::midpoint(projected(i, j), projected(j, i));
+        spectrum.compute(projected);
+    }
+    if (spectrum.info() != Eigen::Success || !spectrum.eigenvalues().allFinite() ||
+        !spectrum.eigenvectors().allFinite()) return out;
     out.curvatures = spectrum.eigenvalues();
-    out.modes = vibrational * spectrum.eigenvectors();
+    if (direct)
+        out.modes = spectrum.eigenvectors();
+    else
+        out.modes.noalias() = vibrational * spectrum.eigenvectors();
     const double scale = out.curvatures.cwiseAbs().maxCoeff();
     out.resolution =
         std::max(out.resolution, std::numeric_limits<double>::epsilon() *
                                      static_cast<double>(std::max<Eigen::Index>(
                                          1, out.curvatures.size())) *
                                      scale);
-    out.valid = true;
+    out.valid = out.modes.allFinite() && std::isfinite(out.resolution);
     return out;
 }
 
