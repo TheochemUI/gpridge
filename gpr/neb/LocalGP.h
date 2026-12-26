@@ -159,11 +159,15 @@ private:
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
                     bool energy_only) const;
     void applyNoise(Eigen::MatrixXd& K, double sign) const;
+    struct ObjectiveFactor;
+    Eigen::Vector2d logParameters() const;
     double evaluateObjective(const Eigen::Vector2d& theta,
-                             Eigen::Vector2d* gradient) const;
+                             Eigen::Vector2d* gradient,
+                             ObjectiveFactor* factor = nullptr) const;
     Eigen::VectorXd targets(double mean) const;
     void conditionTargets();
     double meanStatistic() const;
+    void acceptFactor();
     void fullCondition();
     bool appendCondition();
 

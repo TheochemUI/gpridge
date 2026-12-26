@@ -299,8 +299,17 @@ double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
     return evaluateObjective(theta, &gradient);
 }
 
+// The likelihood and prediction use the same covariance only when the
+// logarithm and exponential round trip both parameters exactly.
+struct LocalCartesianGP::ObjectiveFactor {
+    double signal = 0.0;
+    double length = 0.0;
+    Eigen::MatrixXd lower;
+};
+
 double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
-                                           Eigen::Vector2d* gradient) const
+                                           Eigen::Vector2d* gradient,
+                                           ObjectiveFactor* factor) const
 {
     const double sf2 = rgsafemath::exp_table(theta(0));
     const double ell = rgsafemath::exp_table(theta(1));
@@ -321,6 +330,11 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
     const double nlml =
         0.5 * y.dot(alpha) + 0.5 * logdet +
         0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
+    if (factor) {
+        factor->signal = sf2;
+        factor->length = ell;
+        factor->lower = llt.matrixL();
+    }
     // The inverse and both derivatives are needed only by the optimizer.
     if (!gradient) return nlml;
     const Eigen::MatrixXd Kinv = llt.solve(Eigen::MatrixXd::Identity(n, n));
@@ -335,11 +349,14 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
     return nlml;
 }
 
+Eigen::Vector2d LocalCartesianGP::logParameters() const
+{
+    return {rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_)};
+}
+
 double LocalCartesianGP::negativeLogMarginalLikelihood() const
 {
-    return evaluateObjective(Eigen::Vector2d(rgsafemath::log_table(sf2_),
-                                             rgsafemath::log_table(ell_)),
-                             nullptr);
+    return evaluateObjective(logParameters(), nullptr);
 }
 
 double LocalCartesianGP::fit(int max_iterations,
@@ -384,9 +401,11 @@ double LocalCartesianGP::fit(int max_iterations,
         box(0, sf_lo, sf_hi);
         box(1, lo, hi);
     };
-    Eigen::VectorXd w(2);
-    w << rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_);
-    const double start = negativeLogMarginalLikelihood();
+    const Eigen::Vector2d initial = logParameters();
+    Eigen::VectorXd w = initial;
+    ObjectiveFactor candidate;
+    const double start = evaluateObjective(
+        initial, nullptr, max_iterations > 0 ? nullptr : &candidate);
     if (max_iterations > 0) {
         funcmin::RgminLbfgs solver;
         solver.maxiter = static_cast<std::size_t>(max_iterations);
@@ -403,7 +422,7 @@ double LocalCartesianGP::fit(int max_iterations,
     ell_ = ell;
     const double after = sf2_ == before_sf2 && ell_ == before_ell
                              ? start
-                             : negativeLogMarginalLikelihood();
+                             : evaluateObjective(logParameters(), nullptr, &candidate);
     // The fit never leaves the model worse than its warm start. A
     // non-finite warm start does not reject a finite improvement.
     const bool rollback =
@@ -415,7 +434,13 @@ double LocalCartesianGP::fit(int max_iterations,
     structure_changed_ = true;
     conditioned_ = false;
     require_budget();
-    condition();
+    if (!rollback && candidate.signal == sf2_ && candidate.length == ell_ &&
+        candidate.lower.rows() == rows()) {
+        L_ = std::move(candidate.lower);
+        acceptFactor();
+    } else {
+        condition();
+    }
     require_budget();
     return rollback ? start : after;
 }
@@ -431,6 +456,11 @@ void LocalCartesianGP::fullCondition()
         return;
     }
     L_ = llt.matrixL();
+    acceptFactor();
+}
+
+void LocalCartesianGP::acceptFactor()
+{
     factored_obs_ = static_cast<Eigen::Index>(obs_.size());
     structure_changed_ = false;
     conditionTargets();
@@ -476,8 +506,7 @@ bool LocalCartesianGP::appendCondition()
     L.bottomLeftCorner(n_new, n_old) = B;
     L.bottomRightCorner(n_new, n_new) = llt.matrixL();
     L_.swap(L);
-    factored_obs_ = count;
-    conditionTargets();
+    acceptFactor();
     return conditioned_;
 }
 

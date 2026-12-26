@@ -1,0 +1,1 @@
+Local GP conditioning reuses the Cholesky factor of the accepted likelihood when both covariance parameters match exactly. A rejected fit or a change on conversion from log parameters still recomputes the factor.
