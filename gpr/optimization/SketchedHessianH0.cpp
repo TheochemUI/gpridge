@@ -4,6 +4,8 @@
 
 #include "SketchedHessianH0.h"
 
+#include "../numerics/SplitMix64.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -11,37 +13,6 @@
 
 namespace gpr {
 namespace optim {
-
-namespace {
-
-// splitmix64 sample stream -> Box-Muller -> standard Gaussian. Seeded
-// identically on every rank so Omega is bit-reproducible without comm.
-struct GaussianSampler {
-    uint64_t state;
-
-    explicit GaussianSampler(uint64_t seed) : state(seed != 0 ? seed : 1ULL) { }
-
-    [[nodiscard]] double next() noexcept
-    {
-        state += 0x9E3779B97F4A7C15ULL;
-        uint64_t z1 = state;
-        z1 = (z1 ^ (z1 >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z1 = (z1 ^ (z1 >> 27)) * 0x94D049BB133111EBULL;
-        z1 ^= z1 >> 31;
-        state += 0x9E3779B97F4A7C15ULL;
-        uint64_t z2 = state;
-        z2 = (z2 ^ (z2 >> 30)) * 0xBF58476D1CE4E5B9ULL;
-        z2 = (z2 ^ (z2 >> 27)) * 0x94D049BB133111EBULL;
-        z2 ^= z2 >> 31;
-        // Box-Muller; +1e-12 keeps u1 strictly positive for log.
-        const double u1 =
-            static_cast<double>(z1 & 0xFFFFFFFFULL) / 4294967296.0 + 1e-12;
-        const double u2 = static_cast<double>(z2 >> 32) / 4294967296.0;
-        return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * M_PI * u2);
-    }
-};
-
-}  // namespace
 
 SketchedHessianH0::SketchedHessianH0(int n_dof, int sketch_rank, uint64_t seed,
                                      double tikhonov_eps)
@@ -59,12 +30,9 @@ SketchedHessianH0::SketchedHessianH0(int n_dof, int sketch_rank, uint64_t seed,
 
     // Replicated Gaussian sketch. Same seed -> same Omega on every
     // rank, no MPI needed.
-    GaussianSampler sampler(seed_);
-    for (int j = 0; j < sketch_rank_; ++j) {
-        for (int i = 0; i < n_dof_; ++i) {
-            Omega_(i, j) = sampler.next();
-        }
-    }
+    numerics::SplitMix64 sampler(seed_);
+    for (int j = 0; j < sketch_rank_; ++j)
+        numerics::fillSketchNormal(sampler, Omega_.col(j));
 }
 
 void SketchedHessianH0::rebuild(const HessianVectorProductFn& hvp)
