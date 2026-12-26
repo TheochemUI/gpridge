@@ -184,6 +184,13 @@ public:
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const;
+    /// Cartesian Hessian of the weighted sum of the primitives,
+    /// sum_i weights_i d^2 q_i / dx dx, exact by the same AutoDiff as
+    /// directionalJacobian and with its refusals. With the energy gradient
+    /// in the primitives as weights it is the part of a Cartesian Hessian
+    /// that the curvature of the coordinates makes.
+    [[nodiscard]] Eigen::MatrixXd weightedHessian(
+        const Eigen::VectorXd& positions, const Eigen::VectorXd& weights) const;
     [[nodiscard]] Eigen::MatrixXd activeJacobian(
         const Eigen::VectorXd& positions) const;
     [[nodiscard]] Eigen::VectorXd activeStep(
@@ -424,6 +431,12 @@ public:
     [[nodiscard]] Eigen::MatrixXd directionalJacobian(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& direction) const override;
+    /// Cartesian Hessian of the weighted sum of the chart coordinates,
+    /// sum_a weights_a d^2 z_a / dx dx, at positions; one weight per
+    /// coordinate. Throws UndefinedInternalCoordinate where a primitive has
+    /// no curvature.
+    [[nodiscard]] Eigen::MatrixXd weightedHessian(
+        const Eigen::VectorXd& positions, const Eigen::VectorXd& weights) const;
 
 private:
     using SparseWilsonMatrix = Eigen::SparseMatrix<double>;

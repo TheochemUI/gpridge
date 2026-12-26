@@ -4,10 +4,12 @@
 #include "ReactiveAtomTypes.h"
 
 #include <algorithm>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 
 #include "CorderoRadii.h"
+#include "InternalCoordinates.h"
 #include "MinImage.h"
 
 namespace gpr::geometry {
@@ -45,6 +47,28 @@ std::vector<std::pair<int, int>> covalentBondGraph(
             const double r = box.displacement(xa, xb).norm();
             if (r < 1.25 * (ra + rb)) bonds.emplace_back(a, b);
         }
+    }
+    return bonds;
+}
+
+std::vector<std::pair<int, int>> connectedBondGraph(
+    const Eigen::VectorXd& positions, const std::vector<int>& atomic_numbers,
+    const std::array<double, 9>& cell)
+{
+    std::vector<std::pair<int, int>> bonds =
+        covalentBondGraph(positions, atomic_numbers, cell);
+    std::vector<int> fragment(atomic_numbers.size());
+    std::iota(fragment.begin(), fragment.end(), 0);
+    for (const auto& [a, b]: bonds) {
+        const int kept = fragment[static_cast<std::size_t>(a)];
+        const int joined = fragment[static_cast<std::size_t>(b)];
+        std::replace(fragment.begin(), fragment.end(), joined, kept);
+    }
+    for (const auto& [a, b]: relativeNeighborhoodBondGraph(
+             static_cast<int>(atomic_numbers.size()), positions, {}, cell)) {
+        if (fragment[static_cast<std::size_t>(a)] !=
+            fragment[static_cast<std::size_t>(b)])
+            bonds.emplace_back(a, b);
     }
     return bonds;
 }

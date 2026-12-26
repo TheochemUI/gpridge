@@ -54,6 +54,7 @@ class Corpus { };
 #include "auxiliary/MinImage.h"
 #include "auxiliary/MlflowFileStore.h"
 #include "auxiliary/PairDistanceDomain.h"
+#include "auxiliary/ReactiveAtomTypes.h"
 #include "dimer/Dimer.h"
 #include "gpr/Enums.h"
 #include "linalg/RayleighRitz.h"
@@ -68,6 +69,7 @@ class Corpus { };
 #include "optimization/MeasuredCurvatureMetric.h"
 #include "optimization/MeasuredCurvatureSpectrum.h"
 #include "optimization/PhysicalCurvatureBasis.h"
+#include "optimization/QuadraticFrame.h"
 #include "optimization/RestrictedPartitionedRfo.h"
 #include "optimization/RichardsonCurvature.h"
 #include "optimization/SecantHessian.h"
@@ -3216,6 +3218,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     Eigen::Index expansions = 0;
     Eigen::Index refreshes = 0;
     Eigen::Index pair_checks = 0;
+    Eigen::Index searched_directions = 0;
     bool pair_refused = false;
     // The mass-weighted mode maximized at the last accepted step.
     Eigen::VectorXd followed;
@@ -3224,11 +3227,29 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     bool refresh_due = false;
     bool measured_here = false;
     Eigen::VectorXd lowest;
-    const auto bofill = [&](const Eigen::VectorXd& s,
-                            const Eigen::VectorXd& y) {
+    const auto bofill = [](Eigen::MatrixXd& hessian, const Eigen::VectorXd& s,
+                           const Eigen::VectorXd& y) {
         (void)gpr::optim::SecantHessian::update(
-            model, gpr::optim::SecantHessianMethod::Bofill, s, y);
+            hessian, gpr::optim::SecantHessianMethod::Bofill, s, y);
     };
+    // Frames in which the model is quadratic at the current point: Cartesian
+    // displacements first, then the internal coordinates of a free molecule.
+    // A torsion is straight in internal coordinates; in Cartesian ones a
+    // step along it stretches the bonds of the turning fragment at second
+    // order, and the model carried along keeps the directions the fragment
+    // had. Each frame predicts every trial, and the one whose gradient comes
+    // nearer to the trial's judges it and proposes the next step. The
+    // internal one carries the model and the followed mode to an accepted
+    // point unless the gradient there proves the Cartesian one
+    // (gpr::optim::carryingFrame).
+    std::array<double, 9> cell{};
+    std::copy_n(atoms_config.cell, cell.size(), cell.begin());
+    const std::vector<int> species(
+        atoms_config.atomicNrs.data(),
+        atoms_config.atomicNrs.data() + atoms_config.atomicNrs.size());
+    std::vector<gpr::optim::QuadraticFrame> frames;
+    std::size_t steering_frame = 0;
+    Eigen::Index internal_steps = 0;
     // The walk is accelerated by the dimer's GP. A trial whose predicted
     // force the posterior resolves to the convergence tolerance takes the
     // posterior mean instead of the oracle; every other trial is measured,
@@ -3379,23 +3400,28 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         if (n < 2) break;
         Eigen::VectorXd curvature;
         Eigen::MatrixXd modes;
-        const auto resolve = [&]() {
-            const Eigen::MatrixXd reduced = basis.transpose() * model * basis;
+        const auto spectrum_of = [&basis](const Eigen::MatrixXd& hessian,
+                                          Eigen::VectorXd& values,
+                                          Eigen::MatrixXd& vectors) {
+            const Eigen::MatrixXd reduced = basis.transpose() * hessian * basis;
             const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
                 0.5 * (reduced + reduced.transpose()));
             if (spectrum.info() != Eigen::Success) return false;
-            curvature = spectrum.eigenvalues();
-            modes = spectrum.eigenvectors();
+            values = spectrum.eigenvalues();
+            vectors = spectrum.eigenvectors();
             // The sign of an eigenvector is the solver's choice; a step
             // along a mode with no gradient component takes it. The entry
             // of largest magnitude is made positive, so every rank and
             // every linear-algebra build walks the same side.
-            for (Eigen::Index k = 0; k < modes.cols(); ++k) {
+            for (Eigen::Index k = 0; k < vectors.cols(); ++k) {
                 Eigen::Index pivot = 0;
-                modes.col(k).cwiseAbs().maxCoeff(&pivot);
-                if (modes(pivot, k) < 0.0) modes.col(k) *= -1.0;
+                vectors.col(k).cwiseAbs().maxCoeff(&pivot);
+                if (vectors(pivot, k) < 0.0) vectors.col(k) *= -1.0;
             }
             return true;
+        };
+        const auto resolve = [&]() {
+            return spectrum_of(model, curvature, modes);
         };
         if (!resolve()) break;
         // The walk steers by its two lowest modes. Measuring the Hessian
@@ -3514,9 +3540,36 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 if (refined.valid &&
                     refined.curvatures.size() == checked_count &&
                     refined.action.allFinite()) {
+                    // These modes are the model's, and the model is inexact:
+                    // measured positive, they can still lie beside a
+                    // negative mode. The model completed with their actions
+                    // has a second mode that leans out of the block. Two
+                    // gradients measure that part, and the search goes on
+                    // until the model expects the second curvature to stand,
+                    // or has spent an eighth of the calls of the complete
+                    // stencil.
+                    const auto action_along =
+                        [&](const Eigen::VectorXd& mode) -> Eigen::VectorXd {
+                        const Eigen::VectorXd direction =
+                            mode.cwiseQuotient(root);
+                        const double norm = direction.norm();
+                        const Eigen::MatrixXd rows =
+                            sample(gpr::optim::centralDifferencePoints(
+                                x, dimer_sep, direction / norm));
+                        if (rows.rows() != 2) return {};
+                        return (rows.row(0) - rows.row(1))
+                                   .transpose()
+                                   .cwiseQuotient(root) *
+                               (norm / (2.0 * dimer_sep));
+                    };
+                    const auto search = gpr::optim::searchSecondNegativeMode(
+                        model, basis, steering, refined.action, refined.error,
+                        n / 8, action_along);
+                    if (!sampled) break;
+                    searched_directions += search.measured;
                     Eigen::MatrixXd measured =
-                        gpr::optim::completeMeasuredHessian(model, steering,
-                                                            refined.action);
+                        gpr::optim::completeMeasuredHessian(model, search.basis,
+                                                            search.action);
                     if (measured.rows() == dof && measured.allFinite()) {
                         model = std::move(measured);
                         measured_here = true;
@@ -3524,26 +3577,22 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                         if (!resolve()) break;
                         lowest = basis * modes.col(0);
                     }
-                    // The lowest of the measured curvatures beyond the
-                    // first decides: the second steering mode or a weak one.
-                    const double lowest_other =
-                        refined.curvatures.tail(checked_count - 1).minCoeff();
-                    const bool refused =
-                        std::isfinite(refined.error) &&
-                        lowest_other < -std::max(refined.error, 0.0);
                     log_man << "Measured partitioned RFO: four-point "
                                "curvatures of the steering pair after step "
                             << steps << " are " << refined.curvatures(0) << " "
                             << refined.curvatures(1) << " (error "
                             << refined.error << "; " << checked_count - 2
-                            << " further weak mode(s), lowest of all but the "
-                               "first "
-                            << lowest_other << "); "
-                            << (refused ? "one beyond the first is negative, "
-                                          "the walk continues.\n"
-                                        : "none beyond the first is "
-                                          "negative.\n");
-                    if (refused) pair_refused = true;
+                            << " further weak mode(s)); with "
+                            << search.measured
+                            << " further direction(s) the second curvature is "
+                            << search.second << " and the completed model's "
+                            << search.predicted << "; "
+                            << (search.negative
+                                    ? "one beyond the first is negative, "
+                                      "the walk continues.\n"
+                                    : "none beyond the first is "
+                                      "negative.\n");
+                    if (search.negative) pair_refused = true;
                 }
             }
             // The model now holds the measured actions of the pair with
@@ -3559,64 +3608,118 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             }
             pair_refused = false;
         }
-        // Both augmented partitions share a scaling chosen on the
-        // Cartesian radius, retaining their stationarity equations
-        // when the unrestricted step is too long.
-        const Eigen::VectorXd gradient =
-            basis.transpose() *
-            current.G.row(0).transpose().cwiseQuotient(root);
-        const Eigen::VectorXd projected = modes.transpose() * gradient;
-        const Eigen::MatrixXd spectrum_modes = basis * modes;
-        // Mode following (Baker): the maximized mode is the eligible mode
-        // closest to the mode maximized at the last accepted step, not the
-        // lowest. Two negative modes of comparable curvature trade places as
-        // they cross; maximizing whichever is lowest climbed one direction and
-        // then the other, and on Grignard the walk zigzagged across 5 to
-        // 6 A for 200 steps. When curvature(0) < 0, following a positive or
-        // much softer mode (> 0.5 * curvature(0)) while minimizing mode 0
-        // drives the walk downhill off the ridge through the energy floor.
-        // The other modes keep their ascending order.
-        const auto selection =
-            gpr::optim::selectFollowedMode(curvature, spectrum_modes, followed);
-        const Eigen::Index followed_index = selection.index;
-        const double followed_overlap = selection.overlap;
-        Eigen::VectorXd step_curvature(n);
-        Eigen::VectorXd step_gradient(n);
-        Eigen::MatrixXd weighted_modes(dof, n);
-        std::vector<Eigen::Index> order{followed_index};
-        for (Eigen::Index k = 0; k < n; ++k)
-            if (k != followed_index) order.push_back(k);
-        for (Eigen::Index k = 0; k < n; ++k) {
-            const Eigen::Index source = order[static_cast<std::size_t>(k)];
-            step_curvature(k) = curvature(source);
-            step_gradient(k) = projected(source);
-            weighted_modes.col(k) = spectrum_modes.col(source);
+        // The model splits into the part quadratic in a frame's coordinates
+        // and the curvature those coordinates have under the gradient. The
+        // split follows the model and the gradient of the current point.
+        if (frames.empty()) {
+            frames.emplace_back(x, root);
+            if (auto chart =
+                    gpr::optim::spanningInternalChart(x, species, cell, n))
+                frames.emplace_back(std::move(chart), root);
         }
-        Eigen::MatrixXd cartesian_modes = weighted_modes;
-        for (Eigen::Index k = 0; k < dof; ++k)
-            cartesian_modes.row(k) /= root(k);
-        gpr::optim::RestrictedPartitionedRfoStep proposal;
-        double radius_cap = limit;
-        if (complete_stencil) {
-            // One re-solve at the length where this direction's most
-            // displaced atom meets the translation limit can concentrate
-            // the step onto fewer atoms and move one of them past the
-            // limit. The cap solves again until that atom stays inside it.
-            const auto capped = gpr::optim::capCompleteStencilPartitionedRfo(
-                step_curvature, step_gradient, cartesian_modes, radius,
-                cap_scale * limit);
-            if (!capped.proposal.valid) break;
-            proposal = capped.proposal;
-            radius = capped.radius;
-            radius_cap = capped.radius_cap;
-        } else {
-            proposal = gpr::optim::restrictedPartitionedRfoStep(
-                step_curvature, step_gradient, cartesian_modes, radius);
-            if (!proposal.valid) break;
+        Eigen::VectorXd weighted_gradient;
+        std::vector<Eigen::MatrixXd> split(frames.size());
+        const auto split_model = [&]() {
+            weighted_gradient =
+                current.G.row(0).transpose().cwiseQuotient(root);
+            for (std::size_t k = 0; k < frames.size(); ++k)
+                split[k] =
+                    frames[k].coordinateHessian(model, weighted_gradient);
+        };
+        split_model();
+        struct Proposal {
+            gpr::optim::RestrictedPartitionedRfoStep step;
+            /// Mass-weighted mode that the step maximizes.
+            Eigen::VectorXd maximized;
+            /// Cartesian geometry that the step reaches in its frame.
+            Eigen::VectorXd positions;
+            double radius = 0.0;
+            double radius_cap = 0.0;
+            Eigen::Index followed_index = 0;
+            double followed_overlap = 1.0;
+            /// Gradient along the two lowest modes of the frame.
+            std::array<double, 2> mode_gradients{};
+        };
+        const auto propose = [&](std::size_t frame) -> std::optional<Proposal> {
+            Eigen::VectorXd values = curvature;
+            Eigen::MatrixXd vectors = modes;
+            if (frames[frame].internal() &&
+                (split[frame].rows() != dof ||
+                 !spectrum_of(split[frame], values, vectors)))
+                return std::nullopt;
+            const Eigen::VectorXd projected =
+                vectors.transpose() * (basis.transpose() * weighted_gradient);
+            const Eigen::MatrixXd spectrum_modes = basis * vectors;
+            // Mode following (Baker): the maximized mode is the eligible mode
+            // closest to the mode maximized at the last accepted step, not
+            // the lowest. Two negative modes of comparable curvature trade
+            // places as they cross; maximizing whichever is lowest climbed
+            // one direction and then the other, and on Grignard the walk
+            // zigzagged across 5 to 6 A for 200 steps. When the lowest
+            // curvature is negative, following a positive or much softer mode
+            // (above half of it) while minimizing the lowest drives the walk
+            // downhill off the ridge through the energy floor. The other
+            // modes keep their ascending order.
+            const auto selection = gpr::optim::selectFollowedMode(
+                values, spectrum_modes, followed);
+            Eigen::VectorXd step_curvature(n);
+            Eigen::VectorXd step_gradient(n);
+            Eigen::MatrixXd weighted_modes(dof, n);
+            std::vector<Eigen::Index> order{selection.index};
+            for (Eigen::Index k = 0; k < n; ++k)
+                if (k != selection.index) order.push_back(k);
+            for (Eigen::Index k = 0; k < n; ++k) {
+                const Eigen::Index source = order[static_cast<std::size_t>(k)];
+                step_curvature(k) = values(source);
+                step_gradient(k) = projected(source);
+                weighted_modes.col(k) = spectrum_modes.col(source);
+            }
+            const Eigen::MatrixXd cartesian_modes =
+                (weighted_modes.array().colwise() / root.array()).matrix();
+            Proposal out;
+            out.followed_index = selection.index;
+            out.followed_overlap = selection.overlap;
+            out.mode_gradients = {projected(0), projected(1)};
+            out.maximized = weighted_modes.col(0);
+            // Both augmented partitions share a scaling chosen on the
+            // Cartesian radius, retaining their stationarity equations when
+            // the unrestricted step is too long.
+            if (complete_stencil) {
+                // One re-solve at the length where this direction's most
+                // displaced atom meets the translation limit can concentrate
+                // the step onto fewer atoms and move one of them past the
+                // limit. The cap solves again until that atom stays inside
+                // it.
+                auto capped = gpr::optim::capCompleteStencilPartitionedRfo(
+                    step_curvature, step_gradient, cartesian_modes, radius,
+                    cap_scale * limit);
+                out.step = std::move(capped.proposal);
+                out.radius = capped.radius;
+                out.radius_cap = capped.radius_cap;
+            } else {
+                out.step = gpr::optim::restrictedPartitionedRfoStep(
+                    step_curvature, step_gradient, cartesian_modes, radius);
+                out.radius = radius;
+                out.radius_cap = limit;
+            }
+            if (!out.step.valid) return std::nullopt;
+            out.positions =
+                frames[frame].reach(weighted_modes * out.step.eigen_step);
+            if (out.positions.size() != dof) return std::nullopt;
+            return out;
+        };
+        // A frame without coordinates for its own step leaves it to the
+        // Cartesian one.
+        if (steering_frame >= frames.size()) steering_frame = 0;
+        std::optional<Proposal> proposal = propose(steering_frame);
+        if (!proposal && steering_frame > 0) {
+            steering_frame = 0;
+            proposal = propose(steering_frame);
         }
-        const bool clamped = proposal.boundary;
-        const Eigen::VectorXd weighted = weighted_modes * proposal.eigen_step;
-        const Eigen::VectorXd& displacement = proposal.cartesian_step;
+        if (!proposal) break;
+        radius = proposal->radius;
+        const bool clamped = proposal->step.boundary;
+        const double step_length = proposal->step.cartesian_step.norm();
         // Work at the requested force accuracy sets the model-error
         // allowance of the energy score. The dual displacement norm bounds
         // that work when the error of every atom lines up with its step;
@@ -3626,113 +3729,139 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // force rose fortyfold. Errors of independent atoms add in
         // quadrature: the allowance is the tolerance times the Euclidean
         // length of the step.
-        const Eigen::VectorXd predicted_change = model * weighted;
-        double predicted_energy_change =
-            current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
-            0.5 * weighted.dot(predicted_change);
-        const double energy_floor = tolerance * displacement.norm();
+        const double energy_floor = tolerance * step_length;
+        /// A trial against the frame that predicted it best.
+        struct Verdict {
+            std::size_t frame = 0;
+            /// The frame that carries the model there.
+            std::size_t carrier = 0;
+            /// What each frame expected there; not valid for a frame without
+            /// coordinates for the trial.
+            std::vector<gpr::optim::QuadraticFrame::Prediction> predicted;
+            double measured_energy_change = 0.0;
+            double agreement = 0.0;
+            /// Defect of the modelled gradient at the trial against the
+            /// measured one in the configured norm: on a flat mode it
+            /// resolves the model where the energy cannot.
+            double gradient_defect = 0.0;
+            double ratio = 0.0;
+            bool accepted = false;
+        };
+        const auto judge =
+            [&](const gpr::Observation& at) -> std::optional<Verdict> {
+            Verdict nearest;
+            nearest.predicted.resize(frames.size());
+            bool judged = false;
+            for (std::size_t k = 0; k < frames.size(); ++k) {
+                if (split[k].rows() != dof) continue;
+                nearest.predicted[k] = frames[k].predict(
+                    split[k], weighted_gradient, at.R.row(0).transpose());
+                if (!nearest.predicted[k].valid) continue;
+                const Eigen::RowVectorXd missed =
+                    at.G.row(0) - nearest.predicted[k]
+                                      .gradient.cwiseProduct(root)
+                                      .transpose();
+                if (!missed.allFinite()) continue;
+                const double defect =
+                    forceNormForConvergence(at.R.row(0), missed);
+                if (judged && !(defect < nearest.gradient_defect)) continue;
+                nearest.frame = k;
+                nearest.gradient_defect = defect;
+                judged = true;
+            }
+            if (!judged) return std::nullopt;
+            const auto& expected = nearest.predicted[nearest.frame];
+            const Eigen::RowVectorXd carried =
+                expected.carried_gradient.cwiseProduct(root).transpose();
+            nearest.agreement = gpr::optim::gradientChangeAgreement(
+                at.G.row(0) - carried,
+                expected.gradient.cwiseProduct(root).transpose() - carried);
+            // The score compares the measured and the modelled energy change
+            // over the clamped step. It is the two-sided defect of the model
+            // beyond the allowance, relative to the predicted change; a
+            // signed ratio of the changes would accept a step whose maximized
+            // mode fell while the transverse modes fell further.
+            nearest.measured_energy_change = at.E(0, 0) - current.E(0, 0);
+            const double predicted = expected.energy_change;
+            const double defect = std::max(
+                0.0, std::abs(nearest.measured_energy_change - predicted) -
+                         energy_floor);
+            nearest.ratio = defect == 0.0 ? 1.0
+                            : std::abs(predicted) > 0.0
+                                ? 1.0 - defect / std::abs(predicted)
+                                : 0.0;
+            nearest.accepted = nearest.ratio >= trust_config.rho_shrink;
+            nearest.carrier = gpr::optim::carryingFrame(
+                frames, nearest.predicted,
+                at.G.row(0).transpose().cwiseQuotient(root));
+            return nearest;
+        };
         gpr::Observation trial;
         gpr::Observation trial_raw;
-        bool trial_from_surrogate = surrogate_trial(x + displacement, trial);
+        std::optional<Verdict> verdict;
+        bool trial_from_surrogate = surrogate_trial(proposal->positions, trial);
         // A trial from the posterior that the walk's quadratic does not
         // reproduce is measured, not rejected: a refusal there contracts the
         // radius on the disagreement of two surrogates, and repeated, it
         // collapses the walk (Grignard: 43 refusals, then a third stencil).
         if (trial_from_surrogate) {
-            const double surrogate_change = trial.E(0, 0) - current.E(0, 0);
-            const double surrogate_defect = std::max(
-                0.0, std::abs(surrogate_change - predicted_energy_change) -
-                         energy_floor);
-            const double surrogate_ratio =
-                surrogate_defect == 0.0 ? 1.0
-                : std::abs(predicted_energy_change) > 0.0
-                    ? 1.0 - surrogate_defect / std::abs(predicted_energy_change)
-                    : 0.0;
-            if (!(surrogate_ratio >= trust_config.rho_shrink))
-                trial_from_surrogate = false;
+            verdict = judge(trial);
+            trial_from_surrogate = verdict && verdict->accepted;
         }
         if (trial_from_surrogate) {
             ++surrogate_trials;
         } else {
             const auto oracle_start = std::chrono::steady_clock::now();
-            if (!probe(x + displacement, trial,
+            if (!probe(proposal->positions, trial,
                        raw_candidate != nullptr ? &trial_raw : nullptr))
                 break;
             walk_oracle_seconds += seconds_since(oracle_start);
             condition_on(trial);
+            verdict = judge(trial);
         }
+        if (!verdict) break;
         const double next =
             forceNormForConvergence(trial.R.row(0), trial.G.row(0));
-        const Eigen::RowVectorXd cartesian_prediction =
-            predicted_change.cwiseProduct(root).transpose();
-        Eigen::RowVectorXd cartesian_change;
-        Eigen::VectorXd change;
-        double agreement = 0.0;
-        double measured_energy_change = 0.0;
-        double ratio = 0.0;
-        double gradient_defect = 0.0;
-        bool accepted = false;
-        const auto evaluate_step = [&]() {
-            predicted_energy_change =
-                current.G.row(0).transpose().cwiseQuotient(root).dot(weighted) +
-                0.5 * weighted.dot(predicted_change);
-            cartesian_change = trial.G.row(0) - current.G.row(0);
-            change = cartesian_change.transpose().cwiseQuotient(root);
-            if (!cartesian_change.allFinite() ||
-                !cartesian_prediction.allFinite())
-                return false;
-            agreement = gpr::optim::gradientChangeAgreement(
-                cartesian_change, cartesian_prediction);
-            // Compare measured and modelled energy changes over the clamped
-            // step.
-            measured_energy_change = trial.E(0, 0) - current.E(0, 0);
-            // The score is the two-sided defect of the model beyond that
-            // allowance, relative to the predicted change; a signed ratio of
-            // the changes would accept a step whose maximized mode fell while
-            // the transverse modes fell further.
-            const double defect = std::max(
-                0.0,
-                std::abs(measured_energy_change - predicted_energy_change) -
-                    energy_floor);
-            ratio = defect == 0.0 ? 1.0
-                    : std::abs(predicted_energy_change) > 0.0
-                        ? 1.0 - defect / std::abs(predicted_energy_change)
-                        : 0.0;
-            // The defect of the modelled gradient at the trial, g + B s,
-            // against the measured one, in the configured norm, is recorded
-            // with the step: on a flat mode it resolves the model where the
-            // energy cannot.
-            gradient_defect = forceNormForConvergence(
-                trial.R.row(0), cartesian_change - cartesian_prediction);
-            accepted = ratio >= trust_config.rho_shrink;
-            return true;
-        };
-        if (!evaluate_step()) break;
         // A measured trial compared against an unmeasured surrogate origin
         // can fail the trust ratio on residual surrogate drift alone.
         // Rejecting would measure current before the refresh anyway, so
         // measure current first and judge the step on measured endpoints.
-        if (!accepted && current_from_surrogate && !trial_from_surrogate) {
+        if (!verdict->accepted && current_from_surrogate &&
+            !trial_from_surrogate) {
             if (!measure_current()) break;
-            if (!evaluate_step()) break;
+            split_model();
+            verdict = judge(trial);
+            if (!verdict) break;
         }
+        const auto coordinates = [&](std::size_t k) {
+            return frames[k].internal() ? "internal" : "Cartesian";
+        };
         log_man << "Measured partitioned RFO step " << trials + 1
                 << ": accepted " << steps << ", |x-x0| "
                 << (trial.R.row(0).transpose() - origin).norm() << ", dE "
                 << trial.E(0, 0) - start_energy << " (step measured "
-                << measured_energy_change << ", model "
-                << predicted_energy_change << "), force " << next
-                << ", curvatures " << curvature(0) << " " << curvature(1)
-                << ", followed mode " << followed_index << " (overlap "
-                << followed_overlap << ")"
-                << ", mode gradients " << projected(0) << " "
-                << (n > 1 ? projected(1) : 0.0) << ", step "
-                << displacement.norm() << " of radius " << radius
-                << ", RFO scaling " << proposal.scaling << ", hard case "
-                << proposal.hard_case << ", agreement " << agreement
-                << ", gradient defect " << gradient_defect << ", ratio "
-                << ratio << (accepted ? ", accepted" : ", rejected") << "\n";
-        if (!accepted) {
+                << verdict->measured_energy_change << ", model "
+                << verdict->predicted[verdict->frame].energy_change
+                << "), force " << next << ", curvatures " << curvature(0) << " "
+                << curvature(1) << ", followed mode "
+                << proposal->followed_index << " (overlap "
+                << proposal->followed_overlap << ")"
+                << ", mode gradients " << proposal->mode_gradients[0] << " "
+                << proposal->mode_gradients[1] << ", step " << step_length
+                << " of radius " << radius << ", RFO scaling "
+                << proposal->step.scaling << ", hard case "
+                << proposal->step.hard_case << ", agreement "
+                << verdict->agreement << ", gradient defect "
+                << verdict->gradient_defect << ", ratio " << verdict->ratio
+                << (verdict->accepted ? ", accepted" : ", rejected")
+                << ", proposed in " << coordinates(steering_frame)
+                << ", judged in " << coordinates(verdict->frame)
+                << (verdict->accepted ? ", carried in " : "")
+                << (verdict->accepted ? coordinates(verdict->carrier) : "")
+                << " coordinates\n";
+        if (frames[steering_frame].internal()) ++internal_steps;
+        steering_frame = verdict->frame;
+        if (!verdict->accepted) {
             radius *= trust_config.shrink_factor;
             cap_scale = std::max(1.0, cap_scale * trust_config.shrink_factor);
             ++rejected;
@@ -3765,9 +3894,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         // A clamped step the model predicted well restores the radius up
         // to the bound of this walk: the translation limit, or the length
         // at which the most displaced atom moves by it.
-        if (clamped && ratio > trust_config.rho_grow) {
-            const double next_radius =
-                std::min(radius_cap, trust_config.grow_factor * radius);
+        if (clamped && verdict->ratio > trust_config.rho_grow) {
+            const double next_radius = std::min(
+                proposal->radius_cap, trust_config.grow_factor * radius);
             // Treat a radius already within rounding of radius_cap as on the
             // atomic bound so a 1-ULP upward jitter in the recomputed cap does
             // not burn an extra oracle step before growing cap_scale.
@@ -3775,8 +3904,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             if (next_radius > radius * (1.0 + kRadiusBoundTolerance)) {
                 radius = next_radius;
                 ++expansions;
-            } else if (complete_stencil && std::isfinite(gradient_defect) &&
-                       gradient_defect <= tolerance) {
+            } else if (complete_stencil &&
+                       std::isfinite(verdict->gradient_defect) &&
+                       verdict->gradient_defect <= tolerance) {
                 // On the atomic bound with a model that reproduced the
                 // measured gradient: the bound grows for the next step.
                 cap_scale *= trust_config.grow_factor;
@@ -3784,8 +3914,18 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
                 ++cap_expansions;
             }
         }
-        followed = weighted_modes.col(0).normalized();
-        bofill(weighted, change);
+        const std::size_t carrier = verdict->carrier;
+        const Eigen::VectorXd arrived =
+            trial.G.row(0).transpose().cwiseQuotient(root);
+        followed = frames[carrier].carryDirection(proposal->maximized,
+                                                  verdict->predicted[carrier]);
+        Eigen::MatrixXd carried = frames[carrier].carryHessian(
+            split[carrier], verdict->predicted[carrier], arrived, bofill);
+        if (carried.rows() != dof || !carried.allFinite())
+            carried = frames.front().carryHessian(
+                split.front(), verdict->predicted.front(), arrived, bofill);
+        model = std::move(carried);
+        frames.clear();
         current = trial;
         if (!trial_from_surrogate) set_last_measured(current);
         if (raw_candidate != nullptr && !trial_from_surrogate)
@@ -3828,7 +3968,9 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
             << " radius expansions, " << cap_expansions
             << " atomic bound expansions, " << refreshes
             << " measured mode refreshes, " << pair_checks
-            << " four-point pair checks), moved "
+            << " four-point pair checks with " << searched_directions
+            << " further directions, " << internal_steps
+            << " trials in internal coordinates), moved "
             << (current.R.row(0).transpose() - origin).norm()
             << ", energy change " << current.E(0, 0) - start_energy
             << ", force " << force
