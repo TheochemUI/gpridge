@@ -413,8 +413,9 @@ public:
      * Mirrors the eOn ~WeightedSpring~ parameters
      * (~neb_options.spring.weighting.k_min~ and ~.k_max~). Springs in
      * the saddle region (E_pair near E_max) approach ~k_max~; springs
-     * in the basins (E_pair near or below E_ref) drop to ~k_min~. See
-     * ~computeNEBForces~ for the alpha-blend formula.
+     * in the basins (E_pair near or below E_ref) drop to ~k_min~. The
+     * rgsaddle taper measures from the lower endpoint to the highest
+     * image, including the endpoints.
      *
      * Default ~k_min~ derived from the constructor's spring_constant
      * as ~0.1 * spring_constant~ for backwards compatibility; the
