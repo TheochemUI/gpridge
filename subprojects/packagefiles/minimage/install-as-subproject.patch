@@ -13,8 +13,8 @@ Author: Rohit Goswami <rgoswami@ieee.org>
 +# Installed even as a subproject. gpridge's public C++ headers include
 +# <minimage.h>, and a parent prefix has to carry this project's headers,
 +# library and pkg-config file. The static archive is still what a
-+# subproject parent links.
-+_install = true
++# subproject parent links. A prefix with a minimage of its own is left alone.
++_install = not dependency('gpridge-leaves-minimage', required: false).found()
  _msproot = meson.project_source_root()
  _mbproot = meson.project_build_root()
 

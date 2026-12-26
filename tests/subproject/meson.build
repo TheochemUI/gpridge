@@ -39,3 +39,8 @@ program = executable(
     dependencies: gpridge.get_variable('gpridge_dep'),
 )
 test('uses_gpridge', program)
+# Its own copies of the libraries that rgpot loads. run.sh checks that gpridge
+# leaves them alone.
+foreach name : ['linkcell', 'minimage']
+    shared_library(name, 'parent_library.c', install: true)
+endforeach

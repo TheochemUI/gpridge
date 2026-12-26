@@ -6,6 +6,7 @@ option('use_highs', type: 'boolean', value: false, description: 'Use HiGHs for E
 option('use_ceres', type: 'boolean', value: false, description: 'Enable Ceres-Opt for hyperparameters')
 option('use_chemfiles', type: 'boolean', value: false, description: 'Removed. true is a configure error; readcon-core reads the non-CON formats when built with -Dreadcon-core:cargo_features=chemfiles.')
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
+option('rgpot_neighbour_libs', type: 'feature', value: 'auto', description: 'Build and install liblinkcell.so and libminimage.so, which librgpot loads from its own directory (Linux). auto is on for a top-level build and off when gpridge is a subproject: the parent project then brings both, and gpridge installs no minimage over them.')
 option('sbom', type: 'combo', choices: ['auto', 'enabled', 'disabled'], value: 'auto', description: 'Build-time SBOM. auto and enabled use the in-tree generator without requiring eb-stack; auto is disabled without the license-expression Python package, which enabled requires; disabled writes an empty digest header.')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')
 option('with_fuzzers', type: 'boolean', value: false, description: 'Build libFuzzer targets for the C API, checked C API entry points, environment-type text, seed-kernel records, readcon frames/.con structures, and (when use_capnp is true) the TOML and binary configuration parsers. Requires Clang and with_tests=true. Default off.')

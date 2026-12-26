@@ -51,6 +51,9 @@ A Meson project can instead take gpridge as a subproject and link the variable
 =gpridge_dep= from it, as =tests/subproject= does. An rgpot of the parent has
 to be 3.8.0 or newer. The parent's minimage may be headers only, when
 the parent itself links the library. A subproject writes no SBOM.
+It also doesn't install =liblinkcell.so= and =libminimage.so=, which =librgpot=
+loads from its own directory. A parent without them sets the option
+=rgpot_neighbour_libs=enabled=.
 
 * Select an installation
 

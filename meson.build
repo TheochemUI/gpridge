@@ -591,6 +591,20 @@ if rgsafemath_dep.found()
     gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
 endif
 
+# liblinkcell and libminimage for librgpot, built and installed further down.
+ship_rgpot_neighbours = (
+    get_option('rgpot_neighbour_libs')
+    .disable_auto_if(meson.is_subproject())
+    .allowed()
+)
+if not ship_rgpot_neighbours
+    # The patch of the minimage wrap reads this and installs nothing.
+    meson.override_dependency('gpridge-leaves-minimage', declare_dependency())
+    message(
+        'liblinkcell and libminimage, which librgpot loads from its own directory, are left to the parent project (rgpot_neighbour_libs)',
+    )
+endif
+
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
 # bonds wrap through it when the 3x3 cell is nonzero. A zero cell never
 # calls mi_* and stays on the Cartesian difference; a cell with zero rows
@@ -2590,6 +2604,8 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
+# A parent project that has the two libraries installs them under the same
+# names, so a subproject leaves them to the parent unless it asks for them.
 # The script fetches linkcell with git, so a build that neither installs nor
 # tests, such as the meson-python wheel, does not run it.
 # gpridge's linkcell subproject is another revision. The minimage subproject
@@ -2598,9 +2614,10 @@ endif
 # No link line names these two libraries. A program that evaluates a rgpot
 # potential lists them in link_depends, so building it alone builds them too.
 rgpot_neighbour_link_depends = []
-if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
-    'with_tests',
-))
+if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
+    get_option('do_install')
+    or get_option('with_tests')
+)
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_minimage_args = []
@@ -2803,8 +2820,10 @@ if get_option('do_install')
         get_option('bindir'),
     )
 endif
-# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
-gpridge_deps += rgpot_proj.get_variable('vesin_dep')
+# Static archives of rgpot call its vesin. From 3.10 on rgpot has none.
+rgpot_vesin = []
+rgpot_vesin += rgpot_proj.get_variable('vesin_dep', [])
+gpridge_deps += rgpot_vesin
 
 # Apply the selected architecture to the C math kernels as well as C++.
 core_math_c_args = get_option('c_args')
@@ -3149,8 +3168,7 @@ if sbom_enabled
     # Vendored vesin is an internal dependency. A system vesin has no
     # in-tree archive and is hashed only if Meson recorded it as external.
     # vesin_dep inherits rgpot's project version, so it is not vesin's.
-    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
-    if _vesin_dep.type_name() == 'internal'
+    if rgpot_vesin.length() > 0 and rgpot_vesin[0].type_name() == 'internal'
         _vesin_lib = rgpot_proj.get_variable('vesin_int')
         sbom_library_targets += _vesin_lib
         sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
