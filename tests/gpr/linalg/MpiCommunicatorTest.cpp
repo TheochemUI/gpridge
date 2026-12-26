@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -227,6 +228,11 @@ TEST(SketchedHessianTest, FailedRebuildInvalidatesTheFactors)
                  }),
                  std::runtime_error);
     EXPECT_FALSE(sketch.ready());
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
+                     return Eigen::VectorXd::Zero(v.size() - 1);
+                 }),
+                 std::invalid_argument);
+    EXPECT_FALSE(sketch.ready());
     sketch.rebuild(identity);
     EXPECT_TRUE(sketch.ready());
     EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
@@ -393,6 +399,45 @@ TEST(MpiCommunicatorTest, DuplicateUsesIndependentCommunicationSpace)
                                &comparison),
               MPI_SUCCESS);
     EXPECT_EQ(comparison, MPI_CONGRUENT);
+}
+
+TEST(MpiCommunicatorTest, SketchSharesProductsAndErrorsWithinTheFittingGroup)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    const gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    const auto view = group.view();
+    // Unequal ranks of the two sketches expose a collective on world.
+    const int width = color == 0 ? 1 : 3;
+    gpr::optim::SketchedHessianH0 sketch(7, width, 3);
+    const auto reference = [](const Eigen::VectorXd& v) {
+        return (2.0 * v).eval();
+    };
+    int calls = 0;
+    sketch.rebuild([&](const Eigen::VectorXd& v) {
+        ++calls;
+        return reference(v);
+    }, view);
+    EXPECT_EQ(calls, (width + view.nprocs - 1 - view.rank) / view.nprocs);
+    const Eigen::VectorXd q = Eigen::VectorXd::LinSpaced(7, 0.5, 3.0);
+    const auto actual = sketch.apply(q, 0.25);
+    sketch.rebuild(reference, gpr::linalg::MpiContext::local());
+    EXPECT_TRUE((actual.array() == sketch.apply(q, 0.25).array()).all());
+
+    const auto asymmetric = [&](const Eigen::VectorXd& v) {
+        if (view.rank == 0) throw std::runtime_error("failed product");
+        return reference(v);
+    };
+    EXPECT_THROW(sketch.rebuild(asymmetric, view), std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    sketch.rebuild(reference, view);
+    EXPECT_TRUE(sketch.ready());
+    EXPECT_TRUE((actual.array() == sketch.apply(q, 0.25).array()).all());
 }
 
 TEST(MpiCommunicatorTest, SharedOwnershipKeepsSplitProbeGroupsIndependent)

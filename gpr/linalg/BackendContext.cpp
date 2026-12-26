@@ -17,14 +17,7 @@ BackendContext::BackendContext(
 
 MpiContext BackendContext::mpi() const
 {
-    if (communication_) return communication_->view();
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    int initialized = 0, finalized = 0;
-    MPI_Initialized(&initialized);
-    MPI_Finalized(&finalized);
-    if (initialized && !finalized) return MpiContext::world();
-#endif
-    return MpiContext::local();
+    return communication_ ? communication_->view() : MpiContext::activeWorld();
 }
 
 int BackendContext::memorySharingRanks() const
