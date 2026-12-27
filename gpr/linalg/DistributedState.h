@@ -594,29 +594,12 @@ public:
         return local;
     }
 
-    // Gather a (m x 1) result on the linear grid back to a replicated
-    // VectorXd on every rank. With (nprocs x 1) layout, ranks own disjoint
-    // row slices; sum-reduce over disjoint one-hot contributions
-    // reconstitutes the full vector. The FP sum is bit-trivial because at
-    // each index exactly one rank holds a non-zero value -- reduction
-    // order does not matter.
+    // The linear grid uses the same descriptor-aware column gather.
     Eigen::VectorXd gather_lin_colvector_root(const double* local,
                                               const int* desc, int m) const
     {
-        (void)desc;
-        Eigen::VectorXd result = Eigen::VectorXd::Zero(m);
-        for (int i = 0; i < m; ++i) {
-            const int owner_row = (i / mb_) % nprocs_;
-            if (owner_row != lin_myrow_) continue;
-            const int local_i =
-                local_index_for_global(i, mb_, lin_myrow_, nprocs_);
-            result(i) = local[static_cast<size_t>(local_i)];
-        }
-        if (nprocs_ > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE, MPI_SUM,
-                          gpr_comm_);
-        }
-        return result;
+        if (m == 0) return {};
+        return gather_block(local, desc, 0, 0, m, 1, true).col(0);
     }
 
     // Fill a 9-element ScaLAPACK descriptor for an (m x n) distributed matrix.
@@ -998,15 +981,12 @@ public:
         return global;
     }
 
-    // Gather a distributed (m x 1) ScaLAPACK vector back to root using a
-    // scalar reduction on the replicated global vector. This is cheaper than
-    // a general matrix redistribution for the frequent training RHS solves.
+    // Preserve each owner's exact bits, including a negative zero.
     // The local buffer may be null on ranks that own no vector entries.
     Eigen::VectorXd gather_colvector_root(const double* local, const int* desc,
                                           int m,
                                           bool broadcast_result = true) const
     {
-        (void)desc;
         if (m < 0)
             throw std::invalid_argument(
                 "distributed column-vector gather requires a nonnegative size");
@@ -1023,7 +1003,8 @@ public:
         }
 
         const bool owns_entries =
-            mycol_ == 0 && local_cols(1) > 0 && local_rows(m) > 0;
+            mycol_ == desc[7] &&
+            numroc_(&m, &desc[4], &myrow_, &desc[6], &nprow_) > 0;
         int missing_source = owns_entries && !local ? 1 : 0;
         int any_missing_source = 0;
         MPI_Allreduce(&missing_source, &any_missing_source, 1, MPI_INT, MPI_MAX,
@@ -1033,33 +1014,10 @@ public:
                 "distributed column-vector gather requires source buffers on "
                 "ranks that own vector entries");
 
-        Eigen::VectorXd local_full = Eigen::VectorXd::Zero(m);
-        if (mycol_ == 0 && local_cols(1) > 0) {
-            for (int i = 0; i < m; ++i) {
-                const int owner_row = (i / mb_) % nprow_;
-                if (owner_row != myrow_) continue;
-                const int local_i =
-                    local_index_for_global(i, mb_, myrow_, nprow_);
-                local_full(i) = local[static_cast<size_t>(local_i)];
-            }
-        }
-
-        // Every entry has one owner; all other contributions are positive
-        // zero. The reduction preserves each finite value independently of
-        // its tree and needs no root buffer proportional to the rank count.
-        if (broadcast_result) {
-            MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
-                          MPI_SUM, gpr_comm_);
-            return local_full;
-        }
-        if (is_root()) {
-            MPI_Reduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE, MPI_SUM,
-                       0, gpr_comm_);
-            return local_full;
-        }
-        MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
-                   gpr_comm_);
-        return Eigen::VectorXd();
+        const auto result = gather_block(local, desc, 0, 0, m, 1,
+                                         broadcast_result);
+        if (result.size() == 0) return {};
+        return result.col(0);
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.

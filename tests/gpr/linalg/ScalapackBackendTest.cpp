@@ -88,6 +88,9 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
         -std::numeric_limits<double>::min(),
         std::numeric_limits<double>::denorm_min(),
         -std::numeric_limits<double>::denorm_min(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        std::bit_cast<double>(std::uint64_t{0x7ff8000000000042}),
     };
     const auto check = [](const Eigen::VectorXd& actual,
                           const Eigen::VectorXd& expected) {
@@ -118,15 +121,17 @@ TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
                     local[row] = expected(global);
                 }
             }
-            // Summing signed zero with positive zeros produces positive zero.
-            if (ranks > 1)
-                for (int i = 0; i < n; ++i)
-                    if (expected(i) == 0.0) expected(i) = 0.0;
             const auto replicated =
                 state.gather_colvector_root(local.data(), descriptor, n, true);
             const auto root_only =
                 state.gather_colvector_root(local.data(), descriptor, n, false);
             check(replicated, expected);
+            int linear_descriptor[9];
+            const auto linear = state.scatter_lin_colvector_root(
+                expected, n, linear_descriptor);
+            check(state.gather_lin_colvector_root(linear.data(),
+                                                  linear_descriptor, n),
+                  expected);
             check(root_only, state.is_root() ? expected : Eigen::VectorXd());
         }
     }
