@@ -8666,8 +8666,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminWarmStart(config.rgmin_warm_start);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
-    if (gpr::linalg::distributedFactorization() != config.linalg_mode)
-        gpr::linalg::configureDistributedFactorization(config.linalg_mode);
     if (gpr::linalg::stablePosteriorVarianceEnabled() !=
         config.stable_posterior_variance)
         gpr::linalg::configureStablePosteriorVariance(

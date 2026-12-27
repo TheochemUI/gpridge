@@ -455,7 +455,6 @@ name = "Runtime"
 flags = [
   "--linalg-threads",
   "--max-wall-seconds",
-  "--linalg-mode",
   "--oracle-batch-chunk",
   "--kernel-threads",
   "--environment-gpu-library",
@@ -483,13 +482,6 @@ flags = [
   "--mlflow-tag",
   "--mlflow-timeout-seconds",
 ]
-
-
-[gprd.flag."--linalg-mode"]
-type = "choice"
-default = "`reproducible`"
-reason = "The member is the enum gpr::linalg::DistributedFactorization, initialised to Reproducible; the option accepts reproducible or library."
-verify = ["drivers/gprd/Gprd.h::gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode"]
 
 [gprd.flag."--predict-sum"]
 default = "`compensated`"
@@ -616,7 +608,7 @@ verify = ["schema/params.capnp::uncertaintyThreshold @3 :Float64 = 1.0;", "drive
 
 [config.key."linalg.threads"]
 default = "`1`"
-note = "The schema value 0 leaves the flag default in place; a positive value replaces it."
+note = "The schema value 0 keeps the flag default."
 reason = "The schema default 0 means keep the flag default 1."
 verify = ["drivers/gprn/ConfigFile.cpp::if (driver_cfg.linalg_threads > 0)"]
 

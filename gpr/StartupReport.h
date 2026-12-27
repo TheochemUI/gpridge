@@ -42,12 +42,11 @@ using Field = std::pair<std::string, std::string>;
                  {"requested", requested ? "true" : "false"}});
 }
 
-/// "[startup] linalg mode=reproducible|library threads=N".
-[[nodiscard]] inline std::string linalgLine(const std::string& mode,
-                                            int threads)
+/// @brief Name the arithmetic and report the worker budget per rank.
+[[nodiscard]] inline std::string linalgLine(int threads)
 {
-    return line("linalg",
-                {{"mode", mode}, {"threads", std::to_string(threads)}});
+    return line("linalg", {{"arithmetic", "rgsafemath"},
+                           {"threads", std::to_string(threads)}});
 }
 
 }  // namespace gpr::startup

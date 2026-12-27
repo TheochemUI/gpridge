@@ -967,12 +967,11 @@ TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
 }
 #endif
 
-// [linalg] carries gprn --linalg-mode, --linalg-threads and
-// --training-product-library through the binary message.
+// The binary message carries the worker count and training product.
 TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
 {
     const auto path = writeTempToml(
-        "[linalg]\nmode = 'library'\nthreads = 4\n"
+        "[linalg]\nthreads = 4\n"
         "training_product = 'scheme2:int8:moduli=14'\n");
     capnp::MallocMessageBuilder message;
     gpr::io::loadInputParametersFromToml(path, message);
@@ -983,14 +982,15 @@ TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
     EXPECT_EQ(reader.getSchemaVersion(), gpr::schema::CURRENT_SCHEMA_VERSION);
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(reader, neb);
-    EXPECT_EQ(neb.linalg_mode, gpr::linalg::DistributedFactorization::Library);
+    EXPECT_EQ(reader.getLinearAlgebra().getMode(),
+              gpr::schema::LinalgMode::REPRODUCIBLE);
     gpr::io::NebDriverConfig driver;
     gpr::io::applyDriverConfigFromCapnp(reader, driver);
     EXPECT_EQ(driver.linalg_threads, 4);
     EXPECT_EQ(driver.training_product_library, "scheme2:int8:moduli=14");
 }
 
-TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
+TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheWireDefault)
 {
     const auto path = writeTempToml("[band]\nnimages = 5\n");
     capnp::MallocMessageBuilder message;
@@ -1000,18 +1000,37 @@ TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
         message.getRoot<gpr::schema::InputParameters>().asReader();
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(reader, neb);
-    EXPECT_EQ(neb.linalg_mode,
-              gpr::linalg::DistributedFactorization::Reproducible);
+    EXPECT_EQ(reader.getLinearAlgebra().getMode(),
+              gpr::schema::LinalgMode::REPRODUCIBLE);
     gpr::io::NebDriverConfig driver;
     gpr::io::applyDriverConfigFromCapnp(reader, driver);
     EXPECT_EQ(driver.linalg_threads, 0);
     EXPECT_TRUE(driver.training_product_library.empty());
 }
 
-TEST(TomlConfigLoader, RejectsUnknownLinalgModeAndNonPositiveThreads)
+TEST(TomlConfigLoader, RejectsReservedWireModeBeforeApplyingSettings)
+{
+    capnp::MallocMessageBuilder message;
+    auto input = message.initRoot<gpr::schema::InputParameters>();
+    input.initMethod().initNeb().setNImages(19);
+    input.initLinearAlgebra().setMode(gpr::schema::LinalgMode::LIBRARY);
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::NebDriverConfig driver;
+    driver.n_images = 7;
+    driver.potential = "untouched";
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(input.asReader(), neb),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::io::applyDriverConfigFromCapnp(input.asReader(), driver),
+                 std::invalid_argument);
+    EXPECT_EQ(driver.n_images, 7);
+    EXPECT_EQ(driver.potential, "untouched");
+}
+
+TEST(TomlConfigLoader, RejectsLinalgModeAndNonPositiveThreads)
 {
     for (const char* text:
-         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nthreads = 0\n"}) {
+         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nmode = 'library'\n",
+          "[linalg]\nmode = 'reproducible'\n", "[linalg]\nthreads = 0\n"}) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;

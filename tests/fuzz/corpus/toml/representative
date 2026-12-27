@@ -53,6 +53,5 @@ seed = 7
 use_prune = true
 
 [linalg]
-mode = "reproducible"
 threads = 1
 training_product = "scheme2:fp64"

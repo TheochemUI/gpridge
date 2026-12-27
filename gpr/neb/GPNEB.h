@@ -787,10 +787,6 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
-    // Distributed factorization; applied process-wide before the first
-    // factorization (see gpr::linalg::configureDistributedFactorization).
-    gpr::linalg::DistributedFactorization linalg_mode =
-        gpr::linalg::DistributedFactorization::Reproducible;
     // Cancellation-free posterior variance reductions; applied process-wide
     // (see gpr::linalg::configureStablePosteriorVariance).
     bool stable_posterior_variance = false;

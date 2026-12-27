@@ -4350,9 +4350,6 @@ NB_MODULE(_core, m) {
       "modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
-      .def_rw("linalg_mode", &gpr::neb::GPNEBConfig::linalg_mode,
-              "Distributed factorization the search applies process-wide "
-              "(gprn --linalg-mode).")
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
       .def_rw("max_outer_iter", &gpr::neb::GPNEBConfig::max_outer_iter)
       .def_rw("band_refinement_max",

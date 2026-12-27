@@ -790,19 +790,10 @@ cli = "`--gp-zbl-prior-mean`"
 surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
-key = "linalg.mode"
-type = "string: `reproducible`, `library`"
-default = "`reproducible`"
-doc = "Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. In-process Eigen and BLAS products remain single-threaded in both modes."
-capnp = "LinearAlgebra.mode"
-cli = "`--linalg-mode`"
-surfaces = ["toml", "capnp", "cli"]
-
-[[option]]
 key = "linalg.threads"
 type = "integer"
 default = "`1`"
-doc = "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). The schema value 0 leaves the flag default in place; a positive value replaces it."
+doc = "Tile and panel workers per rank. Each BLAS product uses one thread. The schema value 0 keeps the flag default."
 capnp = "LinearAlgebra.threads"
 cli = "`--linalg-threads`"
 surfaces = ["toml", "capnp", "cli"]
@@ -811,7 +802,7 @@ surfaces = ["toml", "capnp", "cli"]
 key = "linalg.training_product"
 type = "string"
 default = "unset"
-doc = "Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl\\|onednn\\|builtin :library=PATH). With `--linalg-mode` reproducible the distributed tile factorization and solves take their products from the CPU engine."
+doc = "Scheme II product for training matrices. Supply a GPU library path or a CPU engine, scheme2:fp64 or scheme2:int8 (options :moduli=N :bits=B :provider=mkl\\|onednn\\|builtin :library=PATH)."
 capnp = "LinearAlgebra.trainingProductLibrary"
 cli = "`--training-product-library`"
 surfaces = ["toml", "capnp", "cli"]

@@ -37,14 +37,9 @@ int runGprd(int argc, char** argv)
         std::cout << gpr::startup::annealLine(cli.gp_anneal_stage) << "\n";
     }
 
-    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (shouldReportProcessStatus())
-        std::cout << gpr::startup::linalgLine(
-                         gpr::linalg::distributedFactorizationName(
-                             cli.linalg_mode),
-                         cli.linalg_threads)
-                  << "\n";
+        std::cout << gpr::startup::linalgLine(cli.linalg_threads) << "\n";
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");

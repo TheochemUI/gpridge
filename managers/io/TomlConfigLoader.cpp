@@ -1377,21 +1377,14 @@ void populateRun(const toml::table& root, WireBindings& bindings,
     });
 }
 
-// [linalg]: the gprn --linalg-mode, --linalg-threads and
-// --training-product-library options.
+// [linalg] selects the worker budget and training product.
 void populateLinalg(const toml::table& root, WireBindings& bindings,
                     gpr::schema::InputParameters::Builder params)
 {
     const auto* table = tableAt(root, "linalg");
     if (!table) return;
-    rejectUnknownKeys(*table, {"mode", "threads", "training_product"},
-                      "linalg");
+    rejectUnknownKeys(*table, {"threads", "training_product"}, "linalg");
     auto linalg = params.getLinearAlgebra();
-    bindings.setIfPresent<std::string>(
-        *table, "mode", "linearAlgebra.mode",
-        [linalg](const auto& name) mutable {
-            linalg.setMode(wireEnum<gpr::schema::LinalgMode>(name));
-        });
     bindings.setIfPresent<int32_t>(
         *table, "threads", "linearAlgebra.threads",
         [](auto value) {

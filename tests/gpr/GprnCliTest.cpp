@@ -1470,7 +1470,7 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     EXPECT_EQ(flagValue(shared, "--seed"), "42");
     EXPECT_EQ(flagValue(shared, "--gp-hssvd"), "false");
     EXPECT_EQ(flagValue(shared, "--gp-adaptive-prune-max"), "128");
-    EXPECT_EQ(flagValue(shared, "--linalg-mode"), "library");
+    EXPECT_TRUE(flagValue(shared, "--linalg-mode").empty());
     EXPECT_EQ(flagValue(shared, "--linalg-threads"), "1");
     EXPECT_EQ(flagValue(shared, "--kernel-threads"), "1");
     EXPECT_EQ(flagValue(shared, "--gp-observation-archive"), "off");

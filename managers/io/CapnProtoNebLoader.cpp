@@ -173,9 +173,18 @@ void applyVarianceArm(gpr::schema::VarianceArm arm,
     config.use_delta_method = (arm == S::DELTA_METHOD);
 }
 
+void validateArithmetic(gpr::schema::InputParameters::Reader params)
+{
+    if (params.getLinearAlgebra().getMode() !=
+        gpr::schema::LinalgMode::REPRODUCIBLE)
+        throw std::invalid_argument(
+            "linearAlgebra.mode is reserved and must be zero");
+}
+
 gpr::schema::NebParams::Reader requireNeb(
     gpr::schema::InputParameters::Reader params, const char* caller)
 {
+    validateArithmetic(params);
     auto method = params.getMethod();
     if (!method.hasNeb()) {
         throw std::runtime_error(
@@ -347,6 +356,7 @@ GpInitializationOverrides readGpInitializationOverrides(
 void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                gpr::InputParameters& parameters)
 {
+    validateArithmetic(params);
     if (!params.getMethod().isDimer())
         throw std::runtime_error(
             "Unified configuration does not select method.dimer");
@@ -563,10 +573,6 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();
     config.scalapack_nprow = linalg.getScalapackNprow();
-    config.linalg_mode =
-        linalg.getMode() == gpr::schema::LinalgMode::LIBRARY
-            ? gpr::linalg::DistributedFactorization::Library
-            : gpr::linalg::DistributedFactorization::Reproducible;
 
     // --- Trace ---------------------------------------------------------
     auto trace = params.getTrace();
@@ -591,6 +597,7 @@ void applyOciConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                    MetatomicConfigFields& metatomic)
 {
+    validateArithmetic(params);
     metatomic.model_path = params.getModel().cStr();
     metatomic.device = params.getDevice().cStr();
     auto meta = params.getMetatomic();
@@ -603,6 +610,7 @@ void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                 NebDriverConfig& driver)
 {
+    validateArithmetic(params);
     if (params.getReactant().size() > 0)
         driver.reactant = params.getReactant().cStr();
     if (params.getProduct().size() > 0)

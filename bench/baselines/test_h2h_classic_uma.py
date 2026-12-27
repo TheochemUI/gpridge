@@ -37,7 +37,7 @@ def test_publication_argv_is_the_v050_baker_band():
     assert paired["--hyperparameter-mode"] == "rgmin:lbfgs"
     assert paired["--seed-full-chain"] == "true"
     assert paired["--gp-hssvd"] == "false"
-    assert paired["--linalg-mode"] == "library"
+    assert "--linalg-mode" not in paired
     assert paired["--kernel-support-freezes-band"] == "false"
     assert paired["--gp-adaptive-prune-max"] == "128"
     assert paired["--nimages"] == "18"

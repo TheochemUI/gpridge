@@ -1797,7 +1797,6 @@ class GPNEBConfig:
     """Configuration for the low-level GP-NEB driver."""
 
     mode: NEBMode
-    linalg_mode: LinalgMode
     conv_tol: float
     max_outer_iter: int
     band_refinement_max: int
