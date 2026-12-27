@@ -119,6 +119,49 @@ TEST_F(FactorizedLikelihoodTest, SelfDistanceZeroNoise)
         << result;
 }
 
+TEST(FactorizedSpectrum, ReorderingModesPreservesThePrefactor)
+{
+    const Eigen::VectorXd d = Eigen::VectorXd::Ones(5);
+    const EigenMatrix u = EigenMatrix::Identity(5, 5);
+    Eigen::VectorXd y = Eigen::VectorXd::Constant(5, 0x1p-27);
+    y(0) = 1.0;
+
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(d, u, y);
+    const double expected = std::nextafter(1.0, 2.0) / 5.0;
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), expected);
+    const double gp = fit.evaluateGP(0.0);
+    const double tp = fit.evaluateTP(0.0, 0.5, 0.5);
+
+    fit.setEigendecomposition(d, u.rowwise().reverse(), y);
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), expected);
+    EXPECT_EQ(fit.evaluateGP(0.0), gp);
+    EXPECT_EQ(fit.evaluateTP(0.0, 0.5, 0.5), tp);
+}
+
+TEST(FactorizedSpectrum, StudentLikelihoodRetainsSubUlpCorrection)
+{
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(Eigen::VectorXd::Ones(1),
+                              EigenMatrix::Identity(1, 1),
+                              Eigen::VectorXd::Constant(1, 0x1p-27));
+    EXPECT_EQ(fit.evaluateTP(0.0, 0.5, 0.5), 0x1p-54);
+}
+
+TEST(FactorizedSpectrum, FiniteQuotientsSurviveExtremeProjections)
+{
+    FactorizedLikelihood fit;
+    for (int sign : {-1, 1}) {
+        fit.setEigendecomposition(
+            Eigen::VectorXd::Constant(1, std::ldexp(1.0, sign * 1000)),
+            EigenMatrix::Identity(1, 1),
+            Eigen::VectorXd::Constant(1, std::ldexp(1.0, sign * 600)));
+        EXPECT_EQ(fit.analyticalPrefactor(0.0), std::ldexp(1.0, sign * 200));
+        EXPECT_TRUE(std::isfinite(fit.evaluateGP(0.0)));
+        EXPECT_TRUE(std::isfinite(fit.evaluateTP(0.0, 0.5, 0.5)));
+    }
+}
+
 namespace {
 
 AtomsConfiguration twoAtomConfiguration()
