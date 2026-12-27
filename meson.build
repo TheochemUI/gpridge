@@ -2501,11 +2501,8 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
-# The script fetches linkcell with git, so a build that neither installs nor
-# tests, such as the meson-python wheel, does not run it.
-# gpridge's linkcell subproject is another revision. The minimage subproject
-# installs libminimage.so into libdir itself, so its library is reused when
-# its headers equal rgpot's vendored copy.
+# Both dependencies supply the shared object and the matching C header.
+# The staging script checks each header against the one compiled into rgpot.
 # RgpotFactory lives in libgpridge. Its runtime dependencies belong on that
 # target so every consumer can evaluate a potential when built alone.
 rgpot_neighbour_link_depends = []
@@ -2514,21 +2511,32 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
 ))
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
-    _neighbour_minimage_args = []
-    _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
-    if minimage_dep.type_name() == 'internal'
-        _neighbour_minimage = subproject('minimage').get_variable(
-            'minimage_cargo',
-        )[0]
-        _neighbour_inputs += _neighbour_minimage
-        _neighbour_minimage_args = [
-            '--minimage-source',
-            meson.project_source_root() / 'subprojects' / 'minimage',
-            '--minimage-built',
-            _neighbour_minimage.full_path(),
-        ]
-        _neighbour_install_dir = [get_option('libdir'), false]
-    endif
+    _neighbour_args = []
+    _neighbour_install_dir = []
+    foreach _name : ['linkcell', 'minimage']
+        _dep = _name == 'linkcell' ? linkcell_dep : minimage_dep
+        _dest = get_option('libdir')
+        if _dep.type_name() == 'internal'
+            _built = subproject(_name).get_variable(_name + '_cargo')[0]
+            _neighbour_inputs += _built
+            _include = meson.project_source_root() / 'subprojects' / _name / 'include'
+            _library = _built.full_path()
+            # minimage also installs its headers and shared library.
+            if _name == 'minimage'
+                _dest = false
+            endif
+        else
+            _include = _dep.get_variable(pkgconfig: 'includedir', default_value: '')
+            _libdir = _dep.get_variable(pkgconfig: 'libdir', default_value: '')
+            _library = _libdir / ('lib' + _name + '.so')
+            if _include == '' or _libdir == '' or not fs.is_file(_library)
+                error('rgpot needs a shared ' + _name + ' library. Configure with --force-fallback-for=' + _name)
+            endif
+            _neighbour_inputs += files(_library, _include / (_name + '.h'))
+        endif
+        _neighbour_install_dir += [_dest]
+        _neighbour_args += ['--' + _name + '-include', _include, '--' + _name + '-built', _library]
+    endforeach
     _rgpot_neighbour_libs = custom_target(
         'rgpot_neighbour_libs',
         # The pin files live in the rgpot subproject. Meson refuses files()
@@ -2541,17 +2549,13 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
             _ship_neighbour,
             '--rgpot',
             meson.project_source_root() / 'subprojects' / 'rgpot',
-            '--work',
-            meson.project_build_root() / 'rgpot-neighbour',
             '--beside',
             meson.project_build_root() / 'subprojects' / 'rgpot' / 'CppCore',
-            '--cargo',
-            find_program('cargo').full_path(),
             '--linkcell-out',
             '@OUTPUT0@',
             '--minimage-out',
             '@OUTPUT1@',
-        ] + _neighbour_minimage_args,
+        ] + _neighbour_args,
         build_by_default: true,
         install: get_option('do_install'),
         install_dir: _neighbour_install_dir,

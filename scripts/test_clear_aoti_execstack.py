@@ -132,6 +132,8 @@ def main() -> int:
         "236783a0a3d8487c9dd057b1ed60cc0ea2d63d1e",
         # The shared exponential pin keeps the PT_GNU_STACK check in aoti_unpack.hpp.
         "cc3358c563e3512f4e1b0444b0b9ca9110469d19",
+        # The neighbour pins match the shared libraries used by the drivers.
+        "f080daa33ca07d9df7381e99eb14420aea6550df",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
