@@ -114,7 +114,7 @@ def test_introspection_timing_and_analytic_potentials():
     maj, min_, pat = version_components()
     assert (maj, min_, pat) >= (0, 7, 0)
     abi_maj, abi_min = abi_version()
-    assert abi_maj == 1 and abi_min >= 12
+    assert abi_maj == 2 and abi_min >= 0
     assert isinstance(backend_requires_mpi(), bool)
     assert isinstance(mpi_initialized(), bool)
     assert isinstance(mpi_world_rank(), int)

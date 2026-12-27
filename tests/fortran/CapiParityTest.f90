@@ -5,7 +5,7 @@
 ! surfaces: predict_hessian, prediction_factors, fit_iterations,
 ! fit_stop_reason, set_rff_features/get_rff_selection, PotentialHandle with
 ! uncertainty channels, gpr_dimer_search_potential, gpr_train_phase_* and
-! gpr_set_library_serial.
+! gpr_set_linalg_threads.
 
 module capi_parity_callbacks
   use, intrinsic :: iso_c_binding
@@ -131,11 +131,11 @@ program capi_parity_test
   call model%set_hssvd_backend(.true., ierr)
   if (ierr /= GPR_SUCCESS) error stop 'HS-SVD backend enable'
 
-  call gpr_set_library_serial(.true.)
+  call gpr_set_linalg_threads(1)
   call gpr_train_phase_reset()
   call model%train(R, E, G, n_obs, n_coords, ierr)
   if (ierr /= GPR_SUCCESS) error stop 'model train failed'
-  call gpr_set_library_serial(.false.)
+  call gpr_set_linalg_threads(2)
 
   call gpr_train_phase_read(factor_s=fac_s, solve_s=sol_s, eigen_s=eig_s, &
       kernel_s=ker_s, hessian_s=hes_s)

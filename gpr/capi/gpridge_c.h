@@ -75,8 +75,8 @@ extern "C" {
  */
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
-#define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 29
+#define GPR_C_ABI_MAJOR 2
+#define GPR_C_ABI_MINOR 0
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -4346,9 +4346,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
 /* ======================================================================
  * Section 12: Runtime Configuration (ABI 1.1)
  *
- * Process-wide settings that gprd and gprn take as --linalg-mode,
- * --linalg-threads and --training-product-library. Set them before a
- * search starts and not while one runs.
+ * Set the per-rank worker budget and the training product before
+ * the first fit. All budgets use the same factor and solve order.
  * ====================================================================== */
 
 /**
@@ -4357,32 +4356,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * @{
  */
 
-/**
- * @brief Select the distributed factorization: "reproducible" (tile-ordered
- * kernels, the same bits at every rank and thread count; the default) or
- * "library" (ScaLAPACK or SLATE routines with threaded BLAS). The mode also
- * selects the symmetric eigensolver of the HS-SVD kernel factorization.
- * Both modes run Eigen's self-adjoint solver on the host (driver
- * eigen_selfadjoint). "library" uses cuSOLVER at one rank when a GPU is
- * present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained
- * reductions are enabled. The Cholesky routines
- * of single-process backends do not depend on the mode. GPR_ERR_INVALID_ARG
- * for any other name.
- */
-int gpr_set_linalg_mode(const char* mode);
-
-/** @brief "reproducible" or "library". Never NULL. */
-const char* gpr_linalg_mode(void);
-
-/** @brief Dense linear-algebra thread count (>= 1). */
+/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one thread. */
 int gpr_set_linalg_threads(int threads);
-
-/**
- * @brief Nonzero selects Eigen's factor and triangular solves for the next
- * train. Zero selects the OpenMP panel kernels. The two one-thread
- * timings are the serial baselines a scaling note reports together.
- */
-int gpr_set_library_serial(int enabled);
 
 /**
  * @brief Select the product the training matrices use. NULL or "" selects the

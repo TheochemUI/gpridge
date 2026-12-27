@@ -1,7 +1,7 @@
 # Functions of the gpridge C API (gpr/capi/gpridge_c.h), checked by
 # scripts/check_c_abi.py. An addition is recorded here with a minor bump;
 # a removal or a changed signature is a major bump.
-abi 1.29
+abi 2.0
 gpr_abi_check
 gpr_abi_version
 gpr_atoms_config_defaults
@@ -72,7 +72,6 @@ gpr_last_error
 gpr_last_error_copy
 gpr_last_error_message
 gpr_last_status
-gpr_linalg_mode
 gpr_local_band_config_defaults
 gpr_minimize
 gpr_minimize_config_defaults
@@ -189,8 +188,6 @@ gpr_potential_muller_brown
 gpr_request_prefactor
 gpr_search_prefactor
 gpr_search_prefactor_checked
-gpr_set_library_serial
-gpr_set_linalg_mode
 gpr_set_linalg_threads
 gpr_set_training_product
 gpr_status_name

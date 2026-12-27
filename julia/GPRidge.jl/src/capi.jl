@@ -1,6 +1,6 @@
-"""C API constant `GPR_C_ABI_MAJOR`, value 1."""
-const GPR_C_ABI_MAJOR = 1
-const GPR_C_ABI_MINOR = 29
+"""C ABI major required by this package."""
+const GPR_C_ABI_MAJOR = 2
+const GPR_C_ABI_MINOR = 0
 @doc "C API constant `GPR_C_ABI_MINOR`, the minor ABI version this package was written against." GPR_C_ABI_MINOR
 
 # Status codes
@@ -429,28 +429,9 @@ mpi_world_size() = Int(ccall((:gpr_mpi_world_size, lib[]), Cint, ()))
 """Returns the OpenMP thread budget for this process (omp_get_max_threads)."""
 omp_max_threads() = Int(ccall((:gpr_omp_max_threads, lib[]), Cint, ()))
 
-""""reproducible" or "library"."""
-linalg_mode() = unsafe_string(ccall((:gpr_linalg_mode, lib[]), Ptr{Cchar}, ()))
-
-"""
-Select the distributed factorization: "reproducible" (tile-ordered kernels,
-the same bits at every rank and thread count; the default) or "library"
-(ScaLAPACK or SLATE routines with threaded BLAS).
-"""
-function set_linalg_mode(mode::AbstractString)
-    check(ccall((:gpr_set_linalg_mode, lib[]), Cint, (Cstring,), mode))
-    return nothing
-end
-
-"""Dense linear-algebra thread count (>= 1)."""
+"""Set the tile and panel worker budget per rank (>= 1)."""
 function set_linalg_threads(threads::Integer)
     check(ccall((:gpr_set_linalg_threads, lib[]), Cint, (Cint,), Cint(threads)))
-    return nothing
-end
-
-"""True selects Eigen's factor and triangular solves for the next train."""
-function set_library_serial(enabled::Bool)
-    check(ccall((:gpr_set_library_serial, lib[]), Cint, (Cint,), Cint(enabled ? 1 : 0)))
     return nothing
 end
 

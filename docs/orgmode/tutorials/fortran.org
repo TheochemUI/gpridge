@@ -87,7 +87,7 @@ end program potentials
 
 #+DOC_OUTPUT:
 #+begin_example
-libgpridge X.Y.Z, C ABI 1.<n>
+libgpridge X.Y.Z, C ABI 2.<n>
 Muller-Brown energy =  -146.700
 gradient            =  -1.11E-03  1.02E-03
 LJ pair energy      =  -1.00000

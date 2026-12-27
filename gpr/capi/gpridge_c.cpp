@@ -7603,42 +7603,12 @@ int gpr_last_status(void)
     return g_last_status;
 }
 
-int gpr_set_linalg_mode(const char* mode)
-{
-    GPR_TRY
-    if (!mode) return fail(GPR_ERR_INVALID_ARG, "linalg mode is NULL");
-    const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
-    if (!parsed) {
-        const std::string message =
-            std::string("linalg mode must be reproducible or library, got ") +
-            mode;
-        return fail(GPR_ERR_INVALID_ARG, message.c_str());
-    }
-    gpr::linalg::configureDistributedFactorization(*parsed);
-    return GPR_SUCCESS;
-    GPR_CATCH
-}
-
-const char* gpr_linalg_mode(void)
-{
-    return gpr::linalg::distributedFactorizationName(
-        gpr::linalg::distributedFactorization());
-}
-
 int gpr_set_linalg_threads(int threads)
 {
     GPR_TRY
     if (threads < 1)
         return fail(GPR_ERR_INVALID_ARG, "linalg threads must be at least 1");
     gpr::linalg::configureLinalgThreads(threads);
-    return GPR_SUCCESS;
-    GPR_CATCH
-}
-
-int gpr_set_library_serial(int enabled)
-{
-    GPR_TRY
-    gpr::linalg::configureLibrarySerialKernels(enabled != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }

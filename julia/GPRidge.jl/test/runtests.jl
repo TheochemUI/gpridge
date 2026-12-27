@@ -917,10 +917,10 @@ end
     q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0]
     @test !model_prediction_supported(model, q0)
 
-    set_library_serial(true)
+    set_linalg_threads(1)
     train_phase_reset()
     model_train(model, positions, energies, gradients)
-    set_library_serial(false)
+    set_linalg_threads(2)
     # MAP pin for stop reason "library": 18.
     pins = fit_pins(model_fit_stop_reason(model))
     @test model_fit_iterations(model) == pins.map

@@ -523,7 +523,8 @@ static void test_model_hessian(void)
             queries[j] = query[j];
             queries[N_COORDS + j] = query[j] + 0.15;
         }
-        CHECK(gpr_abi_check(1, 14) == GPR_SUCCESS);
+        CHECK(gpr_abi_check(1, 14) == GPR_ERR_ABI);
+        CHECK(GPR_ABI_CHECK() == GPR_SUCCESS);
         CHECK(gpr_model_predict_energy_variance_interval(
                   model, queries, 2, N_COORDS, lo, hi) == GPR_SUCCESS);
         for (j = 0; j < 2; ++j) {

@@ -36,8 +36,7 @@ program fortran_neb_muller_brown
   integer :: stat, i
 
   call gpr_check_abi()
-  print '(4a)', 'gpridge ', gpr_version_string(), ', linalg ', &
-      gpr_linalg_mode()
+  print '(4a)', 'gpridge ', gpr_version_string(), ', linalg ', gpr_backend_name()
 
   config%mode = GPR_NEB_STANDARD
   config%verbose = 0

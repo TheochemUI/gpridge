@@ -96,7 +96,8 @@ TEST(CapiCppWrapper, AbiAndIntrospection)
     EXPECT_GE(abi_min, capi::kAbiMinor);
     EXPECT_FALSE(capi::backend_name().empty());
     EXPECT_GE(capi::omp_max_threads(), 1);
-    EXPECT_EQ(capi::linalg_mode(), "reproducible");
+    EXPECT_THROW(capi::check_abi(1, 29), capi::Error);
+    EXPECT_THROW(capi::set_linalg_threads(0), capi::Error);
 }
 
 TEST(CapiCppWrapper, ModelHvpSupportRffAndConditioning)

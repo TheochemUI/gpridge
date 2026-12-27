@@ -1016,7 +1016,7 @@ Tier 2 is the model of the second example. The functions group as follows.
 | Rows of the fit  | =gpr_model_set_fit_rows=, =gpr_model_get_fit_rows= (ABI 1.29): the largest number of training observations the hyperparameter fit uses, 5 after =gpr_model_init= and 0 for every one. The posterior always uses every observation. A fit on a subset depends on the order of the observations, see [[file:../../explanation/method.org][The fit set and the refit schedule]] |
 | Prediction parts | =gpr_model_prediction_factors=: the kernel row, the weights and the scale of one energy prediction |
 | Hyperparameters  | =gpr_model_n_lengthscales=, =gpr_model_get_lengthscales=, =gpr_model_set_lengthscales=, =gpr_model_get_magn_sigma2=, =gpr_model_set_magn_sigma2=, =gpr_model_get_sigma2=, =gpr_model_set_sigma2=, =gpr_model_get_jitter=, =gpr_model_set_hssvd_backend=, =gpr_model_get_hssvd_backend=, =gpr_model_get_alpha=, =gpr_model_n_observations=, =gpr_model_tp_prefactor= |
-| Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves=, =gpr_set_library_serial= |
+| Timing           | =gpr_train_phase_reset=, =gpr_train_phase_read=, =gpr_train_phase_read_leaves= |
 
 Rules that the functions share:
 
@@ -1068,9 +1068,7 @@ Rules that the functions share:
 - =gpr_train_phase_reset= zeroes the train-phase wall times. The next
   train or predict accumulates into a fresh sample, and
   =gpr_train_phase_read= and =gpr_train_phase_read_leaves= read it; any
-  output pointer may be =NULL=. =gpr_set_library_serial(1)= selects Eigen's
-  factor and triangular solves for the next train and =0= the OpenMP panel
-  kernels; a scaling measurement reports the two serial timings together.
+  output pointer may be =NULL=. Record the worker count with each timing.
 - The oracle adapters =gpr_oracle_lj=, =gpr_oracle_muller_brown= and
   =gpr_oracle_leps= wrap the analytical potentials =gpr_potential_lj=,
   =gpr_potential_muller_brown= and =gpr_potential_leps= as =gpr_oracle_fn=.
@@ -1125,12 +1123,11 @@ Rules that the functions share:
 
 ** Runtime configuration
 
-These are the =gprd= and =gprn= options of the same names, process-wide;
-set them before a search starts.
+Set the process-wide worker budget and training product before starting
+a search. All worker counts use the same order of arithmetic.
 
 | Call                                  | CLI option                          |
 |---------------------------------------+-------------------------------------|
-| =gpr_set_linalg_mode("library")=      | =--linalg-mode library=             |
 | =gpr_set_linalg_threads(n)=           | =--linalg-threads n=                |
 | =gpr_set_training_product("scheme2:int8")= | =--training-product-library scheme2:int8= |
 | =gpr_check_model_package(path)=       | the check =--potential uma= runs    |
@@ -1148,7 +1145,7 @@ under Exceptions above.
 =gpr_backend_name=, =gpr_mpi_*= and =gpr_omp_max_threads= describe the
 build and the process.
 
-#+begin_src c :expect "backend [a-z]+, mode reproducible"
+#+begin_src c :expect "backend [a-z]+"
 #include <assert.h>
 #include <gpr/capi/gpridge_c.h>
 #include <stdio.h>
@@ -1167,13 +1164,8 @@ int main(void)
            GPR_C_ABI_MAJOR, GPR_C_ABI_MINOR);
     assert(major == GPR_C_ABI_MAJOR && minor >= GPR_C_ABI_MINOR);
 
-    /* Process-wide settings: set them before a search, not during one. */
-    assert(gpr_set_linalg_mode("library") == GPR_SUCCESS);
-    assert(strcmp(gpr_linalg_mode(), "library") == 0);
-    assert(gpr_set_linalg_mode("fast") == GPR_ERR_INVALID_ARG);
-    assert(strcmp(gpr_linalg_mode(), "library") == 0); /* unchanged */
-    assert(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
-
+    /* The two budgets share the arithmetic policy. */
+    assert(gpr_set_linalg_threads(1) == GPR_SUCCESS);
     assert(gpr_set_linalg_threads(2) == GPR_SUCCESS);
     assert(gpr_set_linalg_threads(0) == GPR_ERR_INVALID_ARG);
 
@@ -1190,7 +1182,7 @@ int main(void)
     assert(gpr_check_model_package("/nonexistent/model.pt2") ==
            GPR_ERR_INVALID_ARG);
     assert(gpr_check_model_package(NULL) == GPR_ERR_INVALID_ARG);
-    printf("backend %s, mode %s\n", gpr_backend_name(), gpr_linalg_mode());
+    printf("backend %s\n", gpr_backend_name());
     return 0;
 }
 #+end_src
@@ -1209,7 +1201,7 @@ The rules:
 
 - A minor version counts additions: a function, a struct field at the end
   of a size-versioned struct, an enumerator. A caller built against an
-  older header keeps working with a newer library. =gpr_model_config_t= is
+  older header of the same major keeps working with a newer library. =gpr_model_config_t= is
   not size-versioned: ABI 1.19 appends =use_hssvd_backend=, which preserves
   all preceding field offsets but grows =sizeof(gpr_model_config_t)=.
   Callers compiled against an older header must recompile before passing
@@ -1230,8 +1222,7 @@ The rules:
   suite (=test_capi_abi_symbols=, which runs =scripts/check_c_abi.py=)
   fails when the header, that record and the library disagree.
 
-What each minor version added, from the header and the history of the
-repository:
+The table records the ABI of each change.
 
 | Minor | Added                                                                       |
 |-------+-----------------------------------------------------------------------------|
@@ -1264,11 +1255,11 @@ repository:
 | 1.27  | =gpr_model_posterior_covariance_batch= and =gpr_model_posterior_covariance_batch_checked= return the joint posterior covariance of the energy and gradient channels over a batch of points: one row-major matrix of order \(B(1+N)\), every energy first and then each gradient column. It is the covariance of the latent function, without observation noise or the reported-variance calibration, so its diagonal is not =gpr_model_posterior_variance_batch=. =gpr_sgp_noise_reduction_checked= scores the decrease in projected latent variance at a query from separately lowering the observation noise of each fitted row while keeping the kernel, mean basis and nugget fixed. The C++ wrapper, Fortran, Python, Rust, R and Julia bindings expose both. No existing declaration or struct layout changed. |
 | 1.28  | =gpr_training_config_t= (=struct_size=, =max_observations=, a =gpr_retain_rows_fn= callback and its user data), =gpr_training_config_defaults= and =gpr_dimer_search_training=, which is =gpr_dimer_search_report= with that struct. The callback receives the training configurations row-major and returns the indices to keep; it runs first, then the FPS-EMD bound when =max_observations= is positive. A =NULL= struct is the report search. The C++ wrapper, Fortran, Python, Rust, R and Julia bindings expose it. No existing declaration or struct layout changed. |
 | 1.29  | =gpr_model_set_fit_rows= and =gpr_model_get_fit_rows= set and read how many training observations the hyperparameter fit of an initialised model uses, 0 for every one. The default stays 5, so a caller that does not call the setter gets the fits it had. The C++ wrapper, Fortran, Python, Rust, R and Julia bindings expose the pair. No existing declaration or struct layout changed. |
+| 2.0   | Remove =gpr_set_linalg_mode=, =gpr_linalg_mode= and =gpr_set_library_serial=. Rebuild all native bindings against major 2. |
 
 The symbol list was brought up to date in the 1.6 revision, so the rows for
 1.3 to 1.5 come from the header changes that raised the minor version.
-The Julia package pins minor 29. The R package and the Rust crate check the
-library against the header version they were built with.
+The R, Julia, Rust and Fortran bindings check the header ABI against the loaded library.
 
 Contract fix in ABI 1.17 (without a minor bump): every =*_destroy= function
 (=gpr_atoms_destroy=, =gpr_model_destroy=, =gpr_potential_destroy=,

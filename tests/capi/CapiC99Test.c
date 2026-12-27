@@ -67,6 +67,8 @@ static void test_version_and_abi(void)
     CHECK(major == GPR_C_ABI_MAJOR);
     CHECK(minor >= GPR_C_ABI_MINOR);
 
+    CHECK(gpr_abi_check(1, 29) == GPR_ERR_ABI);
+    CHECK(gpr_abi_check(GPR_C_ABI_MAJOR, -1) == GPR_ERR_ABI);
     CHECK(gpr_abi_check(GPR_C_ABI_MAJOR + 1, 0) == GPR_ERR_ABI);
     CHECK(gpr_last_status() == GPR_ERR_ABI);
     CHECK(strstr(gpr_last_error(), "ABI mismatch") != NULL);
@@ -84,16 +86,10 @@ static void test_version_and_abi(void)
 
 static void test_runtime_configuration(void)
 {
-    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
-    CHECK(gpr_set_linalg_mode("fastest") == GPR_ERR_INVALID_ARG);
-    CHECK(strstr(gpr_last_error(), "fastest") != NULL);
-    CHECK(gpr_set_linalg_mode(NULL) == GPR_ERR_INVALID_ARG);
-    CHECK(gpr_set_linalg_mode("library") == GPR_SUCCESS);
+    CHECK(gpr_set_linalg_threads(-1) == GPR_ERR_INVALID_ARG);
+    CHECK(strstr(gpr_last_error(), "at least 1") != NULL);
+    CHECK(gpr_set_linalg_threads(4) == GPR_SUCCESS);
     CHECK(gpr_last_status() == GPR_SUCCESS);
-    CHECK(strcmp(gpr_linalg_mode(), "library") == 0);
-    CHECK(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
-    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
-
     CHECK(gpr_set_linalg_threads(0) == GPR_ERR_INVALID_ARG);
     CHECK(gpr_set_linalg_threads(1) == GPR_SUCCESS);
 

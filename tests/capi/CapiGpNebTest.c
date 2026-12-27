@@ -269,11 +269,7 @@ int main(void)
      * report out of another's. */
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    /* The pins hold for the reproducible mode. Select it instead of relying
-     * on the default. Selecting a mode reapplies the configured thread
-     * count, so the count of OMP_NUM_THREADS is configured after it. */
-    CHECK(gpr_set_linalg_mode("reproducible") == GPR_SUCCESS);
-    CHECK(strcmp(gpr_linalg_mode(), "reproducible") == 0);
+    /* All worker budgets use the same numerical pins. */
     CHECK(gpr_set_linalg_threads(omp_threads && atoi(omp_threads) > 0
                                      ? atoi(omp_threads)
                                      : 1) == GPR_SUCCESS);
