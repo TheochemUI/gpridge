@@ -221,6 +221,7 @@ Oracle calls (to convergence): <n>  (endpoints=0, initial=0, outer=<n>, dimer=0,
 Oracle calls (with validation): <n>  (validation=0)
 Oracle calls: <n>  (neb=<n>, dimer=0, certificate=0, transition=0)
 Converged: yes
+Oracle calls (driver total): <n>  (post_search=<n>)
 Certified: yes
 #+end_example
 
@@ -229,6 +230,20 @@ which the first run had already evaluated. The block asserts that the
 barrier lies within 1e-3 eV of 0.6232 eV, the value of the pentamer
 tutorial's fresh run, which needed 17 calls. The counts depend on the
 build and the machine.
+
+* Counting potential evaluations
+
+Use =Oracle calls (driver total)= once per driver invocation. For =gprn=
+this adds the writer's post-search evaluations to the rank sum printed
+as =Oracle calls (with validation)=. The index test and the requested
+connectivity walk can cost calls even when the search itself has stopped.
+The validation count includes attempts to certify an image that led the
+band to resume. The stencil file describes only the returned image.
+
+For =gprd= the driver total includes both the search and its final
+certificate. For a band followed by a dimer, sum the two driver totals.
+Add any independent measurements by the validator and the reference
+calculation once. Reading stored gradients costs no potential evaluations.
 
 * Python environments for the workflow
 

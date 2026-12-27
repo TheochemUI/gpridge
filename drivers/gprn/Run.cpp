@@ -1509,9 +1509,10 @@ int runGprn(int argc, char** argv)
         }
 #endif
     }
+    const long local_search_calls = pot::oracleEvaluations();
     const auto oracle_summary =
         oracle_call_ledger.reconcile(gpr::neb::reduceOracleProviderCalls(
-            static_cast<int>(pot::oracleEvaluations())));
+            static_cast<int>(local_search_calls)));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
     // A run is only converged if the transition state it REPORTS was
@@ -2178,6 +2179,13 @@ int runGprn(int argc, char** argv)
             otherwise_certified, stencil_measured, force_stop_accept,
             force_stop_open);
         const bool certified = certificate.certified;
+        // Only the writer runs the index and connectivity diagnostics.
+        // Add its provider delta once to the communicator-wide count.
+        const long post_search_calls =
+            pot::oracleEvaluations() - local_search_calls;
+        const long driver_calls = total_oracle + post_search_calls;
+        std::cout << "Oracle calls (driver total): " << driver_calls
+                  << "  (post_search=" << post_search_calls << ")\n";
         if (tracking_run) {
             // The oracle-call breakdown the summary prints, as metrics the
             // campaign compares across cells: search calls by phase, the
@@ -2187,6 +2195,8 @@ int runGprn(int argc, char** argv)
                                     .count();
             auto& t = *tracking_run;
             t.logMetric("search.oracle_total", oracle_summary.total);
+            t.logMetric("driver.oracle_post_search", post_search_calls);
+            t.logMetric("driver.oracle_total", driver_calls);
             t.logMetric("search.oracle_to_convergence",
                         oracle_summary.to_convergence);
             t.logMetric("search.oracle_endpoints", oracle_summary.endpoints);

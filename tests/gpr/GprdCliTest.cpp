@@ -1874,6 +1874,16 @@ long printedOracleCalls(const std::string& text, const std::string& label)
 
 }  // namespace
 
+TEST(GprdCliTest, DriverTotalMatchesTheProviderAcrossEscapes)
+{
+    const auto run = runEscapeSurface(
+        [](CliArgs& cli) { cli.oracle_stencil_output = "stencil.json"; },
+        "gpridge_escape_driver_count_test_out.h5");
+    ASSERT_NE(run.text.find("min-mode escape"), std::string::npos) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "driver total"), run.actual);
+    EXPECT_EQ(run.provider, run.actual);
+}
+
 // Develop kept stencil calls in a counter declared inside the escape loop.
 // A min-mode escape continued that loop and the stencil evaluations were
 // absent from the printed counts. Every force call of the wrapping
