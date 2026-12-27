@@ -32,7 +32,6 @@ extern "C" void openblas_set_num_threads(int);
 namespace gpr::linalg {
 namespace {
 std::atomic<int> configured_threads{1};
-std::atomic<int> requested_tile_threads{1};
 std::atomic<bool> library_serial_kernels{false};
 bool initialUnconstrainedReductions() noexcept
 {
@@ -98,8 +97,6 @@ void configureDistributedFactorization(DistributedFactorization mode)
     if (factorization.exchange(mode, std::memory_order_relaxed) != mode)
         factorization_generation.fetch_add(1, std::memory_order_relaxed);
     configureLinalgThreads(configuredLinalgThreads());
-    configureTileThreads(
-        requested_tile_threads.load(std::memory_order_relaxed));
 }
 
 const char* distributedFactorizationName(DistributedFactorization mode) noexcept
@@ -128,6 +125,7 @@ void configureLinalgThreads(int threads)
     // Search products keep one fixed reduction order. The requested budget
     // is spent by the canonical tile and panel executors instead.
     configureProductThreads(1);
+    configureTileThreads(threads);
 #if defined(_OPENMP)
     omp_set_dynamic(0);
     // One active level: an assembly worker must not start another team on
@@ -176,14 +174,7 @@ bool unconstrainedLibraryReductions() noexcept
 
 void configureTileThreads(int threads)
 {
-    requested_tile_threads.store(threads, std::memory_order_relaxed);
-    // Products are already one thread. Reproducible mode spends the count
-    // on independent tiles. Library mode keeps tiles on the calling thread;
-    // its ScaLAPACK rounding still follows the process grid, not this count.
-    setTileThreads(distributedFactorization() ==
-                           DistributedFactorization::Reproducible
-                       ? threads
-                       : 1);
+    setTileThreads(threads);
 }
 
 int affinityCpuCount() noexcept

@@ -31,8 +31,8 @@ enum class DistributedFactorization { Reproducible, Library };
 /// under another one.
 [[nodiscard]] std::uint64_t distributedFactorizationGeneration() noexcept;
 
-/// Select the distributed factorization and reapply the configured thread
-/// count, since the BLAS thread policy depends on the selection.
+/// Record the legacy name and renew the same thread budget. A name change
+/// conservatively invalidates distributed factors.
 void configureDistributedFactorization(DistributedFactorization mode);
 
 [[nodiscard]] const char* distributedFactorizationName(
@@ -71,8 +71,7 @@ void configureProductThreads(int threads);
 
 /// Threads one rank devotes to independent tile products of the canonical
 /// factorization and solves. Each product runs on one thread, so the values
-/// do not depend on this count. Under the Library factorization the tiles
-/// stay on the calling thread as well.
+/// do not depend on this count.
 void configureTileThreads(int threads);
 
 /// When set, the dense factor and the triangular solves use Eigen's

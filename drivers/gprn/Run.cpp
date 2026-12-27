@@ -110,7 +110,6 @@ int runGprn(int argc, char** argv)
         cli.stable_posterior_variance);
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
-    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");

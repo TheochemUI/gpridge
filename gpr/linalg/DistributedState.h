@@ -147,7 +147,7 @@ public:
 
     [[nodiscard]] bool reproducible() const noexcept
     {
-        return factorization() == DistributedFactorization::Reproducible;
+        return true;
     }
 
     /// True when an LP64 ScaLAPACK routine cannot index the local arrays of
@@ -160,33 +160,11 @@ public:
         return exceedsLp64(desc, rows, cols);
     }
 
-    /// True when a factorization, substitution or inverse on desc (and on
-    /// the second operand other, when given) runs on the tile kernels:
-    /// always under the reproducible selection, and under the library
-    /// selection when the LP64 ScaLAPACK routine would overflow its element
-    /// offsets on either operand. The tile kernels index in 64 bits. The
-    /// first rerouted call of a process prints one line on the root rank.
-    [[nodiscard]] bool tile_kernels(const int* desc, const char* routine,
-                                    const int* other = nullptr) const
+    /// The factor, solve and inverse always use ordered tiles with 64-bit
+    /// offsets. Routines without a tile implementation still require LP64.
+    [[nodiscard]] bool tile_kernels(const int*, const char*,
+                                    const int* = nullptr) const
     {
-        if (reproducible()) return true;
-        if (other != nullptr && !exceeds_lp64(desc) && exceeds_lp64(other))
-            desc = other;
-        if (!exceeds_lp64(desc)) return false;
-        static std::atomic<bool> reported{false};
-        if (is_root() && !reported.exchange(true)) {
-            int rows = 0, cols = 0;
-            descriptor_grid(desc, rows, cols);
-            std::fprintf(
-                stderr,
-                "[gpr::linalg] library factorization: %s on order %d needs "
-                "%lld local entries on a %d x %d grid, past the %lld an "
-                "LP64 ScaLAPACK indexes; operations on this order run on "
-                "the tile kernels\n",
-                routine, desc[2],
-                static_cast<long long>(largestLocalEntries(desc, rows, cols)),
-                rows, cols, static_cast<long long>(lp64IndexLimit()));
-        }
         return true;
     }
 
@@ -260,12 +238,7 @@ public:
     /// Fix the grid that initialize builds. A positive block_size or nprow
     /// overrides what callers request. With computation_tile, a
     /// non-positive block_size selects the automatic computation tile
-    /// (recommended_block_size) wherever the block also sets the
-    /// arithmetic: in SLATE builds and under the reproducible
-    /// factorization. Block sizes callers pass to initialize then describe
-    /// a data layout, such as an observation stride, and do not choose the
-    /// tile. The choice follows the factorization selected when initialize
-    /// runs.
+    /// (recommended_block_size) independently of the observation stride.
     void configure(int block_size, int nprow,
                    bool computation_tile = false) noexcept
     {
@@ -284,10 +257,7 @@ public:
     [[nodiscard]] int effective_configured_block_size() const noexcept
     {
         if (configured_block_size_ > 0) return configured_block_size_;
-        const bool tile_sets_arithmetic =
-            compiled_backend() == DistributedBackendKind::Slate ||
-            reproducible();
-        if (computation_tile_ && tile_sets_arithmetic)
+        if (computation_tile_)
             return recommended_block_size(0, nprocs_);
         return 0;
     }
@@ -1574,37 +1544,12 @@ private:
     mutable std::mutex desc_cache_mutex_;
 };
 
-/**
- * Thread split for a library-mode call that DistributedState::tile_kernels
- * sends to the tile kernels. The library selection runs tiles on the
- * calling thread and threads inside BLAS; for the duration of the scope the
- * configured threads go to independent tiles and each product runs on one
- * thread, the split of the reproducible selection. The tile pool count is
- * the inline copy of the translation unit that runs the kernels, so the
- * scope lives in a header. No effect under the reproducible selection.
- */
+/// Compatibility scope. The tile executor owns the configured thread budget.
 class ScopedTileKernelThreads {
 public:
-    explicit ScopedTileKernelThreads(const DistributedState& st)
-        : active_(!st.reproducible() && configuredLinalgThreads() > 1),
-          previous_(tileThreadCount().load())
-    {
-        if (!active_) return;
-        configureProductThreads(1);
-        setTileThreads(configuredLinalgThreads());
-    }
-    ~ScopedTileKernelThreads()
-    {
-        if (!active_) return;
-        setTileThreads(previous_);
-        configureProductThreads(1);
-    }
+    explicit ScopedTileKernelThreads(const DistributedState&) { }
     ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
     ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;
-
-private:
-    bool active_;
-    int previous_;
 };
 
 }  // namespace linalg

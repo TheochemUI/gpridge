@@ -39,7 +39,6 @@ int runGprd(int argc, char** argv)
 
     gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
-    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (shouldReportProcessStatus())
         std::cout << gpr::startup::linalgLine(
                          gpr::linalg::distributedFactorizationName(
