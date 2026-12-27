@@ -4593,6 +4593,15 @@ private:
     [[nodiscard]] double calculateActivePosteriorFunctionalVariance(
         const EigenMatrix& positions, const Eigen::VectorXd& weights);
 
+    /// @brief Keep robust and virtual-row noise fixed across the BMA grid.
+    Eigen::VectorXd bmaNoiseExcess(const Coord& rows) const;
+
+    /// @brief Assemble the training covariance without the swept noise.
+    EigenMatrix bmaTrainingKernel(double length, const Eigen::VectorXd& excess);
+
+    /// @brief Fit the MAP-centred grid shared by prediction and curvature.
+    BayesianModelAveraging fitBmaGrid(const Eigen::VectorXd& excess);
+
     /// Run the BMA grid against the current MAP-centred kernel state and
     /// the training data; populates pred_out with both mean and variance
     /// vectors. Returns false if any precondition fails (no training
