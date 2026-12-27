@@ -101,8 +101,8 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
             energy = 0.5 * gradient.squaredNorm();
             return true;
         };
-        const auto point = relaxWithLbfgs(
-            state, Eigen::VectorXd::Zero(3), 0.005, 1, 0.01, reach, 1);
+        const auto point = relaxWithLbfgs(state, Eigen::VectorXd::Zero(3),
+                                          0.005, 1, 0.01, reach, 1);
         ASSERT_FALSE(state.failed);
         ASSERT_EQ(point.steps, 1);
         EXPECT_GT(point.position(0), 0.0);

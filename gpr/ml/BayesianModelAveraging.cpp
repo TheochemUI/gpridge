@@ -56,17 +56,21 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
                                  double tp_a, double tp_b)
 {
     // A general builder may change the training kernel with the noise.
-    fitGrid(y, [&](double ls, double noise) -> EigenMatrix {
-        return std::get<0>(kernel_builder(ls, noise));
-    }, 1, use_tp, tp_a, tp_b);
+    fitGrid(
+        y,
+        [&](double ls, double noise) -> EigenMatrix {
+            return std::get<0>(kernel_builder(ls, noise));
+        },
+        1, use_tp, tp_a, tp_b);
 }
 
 void BayesianModelAveraging::fitNoiseSweep(
     const Eigen::VectorXd& y, std::function<EigenMatrix(double)> training,
     bool use_tp, double tp_a, double tp_b)
 {
-    fitGrid(y, [&](double ls, double) { return training(ls); }, noise_count_,
-            use_tp, tp_a, tp_b);
+    fitGrid(
+        y, [&](double ls, double) { return training(ls); }, noise_count_,
+        use_tp, tp_a, tp_b);
 }
 
 void BayesianModelAveraging::fitGrid(
@@ -107,9 +111,11 @@ void BayesianModelAveraging::fitGrid(
 #endif
         for (int slot = 0; slot < batch; ++slot) {
             try {
-                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(matrices[slot]);
+                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(
+                    matrices[slot]);
                 if (solver.info() != Eigen::Success)
-                    throw std::runtime_error("model averaging eigensolve failed");
+                    throw std::runtime_error(
+                        "model averaging eigensolve failed");
                 FactorizedLikelihood fl;
                 fl.setEigendecomposition(solver.eigenvalues(),
                                          solver.eigenvectors(), y);
@@ -117,8 +123,8 @@ void BayesianModelAveraging::fitGrid(
                 for (int i = start; i < start + stride; ++i) {
                     const double noise = grid_params_[i].second;
                     log_likelihoods[i] = use_tp
-                        ? fl.evaluateTP(noise, tp_a, tp_b)
-                        : fl.evaluateGP(noise);
+                                             ? fl.evaluateTP(noise, tp_a, tp_b)
+                                             : fl.evaluateGP(noise);
                 }
             } catch (...) {
                 errors[slot] = std::current_exception();

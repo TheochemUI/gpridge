@@ -251,9 +251,8 @@ GaussianProcessRegression::calculateBmaMixtureMeanHessianVector(
                 return MixtureMeanHessianStatus::Refused;
             const Eigen::VectorXd alpha = llt.solve(energy_and_gradient);
             Eigen::VectorXd action;
-            if (!alpha.allFinite() ||
-                !kernelMixtureComponentHessian(alpha, position, direction,
-                                               action))
+            if (!alpha.allFinite() || !kernelMixtureComponentHessian(
+                                          alpha, position, direction, action))
                 return MixtureMeanHessianStatus::Refused;
             sum.noalias() += weights[i] * action;
             visited = true;

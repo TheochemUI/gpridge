@@ -53,18 +53,24 @@ TEST_F(BayesianModelAveragingTest, NoiseSweepSharesOnlyTrainingSpectra)
         independent.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
         sweep.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
         std::vector<std::pair<double, double>> visits;
-        independent.fit(y, [&](double ls, double noise) {
-            EXPECT_EQ(std::this_thread::get_id(), caller);
-            visits.emplace_back(ls, noise);
-            return builder(ls, noise);
-        }, tp, 1.5, 0.5);
+        independent.fit(
+            y,
+            [&](double ls, double noise) {
+                EXPECT_EQ(std::this_thread::get_id(), caller);
+                visits.emplace_back(ls, noise);
+                return builder(ls, noise);
+            },
+            tp, 1.5, 0.5);
         ASSERT_EQ(visits.size(), 35U);
         int builds = 0;
-        sweep.fitNoiseSweep(y, [&](double ls) -> EigenMatrix {
-            EXPECT_EQ(std::this_thread::get_id(), caller);
-            EXPECT_EQ(ls, visits.at(7 * builds++).first);
-            return std::get<0>(builder(ls, 0.0));
-        }, tp, 1.5, 0.5);
+        sweep.fitNoiseSweep(
+            y,
+            [&](double ls) -> EigenMatrix {
+                EXPECT_EQ(std::this_thread::get_id(), caller);
+                EXPECT_EQ(ls, visits.at(7 * builds++).first);
+                return std::get<0>(builder(ls, 0.0));
+            },
+            tp, 1.5, 0.5);
         EXPECT_EQ(builds, 5);
         ASSERT_EQ(sweep.totalModels(), 35);
         EXPECT_EQ(sweep.getWeights(), independent.getWeights());
@@ -83,9 +89,9 @@ TEST_F(BayesianModelAveragingTest, FailedNoiseSweepDropsTheOldFit)
     const auto builder = makeBuilder();
     bma.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
     bma.fit(y, builder);
-    EXPECT_THROW(bma.fitNoiseSweep(y, [](double) {
-        return EigenMatrix::Identity(2, 2);
-    }), std::invalid_argument);
+    EXPECT_THROW(bma.fitNoiseSweep(
+                     y, [](double) { return EigenMatrix::Identity(2, 2); }),
+                 std::invalid_argument);
     EXPECT_TRUE(bma.getWeights().empty());
     EXPECT_THROW(bma.predict(y, builder), std::invalid_argument);
     EXPECT_THROW(bma.setGrid(-1.0, 1.0, 100000, -8.0, -2.0, 100000),
