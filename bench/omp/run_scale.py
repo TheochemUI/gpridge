@@ -7,7 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from summarize_scale import TOL, check_predictions, measurement, parse_pred, strong_summary
+from summarize_scale import (
+    TOL,
+    check_predictions,
+    measurement,
+    parse_pred,
+    strong_summary,
+)
 
 
 def mixed_cells(sizes, threads):
@@ -110,7 +116,9 @@ def main():
         or len(set(sizes)) != len(sizes)
         or len(set(threads)) != len(threads)
     ):
-        parser.error("use positive sizes, workers (including 1) and repetitions without duplicates")
+        parser.error(
+            "use positive sizes, workers (including 1) and repetitions without duplicates"
+        )
     root = Path(__file__).resolve().parents[2]
     head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
