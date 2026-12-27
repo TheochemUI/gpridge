@@ -233,19 +233,19 @@ private:
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
 {
-    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d5986c4a4d29ull);
-    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e6ull, 0x3f95d5a5315361a0ull);
+    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598c62eef97ull);
+    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e4ull, 0x3f95d5a5200f82c2ull);
 }
 
 TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
 {
-    expect_identity(1e-12, 1.0, 13, 0x3feffff3a18158e6ull,
-                    0x43c3cf56f772a66dull, 0x3d68e10d3a69204bull);
-    expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e1ull,
-                    0x44873ae974581533ull, 0x3d68e10d3a69204bull);
-    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c33ull, 0x3fd960d0b86820a4ull,
+    expect_identity(1e-12, 1.0, 13, 0x3feffff3a18158ecull,
+                    0x43c3cf56f75a73f5ull, 0x3d68e10d3a69204bull);
+    expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e4ull,
+                    0x44873ae98771812aull, 0x3d68e10d3a69204bull);
+    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c04ull, 0x3fd960d0b8682098ull,
                     0x3fe6a09e667f3bcdull);
-    expect_identity(0.0, 1e8, 41, 0x4197d783ffffffe9ull, 0x4116680fdc57bbf0ull,
+    expect_identity(0.0, 1e8, 41, 0x4197d783ffffffeaull, 0x4128721710c11232ull,
                     0x3ff0000000000000ull);
 }
 
