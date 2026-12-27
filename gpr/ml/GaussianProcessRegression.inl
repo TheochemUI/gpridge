@@ -939,12 +939,16 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // coordinates; the tied wrapper sums all three terms once.
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
-        std::vector<linalg::ExactSum> Bex(n_hp);
 #ifdef GPR_LINALG_SCALAPACK
-        // Owned entries of the distributed trace and quadratic terms enter
-        // exact accumulators, so their reduced values do not depend on the
-        // process grid that assigned the entries.
-        std::vector<linalg::ExactSum> Cdist(n_hp), Bdist(n_hp);
+        // Keep the three channels separate through rounding, but place
+        // them side by side for one collective. A cached inverse supplies
+        // its own trace, so the last channel can stay local in that case.
+        const std::size_t parameter_count = n_hp;
+        std::vector<linalg::ExactSum> owned_terms(
+            parameter_count * (serial_per_rank ? 1 : 3));
+        auto* Bex = owned_terms.data();
+        auto* Bdist = serial_per_rank ? nullptr : Bex + parameter_count;
+        auto* Cdist = serial_per_rank ? nullptr : Bdist + parameter_count;
 #endif
         const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
         const Index_t num_rep =
@@ -2605,7 +2609,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 for (Index_t elt = 0; elt < n_hp; ++elt) {
-                    linalg::ExactSum c_sum, b_sum;
+                    linalg::ExactAccumulator<1> c_sum, b_sum;
                     c_sum.add(Cdl[elt]);
                     b_sum.add(Bdl[elt]);
                     for (Index_t n = 0; n < uDdim.size(); ++n) {
@@ -2659,12 +2663,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             // rounded value for any partition of the entries.
             if (!serial_per_rank && n_hp > 0) {
                 if (_mpi_np > 1) {
-                    backend().exact_sum_bcast(Cdist.data(),
-                                              static_cast<int>(n_hp));
-                    backend().exact_sum_bcast(Bdist.data(),
-                                              static_cast<int>(n_hp));
-                    backend().exact_sum_bcast(Bex.data(),
-                                              static_cast<int>(n_hp));
+                    backend().exact_sum_bcast(
+                        owned_terms.data(),
+                        parameter_count * (use_cached_inverse_trace ? 2 : 3));
                 }
                 for (Index_t elt = 0; elt < n_hp; ++elt) {
                     if (!use_cached_inverse_trace)
