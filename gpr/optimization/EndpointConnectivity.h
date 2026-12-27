@@ -1326,11 +1326,20 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
 
 }  // namespace endpoint_detail
 
+/// @brief Terminal geometries of an independently measured two-way IRC.
+/// Order and units are those of the saddle, with three coordinates per atom.
+struct TracedIrcEnds {
+    Eigen::VectorXd forward;
+    Eigen::VectorXd reverse;
+};
+
 /// Relax the deposited endpoints once, walk downhill both ways from the
 /// saddle with the same L-BFGS and the same force tolerance, and decide
 /// whether those walks are the two relaxed minima. `held_directions` are
 /// the directions of a stencil the search measured at the saddle, whose
 /// rows `known` carries; the saddle Hessian is measured along them.
+/// With `traced`, the caller supplies both directions and validates the
+/// saddle independently. Only endpoint relaxation and matching run here.
 template <typename Oracle>
 EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd& saddle, const Eigen::VectorXd& masses,
@@ -1342,7 +1351,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const std::vector<KnownOracleRow>* known = nullptr,
     const Eigen::MatrixXd* model_hessian = nullptr,
     const Eigen::MatrixXd* held_directions = nullptr,
-    VibrationalStencil stencil = VibrationalStencil::Full)
+    VibrationalStencil stencil = VibrationalStencil::Full,
+    const TracedIrcEnds* traced = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -1355,6 +1365,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
         !product.allFinite() || !(force_tolerance > 0.0) ||
         !std::isfinite(force_tolerance) || !(hessian_step > 0.0) ||
         !std::isfinite(hessian_step))
+        return report;
+    if (traced != nullptr &&
+        (traced->forward.size() != dof || traced->reverse.size() != dof ||
+         !traced->forward.allFinite() || !traced->reverse.allFinite()))
         return report;
 
     // A replay from the saved saddle must not inherit the search's
@@ -1468,6 +1482,101 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const int max_steps = std::max(
         window, reached > 0 ? reached : std::numeric_limits<int>::max());
 
+    // A deposited endpoint can already be under the force tolerance
+    // and still have a negative mode (CH3O's reactant). The same
+    // L-BFGS then stops on the force and never enters the basin the
+    // saddle walk finds. Leave each resolved negative mode before
+    // the match.
+    const auto settle = [&](const Eigen::VectorXd& start, int& relaxation,
+                            int& check) {
+        call_bucket = &relaxation;
+        endpoint_detail::RelaxedPoint point =
+            endpoint_detail::relaxWithLbfgs(
+                state, start, force_tolerance, max_steps, hessian_step,
+                std::max(reach, hessian_step), vibrational, stop);
+        EndpointSpectrum spec;
+        for (int pass = 0;
+             pass < vibrational && point.converged && !state.failed;
+             ++pass) {
+            call_bucket = &check;
+            spec = minimum_at(point.position);
+            call_bucket = &relaxation;
+            if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
+            Eigen::VectorXd direction = projectOutRigidMotions(
+                point.position, spec.cartesian_lowest);
+            if (!(direction.norm() > 0.0)) break;
+            direction.normalize();
+            const double alpha =
+                force_tolerance /
+                std::max(std::abs(spec.lowest), spec.resolution);
+            const Eigen::VectorXd kick = alpha * direction;
+            if (!kick.allFinite() || !(kick.norm() > 0.0)) {
+                state.failed = true;
+                break;
+            }
+            double energy_plus = 0.0;
+            double energy_minus = 0.0;
+            Eigen::VectorXd gradient(dof);
+            const Eigen::VectorXd plus = point.position + kick;
+            const Eigen::VectorXd minus = point.position - kick;
+            if (!state.oracle(plus, energy_plus, gradient) ||
+                !state.oracle(minus, energy_minus, gradient)) {
+                if (state.stopped)
+                    point.stopped = true;
+                else
+                    state.failed = true;
+                break;
+            }
+            const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
+            Eigen::VectorXd walked = point.position + sign * kick;
+            double energy =
+                energy_plus < energy_minus ? energy_plus : energy_minus;
+            const int push_cap =
+                finite_steps(std::max(reach, kick.norm()),
+                             std::max(kick.norm(), hessian_step));
+            if (push_cap <= 0) {
+                state.failed = true;
+                break;
+            }
+            for (int pushed = 1; pushed < push_cap && !state.failed;
+                 ++pushed) {
+                const Eigen::VectorXd trial = walked + sign * kick;
+                double trial_energy = 0.0;
+                if (!state.oracle(trial, trial_energy, gradient)) {
+                    if (state.stopped)
+                        point.stopped = true;
+                    else
+                        state.failed = true;
+                    break;
+                }
+                if (!(trial_energy < energy)) break;
+                const double travelled = permutationAwareRmsd(
+                    point.position, trial, atomic_numbers);
+                walked = trial;
+                energy = trial_energy;
+                if (std::isfinite(travelled) && reach > 0.0 &&
+                    travelled > reach)
+                    break;
+                if (gpr::forceNorm(gradient,
+                                   ConvergenceNormType::MAX_FORCE_ON_ATOM) >
+                    force_tolerance)
+                    break;
+            }
+            point = endpoint_detail::relaxWithLbfgs(
+                state, walked, force_tolerance, max_steps,
+                kick.norm() > 0.0 ? kick.norm() : hessian_step,
+                std::max(reach, kick.norm()), vibrational, stop);
+            if (point.stopped) break;
+            spec = EndpointSpectrum{};
+        }
+        if (point.converged && !state.failed && !spec.ok) {
+            call_bucket = &check;
+            spec = minimum_at(point.position);
+            call_bucket = &relaxation;
+        }
+        return std::pair{point, spec};
+    };
+
     const bool cache_hit =
         cache != nullptr && cache->ready &&
         cache->tolerance == force_tolerance &&
@@ -1491,100 +1600,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.lambda_reactant = cache->lambda_reactant;
         report.lambda_product = cache->lambda_product;
     } else {
-        // A deposited endpoint can already be under the force tolerance
-        // and still have a negative mode (CH3O's reactant). The same
-        // L-BFGS then stops on the force and never enters the basin the
-        // saddle walk finds. Leave each resolved negative mode before
-        // the match.
-        const auto settle = [&](const Eigen::VectorXd& start) {
-            endpoint_detail::RelaxedPoint point =
-                endpoint_detail::relaxWithLbfgs(
-                    state, start, force_tolerance, max_steps, hessian_step,
-                    std::max(reach, hessian_step), vibrational, stop);
-            EndpointSpectrum spec;
-            for (int pass = 0;
-                 pass < vibrational && point.converged && !state.failed;
-                 ++pass) {
-                call_bucket = &report.calls_endpoint_check;
-                spec = minimum_at(point.position);
-                call_bucket = &report.calls_deposit;
-                if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
-                Eigen::VectorXd direction = projectOutRigidMotions(
-                    point.position, spec.cartesian_lowest);
-                if (!(direction.norm() > 0.0)) break;
-                direction.normalize();
-                const double alpha =
-                    force_tolerance /
-                    std::max(std::abs(spec.lowest), spec.resolution);
-                const Eigen::VectorXd kick = alpha * direction;
-                if (!kick.allFinite() || !(kick.norm() > 0.0)) {
-                    state.failed = true;
-                    break;
-                }
-                double energy_plus = 0.0;
-                double energy_minus = 0.0;
-                Eigen::VectorXd gradient(dof);
-                const Eigen::VectorXd plus = point.position + kick;
-                const Eigen::VectorXd minus = point.position - kick;
-                if (!state.oracle(plus, energy_plus, gradient) ||
-                    !state.oracle(minus, energy_minus, gradient)) {
-                    if (state.stopped)
-                        point.stopped = true;
-                    else
-                        state.failed = true;
-                    break;
-                }
-                const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
-                Eigen::VectorXd walked = point.position + sign * kick;
-                double energy =
-                    energy_plus < energy_minus ? energy_plus : energy_minus;
-                const int push_cap =
-                    finite_steps(std::max(reach, kick.norm()),
-                                 std::max(kick.norm(), hessian_step));
-                if (push_cap <= 0) {
-                    state.failed = true;
-                    break;
-                }
-                for (int pushed = 1; pushed < push_cap && !state.failed;
-                     ++pushed) {
-                    const Eigen::VectorXd trial = walked + sign * kick;
-                    double trial_energy = 0.0;
-                    if (!state.oracle(trial, trial_energy, gradient)) {
-                        if (state.stopped)
-                            point.stopped = true;
-                        else
-                            state.failed = true;
-                        break;
-                    }
-                    if (!(trial_energy < energy)) break;
-                    const double travelled = permutationAwareRmsd(
-                        point.position, trial, atomic_numbers);
-                    walked = trial;
-                    energy = trial_energy;
-                    if (std::isfinite(travelled) && reach > 0.0 &&
-                        travelled > reach)
-                        break;
-                    if (gpr::forceNorm(gradient,
-                                       ConvergenceNormType::MAX_FORCE_ON_ATOM) >
-                        force_tolerance)
-                        break;
-                }
-                point = endpoint_detail::relaxWithLbfgs(
-                    state, walked, force_tolerance, max_steps,
-                    kick.norm() > 0.0 ? kick.norm() : hessian_step,
-                    std::max(reach, kick.norm()), vibrational, stop);
-                if (point.stopped) break;
-                spec = EndpointSpectrum{};
-            }
-            if (point.converged && !state.failed && !spec.ok) {
-                call_bucket = &report.calls_endpoint_check;
-                spec = minimum_at(point.position);
-                call_bucket = &report.calls_deposit;
-            }
-            return std::pair{point, spec};
-        };
-        const auto reactant_settled = settle(reactant);
-        const auto product_settled = settle(product);
+        const auto reactant_settled = settle(
+            reactant, report.calls_deposit, report.calls_endpoint_check);
+        const auto product_settled = settle(
+            product, report.calls_deposit, report.calls_endpoint_check);
         const auto& reactant_min = reactant_settled.first;
         const auto& product_min = product_settled.first;
         const auto& reactant_spectrum = reactant_settled.second;
@@ -1656,6 +1675,154 @@ EndpointConnectivityReport reportEndpointConnectivity(
         force_tolerance, report.lambda_reactant, half_separation);
     report.product_ball = endpointMatchBall(
         force_tolerance, report.lambda_product, half_separation);
+
+    const auto finish = [&](const endpoint_detail::RelaxedPoint& forward,
+                            const endpoint_detail::RelaxedPoint& reverse) {
+        report.calls = state.calls;
+        report.unresolved = forward.stopped || reverse.stopped || state.stopped;
+        if (state.failed || !forward.position.allFinite() ||
+            !reverse.position.allFinite() || forward.position.size() != dof ||
+            reverse.position.size() != dof) {
+            if (report.unresolved) report.reported = true;
+            return report;
+        }
+
+        report.forward_force = forward.max_force;
+        report.reverse_force = reverse.max_force;
+        report.forward_steps = forward.steps;
+        report.reverse_steps = reverse.steps;
+        report.forward_position = forward.position;
+        report.reverse_position = reverse.position;
+        report.forward_energy = forward.energy;
+        report.reverse_energy = reverse.energy;
+        const auto match_started = std::chrono::steady_clock::now();
+        report.forward_reactant =
+            labelledRmsd(relaxed_reactant, forward.position, atomic_numbers);
+        report.forward_product =
+            labelledRmsd(relaxed_product, forward.position, atomic_numbers);
+        report.reverse_reactant =
+            labelledRmsd(relaxed_reactant, reverse.position, atomic_numbers);
+        report.reverse_product =
+            labelledRmsd(relaxed_product, reverse.position, atomic_numbers);
+        report.deposited_forward_reactant =
+            permutationAwareRmsd(reactant, forward.position, atomic_numbers);
+        report.deposited_forward_product =
+            permutationAwareRmsd(product, forward.position, atomic_numbers);
+        report.deposited_reverse_reactant =
+            permutationAwareRmsd(reactant, reverse.position, atomic_numbers);
+        report.deposited_reverse_product =
+            permutationAwareRmsd(product, reverse.position, atomic_numbers);
+        report.walk_separation = permutationAwareRmsd(
+            forward.position, reverse.position, atomic_numbers);
+        report.comparison_tolerance = force_tolerance;
+        report.reported = true;
+        report.ambiguous = forward.negative_remains || reverse.negative_remains;
+        report.reactant_bonds = bondGraph(relaxed_reactant, atomic_numbers);
+        report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
+        report.forward_bonds = bondGraph(forward.position, atomic_numbers);
+        report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
+        report.match_seconds = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - match_started)
+                                   .count();
+        const bool forward_reactant_graph =
+            report.forward_bonds == report.reactant_bonds &&
+            report.forward_bonds != report.product_bonds;
+        const bool forward_product_graph =
+            report.forward_bonds == report.product_bonds &&
+            report.forward_bonds != report.reactant_bonds;
+        const bool reverse_reactant_graph =
+            report.reverse_bonds == report.reactant_bonds &&
+            report.reverse_bonds != report.product_bonds;
+        const bool reverse_product_graph =
+            report.reverse_bonds == report.product_bonds &&
+            report.reverse_bonds != report.reactant_bonds;
+        if (report.reactant_bonds == report.product_bonds) {
+            report.graph_applicable = false;
+        } else {
+            report.graph_connected =
+                !report.unresolved &&
+                forward_reactant_graph != forward_product_graph &&
+                reverse_reactant_graph != reverse_product_graph &&
+                forward_reactant_graph != reverse_reactant_graph;
+        }
+        const auto matched = [&](const EndpointConnectivityReport& current) {
+            const bool forward_reactant =
+                insideEndpointBall(current.forward_reactant,
+                                   current.forward_product, current.reactant_ball);
+            const bool forward_product =
+                insideEndpointBall(current.forward_product,
+                                   current.forward_reactant, current.product_ball);
+            const bool reverse_reactant =
+                insideEndpointBall(current.reverse_reactant,
+                                   current.reverse_product, current.reactant_ball);
+            const bool reverse_product =
+                insideEndpointBall(current.reverse_product,
+                                   current.reverse_reactant, current.product_ball);
+            const bool forward_one = forward_reactant != forward_product;
+            const bool reverse_one = reverse_reactant != reverse_product;
+            return forward_one && reverse_one &&
+                   forward_reactant != reverse_reactant;
+        };
+        report.ball_matched =
+            !report.unresolved && report.ball_applicable && matched(report);
+        // A conformer is another minimum of the same bond graph. The
+        // half-separation ball rejects it. When the graphs differ, the
+        // end is the endpoint's if it is a minimum and carries that graph.
+        // Energy and the fixed-label distances above stay diagnostics.
+        // Identical graphs cannot be assigned that way, so the balls decide.
+        const bool minima = report.forward_force < force_tolerance &&
+                            report.reverse_force < force_tolerance;
+        if (!report.graph_applicable) {
+            report.connected = !report.unresolved && !report.ambiguous &&
+                               report.ball_matched && minima;
+        } else {
+            report.connected = !report.unresolved && !report.ambiguous && minima &&
+                               report.graph_connected;
+        }
+        call_bucket = &report.calls_energy;
+        const auto energy_of = [&](const Eigen::VectorXd& position) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient(dof);
+            if (!state.oracle(position, energy, gradient))
+                return std::numeric_limits<double>::quiet_NaN();
+            return energy;
+        };
+        // Fill only energies the walk did not already take at that
+        // geometry. A later oracle call can be refused by the wall, and
+        // must not wipe an energy the accepted step recorded.
+        if (!std::isfinite(report.reactant_energy))
+            report.reactant_energy = energy_of(relaxed_reactant);
+        if (!std::isfinite(report.product_energy))
+            report.product_energy = energy_of(relaxed_product);
+        if (!std::isfinite(report.forward_energy))
+            report.forward_energy = energy_of(forward.position);
+        if (!std::isfinite(report.reverse_energy))
+            report.reverse_energy = energy_of(reverse.position);
+        report.calls = state.calls;
+        return report;
+    };
+
+    if (traced != nullptr) {
+        // The caller holds the saddle stencil. Certify both ends on the
+        // same surface as the deposits, including a step off a residual
+        // negative mode when a low force has stopped the path on a ridge.
+        report.saddle_index_measured = false;
+        const auto polish = [&](const Eigen::VectorXd& start, int& calls) {
+            const int before = state.calls;
+            auto [point, spectrum] =
+                settle(start, report.calls_polish, report.calls_end_check);
+            calls = state.calls - before;
+            point.negative_remains =
+                !point.converged || !spectrum.ok ||
+                !std::isfinite(spectrum.lowest) ||
+                !std::isfinite(spectrum.resolution) ||
+                spectrum.lowest < -spectrum.resolution;
+            return point;
+        };
+        const auto forward = polish(traced->forward, report.forward_calls);
+        const auto reverse = polish(traced->reverse, report.reverse_calls);
+        return finish(forward, reverse);
+    }
 
     // A mode is stiff when it is stiffer than the imaginary mode and a
     // stencil step along it already exceeds the force tolerance. The
@@ -2044,128 +2211,23 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const int reverse_before = state.calls;
     const auto reverse = irc(-1.0);
     report.reverse_calls = state.calls - reverse_before;
-    report.calls = state.calls;
-    report.unresolved = forward.stopped || reverse.stopped || state.stopped;
-    if (state.failed || !forward.position.allFinite() ||
-        !reverse.position.allFinite() || forward.position.size() != dof ||
-        reverse.position.size() != dof) {
-        if (report.unresolved) report.reported = true;
-        return report;
-    }
+    return finish(forward, reverse);
+}
 
-    report.forward_force = forward.max_force;
-    report.reverse_force = reverse.max_force;
-    report.forward_steps = forward.steps;
-    report.reverse_steps = reverse.steps;
-    report.forward_position = forward.position;
-    report.reverse_position = reverse.position;
-    report.forward_energy = forward.energy;
-    report.reverse_energy = reverse.energy;
-    const auto match_started = std::chrono::steady_clock::now();
-    report.forward_reactant =
-        labelledRmsd(relaxed_reactant, forward.position, atomic_numbers);
-    report.forward_product =
-        labelledRmsd(relaxed_product, forward.position, atomic_numbers);
-    report.reverse_reactant =
-        labelledRmsd(relaxed_reactant, reverse.position, atomic_numbers);
-    report.reverse_product =
-        labelledRmsd(relaxed_product, reverse.position, atomic_numbers);
-    report.deposited_forward_reactant =
-        permutationAwareRmsd(reactant, forward.position, atomic_numbers);
-    report.deposited_forward_product =
-        permutationAwareRmsd(product, forward.position, atomic_numbers);
-    report.deposited_reverse_reactant =
-        permutationAwareRmsd(reactant, reverse.position, atomic_numbers);
-    report.deposited_reverse_product =
-        permutationAwareRmsd(product, reverse.position, atomic_numbers);
-    report.walk_separation = permutationAwareRmsd(
-        forward.position, reverse.position, atomic_numbers);
-    report.comparison_tolerance = force_tolerance;
-    report.reported = true;
-    report.ambiguous = forward.negative_remains || reverse.negative_remains;
-    report.reactant_bonds = bondGraph(relaxed_reactant, atomic_numbers);
-    report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
-    report.forward_bonds = bondGraph(forward.position, atomic_numbers);
-    report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
-    report.match_seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - match_started)
-                               .count();
-    const bool forward_reactant_graph =
-        report.forward_bonds == report.reactant_bonds &&
-        report.forward_bonds != report.product_bonds;
-    const bool forward_product_graph =
-        report.forward_bonds == report.product_bonds &&
-        report.forward_bonds != report.reactant_bonds;
-    const bool reverse_reactant_graph =
-        report.reverse_bonds == report.reactant_bonds &&
-        report.reverse_bonds != report.product_bonds;
-    const bool reverse_product_graph =
-        report.reverse_bonds == report.product_bonds &&
-        report.reverse_bonds != report.reactant_bonds;
-    if (report.reactant_bonds == report.product_bonds) {
-        report.graph_applicable = false;
-    } else {
-        report.graph_connected =
-            !report.unresolved &&
-            forward_reactant_graph != forward_product_graph &&
-            reverse_reactant_graph != reverse_product_graph &&
-            forward_reactant_graph != reverse_reactant_graph;
-    }
-    const auto matched = [&](const EndpointConnectivityReport& current) {
-        const bool forward_reactant =
-            insideEndpointBall(current.forward_reactant,
-                               current.forward_product, current.reactant_ball);
-        const bool forward_product =
-            insideEndpointBall(current.forward_product,
-                               current.forward_reactant, current.product_ball);
-        const bool reverse_reactant =
-            insideEndpointBall(current.reverse_reactant,
-                               current.reverse_product, current.reactant_ball);
-        const bool reverse_product =
-            insideEndpointBall(current.reverse_product,
-                               current.reverse_reactant, current.product_ball);
-        const bool forward_one = forward_reactant != forward_product;
-        const bool reverse_one = reverse_reactant != reverse_product;
-        return forward_one && reverse_one &&
-               forward_reactant != reverse_reactant;
-    };
-    report.ball_matched =
-        !report.unresolved && report.ball_applicable && matched(report);
-    // A conformer is another minimum of the same bond graph. The
-    // half-separation ball rejects it. When the graphs differ, the
-    // end is the endpoint's if it is a minimum and carries that graph.
-    // Energy and the fixed-label distances above stay diagnostics.
-    // Identical graphs cannot be assigned that way, so the balls decide.
-    const bool minima = report.forward_force < force_tolerance &&
-                        report.reverse_force < force_tolerance;
-    if (!report.graph_applicable) {
-        report.connected = !report.unresolved && !report.ambiguous &&
-                           report.ball_matched && minima;
-    } else {
-        report.connected = !report.unresolved && !report.ambiguous && minima &&
-                           report.graph_connected;
-    }
-    call_bucket = &report.calls_energy;
-    const auto energy_of = [&](const Eigen::VectorXd& position) {
-        double energy = 0.0;
-        Eigen::VectorXd gradient(dof);
-        if (!state.oracle(position, energy, gradient))
-            return std::numeric_limits<double>::quiet_NaN();
-        return energy;
-    };
-    // Fill only energies the walk did not already take at that
-    // geometry. A later oracle call can be refused by the wall, and
-    // must not wipe an energy the accepted step recorded.
-    if (!std::isfinite(report.reactant_energy))
-        report.reactant_energy = energy_of(relaxed_reactant);
-    if (!std::isfinite(report.product_energy))
-        report.product_energy = energy_of(relaxed_product);
-    if (!std::isfinite(report.forward_energy))
-        report.forward_energy = energy_of(forward.position);
-    if (!std::isfinite(report.reverse_energy))
-        report.reverse_energy = energy_of(reverse.position);
-    report.calls = state.calls;
-    return report;
+/// @brief Relax two measured path ends and compare them with the deposited
+/// reactant and product. The caller supplies an independently checked saddle.
+template <typename Oracle>
+EndpointConnectivityReport assessTracedIrc(
+    const Eigen::VectorXd& saddle, const Eigen::VectorXd& masses,
+    double force_tolerance, const Eigen::VectorXd& reactant,
+    const Eigen::VectorXd& product, const std::vector<int>& atomic_numbers,
+    const TracedIrcEnds& ends, Oracle oracle, RelaxedEndpointCache& deposits,
+    double hessian_step = defaultStencilStep())
+{
+    return reportEndpointConnectivity(
+        saddle, masses, force_tolerance, reactant, product, atomic_numbers,
+        std::move(oracle), &deposits, hessian_step, nullptr, nullptr, nullptr,
+        nullptr, VibrationalStencil::Full, &ends);
 }
 
 /// Exact record of the saddle, the mode, and both walk ends. Hex

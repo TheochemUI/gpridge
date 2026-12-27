@@ -112,6 +112,41 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
     }
 }
 
+TEST(EndpointConnectivity, TracedEndsUseBothDepositsAndRejectOneBasin)
+{
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    int calls = 0;
+    const auto assess = [&](const gpr::optim::TracedIrcEnds& ends) {
+        calls = 0;
+        return gpr::optim::assessTracedIrc(
+            surface.geometry(1.0), surface.masses, 0.005, left, right,
+            surface.numbers, ends,
+            [&](const Eigen::VectorXd& x) {
+                ++calls;
+                return surface(x);
+            },
+            cache);
+    };
+    const auto swapped = assess({right, left});
+    EXPECT_TRUE(swapped.connected)
+        << gpr::optim::formatEndpointConnectivity(swapped);
+    EXPECT_TRUE(swapped.graph_connected);
+    EXPECT_FALSE(swapped.saddle_index_measured);
+    EXPECT_EQ(calls, swapped.calls);
+    EXPECT_EQ(swapped.calls_saddle, 0);
+    EXPECT_EQ(swapped.forward_reactant, swapped.separation);
+    EXPECT_LT(swapped.reverse_reactant, 1.0e-12);
+    const auto same = assess({left, left});
+    EXPECT_FALSE(same.connected);
+    EXPECT_EQ(calls, same.calls);
+    EXPECT_EQ(same.calls_deposit, 0);
+    EXPECT_FALSE(assess({Eigen::VectorXd::Zero(3), right}).reported);
+    EXPECT_EQ(calls, 0);
+}
+
 TEST(EndpointConnectivity, MagnesiumBondsRetainTheirAtomLabels)
 {
     Eigen::VectorXd x(9);

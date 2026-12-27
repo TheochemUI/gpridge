@@ -1,0 +1,1 @@
+`assessTracedIrc` relaxes measured downhill path ends and both reference structures with rgmin on one potential. It reports the atom-labelled graph and distance checks, residual forces and oracle calls without repeating a saddle search.
