@@ -3,7 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 #include <limits>
@@ -276,6 +278,23 @@ TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
         EXPECT_EQ(rank_flags(mine, MpiContext::local()), mine);
     }
     EXPECT_EQ(rank_flags(0u, world), 0u);
+}
+
+TEST(MpiCommunicatorTest, OwnerBitsSurviveTheFinalPartialPanel)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const auto bits = [](std::size_t i) -> std::uint64_t {
+        if (i % 7 == 0) return 0x8000000000000000ULL;
+        if (i % 7 == 1) return 0x7ff8000000000000ULL | i;
+        return std::bit_cast<std::uint64_t>(-0.75 * static_cast<double>(i));
+    };
+    std::vector<double> data(131072 + 11, 0.0);
+    for (std::size_t i = world.rank; i < data.size(); i += world.nprocs)
+        data[i] = std::bit_cast<double>(bits(i));
+    gpr::linalg::replicate_owned_values(data.data(), data.size(), world);
+    for (std::size_t i = 0; i < data.size(); ++i)
+        ASSERT_EQ(std::bit_cast<std::uint64_t>(data[i]), bits(i)) << i;
 }
 
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)

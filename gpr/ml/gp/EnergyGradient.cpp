@@ -879,7 +879,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
             if (distributed_covariance && report_level >= 3) {
-                double norm_squared = 0.0;
+                linalg::ExactAccumulator<2> norm_squared;
                 const int order = static_cast<int>(x.rows());
                 for (int col = 0; col < st_obj.local_cols(order); ++col) {
                     const int j = st_obj.global_index_for_local(
@@ -893,11 +893,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         const double value =
                             pending_owned[row + static_cast<std::size_t>(col) *
                                                     covariance_descriptor[8]];
-                        norm_squared += (i == j ? 1.0 : 2.0) * value * value;
+                        norm_squared.addSquare(value);
+                        if (i != j) norm_squared.addSquare(value);
                     }
                 }
-                backend().ordered_sum_bcast(&norm_squared, 1);
-                obj_cnorm = std::sqrt(norm_squared);
+                backend().exact_sum_bcast(&norm_squared, 1);
+                obj_cnorm = std::sqrt(norm_squared.value());
             }
 #endif
             if (chol_ok) {

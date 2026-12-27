@@ -542,7 +542,7 @@ inline bool equilibrateDistributedLower(std::vector<double>& buffer,
             st.local_index_for_global(gj, desc[4], row_coord, st.nprow());
         diagonal(gj) = buffer[static_cast<std::size_t>(j) * desc[8] + i];
     }
-    ordered_sum_bcast(diagonal.data(), n, st);
+    replicate_owned_values(diagonal.data(), n, st.communication()->view());
     if (!scaling.compute(diagonal)) return false;
     transformDistributedLower(buffer, desc, n, scaling, false, st);
     return true;

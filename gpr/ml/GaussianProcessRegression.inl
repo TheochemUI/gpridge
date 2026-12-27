@@ -2823,10 +2823,10 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
-        backend().ordered_sum_bcast(first.data(),
-                                    static_cast<int>(first.size()));
-        backend().ordered_sum_bcast(second.data(),
-                                    static_cast<int>(second.size()));
+        // Each derivative block and its transpose have one owner.
+        const auto group = backend().mpi();
+        linalg::replicate_owned_values(first.data(), first.size(), group);
+        linalg::replicate_owned_values(second.data(), second.size(), group);
     }
 #endif
 
@@ -3037,17 +3037,10 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        if (pair_tiles_used) {
-            linalg::replicate_owned_values(first.data(), first.size(),
-                                           backend().mpi());
-            linalg::replicate_owned_values(second.data(), second.size(),
-                                           backend().mpi());
-        } else {
-            backend().ordered_sum_bcast(first.data(),
-                                        static_cast<int>(first.size()));
-            backend().ordered_sum_bcast(second.data(),
-                                        static_cast<int>(second.size()));
-        }
+        // Each derivative block and its transpose have one owner.
+        const auto group = backend().mpi();
+        linalg::replicate_owned_values(first.data(), first.size(), group);
+        linalg::replicate_owned_values(second.data(), second.size(), group);
     }
 #endif
 
