@@ -1320,6 +1320,59 @@ TEST(ScalapackBackendTest, ColumnNormRoundsOnceAcrossProcessRows)
     EXPECT_EQ(norms(1), std::numeric_limits<double>::infinity());
 }
 
+TEST(ScalapackBackendTest, ColumnReductionsUseTheSuppliedPanelLayout)
+{
+    gpr::linalg::BackendContext workspace;
+    auto& state = workspace.distributed();
+    state.configure(4, 0);
+    state.initialize();
+    constexpr int rows = 7, columns = 11;
+    constexpr int mb = 3, nb = 2;
+    for (int layout = 0; layout < 3; ++layout) {
+        SCOPED_TRACE(layout);
+        int desc[9];
+        if (layout == 0)
+            state.make_desc(rows, columns, desc);
+        else if (layout == 1)
+            state.make_lin_desc(rows, columns, desc);
+        else
+            state.make_col_desc(rows, columns, desc);
+
+        const int ctxt = desc[1];
+        int nr, nc, row, col;
+        Cblacs_gridinfo(ctxt, &nr, &nc, &row, &col);
+        const int rsrc = nr - 1, csrc = nc - 1;
+        const int local_rows = numroc_(&rows, &mb, &row, &rsrc, &nr);
+        const int local_cols = numroc_(&columns, &nb, &col, &csrc, &nc);
+        const int lld = local_rows + 3;
+        int info = 0;
+        descinit_(desc, &rows, &columns, &mb, &nb, &rsrc, &csrc, &ctxt, &lld,
+                  &info);
+        ASSERT_EQ(info, 0);
+        std::vector<double> data(lld * local_cols,
+                                 std::numeric_limits<double>::quiet_NaN());
+        for (int j = 0; j < columns; ++j) {
+            if ((j / nb + csrc) % nc != col) continue;
+            const int local_j = j / nb / nc * nb + j % nb;
+            for (int i = 0; i < local_rows; ++i)
+                data[local_j * lld + i] = j + 1;
+        }
+
+        // The last row and column of the stored panel are outside this solve.
+        const Eigen::VectorXd prior =
+            Eigen::VectorXd::Constant(columns - 1, 1024.0);
+        const auto norms = gpr::linalg::columnSquaredNormsExact(
+            data, desc, rows - 1, columns - 1, state);
+        const auto schur = gpr::linalg::columnSchurComplementsExact(
+            data, desc, rows - 1, columns - 1, prior, state);
+        for (int j = 0; j < columns - 1; ++j) {
+            const double expected = (rows - 1) * (j + 1) * (j + 1);
+            EXPECT_EQ(norms(j), expected);
+            EXPECT_EQ(schur(j), prior(j) - expected);
+        }
+    }
+}
+
 TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
 {
     gpr::EigenMatrix C = make_spd_3x3();
