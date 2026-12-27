@@ -1291,7 +1291,15 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
     rgmin_solver_t* solver = rgmin_solver_create(
         RGMIN_LBFGS, &control, static_cast<std::size_t>(state.n));
     if (solver == nullptr) return out;
-    rgmin_solver_set_atom_maxmove(solver, 0.0);
+    // The endpoint walk delegates the whole step to rgmin. Bound each
+    // atom by the eOn limit (angstrom) and by the local reach.
+    constexpr double atom_limit = 0.2;
+    const double cap =
+        max_move > 0.0 ? std::min(max_move, atom_limit) : atom_limit;
+    if (rgmin_solver_set_lbfgs_capped(solver, cap) != 0) {
+        rgmin_solver_free(solver);
+        return out;
+    }
     DLManagedTensorVersioned* tensor = rgmin_tensor_borrow_cpu_f64(
         x.data(), static_cast<std::size_t>(state.n));
     if (tensor == nullptr) {

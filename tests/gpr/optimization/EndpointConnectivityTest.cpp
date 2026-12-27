@@ -88,6 +88,30 @@ double depositedBend(const DoubleWell& surface, double target_rmsd)
 
 }  // namespace
 
+TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
+{
+    using namespace gpr::optim::endpoint_detail;
+    for (const double reach: {0.0625, 4.0}) {
+        MinimizerState state;
+        state.n = 3;
+        state.oracle = [](const Eigen::VectorXd& x, double& energy,
+                          Eigen::VectorXd& gradient) {
+            gradient = x;
+            gradient(0) -= 4.0;
+            energy = 0.5 * gradient.squaredNorm();
+            return true;
+        };
+        const auto point = relaxWithLbfgs(
+            state, Eigen::VectorXd::Zero(3), 0.005, 1, 0.01, reach, 1);
+        ASSERT_FALSE(state.failed);
+        ASSERT_EQ(point.steps, 1);
+        EXPECT_GT(point.position(0), 0.0);
+        EXPECT_LE(point.position.norm(), std::min(0.2, reach));
+        EXPECT_FALSE(point.converged);
+        EXPECT_DOUBLE_EQ(point.max_force, 4.0 - point.position(0));
+    }
+}
+
 TEST(EndpointConnectivity, IdenticalAtomsMayBeReordered)
 {
     Eigen::VectorXd reference(9);
