@@ -33,13 +33,10 @@
 namespace gpr {
 namespace priors {
 
-using geometry::kCorderoRadiusPm;
-
 /// Convert one Cordero entry to Angstrom (kernel length-scale unit).
 [[nodiscard]] inline double cordero_radius_angstrom(int Z) noexcept
 {
-    if (Z < 1 || Z >= static_cast<int>(kCorderoRadiusPm.size())) return 0.0;
-    return kCorderoRadiusPm[static_cast<std::size_t>(Z)] * 0.01;
+    return geometry::covalentRadiusOr(Z, 0.0);
 }
 
 /// Sum of Cordero radii for atoms of species (Za, Zb), scaled by alpha,

@@ -7,9 +7,9 @@
 
 #include <rgsaddle.h>
 
-#define GPR_RGSADDLE_MIN_ABI_MINOR 75
+#define GPR_RGSADDLE_MIN_ABI_MINOR 82
 #if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < GPR_RGSADDLE_MIN_ABI_MINOR
-#error "gpridge requires rgsaddle ABI 2 with the dimer force and angle kernels"
+#error "gpridge requires rgsaddle ABI 2 with the IRC endpoint matcher and covalent radii"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.

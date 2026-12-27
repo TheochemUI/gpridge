@@ -4,12 +4,14 @@
 
 #include "RgsaddleClient.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../auxiliary/CorderoRadii.h"
 #include "../potentials/ActiveGP.h"
 #include "RgsaddleSurface.h"
 #include "gpr/NativeAbi.h"
@@ -44,6 +46,39 @@ const SaddleLibrary& linkedSaddle()
 constexpr std::uint32_t kHessianBofillAbiMinor = 3;
 
 }  // namespace
+
+namespace geometry {
+
+double covalentRadiusOr(int number, double fallback) noexcept
+{
+    // Fill once at first use. Pair loops reuse the library's table.
+    static const auto radii = [] {
+        std::array<double, 97> values{};
+        if (linkedSaddle().covers(neb::RgsaddleClient::kMinimumAbiMinor)) {
+            for (std::size_t z = 1; z < values.size(); ++z) {
+                if (rgsaddle_covalent_radius(static_cast<int>(z), &values[z]) !=
+                    RGSADDLE_OK)
+                    values[z] = 0.0;
+            }
+        }
+        return values;
+    }();
+    if (number < 1 || static_cast<std::size_t>(number) >= radii.size())
+        return fallback;
+    const double r = radii[static_cast<std::size_t>(number)];
+    return r > 0.0 ? r : fallback;
+}
+
+double atomicMassOr(int number, double fallback) noexcept
+{
+    double mass = 0.0;
+    return linkedSaddle().covers(neb::RgsaddleClient::kMinimumAbiMinor) &&
+                   rgsaddle_atomic_mass(number, &mass) == RGSADDLE_OK
+               ? mass
+               : fallback;
+}
+
+}  // namespace geometry
 
 namespace neb {
 

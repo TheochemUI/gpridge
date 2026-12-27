@@ -201,37 +201,10 @@ inline const char* endpointConnectivityLabel(
     return report.connected ? "connected" : "not connected";
 }
 
-/// Standard atomic weight (amu) for the elements in the Baker and
-/// Birkholz sets. An unlisted element keeps unit mass; the caller can
-/// pass masses it already trusts instead.
+/// @brief Standard atomic mass in amu. Unknown labels carry unit mass.
 inline double atomicMassAmu(int atomic_number) noexcept
 {
-    switch (atomic_number) {
-        case 1:
-            return 1.008;
-        case 6:
-            return 12.011;
-        case 7:
-            return 14.007;
-        case 8:
-            return 15.999;
-        case 9:
-            return 18.998;
-        case 12:
-            return 24.305;
-        case 14:
-            return 28.085;
-        case 15:
-            return 30.974;
-        case 16:
-            return 32.06;
-        case 17:
-            return 35.45;
-        case 35:
-            return 79.904;
-        default:
-            return 1.0;
-    }
+    return geometry::atomicMassOr(atomic_number, 1.0);
 }
 
 /// Bonds as sorted index pairs. The cutoff is 1.2 times the sum of the
