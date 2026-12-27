@@ -354,7 +354,8 @@ TEST(TileProduct, WorkerOrderOnlyChangesTheSchedule)
         const auto bytes = static_cast<std::size_t>(n) * n * sizeof(double);
         Eigen::MatrixXd scheduled = lower;
         ASSERT_TRUE(factorLowerGeneral(lower.data(), n, n));
-        ASSERT_TRUE(factorLowerGeneral(scheduled.data(), n, n, reverse, &calls));
+        ASSERT_TRUE(
+            factorLowerGeneral(scheduled.data(), n, n, reverse, &calls));
         ASSERT_EQ(std::memcmp(lower.data(), scheduled.data(), bytes), 0);
         Eigen::MatrixXd rhs(n, n);
         fill(rhs, seed, 3);

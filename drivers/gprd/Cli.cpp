@@ -501,14 +501,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("use cancellation-free posterior variances and the "
                          "local spectral floor; default off")
                    .handler([&]() { args.stable_posterior_variance = true; }));
-    parser.add(
-        Option("--linalg-threads")
-            .argName("N")
-            .help("tile and panel workers per rank, one thread per BLAS "
-                  "product (default 1)")
-            .handler([&](std::string_view value) {
-                args.linalg_threads = parseCliInt(value);
-            }));
+    parser.add(Option("--linalg-threads")
+                   .argName("N")
+                   .help("tile and panel workers per rank, one thread per BLAS "
+                         "product (default 1)")
+                   .handler([&](std::string_view value) {
+                       args.linalg_threads = parseCliInt(value);
+                   }));
     parser.add(
         Option("--max-wall-seconds")
             .argName("S")

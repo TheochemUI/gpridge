@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 304 flags.
+The page lists 303 flags.
 
 ## Build and invoke
 
@@ -88,12 +88,11 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. In-process Eigen and BLAS products remain single-threaded in both modes. |
+| `--linalg-threads <N>` | int | `1` | Tile and panel workers per rank. Each BLAS product uses one thread. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
-| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). With `--linalg-mode` reproducible the distributed tile factorization and solves take their products from the CPU engine. |
+| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices. Supply a GPU library path or a CPU engine, scheme2:fp64 or scheme2:int8 (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). |
 
 ## Trust / certificates
 

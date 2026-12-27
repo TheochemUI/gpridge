@@ -87,8 +87,8 @@ std::vector<int> workerCounts(const std::string& text)
     std::stringstream stream(text);
     std::string item;
     while (std::getline(stream, item, ',')) {
-        if (item.empty() || item.find_first_not_of("0123456789") !=
-                                std::string::npos)
+        if (item.empty() ||
+            item.find_first_not_of("0123456789") != std::string::npos)
             usage("invalid worker count");
         const int count = std::stoi(item);
         if (count < 1) usage("worker count must be positive");
@@ -140,9 +140,9 @@ Options parse(int argc, char** argv)
             usage("unknown option " + key);
     }
     if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.rhs < 0 || o.reps < 1 ||
-        !(o.noise > 0.0) ||
-        !(o.lengthscale > 0.0) || !std::isfinite(o.lengthscale) ||
-        !std::isfinite(o.noise) || !std::isfinite(o.signal) || o.signal < 0.0)
+        !(o.noise > 0.0) || !(o.lengthscale > 0.0) ||
+        !std::isfinite(o.lengthscale) || !std::isfinite(o.noise) ||
+        !std::isfinite(o.signal) || o.signal < 0.0)
         usage("invalid option value");
     if (o.trace_cols < 0) o.trace_cols = o.n;
     o.trace_cols = std::min<long>(o.trace_cols, o.n);
@@ -404,8 +404,7 @@ int main(int argc, char** argv)
                 ok = gpr::linalg::cholesky_distributed(std::move(covariance),
                                                        desc, o.n, L, st);
             });
-            if (!ok)
-                throw std::runtime_error("Cholesky failed");
+            if (!ok) throw std::runtime_error("Cholesky failed");
             bool finite_factor = false;
             const std::uint64_t hash_l =
                 entryHash(st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n,
@@ -549,8 +548,8 @@ int main(int argc, char** argv)
                   (std::isfinite(diff_trace) && diff_trace <= tolerance &&
                    std::isfinite(diff_trace_inverse) &&
                    diff_trace_inverse <= tolerance)));
-            const bool numerical_ok =
-                finite_results && trace_identity_ok && comparison_ok && bits_match;
+            const bool numerical_ok = finite_results && trace_identity_ok &&
+                                      comparison_ok && bits_match;
             if (!numerical_ok) status = 2;
 
             // Peak resident memory over ranks, in units of this rank's
@@ -613,8 +612,7 @@ int main(int argc, char** argv)
                      << ",\"trace_identity_relative_difference\":"
                      << number(trace_identity_difference)
                      << ",\"within_tolerance\":"
-                     << (!numerical_ok ? "false"
-                                       : (first ? "null" : "true"))
+                     << (!numerical_ok ? "false" : (first ? "null" : "true"))
                      << "}";
                 std::cout << line.str() << std::endl;
                 if (!o.json.empty()) {

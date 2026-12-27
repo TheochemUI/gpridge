@@ -410,9 +410,7 @@ def refined_positive_complement(
         + np.linalg.norm(curvatures)
     )
     lower = (
-        float(np.linalg.eigvalsh(comparison)[0] - allowance)
-        if dimension > 1
-        else None
+        float(np.linalg.eigvalsh(comparison)[0] - allowance) if dimension > 1 else None
     )
     rotated = None
     if weak > 1 and lower <= 0:

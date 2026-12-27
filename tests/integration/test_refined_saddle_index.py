@@ -234,7 +234,11 @@ def test_minimum_requires_bound_on_the_coupling_of_the_lowest_mode(cross):
     modes = np.eye(9, 3)
     hessian = np.array([[0.01, cross, 0.0], [cross, 1.0, 0.0], [0.0, 0.0, 2.0]])
     report = adaptive_positive_complement(
-        atoms, np.array([0.0, 1.0, 2.0]), modes, 0.02, 0.01,
+        atoms,
+        np.array([0.0, 1.0, 2.0]),
+        modes,
+        0.02,
+        0.01,
         lambda positions: positions @ modes @ hessian @ modes.T,
     )
     json.dumps(report, allow_nan=False)
@@ -250,7 +254,11 @@ def test_single_mode_refinement_has_no_complement_or_pair(curvature):
 
     atoms = Atoms("H2", positions=np.zeros((2, 3)), masses=np.ones(2))
     report = adaptive_positive_complement(
-        atoms, np.array([0.0]), np.eye(6, 1), 0.02, 0.01,
+        atoms,
+        np.array([0.0]),
+        np.eye(6, 1),
+        0.02,
+        0.01,
         lambda positions: curvature * positions,
     )
     json.dumps(report, allow_nan=False)

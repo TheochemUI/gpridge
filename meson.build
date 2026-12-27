@@ -2526,16 +2526,26 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
                 _dest = false
             endif
         else
-            _include = _dep.get_variable(pkgconfig: 'includedir', default_value: '')
+            _include = _dep.get_variable(
+                pkgconfig: 'includedir',
+                default_value: '',
+            )
             _libdir = _dep.get_variable(pkgconfig: 'libdir', default_value: '')
             _library = _libdir / ('lib' + _name + '.so')
             if _include == '' or _libdir == '' or not fs.is_file(_library)
-                error('rgpot needs a shared ' + _name + ' library. Configure with --force-fallback-for=' + _name)
+                error(
+                    'rgpot needs a shared ' + _name + ' library. Configure with --force-fallback-for=' + _name,
+                )
             endif
             _neighbour_inputs += files(_library, _include / (_name + '.h'))
         endif
         _neighbour_install_dir += [_dest]
-        _neighbour_args += ['--' + _name + '-include', _include, '--' + _name + '-built', _library]
+        _neighbour_args += [
+            '--' + _name + '-include',
+            _include,
+            '--' + _name + '-built',
+            _library,
+        ]
     endforeach
     _rgpot_neighbour_libs = custom_target(
         'rgpot_neighbour_libs',

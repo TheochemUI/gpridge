@@ -352,8 +352,7 @@ TEST(ScalapackBackendTest, WorkersShareOneFactorAndSolutionAcrossGrids)
         ASSERT_EQ(gpr::linalg::tileThreadCount().load(), workers);
         for (const int rows: {1, ranks, 0}) {
             SCOPED_TRACE(::testing::Message()
-                         << "workers=" << workers
-                         << " grid rows=" << rows);
+                         << "workers=" << workers << " grid rows=" << rows);
             ScopedDistributedGrid grid(4, rows);
             gpr::EigenMatrix L;
             ASSERT_TRUE(gpr::linalg::cholesky(C, L));
@@ -401,7 +400,8 @@ TEST(ScalapackBackendTest, ParkedFactorsRequireTheSameStateAndGrid)
     using gpr::linalg::DistributedState;
     auto& world = DistributedState::instance();
     world.initialize();
-    DistributedState first(world.communication()), second(world.communication());
+    DistributedState first(world.communication()),
+        second(world.communication());
     first.initialize();
     second.initialize();
     ASSERT_EQ(first.grid_generation(), second.grid_generation());
@@ -470,8 +470,9 @@ TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
     const auto small_entries =
         gpr::linalg::largestLocalEntries(small, state.nprow(), state.npcol());
     EXPECT_LE(small_entries, gpr::linalg::kLp64IndexLimit);
-    EXPECT_GE(gpr::linalg::largestLocalEntries(large, state.nprow(), state.npcol()),
-              small_entries);
+    EXPECT_GE(
+        gpr::linalg::largestLocalEntries(large, state.nprow(), state.npcol()),
+        small_entries);
     if (expected)
         EXPECT_THROW(state.require_lp64(large, "test"), std::length_error);
     else

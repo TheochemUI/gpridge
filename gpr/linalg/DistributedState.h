@@ -1039,7 +1039,8 @@ public:
     [[nodiscard]] bool can_restore_cached_L(
         const CholeskyFactorSnapshot& snapshot) const noexcept
     {
-        return initialized_ && snapshot.valid() && snapshot.state_id == state_id_ &&
+        return initialized_ && snapshot.valid() &&
+               snapshot.state_id == state_id_ &&
                snapshot.grid_generation == grid_generation_;
     }
 

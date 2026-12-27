@@ -107,8 +107,9 @@ TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
         gpr::linalg::configureLinalgThreads(4);
         gpr::EigenMatrix parallel;
         ASSERT_TRUE(gpr::linalg::cholesky(covariance, parallel));
-        EXPECT_EQ(std::memcmp(parallel.data(), factor.data(),
-                              sizeof(double) * n * n), 0);
+        EXPECT_EQ(
+            std::memcmp(parallel.data(), factor.data(), sizeof(double) * n * n),
+            0);
         for (int j = 0; j < n; ++j)
             for (int i = j; i < n; ++i)
                 EXPECT_EQ(factor(i, j), lower(i, j)) << i << "," << j;

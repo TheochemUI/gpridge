@@ -32,9 +32,9 @@
 #include <vector>
 
 #include "../../../gpr/linalg/Backend.h"
-#include "RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
+#include "RestoreLinalgThreads.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../../gpr/linalg/SlateKernels.h"
 #endif
@@ -602,9 +602,11 @@ TEST(ScalapackPDPotrfInverseTest,
             ASSERT_EQ(solution.size(), first_solution.size());
             ASSERT_EQ(inverse.size(), first_inverse.size());
             EXPECT_EQ(std::memcmp(solution.data(), first_solution.data(),
-                                  solution.size() * sizeof(double)), 0);
+                                  solution.size() * sizeof(double)),
+                      0);
             EXPECT_EQ(std::memcmp(inverse.data(), first_inverse.data(),
-                                  inverse.size() * sizeof(double)), 0);
+                                  inverse.size() * sizeof(double)),
+                      0);
         }
     }
 }
