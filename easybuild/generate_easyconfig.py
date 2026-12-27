@@ -160,20 +160,22 @@ def sha256(path: Path) -> str:
 # the library path and puts the driver of the node, as the system loader
 # knows it, ahead of everything: the library path is searched before a run
 # path. No percent sign: EasyBuild expands templates in these strings.
-CUDA_TEST_DRIVER = (
-    "local_cuda_test_driver = (\n"
-    '    \'export LD_LIBRARY_PATH="$(echo "$LD_LIBRARY_PATH" \'\n'
-    '    \'| tr ":" "\\n" | grep -v "/stubs$" | paste -sd: -)"; \'\n'
-    "    'gpr_driver=\"$(/sbin/ldconfig -p 2>/dev/null '\n"
-    '    \'| grep -m1 "libcuda.so.1 " | sed "s/.* => //")"; \'\n'
-    '    \'if [ -n "$gpr_driver" ]; then mkdir -p "$TMPDIR/gpr-cuda-driver"; \'\n'
-    '    \'for gpr_lib in "$(dirname "$gpr_driver")"/libcuda.so* \'\n'
-    '    \'"$(dirname "$gpr_driver")"/libnvidia*.so*; do \'\n'
-    "    'if [ -e \"$gpr_lib\" ]; then '\n"
-    '    \'ln -sf "$gpr_lib" "$TMPDIR/gpr-cuda-driver/"; fi; done; \'\n'
-    "    'export LD_LIBRARY_PATH=\"$TMPDIR/gpr-cuda-driver:$LD_LIBRARY_PATH\"; fi; '\n"
-    ")\n"
-)
+CUDA_TEST_DRIVER = r"""local_cuda_test_driver = r'''
+export LD_LIBRARY_PATH="$(echo "${LD_LIBRARY_PATH:-}" | tr ":" "\n" | sed -e '/\/stubs\/*$/d' -e '/^$/d' | paste -sd: -)";
+gpr_driver=$(/sbin/ldconfig -p 2>/dev/null | awk '$1 == "libcuda.so.1" && !path {path=$NF} END {print path}');
+gpr_tmp=${TMPDIR:-${CUDA_CACHE_PATH:-}};
+if test -n "$gpr_driver" && test -n "$gpr_tmp"; then
+    mkdir -p "$gpr_tmp" || exit 1;
+    gpr_driver_dir=$(mktemp -d "$gpr_tmp/gpr-cuda-driver.XXXXXXXX") || exit 1;
+    for gpr_lib in "$(dirname "$gpr_driver")"/libcuda.so* "$(dirname "$gpr_driver")"/libnvidia*.so*; do
+        if test -e "$gpr_lib"; then
+            ln -s "$gpr_lib" "$gpr_driver_dir/" || exit 1;
+        fi;
+    done;
+    export LD_LIBRARY_PATH="$gpr_driver_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}";
+fi;
+'''
+"""
 
 
 def render_recipe(
