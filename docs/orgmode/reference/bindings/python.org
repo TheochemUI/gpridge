@@ -508,7 +508,7 @@ These groups cover everything it exports:
 | Group            | Names                                                                  |
 |------------------+------------------------------------------------------------------------|
 | Dimer            | =AtomicDimer=, =AtomsConfiguration=, =Observation=, =PotentialWrapper=, =FrozenAndMovingAtoms= |
-| GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
+| GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
 | Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
@@ -558,8 +558,7 @@ They act on the whole process.
 
 | Function                                      | CLI option or purpose                                   |
 |-----------------------------------------------+---------------------------------------------------------|
-| =set_linalg_mode(mode)=, =linalg_mode()=      | =--linalg-mode=: ="reproducible"= (default) or ="library"=; another name raises =InvalidArgumentError=. =GPNEBConfig.linalg_mode= sets it per NEB |
-| =set_linalg_threads(n)=                       | =--linalg-threads=; call it before building models. It also sets the OpenMP team. A value below 1 raises =InvalidArgumentError= |
+| =set_linalg_threads(n)=                       | =--linalg-threads= sets the tile and panel worker budget per rank before the first fit. Each BLAS product uses one thread. A value below 1 raises =InvalidArgumentError=. |
 | =set_training_product(spec)=, =training_product_configured()= | =--training-product-library=: ="="= (native), ="scheme2:fp64[...]"=, ="scheme2:int8[...]"= or a library path. A malformed specification raises =ValueError=, a missing library =RuntimeError= |
 | =check_model_package(path)=                   | Raises =RuntimeError= when an AOTInductor package needs a CPU extension the host lacks |
 | =backend_name()=                              | The compiled linear-algebra backend, such as ="eigen"= or ="scalapack"= |
@@ -613,13 +612,12 @@ except gpridge.InternalError as error:
 else:
     raise AssertionError("a NaN endpoint did not stop the band")
 
-gpridge.set_linalg_mode("library")
+gpridge.set_linalg_threads(2)
 assert gpridge.backend_name() in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
-print(gpridge.linalg_mode(), gpridge.backend_name())
-gpridge.set_linalg_mode("reproducible")
-assert gpridge.linalg_mode() == "reproducible"
+print(gpridge.backend_name())
+gpridge.set_linalg_threads(1)
 try:
     gpridge.set_training_product("scheme2:quad")
 except ValueError as error:

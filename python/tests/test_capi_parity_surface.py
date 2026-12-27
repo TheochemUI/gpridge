@@ -44,7 +44,7 @@ from gpridge import (
     potential_muller_brown,
     search_local,
     search_periodic,
-    set_library_serial,
+    set_linalg_threads,
     status_name,
     train_phase_read,
     train_phase_read_leaves,
@@ -121,9 +121,10 @@ def test_introspection_timing_and_analytic_potentials():
     assert isinstance(mpi_world_size(), int)
     assert omp_max_threads() >= 1
 
-    set_library_serial(True)
+    set_linalg_threads(1)
     train_phase_reset()
-    set_library_serial(False)
+    for name in ("linalg_mode", "set_linalg_mode", "set_library_serial"):
+        assert not hasattr(gpridge, name)
     phases = train_phase_read()
     assert set(phases) == {
         "factor_s",

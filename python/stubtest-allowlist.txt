@@ -16,7 +16,7 @@ gpridge\._core\.(GPNEBResult|OCINEBResult)\.__init__
 # Module functions and static methods are nb_func objects without an
 # inspectable signature.
 gpridge\._core\.PotentialWrapper\.from_rgpot
-gpridge\._core\.(_validate_parameters|abi_report|backend_name|canonical_dimer_parameters|check_abi|check_model_package|gp_neb|initialize_atoms_config|linalg_mode|neb_\w+_path|run_ocineb|set_linalg_mode|set_linalg_threads|set_training_product|training_product_configured)
+gpridge\._core\.(_validate_parameters|abi_report|backend_name|canonical_dimer_parameters|check_abi|check_model_package|gp_neb|initialize_atoms_config|neb_\w+_path|run_ocineb|set_linalg_threads|set_training_product|training_product_configured)
 
 # Stub-only type aliases for callback signatures.
 gpridge\._core\.(ForceFn|RgPotFn)

@@ -96,12 +96,6 @@ class GPModelProfile(IntEnum):
     GPRD_ZBL = 1
     EXTENDED = 2
 
-class LinalgMode(IntEnum):
-    """Distributed factorization (gprn --linalg-mode)."""
-
-    REPRODUCIBLE = 0
-    LIBRARY = 1
-
 class NEBMode(IntEnum):
     """NEB execution branch in gpr::neb::gpNEB."""
 
@@ -2687,23 +2681,6 @@ class AtomicDimer:
 
 __version__: str
 
-def set_linalg_mode(mode: str) -> None:
-    """Select the distributed factorization for the whole process.
-
-    ``"reproducible"`` (the default) uses tile-ordered kernels that give the
-    same bits at every rank and thread count. ``"library"`` uses
-    ScaLAPACK/SLATE with threaded BLAS. The HS-SVD kernel eigensolve runs
-    Eigen's self-adjoint solver on the host in both modes. Library mode uses
-    cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from
-    order 1 across ranks when unconstrained reductions are enabled
-    (``gprn --linalg-mode``). Any other name raises
-    ``InvalidArgumentError``, a ``ValueError``.
-    """
-
-def linalg_mode() -> str:
-    """The selected distributed factorization, ``"reproducible"`` or ``"library"``."""
-    ...
-
 def set_linalg_threads(threads: int) -> None:
     """Set the dense linear-algebra thread count (``gprn --linalg-threads``).
 
@@ -2968,10 +2945,6 @@ def train_phase_read() -> dict[str, float]:
 
 def train_phase_read_leaves() -> dict[str, float]:
     """Read the ten train-phase leaf accumulators."""
-    ...
-
-def set_library_serial(enabled: bool) -> None:
-    """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
     ...
 
 def build_info() -> dict[str, str]:

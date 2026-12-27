@@ -2186,13 +2186,6 @@ NB_MODULE(_core, m) {
       .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
       .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
 
-  nb::enum_<gpr::linalg::DistributedFactorization>(
-      m, "LinalgMode", nb::is_arithmetic(),
-      "Distributed factorization (gprn --linalg-mode).")
-      .value("REPRODUCIBLE",
-             gpr::linalg::DistributedFactorization::Reproducible)
-      .value("LIBRARY", gpr::linalg::DistributedFactorization::Library);
-
   nb::enum_<gpr::GPModelProfile>(
       m, "GPModelProfile", nb::is_arithmetic(),
       "Coherent GP model family (prior, objective, solver contract).")
@@ -5939,36 +5932,7 @@ NB_MODULE(_core, m) {
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
 
-  // --- Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
-  //     --training-product-library) and build introspection ---
-  m.def(
-      "set_linalg_mode",
-      [](const std::string &mode) {
-        const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
-        if (!parsed)
-          raise_gpridge("InvalidArgumentError",
-                        "linalg mode must be 'reproducible' or 'library', "
-                        "got '" +
-                            mode + "'");
-        gpr::linalg::configureDistributedFactorization(*parsed);
-      },
-      "mode"_a,
-      "Select the distributed factorization, process-wide: 'reproducible'\n"
-      "(tile-ordered kernels, the same bits at every rank and thread count;\n"
-      "the default) or 'library' (ScaLAPACK/SLATE with threaded BLAS).\n"
-      "The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the\n"
-      "host in both modes. Library mode uses cuSOLVER at one rank when a GPU\n"
-      "is present, and ScaLAPACK pdsyev from order 1 across ranks when\n"
-      "unconstrained reductions are enabled.\n"
-      "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
-      "Raises ValueError for any other name.");
-  m.def(
-      "linalg_mode",
-      []() -> std::string {
-        return gpr::linalg::distributedFactorizationName(
-            gpr::linalg::distributedFactorization());
-      },
-      "The selected distributed factorization, 'reproducible' or 'library'.");
+  // Worker budget, training products and build introspection
   m.def(
       "set_linalg_threads",
       [](int threads) {
@@ -6517,16 +6481,6 @@ NB_MODULE(_core, m) {
         return d;
       },
       "Read the ten train-phase leaf accumulators (including condition_s).");
-  m.def(
-      "set_library_serial",
-      [](bool enabled) {
-        if (gpr_set_library_serial(enabled ? 1 : 0) != GPR_SUCCESS) {
-          raise_gpridge("InternalError", gpr_last_error_message());
-        }
-      },
-      "enabled"_a,
-      "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
-      "(False).");
   m.def(
       "build_info",
       []() {
