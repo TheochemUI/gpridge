@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -117,6 +118,30 @@ TEST_F(FactorizedLikelihoodTest, SelfDistanceZeroNoise)
     EXPECT_TRUE(std::isfinite(result))
         << "GP NLML at near-zero noise should be finite for SPD K, got "
         << result;
+}
+
+TEST(FactorizedSpectrum, TargetProjectionKeepsCancellationResidual)
+{
+    EigenMatrix u(4, 4);
+    u << 1, 1, 1, 1, 1, -1, 1, -1, 1, 1, -1, -1, 1, -1, -1, 1;
+    u *= 0.5;
+    Eigen::Vector4d y(0x1p54, 1.0, -0x1p54, 1.0);
+    Eigen::Vector4d d(1.0, 0x1p1023, 0x1p1023, 0x1p1023);
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(d, u, y);
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), 0.25);
+    fit.setEigendecomposition(d, u.colwise().reverse(), y.reverse());
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), 0.25);
+}
+
+TEST(FactorizedSpectrum, ChecksTargetAndModeSizesBeforeProjection)
+{
+    FactorizedLikelihood fit;
+    const Eigen::VectorXd v = Eigen::VectorXd::Ones(3);
+    EXPECT_THROW(fit.setEigendecomposition(v, EigenMatrix::Ones(3, 2), v),
+                 std::invalid_argument);
+    EXPECT_THROW(fit.setEigendecomposition(v, EigenMatrix::Ones(2, 3), v),
+                 std::invalid_argument);
 }
 
 TEST(FactorizedSpectrum, ReorderingModesPreservesThePrefactor)

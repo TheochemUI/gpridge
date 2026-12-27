@@ -87,11 +87,10 @@ public:
 private:
     Eigen::VectorXd D_;     // eigenvalues of K_XX
     Eigen::VectorXd UTY_;   // (U^T y)  -- projected targets
-    Eigen::VectorXd UTY2_;  // (U^T y)^2 -- squared projections
     Eigen::Index n_ = 0;
 
     // Compute D_n = D + noise and S = sum(UTY^2 / D_n)
-    double computeS(double noise_variance) const;
+    double computeS(double noise_variance, double* log_det = nullptr) const;
 };
 
 }  // namespace gpr
