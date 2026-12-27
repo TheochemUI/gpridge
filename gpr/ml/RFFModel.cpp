@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 
@@ -17,7 +18,9 @@
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../linalg/CutlassGemm.h"
+#include "../linalg/CusolverInverse.h"
 #include "../linalg/DenseLLTInverse.h"
+#include "../linalg/SafeMath.h"
 #include "../linalg/ExactSum.h"
 #include "../linalg/MpiCollectives.h"
 #include "../linalg/MpiCommunicator.h"
@@ -26,12 +29,6 @@
 #include "../linalg/ScalapackPDPotrfInverse.h"
 #endif
 
-// Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF
-// BLR factorisation isolated from the GP's training-cov factorisation.
-// The GP-side decomposeCovarianceMatrixScalapack path owns
-// DistributedState::cached_L(); RFF factorisations therefore keep their L
-// state on the KernelInverse instance (DenseLLTInverse holds an Eigen::LLT,
-// ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
 RFFModel::RFFModel(std::shared_ptr<const linalg::MpiCommunicator> communication)
@@ -366,18 +363,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     // build_pred_model_full).
     A.diagonal().array() += 1.0;
 
-    // Factorise A = L L^T through the build-selected KernelInverse impl.
-    // ScalapackPDPotrfInverse scatters rank 0's A through the BLACS grid
-    // and runs pdpotrf on the distributed slab so the (D_eff x D_eff)
-    // Cholesky and every downstream solve is a real ScaLAPACK collective,
-    // matching the dimer / GP training-cov factorisation pattern.
-    // DenseLLTInverse is the rank-local Eigen LLT fallback for the eigen
-    // backend or for the np == 1 single-rank case.
-    //
-    // Per-instance L state in both impls is the explicit reason the RFF
-    // factorisation does not pollute DistributedState's singleton L cache,
-    // which the GP-side decomposeCovarianceMatrixScalapack owns and
-    // reuses via cached_L() across hot-path calculateVariance calls.
+    // A private factor keeps the feature solves independent of any
+    // distributed training covariance held by the GP.
     auto try_factor = [&](double ridge_bump) -> bool {
         if (ridge_bump > 0.0) A.diagonal().array() += ridge_bump;
 
@@ -401,7 +388,11 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             return true;
         }
 #endif
+#ifdef GPR_LINALG_CUSOLVER
+        auto inv = std::make_unique<linalg::CusolverInverse>();
+#else
         auto inv = std::make_unique<linalg::DenseLLTInverse>();
+#endif
         if (!inv->factorise(A)) return false;
         inverse_ = std::move(inv);
         return true;
@@ -414,10 +405,6 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
             "RFFModel::build: Cholesky failed even after 1e-6 ridge bump");
     }
 
-    // alpha = A^{-1} rhs, where rhs is the collective
-    // sum_r Z_r^T diag(prec_r) y_r. Single solve through the per-instance
-    // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
-    // solve_mat under eigen.
     alpha_ = inverse_->solve(rhs);
     int solve_ok = (alpha_.size() == D_eff && alpha_.allFinite()) ? 1 : 0;
 #ifdef GPR_HAVE_MPI
@@ -527,136 +514,112 @@ bool RFFModel::meanHessianVector(const Eigen::VectorXd& x,
     return action.allFinite();
 }
 
+namespace {
+
+double marginalVariance(const EigenMatrix& features, const EigenMatrix& solved,
+                        Eigen::Index col)
+{
+    const double value = safemath::reproDot(
+        features.col(col).data(), solved.col(col).data(),
+        static_cast<std::size_t>(features.rows()));
+    if (!std::isfinite(value))
+        throw std::runtime_error("RFFModel: non-finite variance");
+    return value;
+}
+
+}  // namespace
+
+void RFFModel::projectObservation(const Coord& point, EigenMatrix& features,
+                                  EigenMatrix& solved) const
+{
+    Eigen::VectorXd phi;
+    EigenMatrix jacobian;
+    InverseDistanceDescriptor::computeWithJacobian(
+        point, conf_info_, phi, jacobian, far_field_radius_);
+    if (phi.size() != W_.cols() || jacobian.rows() != phi.size() ||
+        jacobian.cols() != point.cols())
+        throw std::logic_error("RFFModel: descriptor shape");
+
+    const Eigen::Index count = W_.rows();
+    const Eigen::VectorXd u = W_ * phi + b_;
+    features.resize(count + 1, point.cols() + 1);
+    features.col(0).head(count) = c_ * u.array().cos().matrix();
+    // Only the energy has a constant feature.
+    features.row(count).setZero();
+    features(count, 0) = 1.0;
+    const Eigen::VectorXd sine = u.array().sin().matrix();
+    const EigenMatrix projected = W_ * jacobian;
+    for (Eigen::Index d = 0; d < point.cols(); ++d)
+        features.col(d + 1).head(count) =
+            (-c_ * sine.array() * projected.col(d).array()).matrix();
+
+    if (inverse_->kind() == linalg::KernelInverse::Kind::RankLocal) {
+        // Reuse a factor for one geometry's energy and all its derivatives.
+        solved = inverse_->solve_mat(features);
+    } else {
+        // Every rank participates in the same sequence of column solves.
+        solved.resizeLike(features);
+        for (Eigen::Index j = 0; j < features.cols(); ++j)
+            solved.col(j) = inverse_->solve(features.col(j));
+    }
+}
+
 void RFFModel::calculateVariance(Observation& image) const
 {
-    Eigen::Index N_test = image.R.rows();
-    Eigen::Index D = image.R.cols();
-
-    // (1, N_test) layout to match the rest of the GPR predict path
-    // (see calculatePotential above for the rationale).
-    image.E.resize(1, N_test);
-    image.G.resize(N_test, D);
-
-    if (!inverse_) {
+    if (!inverse_)
         throw std::logic_error(
             "RFFModel::calculateVariance called before build()");
-    }
-
-    Eigen::VectorXd phi;
-    EigenMatrix J_phi;
-
-    for (Eigen::Index i = 0; i < N_test; ++i) {
-        Coord xi(1, D);
-        xi.row(0) = image.R.row(i);
-
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi, far_field_radius_);
-        if (phi.size() != W_.cols() || J_phi.rows() != phi.size() ||
-            J_phi.cols() != D) {
-            throw std::logic_error(
-                "RFFModel::calculateVariance: descriptor shape");
-        }
-
-        Eigen::VectorXd u = W_ * phi + b_;
-
-        // Energy feature vector with the constant column at index
-        // D_rff (matches the build's D_eff = D_rff + 1 layout).
-        const Eigen::Index D_rff = W_.rows();
-        Eigen::VectorXd z_eff(D_rff + 1);
-        z_eff.head(D_rff) = c_ * u.array().cos().matrix();
-        z_eff(D_rff) = 1.0;
-
-        // Energy variance: var(E) = z^T A^{-1} z. The KernelInverse
-        // .solve() returns A^{-1} z; one z.dot(...) finishes the
-        // quadratic form. Under scalapack this is two pdtrsm collectives
-        // on a single-column RHS through the per-instance L_dist_;
-        // under eigen it's an Eigen::LLT solve.
-        const Eigen::VectorXd Ainv_z = inverse_->solve(z_eff);
-        const double energy_variance = z_eff.dot(Ainv_z);
-        if (!std::isfinite(energy_variance)) {
-            throw std::runtime_error(
-                "RFFModel::calculateVariance: non-finite variance");
-        }
-        image.E(0, i) = energy_variance;
-
-        // Gradient variance: constant column has zero spatial
-        // derivative, so the gradient feature vector is
-        // (-c sin(u) * W J_phi[:,d]) padded with a trailing 0.
-        Eigen::VectorXd sin_u = u.array().sin().matrix();
-        EigenMatrix WJ = W_ * J_phi;
-        for (Eigen::Index d = 0; d < D; ++d) {
-            Eigen::VectorXd jz_d_eff(D_rff + 1);
-            jz_d_eff.head(D_rff) =
-                (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
-            jz_d_eff(D_rff) = 0.0;
-            const Eigen::VectorXd Ainv_jz = inverse_->solve(jz_d_eff);
-            const double gradient_variance = jz_d_eff.dot(Ainv_jz);
-            if (!std::isfinite(gradient_variance)) {
-                throw std::runtime_error(
-                    "RFFModel::calculateVariance: non-finite variance");
-            }
-            image.G(i, d) = gradient_variance;
-        }
+    image.E.resize(1, image.R.rows());
+    image.G.resize(image.R.rows(), image.R.cols());
+    EigenMatrix features, solved;
+    for (Eigen::Index i = 0; i < image.R.rows(); ++i) {
+        projectObservation(image.R.row(i), features, solved);
+        image.E(0, i) = marginalVariance(features, solved, 0);
+        for (Eigen::Index d = 0; d < image.R.cols(); ++d)
+            image.G(i, d) = marginalVariance(features, solved, d + 1);
     }
 }
 
 void RFFModel::calculateObservationCovariance(const EigenMatrix& positions,
                                               EigenMatrix& covariance) const
 {
-    if (!inverse_) {
+    if (!inverse_)
         throw std::logic_error(
             "RFFModel::calculateObservationCovariance called before build()");
-    }
     const Eigen::Index n = positions.rows();
-    const Eigen::Index D = positions.cols();
     if (n == 0) {
         covariance.resize(0, 0);
         return;
     }
-    if (D <= 0 || !positions.allFinite()) {
+    if (positions.cols() <= 0 || !positions.allFinite())
         throw std::invalid_argument(
             "RFFModel::calculateObservationCovariance: invalid positions");
-    }
-    // Channel-major order matches assembleMatrixOfRepetitiveCoordinates
-    // and the diagonal of calculateVariance: energy of point i, then
-    // gradient component d of point i at n + d * n + i.
-    const Eigen::Index channels = n * (D + 1);
-    const Eigen::Index D_rff = W_.rows();
-    EigenMatrix features(D_rff + 1, channels);
-    Eigen::VectorXd phi;
-    EigenMatrix J_phi;
+
+    const Eigen::Index channels = n * (positions.cols() + 1);
+    EigenMatrix features(W_.rows() + 1, channels);
+    EigenMatrix solved(features.rows(), channels);
+    EigenMatrix block, solution;
     for (Eigen::Index i = 0; i < n; ++i) {
-        Coord xi(1, D);
-        xi.row(0) = positions.row(i);
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi, far_field_radius_);
-        if (phi.size() != W_.cols() || J_phi.cols() != D) {
-            throw std::logic_error(
-                "RFFModel::calculateObservationCovariance: descriptor shape");
-        }
-        const Eigen::VectorXd u = W_ * phi + b_;
-        features.col(i).head(D_rff) = c_ * u.array().cos().matrix();
-        features(D_rff, i) = 1.0;
-        const Eigen::VectorXd sin_u = u.array().sin().matrix();
-        const EigenMatrix WJ = W_ * J_phi;
-        for (Eigen::Index d = 0; d < D; ++d) {
-            const Eigen::Index column = n + d * n + i;
-            features.col(column).head(D_rff) =
-                (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
-            features(D_rff, column) = 0.0;
+        projectObservation(positions.row(i), block, solution);
+        for (Eigen::Index j = 0; j < block.cols(); ++j) {
+            features.col(j * n + i) = block.col(j);
+            solved.col(j * n + i) = solution.col(j);
         }
     }
-    // One solve per column, the same KernelInverse::solve calculateVariance
-    // uses, so a marginal variance and this diagonal are one quadratic form.
-    EigenMatrix solved(D_rff + 1, channels);
-    for (Eigen::Index column = 0; column < channels; ++column)
-        solved.col(column) = inverse_->solve(features.col(column));
     covariance.noalias() = features.transpose() * solved;
-    covariance = 0.5 * (covariance + covariance.transpose());
-    if (!covariance.allFinite()) {
+    // Read both entries before writing either. In-place assignment from a
+    // transpose aliases the source and can leave the triangles different.
+    for (Eigen::Index j = 0; j < channels; ++j) {
+        covariance(j, j) = marginalVariance(features, solved, j);
+        for (Eigen::Index i = 0; i < j; ++i) {
+            const double mean = std::midpoint(covariance(i, j), covariance(j, i));
+            covariance(i, j) = mean;
+            covariance(j, i) = mean;
+        }
+    }
+    if (!covariance.allFinite())
         throw std::runtime_error(
             "RFFModel::calculateObservationCovariance: non-finite covariance");
-    }
 }
 
 }  // namespace gpr

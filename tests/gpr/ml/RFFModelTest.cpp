@@ -583,6 +583,26 @@ TEST(RFFModel, PredictsJointVariance)
 
     // Variance should be larger far from training data
     EXPECT_GT(var_far, var_near);
+
+    Observation pair;
+    pair.R.resize(2, near.R.cols());
+    pair.R.row(0) = near.R.row(0);
+    pair.R.row(1) = far.R.row(0);
+    EigenMatrix covariance;
+    rff.calculateObservationCovariance(pair.R, covariance);
+    const Eigen::Index channels = 2 * (1 + pair.R.cols());
+    ASSERT_EQ(covariance.rows(), channels);
+    ASSERT_EQ(covariance.cols(), channels);
+    EXPECT_EQ(covariance(0, 0), var_near);
+    EXPECT_EQ(covariance(1, 1), var_far);
+    for (Eigen::Index d = 0; d < pair.R.cols(); ++d) {
+        const auto k = 2 * (d + 1);
+        EXPECT_EQ(covariance(k, k), near.G(0, d));
+        EXPECT_EQ(covariance(k + 1, k + 1), far.G(0, d));
+    }
+    for (Eigen::Index i = 0; i < channels; ++i)
+        for (Eigen::Index j = 0; j < i; ++j)
+            EXPECT_EQ(covariance(i, j), covariance(j, i));
 }
 
 }  // namespace tests
