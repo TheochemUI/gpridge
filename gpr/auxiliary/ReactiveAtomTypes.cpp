@@ -16,13 +16,13 @@ namespace gpr::geometry {
 
 double covalentRadius(int atomic_number)
 {
-    constexpr int max_z = static_cast<int>(kCorderoRadiusPm.size()) - 1;
-    if (atomic_number < 1 || atomic_number > max_z) {
+    const double radius = covalentRadiusOr(atomic_number, 0.0);
+    if (!(radius > 0.0)) {
         throw std::invalid_argument("covalent radius: atomic number " +
                                     std::to_string(atomic_number) +
                                     " outside the Cordero table");
     }
-    return kCorderoRadiusPm[static_cast<std::size_t>(atomic_number)] / 100.0;
+    return radius;
 }
 
 std::vector<std::pair<int, int>> covalentBondGraph(

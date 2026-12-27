@@ -27,6 +27,7 @@ extern "C" void openblas_set_num_threads(int);
 
 #include <rgmin.h>
 
+#include "../auxiliary/CorderoRadii.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
@@ -233,36 +234,6 @@ inline double atomicMassAmu(int atomic_number) noexcept
     }
 }
 
-/// Cordero et al., Dalton Trans. 2008, angstrom. An unlisted element
-/// contributes no edges.
-inline double corderoRadius(int atomic_number) noexcept
-{
-    switch (atomic_number) {
-        case 1:
-            return 0.31;
-        case 6:
-            return 0.76;
-        case 7:
-            return 0.71;
-        case 8:
-            return 0.66;
-        case 9:
-            return 0.57;
-        case 14:
-            return 1.11;
-        case 15:
-            return 1.07;
-        case 16:
-            return 1.05;
-        case 17:
-            return 1.02;
-        case 35:
-            return 1.20;
-        default:
-            return 0.0;
-    }
-}
-
 /// Bonds as sorted index pairs. The cutoff is 1.2 times the sum of the
 /// Cordero radii. Atom order is the file order, which the walk keeps.
 inline std::string bondGraph(const Eigen::VectorXd& positions,
@@ -274,12 +245,12 @@ inline std::string bondGraph(const Eigen::VectorXd& positions,
         return {};
     const Eigen::Index n = positions.size() / 3;
     for (Eigen::Index i = 0; i < n; ++i) {
-        const double ri =
-            corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
+        const double ri = geometry::covalentRadiusOr(
+            atomic_numbers[static_cast<std::size_t>(i)], 0.0);
         if (!(ri > 0.0)) continue;
         for (Eigen::Index j = i + 1; j < n; ++j) {
-            const double rj =
-                corderoRadius(atomic_numbers[static_cast<std::size_t>(j)]);
+            const double rj = geometry::covalentRadiusOr(
+                atomic_numbers[static_cast<std::size_t>(j)], 0.0);
             if (!(rj > 0.0)) continue;
             const double cutoff = 1.2 * (ri + rj);
             const double dx = positions(3 * i) - positions(3 * j);

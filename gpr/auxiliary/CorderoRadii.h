@@ -111,4 +111,13 @@ inline constexpr std::array<double, 97> kCorderoRadiusPm = {
     /* 96 Cm */ 169.0,
 };
 
+/// @brief Return the single-bond radius in angstrom, or the caller's
+/// sentinel for a dummy atom or an element outside the measured table.
+inline constexpr double covalentRadiusOr(int number, double fallback) noexcept
+{
+    if (number < 1 || number >= static_cast<int>(kCorderoRadiusPm.size()))
+        return fallback;
+    return kCorderoRadiusPm[static_cast<std::size_t>(number)] / 100.0;
+}
+
 }  // namespace gpr::geometry

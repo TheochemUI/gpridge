@@ -112,6 +112,16 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
     }
 }
 
+TEST(EndpointConnectivity, MagnesiumBondsRetainTheirAtomLabels)
+{
+    Eigen::VectorXd x(9);
+    x << 0, 0, 0, 2.15, 0, 0, -2.0, 0, 0;
+    EXPECT_EQ(gpr::optim::bondGraph(x, {12, 6, 8}), "0-1,0-2");
+    EXPECT_EQ(gpr::optim::bondGraph(x, {0, 6, 8}), "");
+    x[3] = 2.7;
+    EXPECT_EQ(gpr::optim::bondGraph(x, {12, 6, 8}), "0-2");
+}
+
 TEST(EndpointConnectivity, IdenticalAtomsMayBeReordered)
 {
     Eigen::VectorXd reference(9);
