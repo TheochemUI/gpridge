@@ -78,6 +78,10 @@ public:
     using DnDpotrf_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                             cublasFillMode_t, int, double*, int,
                                             double*, int, int*);
+    using DnDpotrs_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                            cublasFillMode_t, int, int,
+                                            const double*, int, double*, int,
+                                            int*);
     using DnDpotri_bufferSize_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                        cublasFillMode_t, int,
                                                        double*, int, int*);
@@ -88,6 +92,7 @@ public:
     DnCreate_t cusolverDnCreate = nullptr;
     DnDpotrf_bufferSize_t cusolverDnDpotrf_bufferSize = nullptr;
     DnDpotrf_t cusolverDnDpotrf = nullptr;
+    DnDpotrs_t cusolverDnDpotrs = nullptr;
     DnDpotri_bufferSize_t cusolverDnDpotri_bufferSize = nullptr;
     DnDpotri_t cusolverDnDpotri = nullptr;
 
@@ -127,12 +132,13 @@ private:
         cusolverDnDpotrf_bufferSize = (DnDpotrf_bufferSize_t)dlsym(
             handle_, "cusolverDnDpotrf_bufferSize");
         cusolverDnDpotrf = (DnDpotrf_t)dlsym(handle_, "cusolverDnDpotrf");
+        cusolverDnDpotrs = (DnDpotrs_t)dlsym(handle_, "cusolverDnDpotrs");
         cusolverDnDpotri_bufferSize = (DnDpotri_bufferSize_t)dlsym(
             handle_, "cusolverDnDpotri_bufferSize");
         cusolverDnDpotri = (DnDpotri_t)dlsym(handle_, "cusolverDnDpotri");
         if (!cusolverDnCreate || !cusolverDnDpotrf_bufferSize ||
-            !cusolverDnDpotrf || !cusolverDnDpotri_bufferSize ||
-            !cusolverDnDpotri)
+            !cusolverDnDpotrf || !cusolverDnDpotrs ||
+            !cusolverDnDpotri_bufferSize || !cusolverDnDpotri)
             throw std::runtime_error("Failed to load libcusolver.so");
     }
 };

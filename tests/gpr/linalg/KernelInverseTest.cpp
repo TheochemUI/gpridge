@@ -303,14 +303,36 @@ TEST(DenseLLTInverseTest, ConcurrentOpsRestoreEigenThreadsAndStayDeterministic)
     }
 }
 
-// CusolverInverse routes K^{-1} through the compile-time linalg backend
-// free functions (Backend.h). Under the default Eigen backend (this test
-// binary) it runs on the CPU and must match the Eigen LLT reference on the
-// shared PSD fixture; under -Dlinalg_backend=cusolver the same operator
-// runs the factor+solves on the GPU. The two-step trsm route differs from
-// a direct LLT solve only at round-off, so 1e-9 rel tol.
+// The Eigen reference checks the norm error on an ill-conditioned Gram
+// matrix. The independent rational fixture also checks each bit.
 namespace {
 constexpr double kCusolverRelTol = 1e-9;
+}
+
+TEST(CusolverInverseTest, OriginalTriangleDeterminesEveryRoundedComponent)
+{
+    // The second column is a different rational solution. Using L L^T
+    // in the residual can return a neighbouring double for these entries.
+    gpr::EigenMatrix K(2, 2), B(2, 2), expected(2, 2);
+    K << 4.0, 99.0, 1.0, 3.0;
+    B << 1.0, 3.0, 2.0, -1.0;
+    expected << 1.0 / 11, 10.0 / 11, 7.0 / 11, -7.0 / 11;
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    K.setZero();
+    const auto X = op.solve_mat(B);
+    EXPECT_EQ(std::memcmp(X.data(), expected.data(), 4 * sizeof(double)), 0);
+    for (int j = 0; j < 2; ++j) {
+        const auto x = op.solve(B.col(j));
+        EXPECT_EQ(std::memcmp(x.data(), expected.col(j).data(),
+                              2 * sizeof(double)),
+                  0);
+    }
+    EXPECT_EQ(op.solve_mat(gpr::EigenMatrix(2, 0)).size(), 0);
+    EXPECT_THROW((void)op.solve(Eigen::VectorXd::Ones(3)),
+                 std::invalid_argument);
+    EXPECT_FALSE(op.factorise(K));
+    EXPECT_THROW((void)op.solve_mat(B), std::logic_error);
 }
 
 TEST(CusolverInverseTest, FactoriseSucceedsOnPSD)
