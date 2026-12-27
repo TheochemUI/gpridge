@@ -127,6 +127,25 @@ ASE applies the constraint when it requests the forces or energy, and the GP lea
 
 * Searches
 
+** Matching the two ends of an IRC
+
+After tracing both branches from a measured saddle, call
+=assess_traced_irc(oracle, atomic_numbers, masses, saddle, reactant, product,
+forward, reverse, force_tolerance)=. Each of the five structures is an
+=(N, 3)= array in angstrom. Keep the atom order fixed. For a hydrogen transfer,
+row /i/ follows the same hydrogen all the way from reactant to product.
+Masses have shape =(N,)= in amu. The callback receives one coordinate array
+and returns the energy in eV and the gradient in eV/angstrom. Negate the
+forces once at this boundary. The optional =hessian_step= is in angstrom.
+
+The result includes four relaxed geometries, their energies, the bond lists
+and distances used for assignment, and counts for the surface evaluations.
+=connected= requires opposite endpoints under the
+[[file:../../explanation/irc_certificate.org][endpoint matching rule]]. Two branches that return to the same minimum
+fail this test. Check the saddle index and the energies along the measured
+paths separately. This function sees only the five supplied geometries and
+the steps it takes to relax them.
+
 ** GPDimer
 
 =GPDimer(atoms, oracle=, gp=)= searches for a first-order saddle point from =atoms=, which can be any structure near it, with the C++ =AtomicDimer= on the surrogate in =gp=.

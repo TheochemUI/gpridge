@@ -2110,9 +2110,12 @@ void present_energy_column(gpr::Observation &observation) {
 
 } // namespace
 
+void bindTracedIrc(nb::module_ &m);
+
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpridge atomic dimer saddle point searches";
+  bindTracedIrc(m);
   // The interpreter that configured this build. The GIL probe refuses a
   // different nanobind, including the vendored wrap.
   m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;

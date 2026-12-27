@@ -16,6 +16,21 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+def assess_traced_irc(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    atomic_numbers: Sequence[int],
+    masses: NDArray[np.float64],
+    saddle: NDArray[np.float64],
+    reactant: NDArray[np.float64],
+    product: NDArray[np.float64],
+    forward: NDArray[np.float64],
+    reverse: NDArray[np.float64],
+    force_tolerance: float,
+    hessian_step: float = 0.01,
+) -> dict[str, Any]:
+    """Relax measured IRC ends and compare both with the deposited structures."""
+    ...
+
 # ---------- Enums ----------------------------------------------------
 
 class DistanceMetricType(Enum):
