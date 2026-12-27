@@ -210,6 +210,29 @@ TEST(MpiStartTest, TheChoiceOfTheCallerStays)
     EXPECT_EQ(environment("OMPI_MCA_btl"), "self,tcp");
 }
 
+TEST(MpiStartTest, AnExclusionListStillHidesUnneededTransports)
+{
+    {
+        const Launch launch({{"OMPI_MCA_btl", "^uct,ofi"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi,sm");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct,ofi");
+    }
+    {
+        const Launch step({{"OMPI_MCA_btl", "^uct"},
+                           {"PMIX_RANK", "0"},
+                           {"SLURM_STEP_NUM_NODES", "1"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct");
+    }
+    {
+        const Launch step({{"OMPI_MCA_btl", "^uct,ofi"},
+                           {"PMIX_RANK", "0"},
+                           {"SLURM_STEP_NUM_NODES", "1"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct,ofi");
+    }
+}
+
 TEST(SketchedHessianTest, FailedRebuildInvalidatesTheFactors)
 {
     gpr::optim::SketchedHessianH0 sketch(6, 3, 42);
