@@ -1476,6 +1476,7 @@ gpridge_sources = files(
     'gpr/ml/ScaleFreeTrustRegion.cpp',
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
+    'gpr/optimization/EndpointConnectivity.cpp',
     'gpr/optimization/GPMinimizer.cpp',
     'gpr/optimization/SecantHessian.cpp',
     'gpr/optimization/HarmonicPrefactor.cpp',

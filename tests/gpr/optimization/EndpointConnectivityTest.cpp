@@ -19,6 +19,50 @@
 
 namespace {
 
+// Independent references for the labelled edges and strict ball boundary.
+std::string referenceBonds(const Eigen::VectorXd& positions,
+                             const std::vector<int>& atomic_numbers)
+{
+    std::vector<std::string> edges;
+    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
+        static_cast<std::size_t>(positions.size() / 3) != atomic_numbers.size())
+        return {};
+    const Eigen::Index n = positions.size() / 3;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double ri = gpr::geometry::covalentRadiusOr(
+            atomic_numbers[static_cast<std::size_t>(i)], 0.0);
+        if (!(ri > 0.0)) continue;
+        for (Eigen::Index j = i + 1; j < n; ++j) {
+            const double rj = gpr::geometry::covalentRadiusOr(
+                atomic_numbers[static_cast<std::size_t>(j)], 0.0);
+            if (!(rj > 0.0)) continue;
+            const double cutoff = 1.2 * (ri + rj);
+            const double dx = positions(3 * i) - positions(3 * j);
+            const double dy = positions(3 * i + 1) - positions(3 * j + 1);
+            const double dz = positions(3 * i + 2) - positions(3 * j + 2);
+            if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
+                edges.push_back(std::to_string(static_cast<long long>(i)) +
+                                "-" +
+                                std::to_string(static_cast<long long>(j)));
+        }
+    }
+    std::sort(edges.begin(), edges.end());
+    std::ostringstream out;
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (i != 0) out << ",";
+        out << edges[i];
+    }
+    return out.str();
+}
+
+bool insideEndpointBall(double to_this, double to_other,
+                               double ball) noexcept
+{
+    return std::isfinite(to_this) && std::isfinite(to_other) &&
+           std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
+           to_this < ball;
+}
+
 // Three atoms of different elements. Atom 2 moves on a double well along x;
 // the other coordinates are pinned. The deposited reactant is the left
 // minimum with atom 2 shifted toward the barrier, far enough that its
@@ -134,6 +178,9 @@ TEST(EndpointConnectivity, TracedEndsUseBothDepositsAndRejectOneBasin)
     EXPECT_TRUE(swapped.connected)
         << gpr::optim::formatEndpointConnectivity(swapped);
     EXPECT_TRUE(swapped.graph_connected);
+    EXPECT_EQ(swapped.reactant_bonds, swapped.reverse_bonds);
+    EXPECT_EQ(swapped.product_bonds, swapped.forward_bonds);
+    EXPECT_NE(swapped.reactant_bonds, swapped.product_bonds);
     EXPECT_FALSE(swapped.saddle_index_measured);
     EXPECT_EQ(calls, swapped.calls);
     EXPECT_EQ(swapped.calls_saddle, 0);
@@ -151,10 +198,10 @@ TEST(EndpointConnectivity, MagnesiumBondsRetainTheirAtomLabels)
 {
     Eigen::VectorXd x(9);
     x << 0, 0, 0, 2.15, 0, 0, -2.0, 0, 0;
-    EXPECT_EQ(gpr::optim::bondGraph(x, {12, 6, 8}), "0-1,0-2");
-    EXPECT_EQ(gpr::optim::bondGraph(x, {0, 6, 8}), "");
+    EXPECT_EQ(referenceBonds(x, {12, 6, 8}), "0-1,0-2");
+    EXPECT_EQ(referenceBonds(x, {0, 6, 8}), "");
     x[3] = 2.7;
-    EXPECT_EQ(gpr::optim::bondGraph(x, {12, 6, 8}), "0-2");
+    EXPECT_EQ(referenceBonds(x, {12, 6, 8}), "0-2");
 }
 
 TEST(EndpointConnectivity, IdenticalAtomsMayBeReordered)
@@ -200,7 +247,7 @@ TEST(EndpointConnectivity, DepositedShiftPastPointThreeStillConnects)
     const double forward_deposit = std::min(report.deposited_forward_reactant,
                                             report.deposited_reverse_reactant);
     EXPECT_GT(forward_deposit, 0.30);
-    EXPECT_FALSE(gpr::optim::insideEndpointBall(0.340, 0.746, 0.30));
+    EXPECT_FALSE(insideEndpointBall(0.340, 0.746, 0.30));
     EXPECT_TRUE(report.connected)
         << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(std::min(report.forward_reactant, report.reverse_reactant),
@@ -494,9 +541,9 @@ TEST(EndpointConnectivity, SameGraphRotamerLetsTheBallDecide)
     const Eigen::VectorXd reactant = surface.geometry(surface.left);
     const Eigen::VectorXd product = surface.geometry(surface.right);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
+        referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(reactant_bonds, product_bonds);
 
@@ -592,9 +639,9 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
     const Eigen::VectorXd reactant = surface.geometry(-1);
     const Eigen::VectorXd product = surface.geometry(1);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
+        referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_NE(reactant_bonds, product_bonds);
     const double permuted =
@@ -682,10 +729,10 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
     const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
     const Eigen::VectorXd product = surface.geometry(surface.product);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
-    const std::string conformer_bonds = gpr::optim::bondGraph(
+        referenceBonds(product, surface.numbers);
+    const std::string conformer_bonds = referenceBonds(
         surface.geometry(surface.conformer), surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(conformer_bonds, reactant_bonds);
@@ -723,8 +770,8 @@ TEST(EndpointConnectivity, FarEndOutsideBothBallsIsNotConnected)
     ConformerWell surface;
     const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
     const Eigen::VectorXd product = surface.geometry(surface.conformer);
-    ASSERT_EQ(gpr::optim::bondGraph(reactant, surface.numbers),
-              gpr::optim::bondGraph(product, surface.numbers));
+    ASSERT_EQ(referenceBonds(reactant, surface.numbers),
+              referenceBonds(product, surface.numbers));
     const auto report = gpr::optim::reportEndpointConnectivity(
         surface.geometry(1.8), surface.masses, 0.005, reactant, product,
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });

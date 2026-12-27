@@ -207,43 +207,6 @@ inline double atomicMassAmu(int atomic_number) noexcept
     return geometry::atomicMassOr(atomic_number, 1.0);
 }
 
-/// Bonds as sorted index pairs. The cutoff is 1.2 times the sum of the
-/// Cordero radii. Atom order is the file order, which the walk keeps.
-inline std::string bondGraph(const Eigen::VectorXd& positions,
-                             const std::vector<int>& atomic_numbers)
-{
-    std::vector<std::string> edges;
-    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
-        static_cast<std::size_t>(positions.size() / 3) != atomic_numbers.size())
-        return {};
-    const Eigen::Index n = positions.size() / 3;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double ri = geometry::covalentRadiusOr(
-            atomic_numbers[static_cast<std::size_t>(i)], 0.0);
-        if (!(ri > 0.0)) continue;
-        for (Eigen::Index j = i + 1; j < n; ++j) {
-            const double rj = geometry::covalentRadiusOr(
-                atomic_numbers[static_cast<std::size_t>(j)], 0.0);
-            if (!(rj > 0.0)) continue;
-            const double cutoff = 1.2 * (ri + rj);
-            const double dx = positions(3 * i) - positions(3 * j);
-            const double dy = positions(3 * i + 1) - positions(3 * j + 1);
-            const double dz = positions(3 * i + 2) - positions(3 * j + 2);
-            if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
-                edges.push_back(std::to_string(static_cast<long long>(i)) +
-                                "-" +
-                                std::to_string(static_cast<long long>(j)));
-        }
-    }
-    std::sort(edges.begin(), edges.end());
-    std::ostringstream out;
-    for (std::size_t i = 0; i < edges.size(); ++i) {
-        if (i != 0) out << ",";
-        out << edges[i];
-    }
-    return out.str();
-}
-
 inline Eigen::VectorXd massesFromAtomicNumbers(const std::vector<int>& numbers)
 {
     Eigen::VectorXd masses(static_cast<Eigen::Index>(numbers.size()));
@@ -1040,55 +1003,13 @@ inline EndpointSpectrum spectrumOfModelHessian(const Eigen::MatrixXd& raw,
                              positions, masses, stiff_floor);
 }
 
-/// Match ball around a relaxed minimum.
-///
-/// A residual max-atom force `tolerance` moves a quadratic minimum by
-/// at most `tolerance / λ_min` in RMSD. The Cartesian gradient then
-/// has L2 norm at most `tolerance * sqrt(N)`, the displacement has L2
-/// norm at most that over λ_min, and dividing by `sqrt(N)` cancels the
-/// atom count. Rigid motions are absent from λ_min and from the Kabsch
-/// RMSD, so they do not belong in the ball. Each of the walk and the
-/// relaxed endpoint can sit one residual from the true minimum, so the
-/// RMSD between them is at most twice that. The ball is also not larger
-/// than half the RMSD between the two relaxed minima.
-inline double endpointMatchBall(double tolerance, double lambda_min,
-                                double half_separation) noexcept
-{
-    double ball = std::numeric_limits<double>::infinity();
-    if (lambda_min > 0.0 && std::isfinite(lambda_min) && tolerance > 0.0)
-        ball = 2.0 * tolerance / lambda_min;
-    if (half_separation > 0.0 && std::isfinite(half_separation))
-        ball = std::min(ball, half_separation);
-    return ball;
-}
-
-/// The harmonic radius is the largest distance the force tolerance
-/// still counts as one minimum. The endpoints are two centres when
-/// the labelled separation exceeds both radii. A smaller separation
-/// is one minimum counted twice: the field is ball=na, and the
-/// radius used for a resolved pair is unchanged.
-inline bool labelledEndpointsResolve(double separation,
-                                     double harmonic_reactant,
-                                     double harmonic_product) noexcept
-{
-    if (!(separation > 0.0) || !std::isfinite(separation)) return false;
-    const auto outside = [&](double harmonic) {
-        if (!std::isfinite(harmonic)) return false;
-        if (!(harmonic > 0.0)) return true;
-        return separation > harmonic;
-    };
-    return outside(harmonic_reactant) && outside(harmonic_product);
-}
-
-inline bool insideEndpointBall(double to_this, double to_other,
-                               double ball) noexcept
-{
-    return std::isfinite(to_this) && std::isfinite(to_other) &&
-           std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
-           to_this < ball;
-}
-
 namespace endpoint_detail {
+
+/// @brief Assign relaxed IRC ends in rgsaddle and record the geometry evidence.
+bool matchEndpoints(EndpointConnectivityReport& report,
+                    const Eigen::VectorXd& reactant,
+                    const Eigen::VectorXd& product,
+                    const std::vector<int>& atomic_numbers);
 
 struct MinimizerState {
     std::function<bool(const Eigen::VectorXd&, double&, Eigen::VectorXd&)>
@@ -1629,26 +1550,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
         }
     }
 
-    report.separation =
-        labelledRmsd(relaxed_reactant, relaxed_product, atomic_numbers);
-    const double half_separation =
-        report.separation > 0.0 ? 0.5 * report.separation : 0.0;
-    const double harmonic_reactant =
-        endpointMatchBall(force_tolerance, report.lambda_reactant,
-                          std::numeric_limits<double>::infinity());
-    const double harmonic_product =
-        endpointMatchBall(force_tolerance, report.lambda_product,
-                          std::numeric_limits<double>::infinity());
-    report.ball_applicable =
-        std::isfinite(harmonic_reactant) && harmonic_reactant > 0.0 &&
-        std::isfinite(harmonic_product) && harmonic_product > 0.0 &&
-        labelledEndpointsResolve(report.separation, harmonic_reactant,
-                                 harmonic_product);
-    report.reactant_ball = endpointMatchBall(
-        force_tolerance, report.lambda_reactant, half_separation);
-    report.product_ball = endpointMatchBall(
-        force_tolerance, report.lambda_product, half_separation);
-
     const auto finish = [&](const endpoint_detail::RelaxedPoint& forward,
                             const endpoint_detail::RelaxedPoint& reverse) {
         report.calls = state.calls;
@@ -1669,14 +1570,6 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.forward_energy = forward.energy;
         report.reverse_energy = reverse.energy;
         const auto match_started = std::chrono::steady_clock::now();
-        report.forward_reactant =
-            labelledRmsd(relaxed_reactant, forward.position, atomic_numbers);
-        report.forward_product =
-            labelledRmsd(relaxed_product, forward.position, atomic_numbers);
-        report.reverse_reactant =
-            labelledRmsd(relaxed_reactant, reverse.position, atomic_numbers);
-        report.reverse_product =
-            labelledRmsd(relaxed_product, reverse.position, atomic_numbers);
         report.deposited_forward_reactant =
             permutationAwareRmsd(reactant, forward.position, atomic_numbers);
         report.deposited_forward_product =
@@ -1688,70 +1581,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.walk_separation = permutationAwareRmsd(
             forward.position, reverse.position, atomic_numbers);
         report.comparison_tolerance = force_tolerance;
-        report.reported = true;
         report.ambiguous = forward.negative_remains || reverse.negative_remains;
-        report.reactant_bonds = bondGraph(relaxed_reactant, atomic_numbers);
-        report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
-        report.forward_bonds = bondGraph(forward.position, atomic_numbers);
-        report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
+        report.reported = endpoint_detail::matchEndpoints(
+            report, relaxed_reactant, relaxed_product, atomic_numbers);
         report.match_seconds = std::chrono::duration<double>(
                                    std::chrono::steady_clock::now() - match_started)
                                    .count();
-        const bool forward_reactant_graph =
-            report.forward_bonds == report.reactant_bonds &&
-            report.forward_bonds != report.product_bonds;
-        const bool forward_product_graph =
-            report.forward_bonds == report.product_bonds &&
-            report.forward_bonds != report.reactant_bonds;
-        const bool reverse_reactant_graph =
-            report.reverse_bonds == report.reactant_bonds &&
-            report.reverse_bonds != report.product_bonds;
-        const bool reverse_product_graph =
-            report.reverse_bonds == report.product_bonds &&
-            report.reverse_bonds != report.reactant_bonds;
-        if (report.reactant_bonds == report.product_bonds) {
-            report.graph_applicable = false;
-        } else {
-            report.graph_connected =
-                !report.unresolved &&
-                forward_reactant_graph != forward_product_graph &&
-                reverse_reactant_graph != reverse_product_graph &&
-                forward_reactant_graph != reverse_reactant_graph;
-        }
-        const auto matched = [&](const EndpointConnectivityReport& current) {
-            const bool forward_reactant =
-                insideEndpointBall(current.forward_reactant,
-                                   current.forward_product, current.reactant_ball);
-            const bool forward_product =
-                insideEndpointBall(current.forward_product,
-                                   current.forward_reactant, current.product_ball);
-            const bool reverse_reactant =
-                insideEndpointBall(current.reverse_reactant,
-                                   current.reverse_product, current.reactant_ball);
-            const bool reverse_product =
-                insideEndpointBall(current.reverse_product,
-                                   current.reverse_reactant, current.product_ball);
-            const bool forward_one = forward_reactant != forward_product;
-            const bool reverse_one = reverse_reactant != reverse_product;
-            return forward_one && reverse_one &&
-                   forward_reactant != reverse_reactant;
-        };
-        report.ball_matched =
-            !report.unresolved && report.ball_applicable && matched(report);
-        // A conformer is another minimum of the same bond graph. The
-        // half-separation ball rejects it. When the graphs differ, the
-        // end is the endpoint's if it is a minimum and carries that graph.
-        // Energy and the fixed-label distances above stay diagnostics.
-        // Identical graphs cannot be assigned that way, so the balls decide.
-        const bool minima = report.forward_force < force_tolerance &&
-                            report.reverse_force < force_tolerance;
-        if (!report.graph_applicable) {
-            report.connected = !report.unresolved && !report.ambiguous &&
-                               report.ball_matched && minima;
-        } else {
-            report.connected = !report.unresolved && !report.ambiguous && minima &&
-                               report.graph_connected;
-        }
+        if (!report.reported) return report;
         call_bucket = &report.calls_energy;
         const auto energy_of = [&](const Eigen::VectorXd& position) {
             double energy = 0.0;
@@ -1985,6 +1821,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.saddle_positions = saddle;
     report.mode = mode;
     double alpha = force_tolerance / std::abs(saddle_spectrum.curvature);
+    const double half_separation =
+        0.5 * labelledRmsd(relaxed_reactant, relaxed_product, atomic_numbers);
     if (half_separation > 0.0) {
         const double kick_rmsd =
             (alpha * mode).norm() / std::sqrt(static_cast<double>(n_atoms));
