@@ -30,6 +30,44 @@ TEST_F(ObservationTest, ResizeToMatch)
     EXPECT_EQ(obs2.G.cols(), 3);
 }
 
+TEST_F(ObservationTest, EraseRowKeepsSurfaceOrderAndEnergyLayout)
+{
+    for (bool row_energy: {false, true}) {
+        Observation obs;
+        obs.R.resize(3, 2);
+        obs.R << 1, 2, 3, 4, 5, 6;
+        obs.G = -obs.R;
+        obs.E.resize(row_energy ? 1 : 3, row_energy ? 3 : 1);
+        obs.E << 10, 20, 30;
+        obs.eraseRow(-1);
+        obs.eraseRow(3);
+        obs.eraseRow(1);
+        ASSERT_TRUE(obs.hasSurfaceShape(2, 2));
+        EXPECT_EQ(obs.E.rows(), row_energy ? 1 : 2);
+        EXPECT_EQ(obs.E.cols(), row_energy ? 2 : 1);
+        EXPECT_EQ(obs.R(0, 0), 1);
+        EXPECT_EQ(obs.R(1, 1), 6);
+        EXPECT_EQ(obs.G, -obs.R);
+        EXPECT_EQ(obs.E.data()[0], 10);
+        EXPECT_EQ(obs.E.data()[1], 30);
+        obs.eraseRow(0);
+        EXPECT_EQ(obs.E(0, 0), 30);
+        obs.eraseRow(0);
+        EXPECT_TRUE(obs.hasSurfaceShape(0, 2));
+    }
+}
+
+TEST_F(ObservationTest, EraseRejectsMisalignedDataBeforeChangingRows)
+{
+    Observation obs;
+    obs.R.setZero(3, 2);
+    obs.G.setZero(3, 2);
+    obs.E.setZero(2, 1);
+    EXPECT_THROW(obs.eraseRow(0), std::logic_error);
+    EXPECT_EQ(obs.R.rows(), 3);
+    EXPECT_EQ(obs.G.rows(), 3);
+}
+
 TEST_F(ObservationTest, CopyRow)
 {
     Observation obs1, obs2;

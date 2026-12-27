@@ -5740,22 +5740,7 @@ bool GaussianProcessRegression::selectCeilingEvictions(
         const auto erase_working = [&](Eigen::Index row) {
             const Eigen::Index cur = working.R.rows();
             const Eigen::Index keep = cur - 1;
-            const auto drop_row = [&](auto& mat) {
-                if (row + 1 < cur)
-                    mat.middleRows(row, keep - row) =
-                        mat.bottomRows(keep - row).eval();
-                mat.conservativeResize(keep, Eigen::NoChange);
-            };
-            drop_row(working.R);
-            drop_row(working.G);
-            if (working.E.rows() == 1 && working.E.cols() == cur) {
-                if (row + 1 < cur)
-                    working.E.middleCols(row, keep - row) =
-                        working.E.rightCols(keep - row).eval();
-                working.E.conservativeResize(Eigen::NoChange, keep);
-            } else if (working.E.rows() == cur) {
-                drop_row(working.E);
-            }
+            working.eraseRow(row);
             if (row + 1 < cur)
                 working_excl.segment(row, keep - row) =
                     working_excl.tail(keep - row).eval();

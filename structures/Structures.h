@@ -1114,6 +1114,30 @@ struct Observation {
                G.rows() == rows && G.cols() == dof;
     }
 
+    /// @brief Remove one geometry and its aligned surface data in order.
+    void eraseRow(Eigen::Index row)
+    {
+        const Eigen::Index n = R.rows();
+        if (row < 0 || row >= n) return;
+        if (!hasSurfaceShape(n, R.cols()))
+            throw std::logic_error(
+                "observation row erase requires aligned energy and gradient");
+        const Eigen::Index tail = n - 1 - row;
+        const auto erase = [&](auto& matrix) {
+            if (tail > 0)
+                matrix.middleRows(row, tail) = matrix.bottomRows(tail).eval();
+            matrix.conservativeResize(n - 1, Eigen::NoChange);
+        };
+        erase(R);
+        erase(G);
+        if (E.cols() == 1) {
+            erase(E);
+        } else {
+            if (tail > 0) E.middleCols(row, tail) = E.rightCols(tail).eval();
+            E.conservativeResize(Eigen::NoChange, n - 1);
+        }
+    }
+
     /// Energies are one row or one column. When either side is a row, the
     /// energies are joined in storage order and keep the orientation stored
     /// here; stacking a row under a column would write past the block.
