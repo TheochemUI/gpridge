@@ -5784,7 +5784,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
+TEST_CASE("StableBasisND: legacy names share one symmetric eigensolve",
           "[hssvd][dual][lapack][determinism]")
 {
     constexpr Eigen::Index n = 40;
@@ -5826,7 +5826,7 @@ TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
     };
 
     // The full spectrum comes from fastAllEigenpairs, the value range from
-    // fastEigenpairsAbove. Reproducible mode has its own branch in each.
+    // fastEigenpairsAbove. Both must return identical singular values.
     for (const bool value_range: {false, true}) {
         CAPTURE(value_range);
         using gpr::linalg::DistributedFactorization;
@@ -5844,6 +5844,9 @@ TEST_CASE("StableBasisND: the linalg mode picks the symmetric eigensolver",
         REQUIRE(reproducible.singular_values.size() ==
                 library.singular_values.size());
         REQUIRE(reproducible.singular_values.size() > 0);
+        CHECK(std::memcmp(reproducible.singular_values.data(),
+                          library.singular_values.data(),
+                          library.singular_values.size() * sizeof(double)) == 0);
         const double scale = reproducible.singular_values(0);
         for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
             CHECK(std::abs(reproducible.singular_values(i) -

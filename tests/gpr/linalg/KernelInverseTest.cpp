@@ -813,7 +813,7 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
             gpr::linalg::configureDistributedFactorization(mode);
         }
     } restore;
-    // This test counts the two library substitutions as well as their error.
+    // Neither archived spelling may route a solve to an unordered reduction.
     gpr::linalg::configureDistributedFactorization(
         gpr::linalg::DistributedFactorization::Library);
 #endif
@@ -836,8 +836,14 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
     const double rel = (x - x_ref).norm() / x_ref.norm();
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
 #ifdef GPR_LINALG_SLATE
+    gpr::linalg::configureDistributedFactorization(
+        gpr::linalg::DistributedFactorization::Reproducible);
+    const Eigen::VectorXd repeated = op.solve(b);
+    ASSERT_EQ(x.size(), repeated.size());
+    EXPECT_EQ(std::memcmp(x.data(), repeated.data(), x.size() * sizeof(double)),
+              0);
     EXPECT_EQ(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
-              std::size_t{2});
+              std::size_t{0});
 #endif
 }
 

@@ -90,6 +90,7 @@ TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        EXPECT_EQ(gpr::linalg::tileThreadCount().load(), threads);
         EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
@@ -101,6 +102,7 @@ TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
     gpr::linalg::configureDistributedFactorization(
         DistributedFactorization::Reproducible);
     EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
+    EXPECT_EQ(gpr::linalg::tileThreadCount().load(), 3);
 #ifdef GPR_HAVE_OPENBLAS
     EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #endif

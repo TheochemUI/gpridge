@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -2384,16 +2385,8 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     gpr_model.prepareTrainingPermutation(x_ind);
-    // The default computation tile is 64 rows for SLATE and for the
-    // reproducible tile kernels, whatever the observation stride; the
-    // ScaLAPACK library routines use one observation's energy and
-    // Cartesian derivative channels.
-    const int expected_block_size =
-        st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate ||
-                st.reproducible()
-            ? 64
-            : static_cast<int>(x_ind.maxCoeff()) + 1;
-    ASSERT_EQ(st.block_size(), expected_block_size);
+    // The observation stride does not set the computation tile.
+    ASSERT_EQ(st.block_size(), 64);
 
     gpr::EigenMatrix dense_C;
     gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
@@ -2699,7 +2692,7 @@ TEST_F(ScalapackScalingTest, DirectHssvdObjectiveContractionsMatchGeometryPath)
 #endif
 }
 
-TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
+TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesShareOrderedTiles)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -2722,10 +2715,7 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 
     buildProblem(6);
 
-    // SLATE's triangular solve serves the library selection. The
-    // reproducible selection routes the same solves to the tile kernels,
-    // whose bits do not depend on the process grid, and reaches the same
-    // solution to roundoff.
+    // Both archived spellings use ordered substitutions on the SLATE grid.
     const auto solve = [&](gpr::linalg::DistributedFactorization mode,
                            std::size_t& slate_solves) {
         gpr::linalg::configureDistributedFactorization(mode);
@@ -2786,7 +2776,7 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
     std::size_t library_solves = 0;
     const Eigen::VectorXd library =
         solve(gpr::linalg::DistributedFactorization::Library, library_solves);
-    EXPECT_GE(library_solves, std::size_t{2});
+    EXPECT_EQ(library_solves, std::size_t{0});
 
     std::size_t reproducible_solves = 0;
     const Eigen::VectorXd reproducible =
@@ -2796,6 +2786,8 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 
     ASSERT_EQ(library.size(), reproducible.size());
     ASSERT_GT(library.size(), 0);
+    EXPECT_EQ(std::memcmp(library.data(), reproducible.data(),
+                          library.size() * sizeof(double)), 0);
     EXPECT_LE((library - reproducible).norm(), 1e-8 * library.norm())
         << "max |library - reproducible| = "
         << (library - reproducible).cwiseAbs().maxCoeff();

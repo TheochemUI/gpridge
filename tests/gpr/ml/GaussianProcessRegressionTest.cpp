@@ -9125,11 +9125,7 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 TEST_F(GaussianProcessRegressionTest,
        DistributedAutomaticTilesRespectExplicitOverrides)
 {
-    // The training paths request the observation stride (7 here). SLATE
-    // and the reproducible tile kernels compute on the 64-row automatic
-    // tile instead; the ScaLAPACK library routines keep the stride.
-    constexpr bool slate = gpr::linalg::DistributedState::compiled_backend() ==
-                           gpr::linalg::DistributedBackendKind::Slate;
+    // The 7-row observation stride leaves the 64-row computation tile intact.
     struct RestoreFactorization {
         gpr::linalg::DistributedFactorization mode =
             gpr::linalg::distributedFactorization();
@@ -9148,10 +9144,7 @@ TEST_F(GaussianProcessRegressionTest,
         gpr::InputParameters params;
         this->initialize(params, conf_info);
         auto& state = this->backend().distributed();
-        const int automatic_block_size =
-            mode == gpr::linalg::DistributedFactorization::Library && !slate
-                ? 7
-                : 64;
+        constexpr int automatic_block_size = 64;
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
         state.initialize(7);
         EXPECT_EQ(state.block_size(), automatic_block_size);
@@ -9169,19 +9162,20 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
     }
 
-    // The tile follows the factorization selected when the grid is built,
-    // not the one selected when the model was configured.
+    // Reading an archived label must not change the physical grid.
     gpr::linalg::configureDistributedFactorization(
         gpr::linalg::DistributedFactorization::Library);
     gpr::InputParameters params;
     this->initialize(params, conf_info);
     auto& state = this->backend().distributed();
     state.initialize(7);
-    EXPECT_EQ(state.block_size(), slate ? 64 : 7);
+    EXPECT_EQ(state.block_size(), 64);
+    const auto generation = state.grid_generation();
     gpr::linalg::configureDistributedFactorization(
         gpr::linalg::DistributedFactorization::Reproducible);
     state.initialize(7);
     EXPECT_EQ(state.block_size(), 64);
+    EXPECT_EQ(state.grid_generation(), generation);
 }
 #endif
 

@@ -298,11 +298,8 @@ TEST(ScalapackBackendTest, ReproduciblePosteriorMatchesOneRankAcrossThreads)
     }
 }
 
-// The reproducible factorization gives the same factor, solution and
-// log-determinant bits on every process grid; the library routines agree
-// with the dense factorization to rounding. Switching the mode drops the
-// cached factor.
-TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
+// Archived settings must agree bit for bit on every process grid.
+TEST(ScalapackBackendTest, LegacyNamesShareOneFactorAndSolution)
 {
     using gpr::linalg::DistributedFactorization;
     auto& state = gpr::linalg::DistributedState::instance();
@@ -326,16 +323,16 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
     const gpr::EigenMatrix dense_factor = C.llt().matrixL();
     const double dense_log_det = dense_factor.diagonal().array().log().sum();
 
+    bool have_reference = false;
+    gpr::EigenMatrix reference_factor;
+    Eigen::VectorXd reference_solution;
+    double reference_log_det = 0.0;
     for (const DistributedFactorization mode:
          {DistributedFactorization::Reproducible,
           DistributedFactorization::Library}) {
         state.set_factorization(mode);
         ASSERT_EQ(state.factorization(), mode);
         ASSERT_EQ(gpr::linalg::distributedFactorization(), mode);
-        bool have_reference = false;
-        gpr::EigenMatrix reference_factor;
-        Eigen::VectorXd reference_solution;
-        double reference_log_det = 0.0;
         for (const int rows: {1, ranks, 0}) {
             SCOPED_TRACE(::testing::Message()
                          << "mode="
@@ -356,7 +353,6 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
             EXPECT_LE((solution - dense_solution).lpNorm<Eigen::Infinity>(),
                       1e-12);
             EXPECT_NEAR(log_det, dense_log_det, 1e-11);
-            if (mode == DistributedFactorization::Library) continue;
             if (!have_reference) {
                 reference_factor = factor;
                 reference_solution = solution;
@@ -375,7 +371,7 @@ TEST(ScalapackBackendTest, LinalgModeSelectsReproducibleOrLibraryFactorization)
         }
     }
 
-    // A factor cached under one mode is not served under the other.
+    // Compatibility setters retain their conservative cache invalidation.
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
     ASSERT_TRUE(state.has_cached_L());
@@ -430,19 +426,20 @@ TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
     EXPECT_FALSE(state.exceeds_lp64(small));
 
     state.set_factorization(DistributedFactorization::Library);
-    EXPECT_EQ(state.tile_kernels(large, "test"), expected);
-    EXPECT_FALSE(state.tile_kernels(small, "test"));
-    EXPECT_EQ(state.tile_kernels(small, "test", large), expected);
+    EXPECT_TRUE(state.tile_kernels(large, "test"));
+    EXPECT_TRUE(state.tile_kernels(small, "test"));
+    EXPECT_TRUE(state.tile_kernels(small, "test", large));
     if (expected)
         EXPECT_THROW(state.require_lp64(large, "test"), std::length_error);
     else
         EXPECT_NO_THROW(state.require_lp64(large, "test"));
     EXPECT_NO_THROW(state.require_lp64(small, "test"));
-    const int mine = state.tile_kernels(large, "test") ? 1 : 0;
+    const int mine = state.exceeds_lp64(large) ? 1 : 0;
     int lowest = 0, highest = 0;
     MPI_Allreduce(&mine, &lowest, 1, MPI_INT, MPI_MIN, state.world_comm());
     MPI_Allreduce(&mine, &highest, 1, MPI_INT, MPI_MAX, state.world_comm());
     EXPECT_EQ(lowest, highest);
+    EXPECT_EQ(lowest, static_cast<int>(expected));
 
     state.set_factorization(DistributedFactorization::Reproducible);
     EXPECT_TRUE(state.tile_kernels(small, "test"));
