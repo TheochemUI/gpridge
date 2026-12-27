@@ -20,6 +20,26 @@
 
 namespace gpr::linalg {
 
+/// @brief Combine independent status bits in the fitting communicator.
+inline unsigned rank_flags(unsigned flags, const MpiContext& context)
+{
+    if (context.nprocs == 1) return flags;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (MPI_Allreduce(MPI_IN_PLACE, &flags, 1, MPI_UNSIGNED, MPI_BOR,
+                      context.comm) != MPI_SUCCESS)
+        throw std::runtime_error("rank flag reduction failed");
+    return flags;
+#else
+    throw std::logic_error("distributed status agreement requires MPI");
+#endif
+}
+
+/// @brief Report whether any participating rank set the flag.
+inline bool any_rank(bool flag, const MpiContext& context)
+{
+    return rank_flags(static_cast<unsigned>(flag), context) != 0;
+}
+
 /// Replicate entries with exactly one owner and positive zero elsewhere.
 /// Integer OR preserves the owner's bits, including signed zero, without
 /// rounding or a rank-dependent floating-point reduction.

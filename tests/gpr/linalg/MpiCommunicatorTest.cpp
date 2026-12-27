@@ -245,6 +245,9 @@ TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
     EXPECT_EQ(view.rank, 0);
     EXPECT_EQ(view.nprocs, 1);
     EXPECT_FALSE(view.is_distributed());
+    EXPECT_EQ(gpr::linalg::rank_flags(0x15u, view), 0x15u);
+    EXPECT_FALSE(gpr::linalg::any_rank(false, view));
+    EXPECT_TRUE(gpr::linalg::any_rank(true, view));
 }
 
 #ifdef GPR_HAVE_MPI
@@ -256,6 +259,23 @@ TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
     const std::optional<bool> mapped = gpr_test::mapsFile("sm_segment");
     if (!mapped) GTEST_SKIP() << "this system has no /proc/self/maps";
     EXPECT_FALSE(*mapped);
+}
+
+TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
+{
+    initializeMpi();
+    using namespace gpr::linalg;
+    const auto world = MpiContext::world();
+    EXPECT_FALSE(any_rank(false, world));
+    EXPECT_TRUE(any_rank(true, world));
+    for (int owner = 0; owner < world.nprocs; ++owner) {
+        EXPECT_TRUE(any_rank(world.rank == owner, world));
+        const unsigned mine = (world.rank == owner ? 1u : 0u) |
+                              (world.rank == 0 ? 4u : 0u);
+        EXPECT_EQ(rank_flags(mine, world), 5u);
+        EXPECT_EQ(rank_flags(mine, MpiContext::local()), mine);
+    }
+    EXPECT_EQ(rank_flags(0u, world), 0u);
 }
 
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
