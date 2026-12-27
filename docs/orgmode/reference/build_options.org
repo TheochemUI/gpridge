@@ -113,7 +113,7 @@ variable; the variable is named in the option description in
 These parameters are set in the configuration or through the Python parameter
 dictionary, not at build time. Defaults are those of =schema/params.capnp= and
 =python/gpridge/_api.py=. The flags =--scalapack-block-size=,
-=--scalapack-nprow=, =--linalg-mode= and =--linalg-threads= are listed in
+=--scalapack-nprow= and =--linalg-threads= are listed in
 the [[file:cli_reference.org][command-line reference]] and in
 [[file:config_keys.org][configuration keys]].
 

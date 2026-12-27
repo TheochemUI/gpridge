@@ -54,7 +54,7 @@ Two limits of the TOML encoding follow from the loader:
 * Example: a TOML run with the linear-algebra options
 
 The file sets the endpoints, a band of 8 intermediate images in the default
-GP mode, and the three =[linalg]= keys. Each key mirrors a =gprn= flag, given
+GP mode, and the two =[linalg]= keys. Each key mirrors a =gprn= flag, given
 in the comments.
 
 #+begin_src toml :file run.toml
@@ -67,7 +67,6 @@ nimages = 8
 mode = "gp_oie"
 
 [linalg]
-mode = "library"                     # --linalg-mode
 threads = 4                          # --linalg-threads
 training_product = "scheme2:fp64"    # --training-product-library
 #+end_src
@@ -75,24 +74,22 @@ training_product = "scheme2:fp64"    # --training-product-library
 Check what the run will use before you start it. =--dump-cli-args= prints
 every parsed option and exits with status 0:
 
-#+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "linalg_mode=library"
+#+begin_src bash :needs-option use_capnp :needs-bin gprn :expect "linalg_threads=4"
 gprn --config run.toml --potential lj --dump-cli-args | grep -E '^(linalg_|training_product)|^\[startup\] linalg'
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-linalg_mode=library
 linalg_threads=4
 training_product_library=scheme2:fp64
-[startup] linalg mode=library threads=4
+[startup] linalg arithmetic=rgsafemath threads=4
 #+end_example
 
 Without =--dump-cli-args= the same command runs the search.
-=[linalg] mode= accepts =reproducible= (the default) and =library=. An unknown
-mode, or =threads= below 1, is refused when the file loads, with
-=Unknown linalg.mode: NAME= or =linalg.threads must be at least 1=.
-[[file:../../howto/determinism.org][Check run-to-run determinism]] says what
-the two modes change.
+A =[linalg]= =threads= value below 1 is refused when the file loads, with
+=linalg.threads must be at least 1=.
+[[file:../../howto/determinism.org][Check run-to-run determinism]] describes
+the repeatability guarantees of the tile-ordered kernels.
 
 * Versions
 

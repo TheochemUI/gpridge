@@ -39,7 +39,6 @@ belong to a class are written =Class.name=.
 
 | Capability                         | C API                         | Fortran                    | Python                          | TOML / capnp                 |
 |------------------------------------+-------------------------------+----------------------------+---------------------------------+------------------------------|
-| =--linalg-mode=                    | =gpr_set_linalg_mode=         | =gpr_set_linalg_mode=      | =set_linalg_mode=, =GPNEBConfig.linalg_mode= | =[linalg] mode=   |
 | =--linalg-threads=                 | =gpr_set_linalg_threads=      | =gpr_set_linalg_threads=   | =set_linalg_threads=            | =[linalg] threads=           |
 | =--kernel-threads=                 | driver only (=gprn=, =gprd=)  | driver only                | driver only                     | not a key                    |
 | =--gp-atomic-environments=         | driver only (=gprn=, =gprd=)  | driver only                | driver only                     | not a key, no capnp field    |

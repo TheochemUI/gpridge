@@ -236,15 +236,11 @@ does not quantify them.
 
 * Reproducible distributed kernels
 
-The default =--linalg-mode reproducible= of =gprn= and =gprd= runs the
-distributed Cholesky factorisation, triangular solves and inverse with fixed
-tile dimensions and a fixed arithmetic order. The help text of the option
-states that these operations return the same bits at every rank and thread
-count. =--linalg-mode library= calls the ScaLAPACK or SLATE routines with
-threaded BLAS, and its rounding can depend on the process grid and on the BLAS
-implementation.
+=gprn= and =gprd= run the distributed Cholesky factorisation, triangular solves
+and inverse with fixed tile dimensions and a fixed arithmetic order, so these
+operations return the same bits at every rank and thread count.
 
-In reproducible mode the canonical products, Gram products, factors and solves
+The canonical products, Gram products, factors and solves
 call a private Eigen instantiation in =libgpr_canonical_tiles= that does not
 depend on the BLAS configuration of the caller. On x86-64 hosts that report
 AVX-512F, in builds that use neither an AVX-512 baseline nor
