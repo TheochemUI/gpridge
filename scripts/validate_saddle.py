@@ -412,7 +412,7 @@ def refined_positive_complement(
     lower = (
         float(np.linalg.eigvalsh(comparison)[0] - allowance)
         if dimension > 1
-        else float("inf")
+        else None
     )
     rotated = None
     if weak > 1 and lower <= 0:
@@ -427,6 +427,27 @@ def refined_positive_complement(
             + abs(modes[:, 0] @ all_truncation[:, 0])
             + allowance
         )
+    # A minimum also needs the lowest mode and its coupling to the entire
+    # complementary space. Bound that coupling by the norm of its measured
+    # projection plus the Richardson error envelope. The two-block Rayleigh
+    # lower bound then covers every linear combination of physical modes.
+    minimum_lower = None
+    if refine_lowest:
+        lowest = float(
+            modes[:, 0] @ all_action[:, 0]
+            - abs(modes[:, 0] @ all_truncation[:, 0])
+            - allowance
+        )
+        if dimension == 1:
+            minimum_lower = lowest
+        else:
+            coupling_norm = float(
+                np.linalg.norm(modes[:, 1:].T @ all_action[:, 0])
+                + np.linalg.norm(modes[:, 1:].T @ all_truncation[:, 0])
+                + allowance
+            )
+            blocks = [[lowest, -coupling_norm], [-coupling_norm, lower]]
+            minimum_lower = float(np.linalg.eigvalsh(blocks)[0] - allowance)
     # Symmetric completion supplies the reported frequencies and directions.
     # The separate measured bounds determine whether its index is resolved.
     nominal = np.diag(curvatures)
@@ -437,8 +458,10 @@ def refined_positive_complement(
         projected_actions[indices, :] + projected_actions[indices, :].T
     )
     refined_curvatures, refined_rotation = np.linalg.eigh(nominal)
-    weak_lower, weak_error, negative_pair_upper = -np.inf, np.inf, np.inf
-    weak_block_lower, weak_block_error = -np.inf, np.inf
+    # An absent weak block supplies no pair or block estimate. A missing
+    # bound is distinct from a measurement and survives strict JSON output.
+    weak_lower = weak_error = negative_pair_upper = None
+    weak_block_lower = weak_block_error = None
     if weak and negative_upper < 0:
         values, vectors = np.linalg.eigh(symmetric)
         mode = vectors[:, 0]
@@ -468,6 +491,7 @@ def refined_positive_complement(
         "refined_directions": len(indices),
         "measurements": len(positions),
         "positive_lower_bound": lower,
+        "minimum_lower_bound": minimum_lower,
         "negative_upper_bound": negative_upper,
         "negative_pair_upper_bound": negative_pair_upper,
         "refined_positive_modes": weak,
@@ -487,6 +511,15 @@ def refined_positive_complement(
         "refined_curvatures": refined_curvatures.tolist(),
         "refined_rotation": refined_rotation.tolist(),
     }
+
+
+def _restriction_resolved(report):
+    return report["physical_dimension"] == 1 or report["positive_lower_bound"] > 0
+
+
+def _negative_pair(report):
+    upper = report["negative_pair_upper_bound"]
+    return upper is not None and upper < 0
 
 
 def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, evaluate):
@@ -522,9 +555,11 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
             }
         )
         if (
-            report["positive_lower_bound"] > 0
-            or report["negative_pair_upper_bound"] < 0
+            _restriction_resolved(report)
+            or _negative_pair(report)
             or not report["negative_upper_bound"] < 0
+            or report["weak_block_lower_bound"] is None
+            or report["weak_block_error"] is None
             or not np.isfinite(report["weak_block_lower_bound"])
             or not np.isfinite(report["weak_block_error"])
         ):
@@ -543,10 +578,7 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
         refined = refined_positive_complement(
             atoms, curvatures, modes, resolution, step, measure, weak
         )
-        if (
-            refined["positive_lower_bound"] > 0
-            or refined["negative_pair_upper_bound"] < 0
-        ):
+        if _restriction_resolved(refined) or _negative_pair(refined):
             report = refined
             rounds.append(
                 {
@@ -559,9 +591,9 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
                 }
             )
             break
-        if (
-            smaller_step
-            and not refined["weak_block_error"] < report["weak_block_error"]
+        if smaller_step and (
+            refined["weak_block_error"] is None
+            or not refined["weak_block_error"] < report["weak_block_error"]
         ):
             break
         report = refined
@@ -632,19 +664,24 @@ def analyze_saddle(
             displacement,
             refinement_evaluator,
         )
-        if (
+        first_order = (
             refinement is not None
-            and refinement["positive_lower_bound"] > 0
+            and _restriction_resolved(refinement)
             and refinement["negative_upper_bound"] < 0
-        ):
-            first_order = True
+        )
+        resolved_minimum = (
+            refinement is not None
+            and refinement["minimum_lower_bound"] is not None
+            and refinement["minimum_lower_bound"] > 0
+        )
+        if first_order or resolved_minimum:
             unresolved[:] = False
             eigvals = np.asarray(refinement["refined_curvatures"])
             eigvecs = eigvecs @ np.asarray(refinement["refined_rotation"])
             Hproj = (eigvecs * eigvals) @ eigvecs.T
             imag[:] = False
-            imag[0] = True
-            n_imag = 1
+            imag[0] = first_order
+            n_imag = int(first_order)
     vibration_freqs = (
         np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     )

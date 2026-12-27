@@ -1,5 +1,6 @@
 """Independent index refinement retains all physical directions and errors."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -215,7 +216,48 @@ def test_refinement_resolves_the_lowest_mode_without_accepting_a_minimum(lowest)
     else:
         assert report["index_refinement"]["negative_upper_bound"] >= 0
         assert report["n_imaginary"] == 0
+    json.dumps(report, allow_nan=False)
+    if lowest > 0:
+        assert 0 < report["index_refinement"]["minimum_lower_bound"] <= lowest
+        assert report["n_unresolved_vibrational_modes"] == 0
+    elif lowest == 0:
+        assert report["index_refinement"]["minimum_lower_bound"] <= 0
+        assert report["n_unresolved_vibrational_modes"] > 0
     np.testing.assert_array_equal(atoms.positions.ravel(), calculator.center)
+
+
+@pytest.mark.parametrize("cross", [0.0, 0.15])
+def test_minimum_requires_bound_on_the_coupling_of_the_lowest_mode(cross):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    hessian = np.array([[0.01, cross, 0.0], [cross, 1.0, 0.0], [0.0, 0.0, 2.0]])
+    report = adaptive_positive_complement(
+        atoms, np.array([0.0, 1.0, 2.0]), modes, 0.02, 0.01,
+        lambda positions: positions @ modes @ hessian @ modes.T,
+    )
+    json.dumps(report, allow_nan=False)
+    assert report["measurements"] == 4
+    assert report["positive_lower_bound"] > 0
+    assert report["minimum_lower_bound"] <= np.linalg.eigvalsh(hessian)[0]
+    assert (report["minimum_lower_bound"] > 0) == (cross == 0)
+
+
+@pytest.mark.parametrize("curvature", [-0.01, 0.0, 0.01])
+def test_single_mode_refinement_has_no_complement_or_pair(curvature):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H2", positions=np.zeros((2, 3)), masses=np.ones(2))
+    report = adaptive_positive_complement(
+        atoms, np.array([0.0]), np.eye(6, 1), 0.02, 0.01,
+        lambda positions: curvature * positions,
+    )
+    json.dumps(report, allow_nan=False)
+    assert report["positive_lower_bound"] is None
+    assert report["negative_pair_upper_bound"] is None
+    assert (report["minimum_lower_bound"] > 0) == (curvature > 0)
+    assert (report["negative_upper_bound"] < 0) == (curvature < 0)
 
 
 @pytest.mark.parametrize("coupling", [0.0, 0.1])
