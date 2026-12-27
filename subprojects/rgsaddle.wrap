@@ -1,7 +1,7 @@
 [wrap-git]
 directory = rgsaddle
 url = https://github.com/OmniPotentRPC/rgsaddle.git
-revision = 4dbe9d35779db683b986ba2175682c4e29cdabfd
+revision = 695f095a5f4c14f24e7835f9f6a59a63ad0b997a
 depth = 1
 
 [provide]
