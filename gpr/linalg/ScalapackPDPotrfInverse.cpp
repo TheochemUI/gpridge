@@ -493,24 +493,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 double ScalapackPDPotrfInverse::log_det() const
 {
     require_factor();
-    auto& st = state();
-    const auto grid = canonical::geometryOf(st, L_desc_);
-    ExactAccumulator<1> local_sum;
-    for (int i = 0; i < n_; ++i) {
-        const int owner_row = (i / grid.nb) % grid.nprow;
-        const int owner_col = (i / grid.nb) % grid.npcol;
-        if (owner_row != grid.myrow || owner_col != grid.mycol) continue;
-
-        const int local_i =
-            st.local_index_for_global(i, grid.nb, grid.myrow, grid.nprow);
-        const int local_j =
-            st.local_index_for_global(i, grid.nb, grid.mycol, grid.npcol);
-        local_sum.add(std::log(L_dist_[static_cast<size_t>(local_i) +
-                                       static_cast<size_t>(local_j) *
-                                           static_cast<size_t>(L_desc_[8])]));
-    }
-    exact_sum_bcast(&local_sum, 1, st);
-    return 2.0 * local_sum.value();
+    return 2.0 * distributedLogDiagonal(L_dist_.data(), L_desc_, n_, state());
 }
 
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const

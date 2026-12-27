@@ -20,6 +20,7 @@
 
 #include "../numerics/PortableMath.h"
 #include "CanonicalTriangular.h"
+#include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
 #include "DistributedState.h"
 #include "ExactSchur.h"
@@ -2242,48 +2243,35 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
     return result;
 }
 
+/// @brief Sum the logarithms of the owned diagonal without gathering the factor.
+inline double distributedLogDiagonal(const double* data, const int* desc, int n,
+                                     DistributedState& st)
+{
+    int nprow, npcol, row, col;
+    Cblacs_gridinfo(desc[1], &nprow, &npcol, &row, &col);
+    const int row_coord = (row - desc[6] + nprow) % nprow;
+    const int col_coord = (col - desc[7] + npcol) % npcol;
+    const int cols = callNumroc(n, desc[5], col, desc[7], npcol);
+    ExactAccumulator<1> sum;
+    for (int j = 0; j < cols; ++j) {
+        const int k = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        if ((k / desc[4]) % nprow != row_coord) continue;
+        const int i = st.local_index_for_global(k, desc[4], row_coord, nprow);
+        sum.add(numerics::log(data[static_cast<std::size_t>(j) * desc[8] + i]));
+    }
+    exact_sum_bcast(&sum, 1, st);
+    return sum.value();
+}
+
 inline double log_det_cholesky(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     st.initialize();
-
-    // Prefer the L the caller actually passed in: cholesky() now populates
-    // the dense L on every rank, so the right-by-construction sum-of-logs
-    // is the local diagonal traversal -- it also tolerates callers that
-    // build L outside of cholesky() (the EigenBackend parity tests assemble
-    // a hand-crafted diagonal L). Only fall back to the cached distributed
-    // L if no dense L was provided (e.g. legacy SVGD oracle paths that
-    // touch the cache directly).
-    if (L.rows() > 0 && L.cols() > 0) {
-        const int n = static_cast<int>(L.rows());
-        ExactAccumulator<1> sum;
-        for (int i = 0; i < n; ++i)
-            sum.add(numerics::log(L(i, i)));
-        return sum.value();
-    }
+    // An explicit factor takes precedence over the cached distributed one.
+    if (L.size()) return sumLogDiagonal(L);
     if (!st.has_cached_L()) return 0.0;
-
-    const int n = st.cached_n();
-    const int local_rows = st.local_rows(n);
-    // The logarithms are deterministic doubles; accumulating them exactly
-    // makes the reduced sum independent of how the diagonal is distributed.
-    ExactAccumulator<1> local_sum;
-    for (int i = 0; i < n; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
-
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
-        local_sum.add(numerics::log(
-            st.cached_L()[static_cast<size_t>(local_i) +
-                          static_cast<size_t>(local_j) * local_rows]));
-    }
-
-    exact_sum_bcast(&local_sum, 1, st);
-    return local_sum.value();
+    return distributedLogDiagonal(st.cached_L(), st.cached_L_desc(),
+                                  st.cached_n(), st);
 }
 
 }  // namespace linalg

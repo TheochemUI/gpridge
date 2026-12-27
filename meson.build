@@ -4702,6 +4702,7 @@ if get_option('do_install')
             'CanonicalTriangular.h',
             'CanonicalTileKernels.h',
             'CholeskyPanels.h',
+            'CholeskyReductions.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',
             'CompensatedSum.h',

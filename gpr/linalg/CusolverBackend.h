@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "CholeskyReductions.h"
 #include "ExactSchur.h"
 #include "TeamFactor.h"
 
@@ -627,13 +628,11 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
-    double sum = 0.0;
     for (int i = 0; i < n; ++i) {
         if (!(L(i, i) > 0.0))
             throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
-        sum += std::log(L(i, i));
     }
-    return sum;
+    return sumLogDiagonal(L);
 }
 
 }  // namespace linalg

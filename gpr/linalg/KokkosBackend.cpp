@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
 #include "ExactSchur.h"
 #include "KokkosAuditedCopy.h"
@@ -431,17 +432,22 @@ double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     return (A.cwiseProduct(B)).sum();
 }
 
-double log_det_cholesky(const EigenMatrix& L)
+namespace {
+template <typename Derived>
+double checkedHostLogDiagonal(const Eigen::MatrixBase<Derived>& L)
 {
-    // The physical host factor supplies its diagonal without a matrix transfer.
-    // Negative or non-finite pivots make log() NaN. A zero pivot stays -inf.
-    const Eigen::Index n = L.rows() < L.cols() ? L.rows() : L.cols();
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double piv = L(i, i);
-        if (piv < 0.0 || !std::isfinite(piv))
+    for (Eigen::Index i = 0; i < L.diagonal().size(); ++i) {
+        const double pivot = L(i, i);
+        if (pivot < 0.0 || !std::isfinite(pivot))
             throw std::domain_error("Cholesky diagonal must be non-negative");
     }
-    return L.diagonal().array().log().sum();
+    return sumLogDiagonal(L);
+}
+}  // namespace
+
+double log_det_cholesky(const EigenMatrix& L)
+{
+    return checkedHostLogDiagonal(L);
 }
 
 // Lifetime: the Impl is shared between the workspace and a Kokkos finalize
@@ -728,13 +734,7 @@ double KokkosFactor::halfLogDeterminant() const
                    Eigen::OuterStride<Eigen::Dynamic>>
             host(factor.data(), n, n,
                  Eigen::OuterStride<Eigen::Dynamic>(leading));
-        for (Eigen::Index i = 0; i < n; ++i) {
-            const double piv = host(i, i);
-            if (piv < 0.0 || !std::isfinite(piv))
-                throw std::domain_error(
-                    "Cholesky diagonal must be non-negative");
-        }
-        return host.diagonal().array().log().sum();
+        return checkedHostLogDiagonal(host);
     }
     const auto factor = state.factor;
     const int n = order_;

@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "../../backend/Macros.h"
+#include "CholeskyReductions.h"
 #include "DenseFactorTrace.h"
 #include "ExactSchur.h"
 #include "LinalgThreads.h"
@@ -168,7 +169,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
-    return L.diagonal().array().log().sum();
+    return sumLogDiagonal(L);
 }
 
 }  // namespace gpr::linalg

@@ -38,6 +38,7 @@
 #include <numeric>
 
 #include "CovarianceEquilibration.h"
+#include "CholeskyReductions.h"
 #include "ExactSchur.h"
 #include "ExactSum.h"
 #include "LocalExecutor.h"
@@ -167,12 +168,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
-    const int n = static_cast<int>(L.rows());
-    const int stride = n + 1;  // diagonal stride in ColMajor
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i)
-        sum += std::log(L.data()[i * stride]);
-    return sum;
+    return sumLogDiagonal(L);
 }
 
 }  // namespace linalg
