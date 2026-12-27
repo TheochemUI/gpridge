@@ -28,6 +28,7 @@
 #include "../../linalg/CanonicalTriangular.h"
 #include "../../linalg/DistributedState.h"
 #include "../../linalg/ExactSum.h"
+#include "../../linalg/MpiCollectives.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../linalg/SlateKernels.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -591,9 +592,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     auto all_ranks_accept = [&](bool local_ok) {
 #ifdef GPR_LINALG_SCALAPACK
         if (backend().distributed().nprocs() > 1) {
-            double invalid = local_ok ? 0.0 : 1.0;
-            backend().ordered_sum_bcast(&invalid, 1);
-            return invalid == 0.0;
+            return !linalg::any_rank(!local_ok, backend().mpi());
         }
 #endif
         return local_ok;
@@ -1139,10 +1138,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                     [](double value) { return std::isfinite(value); });
     // A process with no matrix entries still participates in the solve.
     // All ranks must agree on validity before entering its collectives.
-    double invalid =
+    const bool invalid =
         !layout_ok || !finite || desc[2] != nobs || desc[3] != nobs;
-    backend().ordered_sum_bcast(&invalid, 1);
-    if (invalid != 0.0) return false;
+    if (linalg::any_rank(invalid, backend().mpi())) return false;
     ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     return true;
 }

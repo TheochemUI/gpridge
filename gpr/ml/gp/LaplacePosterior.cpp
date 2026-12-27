@@ -19,6 +19,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
+#include "../../linalg/MpiCollectives.h"
 #endif
 
 #include <Eigen/Core>
@@ -1091,12 +1092,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
             factor_variance_G, backend());
         if (!reduced_E || !reduced_G) prefactor_failed = true;
 #ifdef GPR_LINALG_SCALAPACK
-        double failed_ranks = stable_variance_failed ? 1.0 : 0.0;
-        backend().ordered_sum_bcast(&failed_ranks, 1);
-        stable_variance_failed = failed_ranks > 0.0;
-        double failed_prefactor = prefactor_failed ? 1.0 : 0.0;
-        backend().ordered_sum_bcast(&failed_prefactor, 1);
-        prefactor_failed = failed_prefactor > 0.0;
+        constexpr unsigned variance_bit = 1u, prefactor_bit = 2u;
+        const unsigned failures = linalg::rank_flags(
+            (stable_variance_failed ? variance_bit : 0u) |
+                (prefactor_failed ? prefactor_bit : 0u), backend().mpi());
+        stable_variance_failed = (failures & variance_bit) != 0;
+        prefactor_failed = (failures & prefactor_bit) != 0;
 #endif
         if (stable_variance_failed)
             throw linalg::StableVarianceError(
@@ -1233,9 +1234,8 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
 #ifdef GPR_LINALG_SCALAPACK
     backend().ordered_sum_bcast(covariance.data(),
                                 static_cast<int>(covariance.size()));
-    double failed_ranks = stable_variance_failed ? 1.0 : 0.0;
-    backend().ordered_sum_bcast(&failed_ranks, 1);
-    stable_variance_failed = failed_ranks > 0.0;
+    stable_variance_failed = linalg::any_rank(stable_variance_failed,
+                                               backend().mpi());
 #endif
     if (stable_variance_failed)
         throw linalg::StableVarianceError(
