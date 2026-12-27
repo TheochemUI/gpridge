@@ -8,6 +8,7 @@ import importlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -3226,8 +3227,6 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
 
 def test_anneal_pin_is_not_patched() -> None:
     wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    # The comment names the mechanisms that are not used. Only an
-    # assignment would apply a patch onto the pin.
     assert re.search(r"(?m)^\s*diff_files\s*=", wrap) is None
     assert re.search(r"(?m)^\s*patch_directory\s*=", wrap) is None
     assert not (
@@ -3236,76 +3235,16 @@ def test_anneal_pin_is_not_patched() -> None:
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     assert "anneal-deterministic-archive" in build
     assert "--enable-deterministic-archives" in build
-    assert "scripts/cbindgen_outside_source.py" in build
+    assert "cbindgen_outside_source.py" not in build
+    assert not (ROOT / "scripts" / "cbindgen_outside_source.py").exists()
 
 
-def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
-    tmp_path: Path,
-) -> None:
-    anneal = tmp_path / "anneal"
-    (anneal / "include").mkdir(parents=True)
-    (anneal / "Cargo.toml").write_text(
-        '[package]\nname = "anneal-core"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    recorded = tmp_path / "args"
-    fake = bindir / "cbindgen"
-    fake.write_text(
-        "#!/bin/sh\n"
-        'printf \'%s\\n\' "$@" > "$CBINDGEN_ARGS"\n'
-        "out=\n"
-        "next=0\n"
-        'for arg in "$@"; do\n'
-        '    if [ "$next" = 1 ]; then out=$arg; break; fi\n'
-        '    if [ "$arg" = --output ]; then next=1; fi\n'
-        "done\n"
-        'mkdir -p "$(dirname "$out")"\n'
-        "printf 'header\\n' > \"$out\"\n",
-        encoding="utf-8",
-    )
-    fake.chmod(0o755)
-    wrapper = ROOT / "scripts" / "cbindgen_outside_source.py"
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
-        "CBINDGEN_ARGS": str(recorded),
-    }
-    source_header = anneal / "include" / "anneal-core.h"
-    build = tmp_path / "build"
-    build.mkdir()
-    subprocess.run(
-        [sys.executable, str(wrapper), "--output", str(source_header)],
-        check=True,
-        cwd=build,
-        env=env,
-    )
-    redirected = build / "anneal-header-outside-source" / "anneal-core.h"
-    assert redirected.read_text(encoding="utf-8") == "header\n"
-    assert not source_header.exists()
-    assert str(redirected) in recorded.read_text(encoding="utf-8")
-
-    other = build / "subprojects" / "anneal" / "anneal-core.h"
-    subprocess.run(
-        [sys.executable, str(wrapper), "--output", "subprojects/anneal/anneal-core.h"],
-        check=True,
-        cwd=build,
-        env=env,
-    )
-    assert other.read_text(encoding="utf-8") == "header\n"
-    assert not source_header.exists()
-
-    refused = subprocess.run(
-        [sys.executable, str(wrapper), "--output", str(source_header)],
-        cwd=anneal,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert refused.returncode != 0
-    assert not source_header.exists()
-    assert "refusing" in refused.stderr
+def test_anneal_consumers_share_the_subproject_header() -> None:
+    build = (ROOT / "meson.build").read_text(encoding="utf-8")
+    assert "anneal_header = anneal_project.get_variable('anneal_header_build')" in build
+    assert "cinstall_targets += anneal_header" in build
+    assert "sources: anneal_header" in build
+    assert re.search(r"override_find_program\(\s*'cbindgen'", build) is None
 
 
 def _require_git_checkout(subprojects: Path, name: str) -> Path:
@@ -3362,13 +3301,29 @@ def test_python_test_extra_installs_the_session_build_tools() -> None:
 @pytest.mark.slow
 def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     anneal = _require_git_checkout(ROOT / "subprojects", "anneal")
-    # The pin's default target is the one that writes the source-tree
-    # header. Building it has to leave that path untouched.
+    target = "subprojects/anneal/anneal-core.h"
+    header = sbom_build / target
+    assert header.is_file()
+    assert header.resolve().is_relative_to(sbom_build.resolve())
+    assert not header.resolve().is_relative_to(anneal.resolve())
+    content = header.read_bytes()
+    assert b"gpr_bq_" not in content
+    for symbol in (
+        b"anneal_box_config_default",
+        b"anneal_box_minimize",
+        b"anneal_core_version",
+        b"anneal_last_error",
+    ):
+        assert symbol + b"(" in content
+    modified = header.stat().st_mtime_ns
     subprocess.run(
-        ["ninja", "-C", str(sbom_build), "subprojects/anneal/anneal-intree"],
+        ["ninja", "-C", str(sbom_build), target],
         check=True,
         env=_sbom_environment(),
     )
+    assert header.read_bytes() == content
+    assert header.stat().st_mtime_ns == modified
+    assert not (sbom_build / "anneal-header-outside-source").exists()
     diff = subprocess.run(
         ["git", "-C", str(anneal), "diff", "--quiet", "HEAD", "--"],
         capture_output=True,
@@ -3383,10 +3338,42 @@ def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     assert "meson_cargo_build.py" not in status.stdout
     assert "include/anneal-core.h" not in status.stdout
     assert not (anneal / "include" / "anneal-core.h").exists()
-    redirected = sbom_build / "anneal-header-outside-source" / "anneal-core.h"
-    assert redirected.is_file()
-    assert redirected.stat().st_size > 0
-    assert not redirected.resolve().is_relative_to(anneal.resolve())
+    assert not status.stdout, status.stdout
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("compiler", "language", "standard"), [("CC", "c", "c11"), ("CXX", "c++", "c++20")]
+)
+@pytest.mark.parametrize("anneal_first", [True, False])
+def test_anneal_header_and_gpridge_c_api_compile_together(
+    sbom_build: Path, compiler: str, language: str, standard: str, anneal_first: bool
+) -> None:
+    headers = ["anneal-core.h", "gpridge_c.h"]
+    if not anneal_first:
+        headers.reverse()
+    default = "cc" if language == "c" else "c++"
+    subprocess.run(
+        [
+            *shlex.split(os.environ.get(compiler, default)),
+            f"-std={standard}",
+            "-Werror",
+            "-fsyntax-only",
+            "-I",
+            str(sbom_build / "subprojects" / "anneal"),
+            "-I",
+            str(ROOT / "subprojects" / "anneal" / "include"),
+            "-I",
+            str(ROOT / "gpr" / "capi"),
+            "-x",
+            language,
+            "-",
+        ],
+        input="".join(f"#include <{name}>\n" for name in headers),
+        text=True,
+        check=True,
+        env=_sbom_environment(),
+    )
 
 
 @pytest.mark.slow

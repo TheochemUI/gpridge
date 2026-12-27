@@ -199,16 +199,6 @@ meson.override_find_program(
     ),
 )
 
-# The anneal pin's default header target writes include/anneal-core.h into
-# the wrap checkout. The parent compiles the build-tree header. This
-# wrapper keeps that one output out of the checkout; other cbindgen
-# invocations are unchanged. It has to be installed before the subproject
-# searches for cbindgen.
-meson.override_find_program(
-    'cbindgen',
-    find_program('scripts/cbindgen_outside_source.py'),
-)
-
 if get_option('with_fuzzers')
     if not get_option('with_tests')
         error('with_fuzzers=true requires with_tests=true')
@@ -2065,10 +2055,6 @@ if anneal_opt.enabled() and rgmin_found
     if anneal_dep.found()
         gpridge_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
-        # cbindgen writes this header into the build tree. The pin also has
-        # a target that writes include/anneal-core.h into the git checkout.
-        # Nothing in this build depends on that target: a test build must
-        # leave the pin's tracked files untouched.
         anneal_header = anneal_project.get_variable('anneal_header_build')
         _anneal_raw = anneal_project.get_variable('anneal_cargo')
         if host_machine.system() == 'linux' and anneal_dep.type_name() == 'internal'
@@ -2093,9 +2079,8 @@ if anneal_opt.enabled() and rgmin_found
         endif
         cinstall_targets += anneal_header
         openblas_uma_link_depends += anneal_archive
-        # includes keeps dlpack on the search path. sources stays off so
-        # the checkout header target is not built. link_args stays off so
-        # the link uses the sealed archive rather than the cargo output.
+        # Keep the DLPack include path. The header and the deterministic
+        # archive enter the link separately below.
         gpridge_deps += anneal_dep.partial_dependency(
             compile_args: true,
             includes: true,
