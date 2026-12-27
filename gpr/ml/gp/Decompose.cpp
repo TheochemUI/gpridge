@@ -3403,16 +3403,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         st.invalidate_inv();
         if (snapshot.values.empty()) snapshot.values.resize(1, 0.0);
         const int k = n - n_old;
-#ifdef GPR_LINALG_SLATE
-        const bool canonical_append = st.reproducible();
-#else
-        const bool canonical_append = st.tile_kernels(desc, "pdpotrf");
-#endif
         // The tile kernels extend a factor from a tile boundary. When the
         // old order ends inside a computation tile, the rows of that tile
         // are rebuilt from the covariance and factored with the new rows;
         // the factor of the leading n_keep rows and columns is kept.
-        const int n_keep = canonical_append ? n_old / desc[4] * desc[4] : n_old;
+        const int n_keep = n_old / desc[4] * desc[4];
         const Index_t first_obs = static_cast<Index_t>(n_keep) / obs_tile_size;
         std::vector<double> factor = build_distributed_covariance(first_obs);
         if (factor.empty()) factor.resize(1, 0.0);
@@ -3459,48 +3454,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             Cpdgemr2d(n_keep, n_keep, snapshot.values.data(), 1, 1, old_desc,
                       factor.data(), 1, 1, desc, st.context());
         }
-#ifdef GPR_LINALG_SLATE
-        if (canonical_append) {
-            linalg::slate_kernels::configure_nested_blas_threading(st);
-            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_keep)) {
-                return false;
-            }
-        } else if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
-                       factor.data(), desc, n, n_old, st)) {
+        linalg::prepareDistributedTiles(st);
+        if (!linalg::canonical::potrfLower(st, factor.data(), desc, n, n_keep))
             return false;
-        }
-#else
-        if (canonical_append) {
-            // Tile-ordered extension: the border tiles receive the same
-            // updates in the same order whatever the process grid.
-            linalg::ScopedTileKernelThreads tile_threads(st);
-            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_keep)) {
-                return false;
-            }
-        } else {
-            linalg::KernelWall wall(linalg::KernelWall::Kind::Factor);
-            const int one = 1;
-            const int trailing = n_old + 1;
-            const double plus_one = 1.0, minus_one = -1.0;
-            pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(),
-                    &one, &one, desc, factor.data(), &trailing, &one, desc);
-            pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
-                    &one, desc, &plus_one, factor.data(), &trailing, &trailing,
-                    desc);
-            int info = 0;
-            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
-            // INFO is documented to agree across the grid. Reduce it
-            // anyway so one rank cannot commit while another restores.
-            if (st.nprocs() > 1)
-                MPI_Allreduce(MPI_IN_PLACE, &info, 1, MPI_INT, MPI_MAX,
-                              st.world_comm());
-            if (info != 0) {
-                return false;
-            }
-        }
-#endif
         st.cache_L(std::move(factor), desc, n);
         st.claim_cached_L(this);
         clearTrainingCholeskyFactor();

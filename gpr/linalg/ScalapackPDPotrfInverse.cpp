@@ -24,32 +24,10 @@
 
 #include "Backend.h"
 #include "DistributedState.h"
-#include "Lp64Limits.h"
 #include "TeamFactor.h"
-#include "TrainingCholesky.h"
-#ifdef GPR_LINALG_SLATE
-#include "SlateKernels.h"
-#endif
 
-// All four virtuals operate directly on the distributed L factor owned by
-// this object. Each pdtrsm is one triangular solve; KernelInverse::solve is
-// K x = b under K = L L^T, so it costs the pair (L y = b then L^T x = y),
-// not a single triangular solve:
-//
-//   solve(b)            -> two pdtrsm's over an n x 1 RHS
-//                          (two pdtrsm's: L y = b, L^T x = y => x = K^{-1} b)
-//   solve_mat(B)        -> two pdtrsm's over an n x nrhs RHS
-//                          (two pdtrsm's, matrix RHS)
-//   log_det()           -> diagonal traversal of owned distributed L
-//                          (diag traversal of L with ordered_sum_bcast,
-//                          times 2 to convert sum log L_ii into log|K|)
-//   trace_inv_times(A)  -> two pdtrsm's over A's distributed buffer
-//                          pdtrsm's + diag-of-Z reduction; Z = K^{-1} A)
-//
-// None of the four go through Eigen LLT or DistributedState's singleton factor
-// storage. DistributedState supplies the BLACS grid, descriptors, and scatter /
-// gather helpers; numerical kernels consume L_dist_/L_desc_ directly.
-
+// The operator owns the factor and its substitution cache. The shared
+// backend supplies the grid, the data layout and the tile operations.
 namespace gpr {
 namespace linalg {
 
@@ -122,46 +100,6 @@ SharedFactorStorage allocateSharedFactor(Eigen::Index entries,
     (void)state;
 #endif
     return result;
-}
-#ifdef GPR_LINALG_SLATE
-// A local false return must not skip the second triangular solve: both
-// calls are collectives, so every rank has to agree before continuing.
-bool slateTriangularSolve(DistributedState& state, const double* factor,
-                          const int* factor_desc, int n, double* rhs,
-                          int* rhs_desc, int columns)
-{
-    int ok = slate_kernels::trsm_left_lower(factor, factor_desc, n, rhs,
-                                            rhs_desc, columns,
-                                            /*transpose=*/false, state)
-                 ? 1
-                 : 0;
-    if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
-                      state.world_comm());
-    if (ok == 0) return false;
-    ok = slate_kernels::trsm_left_lower(factor, factor_desc, n, rhs, rhs_desc,
-                                        columns, /*transpose=*/true, state)
-             ? 1
-             : 0;
-    if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, &ok, 1, MPI_INT, MPI_MIN,
-                      state.world_comm());
-    return ok != 0;
-}
-#endif
-
-// Leading dimensions are local, so the LP64 decision is reduced before any
-// rank branches on it.
-bool exceedsCollectiveLp64(const DistributedState& state, const int* desc)
-{
-    const bool linear = desc[1] == state.lin_context();
-    const int grid_rows = linear ? state.nprocs() : state.nprow();
-    const int grid_cols = linear ? 1 : state.npcol();
-    int exceed = exceedsLp64(desc, grid_rows, grid_cols) ? 1 : 0;
-    if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, &exceed, 1, MPI_INT, MPI_MAX,
-                      state.world_comm());
-    return exceed != 0;
 }
 
 // Columns of a right-hand side. The scatters read it on rank 0 only, and the
@@ -286,33 +224,9 @@ CholeskyPanels ScalapackPDPotrfInverse::lowerFactorPanels() const
 EigenMatrix ScalapackPDPotrfInverse::precision() const
 {
     require_factor();
-    auto work = L_dist_;
-#ifdef GPR_LINALG_SLATE
-    if (state().reproducible()) {
-        slate_kernels::configure_nested_blas_threading(state());
-        std::vector<double> inverse_values;
-        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
-                                        inverse_values);
-        work = std::move(inverse_values);
-    } else if (!slate_kernels::potri_lower(work.data(), L_desc_, n_, state()))
-        throw std::runtime_error("distributed Cholesky inverse failed");
-#else
-    if (state().tile_kernels(L_desc_, "pdpotri")) {
-        ScopedTileKernelThreads tile_threads(state());
-        std::vector<double> inverse_values;
-        canonical::choleskyInverseLower(state(), work.data(), L_desc_, n_,
-                                        inverse_values);
-        work = std::move(inverse_values);
-    } else {
-        if (exceedsCollectiveLp64(state(), L_desc_))
-            throw std::runtime_error(
-                "distributed Cholesky inverse exceeds the LP64 index range");
-        int info = 0, one = 1;
-        pdpotri_("L", &n_, work.data(), &one, &one, L_desc_, &info);
-        if (info != 0)
-            throw std::runtime_error("distributed Cholesky inverse failed");
-    }
-#endif
+    prepareDistributedTiles(state());
+    std::vector<double> work;
+    canonical::choleskyInverseLower(state(), L_dist_.data(), L_desc_, n_, work);
     EigenMatrix inverse = state().gather(work.data(), L_desc_, n_, n_);
     inverse = inverse.selfadjointView<Eigen::Lower>();
     return inverse;
@@ -321,12 +235,7 @@ EigenMatrix ScalapackPDPotrfInverse::precision() const
 bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
                                         const int desc[9], int n)
 {
-    // Reset to the unfactored state up-front. Prevents a partial-failure
-    // path (n <= 0, cholesky_distributed returns false, future exception
-    // out of the in-place pdpotrf) from leaving the operator silently
-    // re-using a stale L from a prior successful factorise on a different
-    // K. Subsequent solve/log_det/trace_inv_times will then throw via the
-    // factored_ guard rather than return numerically wrong answers.
+    // Invalidate the owned factor before any failing collective or allocation.
     factored_ = false;
     L_dist_.clear();
     substitution_.reset();
@@ -353,39 +262,8 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
-    if (trainingCholeskyDistributedSelected(n)) {
-        if (!trainingCholeskyDistributed(K_distributed.data(), local_desc, n,
-                                         st))
-            return false;
-    } else {
-#ifdef GPR_LINALG_SLATE
-        // Reproducible arithmetic uses the same tile order on every grid.
-        if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading(st);
-            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
-                return false;
-        } else if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc,
-                                               n, st)) {
-            return false;
-        }
-#else
-        if (st.tile_kernels(local_desc, "pdpotrf")) {
-            ScopedTileKernelThreads tile_threads(st);
-            if (!canonical::potrfLower(st, K_distributed.data(), local_desc, n))
-                return false;
-        } else {
-            if (exceedsCollectiveLp64(st, local_desc)) return false;
-            KernelWall wall(KernelWall::Kind::Factor);
-            int info = 0;
-            int one = 1;
-            pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc,
-                     &info);
-            if (info != 0) {
-                return false;
-            }
-        }
-#endif
-    }
+    if (!factorDistributedLower(st, K_distributed.data(), local_desc, n))
+        return false;
 
     L_dist_ = std::move(K_distributed);
     std::copy_n(local_desc, 9, L_desc_);
@@ -396,11 +274,18 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     return true;
 }
 
+void ScalapackPDPotrfInverse::solveInPlace(double* rhs, const int* desc,
+                                          int columns) const
+{
+    auto& st = state();
+    prepareDistributedTiles(st);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
+                                      rhs, desc, n_, columns);
+}
+
 Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 {
     require_factor();
-    // K x = b with K = L L^T factors as: solve L y = b (forward, pdtrsm
-    // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
     auto& st = state();
     int desc_b[9];
     int ncols = lp64ColumnCount(st, b.size(), 1, n_);
@@ -408,38 +293,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     std::vector<double> work =
         linear ? st.scatter_lin_colvector_root(b, n_, desc_b)
                : st.scatter_colvector_root(b, n_, desc_b);
-#ifdef GPR_LINALG_SLATE
-    // The factor and its substitutions use the same arithmetic mode.
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_b, n_,
-                                          ncols);
-    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
-                                     work.data(), desc_b, ncols)) {
-        throw std::runtime_error(
-            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
-    }
-#else
-    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
-        ScopedTileKernelThreads tile_threads(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_b, n_,
-                                          ncols);
-    } else {
-        if (exceedsCollectiveLp64(st, L_desc_) ||
-            exceedsCollectiveLp64(st, desc_b))
-            throw std::runtime_error(
-                "distributed triangular solve exceeds the LP64 index range");
-        KernelWall wall(KernelWall::Kind::Solve);
-        int one = 1;
-        double alpha = 1.0;
-        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_b);
-        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_b);
-    }
-#endif
+    solveInPlace(work.data(), desc_b, ncols);
     return linear ? st.gather_lin_colvector_root(work.data(), desc_b, n_)
                   : st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -455,38 +309,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     const bool linear = L_desc_[1] == st.lin_context();
     std::vector<double> work = linear ? st.scatter_lin(B, n_, ncols, desc_b)
                                       : st.scatter(B, n_, ncols, desc_b);
-#ifdef GPR_LINALG_SLATE
-    // The factor and its substitutions use the same arithmetic mode.
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_b, n_,
-                                          ncols);
-    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
-                                     work.data(), desc_b, ncols)) {
-        throw std::runtime_error(
-            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
-    }
-#else
-    if (st.tile_kernels(L_desc_, "pdtrsm", desc_b)) {
-        ScopedTileKernelThreads tile_threads(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_b, n_,
-                                          ncols);
-    } else {
-        if (exceedsCollectiveLp64(st, L_desc_) ||
-            exceedsCollectiveLp64(st, desc_b))
-            throw std::runtime_error(
-                "distributed triangular solve exceeds the LP64 index range");
-        KernelWall wall(KernelWall::Kind::Solve);
-        int one = 1;
-        double alpha = 1.0;
-        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_b);
-        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_b);
-    }
-#endif
+    solveInPlace(work.data(), desc_b, ncols);
     return st.gather(work.data(), desc_b, n_, ncols);
 }
 
@@ -499,48 +322,14 @@ double ScalapackPDPotrfInverse::log_det() const
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 {
     require_factor();
-    // Scatter A through the BLACS layout, apply two pdtrsm's
-    // (L Y = A, L^T Z = Y so Z = K^{-1} A), then sum the diagonal via
-    // owner-aware local extraction + ordered_sum_bcast. No symmetry
-    // exploitation on A; matches the base KernelInverse contract.
+    // For a general A the diagonal of the solution sums to tr(K^{-1} A).
     auto& st = state();
     int desc_a[9];
     int ncols = lp64ColumnCount(st, A.rows(), A.cols(), n_);
     const bool linear = L_desc_[1] == st.lin_context();
     std::vector<double> work = linear ? st.scatter_lin(A, n_, ncols, desc_a)
                                       : st.scatter(A, n_, ncols, desc_a);
-#ifdef GPR_LINALG_SLATE
-    // The factor and its substitutions use the same arithmetic mode.
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_a, n_,
-                                          ncols);
-    } else if (!slateTriangularSolve(st, L_dist_.data(), L_desc_, n_,
-                                     work.data(), desc_a, ncols)) {
-        throw std::runtime_error(
-            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
-    }
-#else
-    if (st.tile_kernels(L_desc_, "pdtrsm", desc_a)) {
-        ScopedTileKernelThreads tile_threads(st);
-        canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
-                                          L_desc_, work.data(), desc_a, n_,
-                                          ncols);
-    } else {
-        if (exceedsCollectiveLp64(st, L_desc_) ||
-            exceedsCollectiveLp64(st, desc_a))
-            throw std::runtime_error(
-                "distributed triangular solve exceeds the LP64 index range");
-        KernelWall wall(KernelWall::Kind::Solve);
-        int one = 1;
-        double alpha = 1.0;
-        pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_a);
-        pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one,
-                &one, L_desc_, work.data(), &one, &one, desc_a);
-    }
-#endif
+    solveInPlace(work.data(), desc_a, ncols);
 
     const int diag_n = std::min(n_, ncols);
     const auto grid = canonical::geometryOf(st, desc_a);
