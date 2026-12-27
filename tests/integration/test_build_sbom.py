@@ -3802,22 +3802,36 @@ def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
 
 
 @pytest.mark.slow
-def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
-    marker = (
-        ROOT
-        / "subprojects"
-        / "rgpot"
-        / "third_party"
-        / "vesin"
-        / "vesin-single-build.cpp"
-    ).read_text(encoding="utf-8")
-    vendored = re.search(r"^//\s*vesin version:\s*(\S+)", marker, re.M)
-    assert vendored is not None
+def test_build_sbom_records_neighbour_libraries(sbom_build: Path) -> None:
+    import tomllib
+
     document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     by_name = {item["name"]: item for item in document["components"]}
-    assert by_name["vesin"]["version"] == vendored.group(1)
-    assert by_name["vesin"]["version"] != by_name["rgpot"]["version"]
-    assert _properties(by_name["vesin"])["gpridge:version-source"] == "vendored-source"
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    entries = {entry["name"]: entry for entry in manifest}
+    assert "vesin" not in by_name
+    assert "vesin" not in entries
+    for name in ("linkcell", "minimage"):
+        with (ROOT / "subprojects" / name / "Cargo.lock").open("rb") as lock:
+            packages = tomllib.load(lock)["package"]
+        (version,) = [
+            pkg["version"]
+            for pkg in packages
+            if pkg["name"] == name and "source" not in pkg
+        ]
+        entry = entries[name]
+        assert entry["subproject"] == entry["crate"] == name
+        artifact = Path(entry["path"]).resolve()
+        assert artifact.is_relative_to(sbom_build.resolve() / "subprojects" / name)
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        component = by_name[name]
+        assert component["version"] == version
+        assert component["hashes"] == [{"alg": "SHA-256", "content": digest}]
+        properties = _properties(component)
+        assert properties["gpridge:version-source"] == "cargo-lock"
+        assert properties["gpridge:meson-subproject"] == name
+        assert properties["gpridge:artifact-origin"] == "in-tree"
+        assert Path(properties["gpridge:artifact-path"]).name == artifact.name
 
 
 @pytest.mark.slow
