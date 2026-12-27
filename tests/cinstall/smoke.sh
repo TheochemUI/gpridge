@@ -483,7 +483,7 @@ esac
 
 # Fortran against the installed library, with no module source and no
 # source-tree include path. The binding module is exercised separately.
-cat >"$out/fortran_consumer.f90" <<'EOF'
+cat >"$out/fortran_consumer.f90" <<EOF
 program fortran_consumer
   use, intrinsic :: iso_c_binding
   implicit none
@@ -501,7 +501,7 @@ program fortran_consumer
   type(c_ptr) :: text
   character(kind=c_char), pointer :: bytes(:)
   integer(c_int) :: status
-  status = gpr_abi_check(1_c_int, 0_c_int)
+  status = gpr_abi_check(${abi_major}_c_int, 0_c_int)
   if (status /= 0) error stop 'gpr_abi_check'
   text = gpr_version()
   call c_f_pointer(text, bytes, [1])
@@ -519,7 +519,7 @@ run_built "$out/fortran_consumer"
 
 # Rust against the same pkg-config link line. The declarations are the C
 # API; bindgen is not required to prove the library links.
-cat >"$out/consumer.rs" <<'EOF'
+cat >"$out/consumer.rs" <<EOF
 use std::ffi::{CStr, c_char, c_int};
 use std::process::exit;
 
@@ -529,7 +529,7 @@ extern "C" {
 }
 
 fn main() {
-    let status = unsafe { gpr_abi_check(1, 0) };
+    let status = unsafe { gpr_abi_check(${abi_major}, 0) };
     if status != 0 {
         eprintln!("gpr_abi_check returned {status}");
         exit(1);
