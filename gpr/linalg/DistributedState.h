@@ -76,9 +76,9 @@ public:
         std::vector<double> values;
         std::array<int, 9> descriptor{};
         int order = 0;
-        // Generations this factor was computed under. restore_cached_L
-        // rejects a snapshot whose generations differ from this state.
-        std::uint64_t factorization_generation = 0;
+        // Two communicators can have the same grid shape and generation.
+        // Keep the state identity with the BLACS descriptor.
+        std::uint64_t state_id = 0;
         std::uint64_t grid_generation = 0;
 
         [[nodiscard]] bool valid() const noexcept
@@ -93,7 +93,7 @@ public:
             values.clear();
             descriptor.fill(0);
             order = 0;
-            factorization_generation = 0;
+            state_id = 0;
             grid_generation = 0;
         }
     };
@@ -138,16 +138,10 @@ public:
         return grid_generation_;
     }
 
-    /// Distributed factorization the solves of this state use. The
-    /// selection is process-wide; see configureDistributedFactorization.
-    [[nodiscard]] DistributedFactorization factorization() const noexcept
+    /// @brief A process-local identity for the lifetime of this state.
+    [[nodiscard]] std::uint64_t state_id() const noexcept
     {
-        return distributedFactorization();
-    }
-
-    [[nodiscard]] bool reproducible() const noexcept
-    {
-        return true;
+        return state_id_;
     }
 
     /// True when an LP64 ScaLAPACK routine cannot index the local arrays of
@@ -158,14 +152,6 @@ public:
         int rows = 0, cols = 0;
         descriptor_grid(desc, rows, cols);
         return exceedsLp64(desc, rows, cols);
-    }
-
-    /// The factor, solve and inverse always use ordered tiles with 64-bit
-    /// offsets. Routines without a tile implementation still require LP64.
-    [[nodiscard]] bool tile_kernels(const int*, const char*,
-                                    const int* = nullptr) const
-    {
-        return true;
     }
 
     /// Throws std::length_error, on every process alike, when routine has no
@@ -182,24 +168,6 @@ public:
             std::to_string(largestLocalEntries(desc, rows, cols)) +
             " local entries, past the " + std::to_string(lp64IndexLimit()) +
             " an LP64 ScaLAPACK indexes; run on more processes");
-    }
-
-    /// Select the factorization and drop every cached factor, transpose,
-    /// replica and inverse. Caches of other states compare the generation
-    /// they were computed under and read as absent after the change.
-    void set_factorization(DistributedFactorization mode)
-    {
-        if (mode == factorization()) return;
-        configureDistributedFactorization(mode);
-        invalidate_L();
-        invalidate_inv();
-    }
-
-    /// Generation of the factorization selection; a factor held outside
-    /// this state records it and is not reused under another selection.
-    [[nodiscard]] static std::uint64_t factorization_generation() noexcept
-    {
-        return distributedFactorizationGeneration();
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -1027,7 +995,7 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
-        L_generation_ = factorization_generation();
+        L_generation_ = grid_generation_;
         L_owner_ = nullptr;
         has_inv_ = false;
         has_L_lin_ = false;
@@ -1056,8 +1024,8 @@ public:
         snapshot.values = std::move(L_cache_);
         std::copy_n(L_desc_, 9, snapshot.descriptor.begin());
         snapshot.order = L_n_;
-        snapshot.factorization_generation = L_generation_;
-        snapshot.grid_generation = grid_generation_;
+        snapshot.state_id = state_id_;
+        snapshot.grid_generation = L_generation_;
         has_L_ = false;
         L_owner_ = nullptr;
         L_n_ = 0;
@@ -1067,12 +1035,17 @@ public:
         return snapshot;
     }
 
+    /// @brief Check a parked factor before transferring its storage.
+    [[nodiscard]] bool can_restore_cached_L(
+        const CholeskyFactorSnapshot& snapshot) const noexcept
+    {
+        return initialized_ && snapshot.valid() && snapshot.state_id == state_id_ &&
+               snapshot.grid_generation == grid_generation_;
+    }
+
     bool restore_cached_L(CholeskyFactorSnapshot snapshot, const void* owner)
     {
-        if (!snapshot.valid() || owner == nullptr) return false;
-        if (snapshot.factorization_generation != factorization_generation() ||
-            snapshot.grid_generation != grid_generation_)
-            return false;
+        if (!owner || !can_restore_cached_L(snapshot)) return false;
         cache_L(std::move(snapshot.values), snapshot.descriptor.data(),
                 snapshot.order);
         L_owner_ = owner;
@@ -1139,12 +1112,12 @@ public:
         std::copy_n(desc, 9, L_lin_desc_);
         L_lin_n_ = n;
         has_L_lin_ = true;
-        L_lin_generation_ = factorization_generation();
+        L_lin_generation_ = grid_generation_;
     }
 
     bool has_cached_L_lin() const
     {
-        return has_L_lin_ && L_lin_generation_ == factorization_generation();
+        return has_L_lin_ && L_lin_generation_ == grid_generation_;
     }
     const double* cached_L_lin() const
     {
@@ -1170,7 +1143,7 @@ public:
         std::copy_n(desc, 9, Inv_desc_);
         Inv_n_ = n;
         has_inv_ = true;
-        Inv_generation_ = factorization_generation();
+        Inv_generation_ = grid_generation_;
     }
 
     [[nodiscard]] std::size_t inverse_builds() const noexcept
@@ -1180,7 +1153,7 @@ public:
 
     bool has_cached_inv() const
     {
-        return has_inv_ && Inv_generation_ == factorization_generation();
+        return has_inv_ && Inv_generation_ == grid_generation_;
     }
     const double* cached_inv() const
     {
@@ -1399,7 +1372,7 @@ private:
 
     [[nodiscard]] bool L_current() const noexcept
     {
-        return has_L_ && L_generation_ == factorization_generation();
+        return has_L_ && L_generation_ == grid_generation_;
     }
 
     void release_grids() noexcept
@@ -1438,6 +1411,9 @@ private:
     std::shared_ptr<const MpiCommunicator> communication_;
     std::unique_ptr<MpiCommunicator> blacs_communication_;
     int system_handle_ = -1;
+    inline static std::atomic<std::uint64_t> next_state_id_{1};
+    const std::uint64_t state_id_ =
+        next_state_id_.fetch_add(1, std::memory_order_relaxed);
     std::uint64_t grid_generation_ = 0;
 
     // Linear (nprocs x 1) sub-context for row-distributed factorisations.
@@ -1500,14 +1476,6 @@ private:
     };
     mutable std::vector<DescCacheEntry> desc_cache_;
     mutable std::mutex desc_cache_mutex_;
-};
-
-/// Compatibility scope. The tile executor owns the configured thread budget.
-class ScopedTileKernelThreads {
-public:
-    explicit ScopedTileKernelThreads(const DistributedState&) { }
-    ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
-    ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;
 };
 
 }  // namespace linalg

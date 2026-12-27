@@ -1,0 +1,1 @@
+Bind parked Cholesky factors to the originating process group and grid generation. Two contexts with the same grid dimensions now reject each other's factors. A change in worker count preserves the factor.

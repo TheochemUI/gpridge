@@ -344,14 +344,8 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
     }
     auto snapshot = std::move(scalapack_state_->parked_training_cholesky);
     auto& dist = backend().distributed();
-    // restore_cached_L takes the snapshot by value. Moving it in and
-    // moving the local back on failure stores a hollow factor: the
-    // values are gone and order/descriptor still pass valid().
-    const bool restorable =
-        snapshot.valid() &&
-        snapshot.factorization_generation == dist.factorization_generation() &&
-        snapshot.grid_generation == dist.grid_generation();
-    if (!restorable) {
+    // Check before moving. A rejected snapshot still owns its buffer.
+    if (!dist.can_restore_cached_L(snapshot)) {
         scalapack_state_->parked_training_cholesky = std::move(snapshot);
         return false;
     }

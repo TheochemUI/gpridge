@@ -19,6 +19,7 @@
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/BackendContext.h"
 #include "../../../gpr/linalg/DistributedState.h"
+#include "RestoreLinalgThreads.h"
 
 namespace {
 
@@ -246,18 +247,7 @@ TEST(ScalapackBackendTest, ReproduciblePosteriorMatchesOneRankAcrossThreads)
 {
     using namespace gpr::linalg;
     DistributedState::instance().initialize();
-    struct Restore {
-        DistributedFactorization mode = distributedFactorization();
-        int dense = configuredLinalgThreads();
-        int tiles = tileThreadCount().load();
-        ~Restore()
-        {
-            configureDistributedFactorization(mode);
-            configureLinalgThreads(dense);
-            configureTileThreads(tiles);
-        }
-    } restore;
-    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    gpr::test_helpers::RestoreLinalgThreads restore;
     configureLinalgThreads(1);
     configureTileThreads(1);
     constexpr int n = 37, columns = 11, block = 8;
@@ -329,14 +319,12 @@ TEST(ScalapackBackendTest, ReproduciblePosteriorMatchesOneRankAcrossThreads)
     }
 }
 
-// Archived settings must agree bit for bit on every process grid.
-TEST(ScalapackBackendTest, LegacyNamesShareOneFactorAndSolution)
+TEST(ScalapackBackendTest, WorkersShareOneFactorAndSolutionAcrossGrids)
 {
-    using gpr::linalg::DistributedFactorization;
+    gpr::test_helpers::RestoreLinalgThreads restore;
     auto& state = gpr::linalg::DistributedState::instance();
     state.initialize();
     const int ranks = state.nprocs();
-    const DistributedFactorization previous = state.factorization();
 
     const int n = 37;
     gpr::EigenMatrix factor_input = gpr::EigenMatrix::Zero(n, n);
@@ -358,16 +346,13 @@ TEST(ScalapackBackendTest, LegacyNamesShareOneFactorAndSolution)
     gpr::EigenMatrix reference_factor;
     Eigen::VectorXd reference_solution;
     double reference_log_det = 0.0;
-    for (const DistributedFactorization mode:
-         {DistributedFactorization::Reproducible,
-          DistributedFactorization::Library}) {
-        state.set_factorization(mode);
-        ASSERT_EQ(state.factorization(), mode);
-        ASSERT_EQ(gpr::linalg::distributedFactorization(), mode);
+    for (const int workers: {1, 4}) {
+        gpr::linalg::configureLinalgThreads(workers);
+        ASSERT_EQ(gpr::linalg::configuredLinalgThreads(), workers);
+        ASSERT_EQ(gpr::linalg::tileThreadCount().load(), workers);
         for (const int rows: {1, ranks, 0}) {
             SCOPED_TRACE(::testing::Message()
-                         << "mode="
-                         << gpr::linalg::distributedFactorizationName(mode)
+                         << "workers=" << workers
                          << " grid rows=" << rows);
             ScopedDistributedGrid grid(4, rows);
             gpr::EigenMatrix L;
@@ -402,14 +387,42 @@ TEST(ScalapackBackendTest, LegacyNamesShareOneFactorAndSolution)
         }
     }
 
-    // Compatibility setters retain their conservative cache invalidation.
+    // A change of grid invalidates all cached representations.
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
     ASSERT_TRUE(state.has_cached_L());
-    state.set_factorization(DistributedFactorization::Reproducible);
+    ScopedDistributedGrid different(state.block_size() + 1, 1);
     EXPECT_FALSE(state.has_cached_L());
     EXPECT_FALSE(state.has_cached_inv());
-    state.set_factorization(previous);
+}
+
+TEST(ScalapackBackendTest, ParkedFactorsRequireTheSameStateAndGrid)
+{
+    using gpr::linalg::DistributedState;
+    auto& world = DistributedState::instance();
+    world.initialize();
+    DistributedState first(world.communication()), second(world.communication());
+    first.initialize();
+    second.initialize();
+    ASSERT_EQ(first.grid_generation(), second.grid_generation());
+    ASSERT_NE(first.state_id(), second.state_id());
+    int descriptor[9];
+    const gpr::EigenMatrix matrix = make_spd_3x3().llt().matrixL();
+    auto local = first.scatter(matrix, 3, 3, descriptor);
+    first.cache_L(std::move(local), descriptor, 3);
+    first.claim_cached_L(&first);
+    auto snapshot = first.take_cached_L(&first);
+    ASSERT_TRUE(first.can_restore_cached_L(snapshot));
+    EXPECT_FALSE(second.can_restore_cached_L(snapshot));
+    EXPECT_FALSE(second.restore_cached_L(snapshot, &second));
+    EXPECT_FALSE(first.restore_cached_L(snapshot, nullptr));
+    ASSERT_TRUE(first.restore_cached_L(snapshot, &first));
+    EXPECT_TRUE(first.cached_L_owned_by(&first));
+    first.configure(first.block_size() + 1, 1);
+    first.initialize();
+    EXPECT_FALSE(first.can_restore_cached_L(snapshot));
+    EXPECT_FALSE(first.restore_cached_L(std::move(snapshot), &first));
+    EXPECT_FALSE(first.has_cached_L());
 }
 
 // The LP64 decision on descriptors of an order that faulted in pdpotf2
@@ -441,10 +454,8 @@ TEST(ScalapackBackendTest, InvalidatedCachesReleaseTheirStorage)
 
 TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
 {
-    using gpr::linalg::DistributedFactorization;
     auto& state = gpr::linalg::DistributedState::instance();
     ScopedDistributedGrid grid(64, 0);
-    const DistributedFactorization previous = state.factorization();
     int large[9], small[9];
     state.make_desc(100000, 100000, large);
     state.make_desc(64, 64, small);
@@ -456,10 +467,11 @@ TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
     EXPECT_EQ(state.exceeds_lp64(large), expected);
     EXPECT_FALSE(state.exceeds_lp64(small));
 
-    state.set_factorization(DistributedFactorization::Library);
-    EXPECT_TRUE(state.tile_kernels(large, "test"));
-    EXPECT_TRUE(state.tile_kernels(small, "test"));
-    EXPECT_TRUE(state.tile_kernels(small, "test", large));
+    const auto small_entries =
+        gpr::linalg::largestLocalEntries(small, state.nprow(), state.npcol());
+    EXPECT_LE(small_entries, gpr::linalg::kLp64IndexLimit);
+    EXPECT_GE(gpr::linalg::largestLocalEntries(large, state.nprow(), state.npcol()),
+              small_entries);
     if (expected)
         EXPECT_THROW(state.require_lp64(large, "test"), std::length_error);
     else
@@ -471,10 +483,11 @@ TEST(ScalapackBackendTest, Lp64DecisionOnSyntheticDescriptorsIsCollective)
     MPI_Allreduce(&mine, &highest, 1, MPI_INT, MPI_MAX, state.world_comm());
     EXPECT_EQ(lowest, highest);
     EXPECT_EQ(lowest, static_cast<int>(expected));
-
-    state.set_factorization(DistributedFactorization::Reproducible);
-    EXPECT_TRUE(state.tile_kernels(small, "test"));
-    state.set_factorization(previous);
+    // The same descriptor must hit the 64-bit boundary check under a
+    // synthetic LP64 limit, even on a grid with very little local work.
+    gpr::linalg::ScopedLp64IndexLimit limit(0);
+    EXPECT_TRUE(state.exceeds_lp64(small));
+    EXPECT_TRUE(state.exceeds_lp64(large));
 }
 
 // Scatter and block gather past the index limit move entries by hand-packed
@@ -523,17 +536,13 @@ TEST(ScalapackBackendTest, ScatterAndGatherPastTheIndexLimitMatchRedistribution)
 }
 
 #ifndef GPR_LINALG_SLATE
-// Library calls whose LP64 offsets would overflow run on the tile kernels:
-// with the limit lowered to zero, the library selection gives the factor,
-// the substitutions and the inverse of the reproducible selection bit for
-// bit on every grid, so the rerouted path is the 64-bit tile path.
-TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
+// Forcing every index above the LP64 limit must leave every tile unchanged.
+TEST(ScalapackBackendTest, FactorsAndSolvesAreIndependentOfTheLp64Limit)
 {
-    using gpr::linalg::DistributedFactorization;
+    gpr::test_helpers::RestoreLinalgThreads restore;
     auto& state = gpr::linalg::DistributedState::instance();
     state.initialize();
     const int ranks = state.nprocs();
-    const DistributedFactorization previous = state.factorization();
     const int n = 41;
     gpr::EigenMatrix factor_input(n, n);
     for (int i = 0; i < n; ++i)
@@ -563,9 +572,9 @@ TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
     for (const int rows: {1, ranks, 0}) {
         SCOPED_TRACE(::testing::Message() << "grid rows=" << rows);
         ScopedDistributedGrid grid(4, rows);
-        state.set_factorization(DistributedFactorization::Reproducible);
+        gpr::linalg::configureLinalgThreads(1);
         const Result reference = run();
-        state.set_factorization(DistributedFactorization::Library);
+        gpr::linalg::configureLinalgThreads(4);
         Result routed;
         {
             gpr::linalg::ScopedLp64IndexLimit limit(0);
@@ -586,7 +595,6 @@ TEST(ScalapackBackendTest, LibraryCallsPastTheIndexLimitRunOnTheTileKernels)
             (routed.solution - C.llt().solve(rhs)).lpNorm<Eigen::Infinity>(),
             1e-12);
     }
-    state.set_factorization(previous);
 }
 #endif
 #endif
@@ -618,21 +626,7 @@ TEST(ScalapackBackendTest, CachedFactorSchurErrorMatchesOneRank)
 {
     using namespace gpr::linalg;
     DistributedState::instance().initialize();
-    const DistributedFactorization previous = distributedFactorization();
-    const int dense_threads = configuredLinalgThreads();
-    const int tile_threads = tileThreadCount().load();
-    struct Restore {
-        DistributedFactorization mode;
-        int dense;
-        int tiles;
-        ~Restore()
-        {
-            configureDistributedFactorization(mode);
-            configureLinalgThreads(dense);
-            configureTileThreads(tiles);
-        }
-    } restore{previous, dense_threads, tile_threads};
-    configureDistributedFactorization(DistributedFactorization::Reproducible);
+    gpr::test_helpers::RestoreLinalgThreads restore;
     configureLinalgThreads(1);
     configureTileThreads(1);
 
@@ -647,7 +641,6 @@ TEST(ScalapackBackendTest, CachedFactorSchurErrorMatchesOneRank)
     const auto relative_error = [&](MPI_Comm comm, bool* factored) {
         BackendContext context(std::make_shared<MpiCommunicator>(comm));
         auto& state = context.distributed();
-        state.set_factorization(DistributedFactorization::Reproducible);
         state.configure(4, 0);
         state.initialize();
         gpr::EigenMatrix factor;

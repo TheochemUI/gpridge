@@ -141,12 +141,10 @@ DistributedState& ScalapackPDPotrfInverse::state() const
 
 void ScalapackPDPotrfInverse::require_factor() const
 {
-    if (!factored_ || grid_generation_ != state().grid_generation() ||
-        factorization_generation_ !=
-            DistributedState::factorization_generation())
+    if (!factored_ || state_id_ != state().state_id() ||
+        grid_generation_ != state().grid_generation())
         throw std::logic_error(
-            "distributed inverse requires a factor on its active grid and "
-            "factorization");
+            "distributed inverse requires a factor on its active state and grid");
 }
 
 bool ScalapackPDPotrfInverse::factorise(const EigenMatrix& covariance)
@@ -269,7 +267,7 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
     std::copy_n(local_desc, 9, L_desc_);
     n_ = n;
     grid_generation_ = st.grid_generation();
-    factorization_generation_ = DistributedState::factorization_generation();
+    state_id_ = st.state_id();
     factored_ = true;
     return true;
 }
