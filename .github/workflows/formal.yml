@@ -51,3 +51,54 @@ jobs:
             echo "Rocq sources contain Admitted or admit"
             exit 1
           fi
+
+  tla:
+    name: TLA+ controller model
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Fetch pinned TLA+ tools
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          echo "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8  $RUNNER_TEMP/tla2tools.jar" \
+            | sha256sum -c -
+
+      - name: Check safety invariants and termination
+        run: |
+          java -XX:+UseParallelGC -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC \
+            -deadlock -workers auto \
+            -config docs/verification/gp_oie_state_machine.cfg \
+            docs/verification/gp_oie_state_machine.tla
+
+  sollya:
+    name: Sollya interval certificates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Sollya
+        run: sudo apt-get update && sudo apt-get install -y sollya
+
+      - name: Run Sollya scripts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for script in scripts/*.sollya; do
+            echo "== $script"
+            out="$(sollya --flush "$script")"
+            printf '%s\n' "$out"
+            checks="$(printf '%s\n' "$out" | grep -c '^CHECK ' || true)"
+            if [ "$checks" -eq 0 ]; then
+              echo "No CHECK lines emitted by $script"
+              exit 1
+            fi
+            if printf '%s\n' "$out" | grep '^CHECK ' | grep -vqE '(^| )true$'; then
+              echo "Failed CHECK in $script"
+              exit 1
+            fi
+          done
