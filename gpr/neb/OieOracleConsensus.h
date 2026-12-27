@@ -6,6 +6,7 @@
 #define GPR_NEB_OIEORACLECONSENSUS_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -74,6 +75,13 @@ struct OwnedImageState {
     std::vector<char> valid;
     std::vector<double> energy;
     Eigen::MatrixXd gradient;
+
+    [[nodiscard]] bool complete(Eigen::Index count) const
+    {
+        return count > 0 && valid.size() == static_cast<std::size_t>(count) &&
+               std::all_of(valid.begin(), valid.end(),
+                           [](char flag) { return flag != 0; });
+    }
 };
 
 inline int ownerRankForImage(int image_index, int nprocs)
@@ -227,12 +235,12 @@ OwnedImageState evaluateOwnedOraclePositions(const Eigen::MatrixXd& positions,
                                                              nullptr, 0);
 }
 
-inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
-                                           int root_rank = 0)
+// Directions and trial positions must describe the same geometry on every
+// rank. Only their owners call the provider.
+template <typename Dense>
+Dense broadcastRootArray(Dense consensus, int root_rank = 0)
 {
     (void)root_rank;
-    Eigen::VectorXd consensus = local_vector;
-
 #ifdef GPR_HAVE_MPI
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
@@ -243,19 +251,24 @@ inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
     if (nprocs <= 1) return consensus;
     if (root_rank < 0 || root_rank >= nprocs) root_rank = 0;
 
-    int rank = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    int dim = rank == root_rank ? static_cast<int>(local_vector.size()) : 0;
-    MPI_Bcast(&dim, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
-
-    consensus.resize(dim);
-    if (rank == root_rank && dim > 0) consensus = local_vector;
-    if (dim > 0) {
-        MPI_Bcast(consensus.data(), dim, MPI_DOUBLE, root_rank, MPI_COMM_WORLD);
+    std::int64_t shape[2] = {consensus.rows(), consensus.cols()};
+    MPI_Bcast(shape, 2, MPI_INT64_T, root_rank, MPI_COMM_WORLD);
+    consensus.resize(shape[0], shape[1]);
+    for (Eigen::Index offset = 0; offset < consensus.size();) {
+        const int count = static_cast<int>(std::min<Eigen::Index>(
+            consensus.size() - offset, std::numeric_limits<int>::max()));
+        MPI_Bcast(consensus.data() + offset, count, MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+        offset += count;
     }
 #endif
-
     return consensus;
+}
+
+inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
+                                           int root_rank = 0)
+{
+    return broadcastRootArray(local_vector, root_rank);
 }
 
 inline OieOracleConsensus broadcastOieOracleConsensus(

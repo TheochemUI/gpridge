@@ -662,10 +662,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 center, step, directions, oracle, &config.batch_oracle,
                 config.oracle_batch_chunk);
         }
-        measured.calls = stencil.complete()
-                             ? static_cast<int>(stencil.positions.cols() -
-                                                (stencil.center_reused ? 1 : 0))
-                             : 0;
+        // The provider attempts all requested rows, including invalid ones.
+        measured.calls = static_cast<int>(stencil.positions.cols()) -
+                         static_cast<int>(stencil.center_reused);
         const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
         if (columns.rows() == center.size() && frame.usable) {
             const Eigen::VectorXd* gradient =
@@ -685,6 +684,18 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         if (latest.measured && latest.curvatures.allFinite())
             stencil_cache[key] = StencilRecord{measured, latest, stencil};
         return measured;
+    };
+    const auto measure_trial = [&](const Eigen::VectorXd& trial) {
+        const Eigen::VectorXd position = detail::broadcastRootVector(trial);
+        const auto observed = detail::evaluateOwnedOraclePositions(
+            position, oracle, &config.batch_oracle, config.oracle_batch_chunk);
+        if (!observed.complete(1)) return false;
+        // Keep the last measured geometry intact on a rejected step.
+        climbing.positions = position;
+        climbing.energy = observed.energy.front();
+        climbing.gradient = observed.gradient.row(0).transpose();
+        climbing.evaluated = true;
+        return true;
     };
     // A following saddle owns an inconclusive or higher-order stencil.
     // The columns were already paid for: hand them over and do not
@@ -716,21 +727,17 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         outcome = gpr::optim::runForceStopCertificate(
             measure_once, [] { return -1; }, plan, &prior);
     } else {
+        int rejected = 0;
         outcome = gpr::optim::runForceStopCertificate(
             measure_once,
             [&]() {
                 if (latest.step.size() != climbing.positions.size() ||
                     !latest.step.allFinite())
                     return -1;
-                climbing.positions += latest.step;
-                const auto sample = oracle(climbing.positions);
-                if (!std::isfinite(sample.first) ||
-                    sample.second.size() != climbing.positions.size() ||
-                    !sample.second.allFinite())
+                if (!measure_trial(climbing.positions + latest.step)) {
+                    ++rejected;
                     return -1;
-                climbing.energy = sample.first;
-                climbing.gradient = sample.second;
-                climbing.evaluated = true;
+                }
                 std::cout << "[neb] force-stop stencil: one soft-mode step\n";
                 return 1;
             },
@@ -750,15 +757,10 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             length *= 2.0;
             const Eigen::VectorXd trial =
                 climbing.positions + length * direction;
-            const auto sample = oracle(trial);
-            if (!std::isfinite(sample.first) ||
-                sample.second.size() != trial.size() ||
-                !sample.second.allFinite())
+            if (!measure_trial(trial)) {
+                ++rejected;
                 break;
-            climbing.positions = trial;
-            climbing.energy = sample.first;
-            climbing.gradient = sample.second;
-            climbing.evaluated = true;
+            }
             std::cout << "[neb] force-stop stencil: min-mode escape\n";
             const gpr::optim::ForceStopMeasurement measured = measure_once();
             outcome.calls += measured.calls + 1;
@@ -778,6 +780,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 latest.step.norm() > 0.0)
                 direction = latest.step / latest.step.norm();
         }
+        // The certificate counts successful steps via the refinement
+        // callback. A rejected step also costs a provider evaluation.
+        outcome.calls += rejected;
     }
     result.force_stop_certificate_calls = earlier_calls + outcome.calls;
     result.oracle_calls += outcome.calls;
@@ -871,17 +876,13 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                                         stencil.directions);
         int probes = 0;
         const auto gradients = [&](const Eigen::MatrixXd& points) {
-            probes += static_cast<int>(points.cols());
-            Eigen::MatrixXd measured(points.cols(), points.rows());
-            for (Eigen::Index j = 0; j < points.cols(); ++j) {
-                const auto sample = oracle(points.col(j));
-                if (!std::isfinite(sample.first) ||
-                    sample.second.size() != points.rows() ||
-                    !sample.second.allFinite())
-                    return Eigen::MatrixXd();
-                measured.row(j) = sample.second.transpose();
-            }
-            return measured;
+            const auto positions = detail::broadcastRootArray(points);
+            probes += static_cast<int>(positions.cols());
+            auto observed = detail::evaluateOwnedOraclePositions(
+                positions, oracle, &config.batch_oracle,
+                config.oracle_batch_chunk);
+            if (!observed.complete(positions.cols())) return Eigen::MatrixXd();
+            return std::move(observed.gradient);
         };
         const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
             index, climbing.positions, frame.masses, step, gradients);
@@ -932,17 +933,10 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                         const double escape_len = std::max(move, 4.0 * step);
                         const Eigen::VectorXd trial =
                             climbing.positions + escape_len * escape_dir;
-                        const auto sample = oracle(trial);
                         result.force_stop_certificate_calls += 1;
                         result.oracle_calls += 1;
                         result.oracle_calls_validation += 1;
-                        if (std::isfinite(sample.first) &&
-                            sample.second.size() == trial.size() &&
-                            sample.second.allFinite()) {
-                            climbing.positions = trial;
-                            climbing.energy = sample.first;
-                            climbing.gradient = sample.second;
-                            climbing.evaluated = true;
+                        if (measure_trial(trial)) {
                             const double force = path.saddleForce(image);
                             result.returned_true_force = force;
                             result.force_stop_certified = false;
