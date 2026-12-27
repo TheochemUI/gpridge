@@ -66,6 +66,32 @@ public:
 }  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, OverlappingSumsRoundOnce)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const auto context = state.communication()->view();
+    // A second rounding after an extended-precision sum loses the low
+    // bit just above the halfway point. Large opposite terms also cancel.
+    double data[] = {0.0, 0.0, 0.0};
+    if (context.rank == 0) {
+        data[0] = 1.0;
+        data[1] = -1.0;
+        data[2] = 0x1p800;
+    } else if (context.rank == 1) {
+        data[0] = 0x1.0000000000001p-53;
+        data[1] = -0x1.0000000000001p-53;
+        data[2] = 0x1p-800;
+    } else if (context.rank == 2) {
+        data[2] = -0x1p800;
+    }
+    gpr::linalg::ordered_sum_bcast(data, 3, context);
+    const double expected = context.nprocs == 1 ? 1.0 : 0x1.0000000000001p0;
+    EXPECT_EQ(data[0], expected);
+    EXPECT_EQ(data[1], -expected);
+    EXPECT_EQ(data[2], context.nprocs < 3 ? 0x1p800 : 0x1p-800);
+}
+
 TEST(ScalapackBackendTest, ColumnVectorGatherPreservesDisjointValues)
 {
     auto& state = gpr::linalg::DistributedState::instance();

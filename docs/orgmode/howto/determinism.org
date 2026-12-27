@@ -63,7 +63,6 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 | =--max-wall-seconds S= | 0           | A positive value is one absolute deadline for search, oracle calls and certificates. On expiry =gprn= and =gprd= return the best measured state with stop reason =wall-clock limit=. The result then depends on machine speed. 0 disables the deadline. |
 | =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
 | =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
-| =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |
 | =-Dsimd_baseline=                  | =auto=        | Meson option. Does not change results: Eigen runs unvectorized by default and nothing contracts into FMA. =-Dscalar_eigen=false= opts into vectorized Eigen and can change results. |
 
 =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,

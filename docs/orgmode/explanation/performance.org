@@ -262,11 +262,9 @@ zero are set to zero, each vector's first largest-magnitude entry is made
 positive, and a cluster that the backward error cannot separate is ordered
 lexicographically (=gpr/linalg/CanonicalEigen.h=).
 
-The build option =deterministic_reductions= governs the separate helper
-=ordered_sum_bcast=. Its default gathers the rounded partial sums, adds them in
-rank order in =long double= and broadcasts the result. A different rank count
-can change the partial sums and so the rounded result. The value =false=
-uses =MPI_Allreduce=. Where a result is a sum of products, =exact_sum_bcast=
+=ordered_sum_bcast= gathers one binary64 value per rank and uses
+rgsafemath to round their exact sum once. Changing the partition can still
+change a partial sum rounded before the gather. Where a result is a sum of products, =exact_sum_bcast=
 reduces =ExactSum= accumulators (a Kulisch long accumulator) across ranks and
 rounds once, so the result does not depend on how the addends are partitioned
 over ranks and threads, provided each addend is itself a deterministic

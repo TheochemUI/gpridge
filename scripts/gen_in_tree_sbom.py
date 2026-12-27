@@ -905,7 +905,6 @@ PROJECT_OPTIONS = (
     "use_cutlass",
     "cutlass_include_dir",
     "cutlass_cuda_arch",
-    "deterministic_reductions",
     "gp_predict_via_pcg",
     "simd_baseline",
     "scalar_eigen",

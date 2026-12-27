@@ -1333,10 +1333,6 @@ if distributed_linalg_backend or get_option('use_mpi')
     endif
 endif
 
-if not get_option('deterministic_reductions')
-    gpridge_args += ['-DGPR_NATIVE_REDUCTIONS']
-endif
-
 if get_option('gp_predict_via_pcg')
     gpridge_args += ['-DGPR_PREDICT_VIA_PCG']
 endif

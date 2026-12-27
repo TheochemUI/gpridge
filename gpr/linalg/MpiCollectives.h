@@ -80,21 +80,13 @@ inline void disjoint_sum_bcast(double* data, int count,
 #endif
 }
 
-/// Sum overlapping contributions in rank order and replicate the result.
+/// Round the exact sum of the supplied binary64 contributions once.
 /// Only the supplied process group participates. Local views enter no MPI.
 inline void ordered_sum_bcast(double* data, int count,
                               const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-
-    if (count <= 0) return;
-
-    if (context.nprocs == 1) return;
-
-#ifdef GPR_NATIVE_REDUCTIONS
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM, context.comm);
-#else
     std::vector<double> gathered;
     int failed = 0;
     if (context.rank == 0) {
@@ -119,20 +111,16 @@ inline void ordered_sum_bcast(double* data, int count,
                (context.rank == 0) ? gathered.data() : nullptr, count,
                MPI_DOUBLE, 0, context.comm);
 
-    if ((context.rank == 0)) {
+    if (context.rank == 0) {
         for (int i = 0; i < count; ++i) {
-            long double accum = 0.0L;
-            for (int rank = 0; rank < context.nprocs; ++rank) {
-                accum += static_cast<long double>(
-                    gathered[static_cast<size_t>(rank) * count + i]);
-            }
-            data[i] = static_cast<double>(accum);
+            ExactAccumulator<1> accum;
+            for (int rank = 0; rank < context.nprocs; ++rank)
+                accum.add(gathered[static_cast<std::size_t>(rank) * count + i]);
+            data[i] = accum.value();
         }
     }
 
     MPI_Bcast(data, count, MPI_DOUBLE, 0, context.comm);
-#endif
-
 #else
     (void)data;
     throw std::logic_error("distributed reduction requires MPI");
