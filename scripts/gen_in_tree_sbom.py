@@ -910,7 +910,6 @@ PROJECT_OPTIONS = (
     "scalar_eigen",
     "use_featomic",
     "use_rgdesc",
-    "use_rgsafemath",
     "mkl_libdir",
     "onednn_library",
     "scheme2_cuda",

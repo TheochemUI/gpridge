@@ -173,7 +173,6 @@ double product(const Eigen::Ref<const Eigen::VectorXd>& values)
 // cumulative probability (1+p)/2 can discard the last bit at either end.
 double centralNormalQuantile(double probability)
 {
-#ifdef GPR_HAS_RGSAFEMATH_STATS
     const double z =
         rgsafemath::normal_isf_certified(0.5 * (1.0 - probability));
     if (probability >= 0.5) return z;
@@ -181,23 +180,6 @@ double centralNormalQuantile(double probability)
     const double error =
         probability - gpr::safemath::erfCertified(z / std::sqrt(2.0));
     return z + error / (2.0 * rgsafemath::normal_pdf_certified(z));
-#else
-    double lo = 0.0;
-    double hi = probability < 0.5 ? 2.0 * probability : 10.0;
-    while (true) {
-        const double mid = std::midpoint(lo, hi);
-        if (mid == lo || mid == hi) return mid;
-        const double x = mid / std::sqrt(2.0);
-        const bool below =
-            probability < 0.5
-                ? gpr::safemath::erfCertified(x) < probability
-                : gpr::safemath::erfcCertified(x) > 1.0 - probability;
-        if (below)
-            lo = mid;
-        else
-            hi = mid;
-    }
-#endif
 }
 
 long double predictiveLogDensity(double residual, double variance,
@@ -214,12 +196,7 @@ long double predictiveLogDensity(double residual, double variance,
 
     // nu * scale^2 = (nu - 2) * variance for the predictive Student t.
     const double log_width = std::log(degrees - 2.0) + std::log(variance);
-#ifdef GPR_HAS_RGSAFEMATH_STATS
     const double log_beta = rgsafemath::ln_beta_certified(0.5 * degrees, 0.5);
-#else
-    const double log_beta = std::lgamma(0.5 * degrees) + std::lgamma(0.5) -
-                            std::lgamma(0.5 * (degrees + 1.0));
-#endif
     const double tail =
         residual == 0.0
             ? 0.0

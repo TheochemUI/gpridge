@@ -423,14 +423,10 @@ TEST(SafeMathTest, ReproSumAndReproDotAreExactAndPermutationInvariant)
     std::vector<double> reversed(vals.rbegin(), vals.rend());
     const double backward =
         gpr::safemath::reproSum(reversed.data(), reversed.size());
-#ifdef GPR_HAS_RGSAFEMATH
     // Exact radix-2^32 superaccumulator gives bit-identical output under any
     // permutation.
-    EXPECT_DOUBLE_EQ(forward, 2.0);
-    EXPECT_DOUBLE_EQ(forward, backward);
-#else
-    EXPECT_NEAR(backward, 2.0, 1e-15);
-#endif
+    EXPECT_EQ(forward, 2.0);
+    EXPECT_EQ(forward, backward);
 
     Eigen::VectorXd x(3), y(3);
     x << 1e8, 2.0, -1e8;

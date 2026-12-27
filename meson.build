@@ -561,32 +561,18 @@ endif
 
 rgsafemath_dep = dependency(
     'rgsafemath',
-    version: '>=0.10.0',
+    version: '>=0.14.0',
     fallback: ['rgsafemath', 'rgsafemath_dep'],
     default_options: [
         'build_tests=false',
         'build_fortran=false',
         'with_highway=disabled',
     ],
-    required: get_option('use_rgsafemath'),
+    required: true,
 )
-if rgsafemath_dep.found()
-    gpridge_deps += rgsafemath_dep
-    gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
-    if rgsafemath_dep.version().version_compare('>=0.12.0')
-        gpridge_args += ['-DGPR_HAS_RGSAFEMATH_STATS']
-    endif
-endif
-
-# Exact reductions and local GP scalars also work without the Rust library.
-rgsafemath_scalar_dep = dependency(
-    'rgsafemath_scalar',
-    fallback: ['rgsafemath', 'rgsafemath_scalar_dep'],
-    default_options: ['scalar_only=true', 'build_tests=false'],
-)
-gpridge_deps += rgsafemath_scalar_dep
-if rgsafemath_scalar_dep.type_name() == 'internal'
-    # Header-only consumers use gpridge_incdirs without linking the library.
+gpridge_deps += rgsafemath_dep
+if rgsafemath_dep.type_name() == 'internal'
+    # Targets that include the public headers need the inline API as well.
     gpridge_incdirs += subproject('rgsafemath').get_variable(
         'rgsafemath_scalar_inc',
     )
@@ -3007,7 +2993,7 @@ if sbom_enabled
         sbom_library_targets += rgdesc_shared_lib
         sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + rgdesc_shared_lib.full_path()
     endif
-    if rgsafemath_dep.found() and rgsafemath_dep.type_name() == 'internal'
+    if rgsafemath_dep.type_name() == 'internal'
         _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
         sbom_library_targets += _rgsafemath_lib
         sbom_library_specs += 'rgsafemath@@rgsafemath@@rgsafemath-capi@@' + _rgsafemath_lib.full_path()
@@ -4508,9 +4494,9 @@ libgprd_dep = gpridge_dep
 gprd_deps = gpridge_deps
 
 if get_option('do_install')
-    if rgsafemath_scalar_dep.type_name() == 'internal'
+    if rgsafemath_dep.type_name() == 'internal'
         install_headers(
-            subproject('rgsafemath').get_variable('rgsafemath_exact_header'),
+            subproject('rgsafemath').get_variable('rgsafemath_cpp_headers'),
         )
     endif
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>

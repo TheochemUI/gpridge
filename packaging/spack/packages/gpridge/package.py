@@ -584,7 +584,6 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
             "-Duse_stdpar={0}".format("enabled" if use_stdpar else "disabled"),
             "-Duse_highway={0}".format(_ed("+highway")),
             "-Duse_rgmin=enabled",
-            "-Duse_rgsafemath=enabled",
             "-Dwith_python={0}".format(_tf("+python")),
             "-Duse_rgpot_xtb={0}".format(_tf("+xtb")),
             "-Duse_rgpot_metatomic={0}".format(_tf("+metatomic")),

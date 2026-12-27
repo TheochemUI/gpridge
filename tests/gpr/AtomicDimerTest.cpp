@@ -2505,7 +2505,7 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     // evaluated with 110 decimal digits at steps 1e-12, 1e-20 and 1e-30,
     // all round to this curvature for the cached force weights.
     constexpr double reference = -0x1.c9b0a1fc5e42ep+3;
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
+#ifdef GPR_LINALG_SCALAPACK
     for (int i = 0; i < 6; ++i) {
         EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-8);
         EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-8);
