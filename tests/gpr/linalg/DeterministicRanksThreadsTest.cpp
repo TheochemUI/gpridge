@@ -332,7 +332,6 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 {
     gpr::linalg::configureDistributedFactorization(
         gpr::linalg::DistributedFactorization::Reproducible);
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
     gpr::linalg::configureLinalgThreads(threads);
     gpr::linalg::configureKernelThreads(1);
 
@@ -569,7 +568,6 @@ TEST(DeterministicRanksThreadsTest,
     const auto saved_mode = gpr::linalg::distributedFactorization();
     gpr::linalg::configureDistributedFactorization(
         gpr::linalg::DistributedFactorization::Library);
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
 
     // Non-tile-aligned oxirane-scale order: 7 * 82 = 574, cached_n = 2 * 82.
     constexpr int m = 574;
@@ -749,7 +747,6 @@ TEST(DeterministicRanksThreadsTest,
      DistributedGemmTsqrAndInverseDiagonalBitIdenticalAcrossRanksAndThreads)
 {
     const int saved_threads = gpr::linalg::configuredLinalgThreads();
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
 
     constexpr int m_gemm = 96, k_gemm = 80, n_gemm = 150;
     gpr::EigenMatrix A(m_gemm, k_gemm), B(k_gemm, n_gemm);
