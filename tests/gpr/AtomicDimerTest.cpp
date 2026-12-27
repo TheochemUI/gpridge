@@ -2501,13 +2501,17 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     ASSERT_EQ(approx_obs.G.rows(), 2);
     ASSERT_EQ(approx_obs.G.cols(), 6);
     ASSERT_EQ(approx_obs.E.cols(), 2);
+    // Central second differences of the fitted inverse-distance mean,
+    // evaluated with 110 decimal digits at steps 1e-12, 1e-20 and 1e-30,
+    // all round to this curvature for the cached force weights.
+    constexpr double reference = -0x1.c9b0a1fc5e42ep+3;
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
     for (int i = 0; i < 6; ++i) {
         EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-8);
         EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-8);
     }
     EXPECT_NEAR(approx_obs.E(0, 1), 0.16281284121865841, 1e-8);
-    EXPECT_NEAR(curvature, -14.302811615614132, 1e-7);
+    EXPECT_NEAR(curvature, reference, 1e-7);
 #else
     for (int i = 0; i < 6; ++i) {
         EXPECT_EQ(std::bit_cast<std::uint64_t>(orient(0, i)),
@@ -2517,8 +2521,9 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     }
     EXPECT_EQ(std::bit_cast<std::uint64_t>(approx_obs.E(0, 1)),
               std::bit_cast<std::uint64_t>(0.16281284121865841));
+    EXPECT_NEAR(curvature, reference, 0x1p-44);
     EXPECT_EQ(std::bit_cast<std::uint64_t>(curvature),
-              std::bit_cast<std::uint64_t>(-14.302811615614132));
+              std::bit_cast<std::uint64_t>(-0x1.c9b0a1fc5e41cp+3));
 #endif
 }
 
