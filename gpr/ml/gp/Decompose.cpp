@@ -721,8 +721,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_factorized = true;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    else if (backend().distributed().nprocs() > 1 &&
-             hssvd_basis_.factorizeKernelDistributed(
+    else if (hssvd_basis_.factorizeKernelDistributed(
                  *kernel_to_factor, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;

@@ -20,10 +20,9 @@
  *    BLACS). It owns the contract that every rank holds the same bits. A
  *    local backend answers the layout trivially: one rank, a 1 x 1 grid,
  *    reductions that return their input.
- * 3. Distributed kernel provider on that layout. ScaLAPACK, SLATE (host or
- *    devices) and the canonical reproducible tile kernels implement
- *    DistributedKernelProvider. The choice is made at run time, by the
- *    same selection as DistributedFactorization.
+ * 3. Distributed kernel provider on that layout. Search factors, inverses
+ *    and triangular solves use fixed tiles at every grid size. Direct
+ *    callers can also request distributed operations such as eigenpairs.
  *
  * Nothing here changes arithmetic. The header holds declarations, traits and
  * compile-time checks; the Eigen backend's numerics are untouched.

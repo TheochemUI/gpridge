@@ -2,45 +2,8 @@
 #ifndef GPR_LINALG_LINALG_THREADS_H_
 #define GPR_LINALG_LINALG_THREADS_H_
 
-#include <cstdint>
-#include <optional>
-#include <string_view>
-
 namespace gpr {
 namespace linalg {
-
-/// How the distributed backend factors, solves and inverts.
-/// Reproducible runs the tile-ordered kernels: every product inside a tile
-/// runs on one thread in a fixed order, so the results carry the same bits
-/// at every rank and thread count. Library calls the ScaLAPACK (or SLATE)
-/// routines. The selection also picks the HS-SVD kernel eigensolve in
-/// StableBasis.cpp: Eigen's self-adjoint solver on the host under both
-/// selections. Library adds cuSOLVER at one rank when a GPU is present, and
-/// pdsyev from order kMinDistributedSymmetricEigenOrder (1) across ranks when
-/// unconstrained reductions are enabled. In-process Eigen and BLAS
-/// products stay on one thread in both selections: a threaded reduction
-/// changes the summation order, and that changes band and saddle oracle
-/// counts between thread counts and between OpenBLAS and a reference LAPACK.
-enum class DistributedFactorization { Reproducible, Library };
-
-/// Process-wide selection; Reproducible unless configured otherwise.
-[[nodiscard]] DistributedFactorization distributedFactorization() noexcept;
-
-/// Changes each time the selection changes. A cached factor, inverse or
-/// replica records the generation it was computed under and is not reused
-/// under another one.
-[[nodiscard]] std::uint64_t distributedFactorizationGeneration() noexcept;
-
-/// Record the legacy name and renew the same thread budget. A name change
-/// conservatively invalidates distributed factors.
-void configureDistributedFactorization(DistributedFactorization mode);
-
-[[nodiscard]] const char* distributedFactorizationName(
-    DistributedFactorization mode) noexcept;
-
-/// "reproducible" or "library"; anything else gives no value.
-[[nodiscard]] std::optional<DistributedFactorization>
-parseDistributedFactorization(std::string_view name) noexcept;
 
 /// Actual thread count of the BLAS runtime linked inside this library, or
 /// zero when the build uses no OpenBLAS runtime.
@@ -73,18 +36,6 @@ void configureProductThreads(int threads);
 /// factorization and solves. Each product runs on one thread, so the values
 /// do not depend on this count.
 void configureTileThreads(int threads);
-
-/// When set, the dense factor and the triangular solves use Eigen's
-/// library kernels (LAPACK when BLAS is linked) instead of the OpenMP
-/// panel kernels. One thread is the serial baseline the scaling notes
-/// compare with the panel path. Clearing the flag restores the panel
-/// kernels for a team of more than one. A single configured thread stays
-/// on Eigen's factor and triangular solve: the panel kernels are a
-/// different rounding even with one worker, and the oracle counts were
-/// measured on Eigen.
-void configureLibrarySerialKernels(bool enabled) noexcept;
-
-[[nodiscard]] bool librarySerialKernels() noexcept;
 
 }  // namespace linalg
 }  // namespace gpr

@@ -31,10 +31,6 @@ extern "C" void openblas_set_num_threads(int);
 namespace gpr::linalg {
 namespace {
 std::atomic<int> configured_threads{1};
-std::atomic<bool> library_serial_kernels{false};
-std::atomic<DistributedFactorization> factorization{
-    DistributedFactorization::Reproducible};
-std::atomic<std::uint64_t> factorization_generation{0};
 
 struct SerialEigenThreadState {
     std::recursive_mutex mutex;
@@ -74,37 +70,6 @@ ScopedSerialEigenThreads::~ScopedSerialEigenThreads()
     state.mutex.unlock();
 }
 
-DistributedFactorization distributedFactorization() noexcept
-{
-    return factorization.load(std::memory_order_relaxed);
-}
-
-std::uint64_t distributedFactorizationGeneration() noexcept
-{
-    return factorization_generation.load(std::memory_order_relaxed);
-}
-
-void configureDistributedFactorization(DistributedFactorization mode)
-{
-    if (factorization.exchange(mode, std::memory_order_relaxed) != mode)
-        factorization_generation.fetch_add(1, std::memory_order_relaxed);
-    configureLinalgThreads(configuredLinalgThreads());
-}
-
-const char* distributedFactorizationName(DistributedFactorization mode) noexcept
-{
-    return mode == DistributedFactorization::Library ? "library"
-                                                     : "reproducible";
-}
-
-std::optional<DistributedFactorization> parseDistributedFactorization(
-    std::string_view name) noexcept
-{
-    if (name == "reproducible") return DistributedFactorization::Reproducible;
-    if (name == "library") return DistributedFactorization::Library;
-    return std::nullopt;
-}
-
 int configuredLinalgThreads() noexcept
 {
     return configured_threads.load(std::memory_order_relaxed);
@@ -139,16 +104,6 @@ void configureProductThreads(int threads)
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(threads);
 #endif
-}
-
-void configureLibrarySerialKernels(bool enabled) noexcept
-{
-    library_serial_kernels.store(enabled, std::memory_order_relaxed);
-}
-
-bool librarySerialKernels() noexcept
-{
-    return library_serial_kernels.load(std::memory_order_relaxed);
 }
 
 void configureTileThreads(int threads)
