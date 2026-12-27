@@ -2058,27 +2058,7 @@ if anneal_opt.enabled() and rgmin_found
         gpridge_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
         anneal_header = anneal_project.get_variable('anneal_header_build')
-        _anneal_raw = anneal_project.get_variable('anneal_cargo')
-        if host_machine.system() == 'linux' and anneal_dep.type_name() == 'internal'
-            # objcopy's default follows how binutils was built. -D makes the
-            # ar header deterministic even when that default stores the wall
-            # clock. The rewrite is a build output; the pin's script stays
-            # the upstream file.
-            anneal_archive = custom_target(
-                'anneal-deterministic-archive',
-                input: _anneal_raw,
-                output: 'libanneal_core.a',
-                command: [
-                    find_program('objcopy'),
-                    '--enable-deterministic-archives',
-                    '@INPUT@',
-                    '@OUTPUT@',
-                ],
-                build_by_default: true,
-            )
-        else
-            anneal_archive = _anneal_raw
-        endif
+        anneal_archive = anneal_project.get_variable('anneal_cargo')
         cinstall_targets += anneal_header
         openblas_uma_link_depends += anneal_archive
         # Keep the DLPack include path. The header and the deterministic
@@ -3063,11 +3043,10 @@ if sbom_enabled
     endif
     if is_variable('anneal_project')
         _anneal_lib = macos_wheel ? anneal_wheel_library : anneal_archive
-        sbom_library_targets += _anneal_lib
+        sbom_library_targets += [_anneal_lib, anneal_header]
         sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif
-    # The linked cdylib. Named librgsaddle so it does not replace the
-    # anneal-core static component, which is the crate rgsaddle 0.3.2.
+    # Use the library name to distinguish the linked cdylib from a Rust crate.
     sbom_library_targets += rgsaddle_cargo[0]
     sbom_library_specs += 'librgsaddle@@rgsaddle@@rgsaddle@@' + rgsaddle_cargo[0].full_path()
     _rgpot_lib = rgpot_proj.get_variable('rgpot')

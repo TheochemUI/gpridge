@@ -1894,6 +1894,11 @@ def static_components(
             continue
         owner = str(parent["subproject"])
         directory = metadata.directory(owner)
+        # A lock file also lists inactive features. Only required dependencies
+        # belong to this static inventory. Optional crates need build evidence.
+        dependency = _toml(directory / "Cargo.toml").get("dependencies", {}).get(crate)
+        if isinstance(dependency, dict) and dependency.get("optional") is True:
+            continue
         version = cargo_lock_version(directory, crate)
         if version is None:
             continue

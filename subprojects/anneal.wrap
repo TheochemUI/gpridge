@@ -2,9 +2,8 @@
 directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
-# The pin generates one header in the build tree. The parent seals the
-# static archive there without patching the checkout.
-revision = a38877a932e3618c633282f0ab2c010dc8bced04
+# The pin generates the C header and a deterministic localized archive.
+revision = 5f4c31ccdf70221abdc430a409fab59c04a26f23
 
 [provide]
 dependency_names = anneal-core

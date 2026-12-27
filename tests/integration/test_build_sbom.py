@@ -483,36 +483,8 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.fail("meson and ninja are required for the SBOM build")
-    # Start from the pin. A wrap diff already applied to this checkout, or
-    # a header left by an earlier build, must not count as something this
-    # build created. The build is then required to leave the pin clean.
-    anneal = ROOT / "subprojects" / "anneal"
-    if (anneal / ".git").is_dir():
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(anneal),
-                "checkout",
-                "--",
-                "scripts/meson_cargo_build.py",
-            ],
-            check=True,
-        )
-        leftover = anneal / "include" / "anneal-core.h"
-        tracked = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(anneal),
-                "ls-files",
-                "--error-unmatch",
-                "include/anneal-core.h",
-            ],
-            capture_output=True,
-        )
-        if leftover.is_file() and tracked.returncode != 0:
-            leftover.unlink()
+    # A build that touches a wrap must fail the cleanliness check. Preserve
+    # the original checkout as evidence and leave user edits alone.
     build = tmp_path_factory.mktemp("sbom-build")
     # Drivers stay at the project default (enabled). IRA is configured only
     # then, and its license has to be a real expression in that build.
@@ -696,14 +668,19 @@ def test_build_has_only_available_static_component_metadata(
         "librgsaddle",
         "gpulite",
         "eindir-core",
-        "rgsaddle",
         "dlpk",
     }
     assert expected <= components.keys()
     ira = components["ira"]
     assert ira["licenses"][0]["expression"] == "GPL-3.0-or-later AND Apache-2.0"
     assert _properties(ira)["gpridge:license-source"] == "spdx-header"
-    assert components["rgsaddle"]["version"] == "0.3.2"
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    entries = {entry["name"]: entry for entry in manifest}
+    assert "rgsaddle" not in components
+    assert "rgsaddle" not in entries
+    _assert_cargo_library(
+        sbom_build, components, entries, "librgsaddle", "rgsaddle", sbom_build
+    )
     lowered = [name.lower() for name in components]
     assert len(lowered) == len(set(lowered))
     for item in components.values():
@@ -1809,6 +1786,22 @@ def test_cargo_child_crates_follow_their_parent_archive(tmp_path: Path) -> None:
     assert components["rgsaddle"]["subproject"] == "anneal"
     assert components["rgsaddle"]["parent"] == "anneal-core"
     assert module.static_components(metadata, []) == []
+
+
+def test_lockfile_alone_cannot_enable_an_optional_crate(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _fake_source(tmp_path)
+    anneal = source / "subprojects" / "anneal"
+    anneal.mkdir(parents=True)
+    (anneal / "Cargo.lock").write_text(
+        'version = 3\n\n[[package]]\nname = "rgsaddle"\nversion = "3.1.0"\n'
+    )
+    (anneal / "Cargo.toml").write_text(
+        '[dependencies]\nrgsaddle = { version = "3.1", optional = true }\n'
+    )
+    metadata = module.SubprojectMetadata(source, {"version": "1", "subprojects": []})
+    parent = [{"name": "anneal-core", "subproject": "anneal"}]
+    assert module.static_components(metadata, parent) == []
 
 
 def _subproject_fixture(tmp_path: Path) -> tuple[Path, dict]:
@@ -3233,8 +3226,9 @@ def test_anneal_pin_is_not_patched() -> None:
         ROOT / "subprojects" / "packagefiles" / "anneal" / "deterministic-archive.patch"
     ).exists()
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "anneal-deterministic-archive" in build
-    assert "--enable-deterministic-archives" in build
+    assert "anneal_archive = anneal_project.get_variable('anneal_cargo')" in build
+    assert "anneal-deterministic-archive" not in build
+    assert "--enable-deterministic-archives" not in build
     assert "cbindgen_outside_source.py" not in build
     assert not (ROOT / "scripts" / "cbindgen_outside_source.py").exists()
 
@@ -3801,10 +3795,36 @@ def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
     assert cyclonedx == spdx2 == spdx3
 
 
-@pytest.mark.slow
-def test_build_sbom_records_neighbour_libraries(sbom_build: Path) -> None:
+def _assert_cargo_library(
+    build: Path, components: dict, entries: dict, name: str, crate: str, directory: Path
+) -> None:
     import tomllib
 
+    with (ROOT / "subprojects" / crate / "Cargo.lock").open("rb") as lock:
+        packages = tomllib.load(lock)["package"]
+    (version,) = [
+        pkg["version"]
+        for pkg in packages
+        if pkg["name"] == crate and "source" not in pkg
+    ]
+    entry = entries[name]
+    assert entry["subproject"] == entry["crate"] == crate
+    artifact = Path(entry["path"]).resolve()
+    assert artifact.is_relative_to(build.resolve())
+    assert artifact.parent == directory.resolve()
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    component = components[name]
+    assert component["version"] == version
+    assert component["hashes"] == [{"alg": "SHA-256", "content": digest}]
+    properties = _properties(component)
+    assert properties["gpridge:version-source"] == "cargo-lock"
+    assert properties["gpridge:meson-subproject"] == crate
+    assert properties["gpridge:artifact-origin"] == "in-tree"
+    assert Path(properties["gpridge:artifact-path"]).name == artifact.name
+
+
+@pytest.mark.slow
+def test_build_sbom_records_neighbour_libraries(sbom_build: Path) -> None:
     document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     by_name = {item["name"]: item for item in document["components"]}
     manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
@@ -3812,26 +3832,9 @@ def test_build_sbom_records_neighbour_libraries(sbom_build: Path) -> None:
     assert "vesin" not in by_name
     assert "vesin" not in entries
     for name in ("linkcell", "minimage"):
-        with (ROOT / "subprojects" / name / "Cargo.lock").open("rb") as lock:
-            packages = tomllib.load(lock)["package"]
-        (version,) = [
-            pkg["version"]
-            for pkg in packages
-            if pkg["name"] == name and "source" not in pkg
-        ]
-        entry = entries[name]
-        assert entry["subproject"] == entry["crate"] == name
-        artifact = Path(entry["path"]).resolve()
-        assert artifact.is_relative_to(sbom_build.resolve() / "subprojects" / name)
-        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-        component = by_name[name]
-        assert component["version"] == version
-        assert component["hashes"] == [{"alg": "SHA-256", "content": digest}]
-        properties = _properties(component)
-        assert properties["gpridge:version-source"] == "cargo-lock"
-        assert properties["gpridge:meson-subproject"] == name
-        assert properties["gpridge:artifact-origin"] == "in-tree"
-        assert Path(properties["gpridge:artifact-path"]).name == artifact.name
+        _assert_cargo_library(
+            sbom_build, by_name, entries, name, name, sbom_build / "subprojects" / name
+        )
 
 
 @pytest.mark.slow
