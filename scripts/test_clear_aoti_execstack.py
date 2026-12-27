@@ -134,6 +134,7 @@ def main() -> int:
         "cc3358c563e3512f4e1b0444b0b9ca9110469d19",
         # The neighbour pins match the shared libraries used by the drivers.
         "f080daa33ca07d9df7381e99eb14420aea6550df",
+        "90c0717e2b1551972abc6c22e9658992d946fbd0",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(
