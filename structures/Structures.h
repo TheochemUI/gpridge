@@ -1083,7 +1083,15 @@ struct StopCriteriaForDimer {
 };
 
 /**
- * @brief Observation data: energy, gradient and positions.
+ * @brief Measured positions, energies and energy gradients.
+ *
+ * Each training row describes one geometry. R and G have n rows and
+ * three columns per moving atom (x0, y0, z0, x1, ...). R is in angstroms,
+ * E holds n energies in eV as a column or row vector, and G is dE/dR in
+ * eV per angstrom. Negate forces once when constructing G.
+ *
+ * For two atoms 1.5 angstroms apart on the x axis, R(i, 3) is the second
+ * atom's x position. A force of -1 along that axis gives G(i, 3) = 1.
  */
 struct Observation {
     Coord R;

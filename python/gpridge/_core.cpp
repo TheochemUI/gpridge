@@ -2200,17 +2200,15 @@ NB_MODULE(_core, m) {
   // --- Observation ---
   nb::class_<gpr::Observation>(
       m, "Observation",
-      "Container for observation data: coordinates (R), energies (E), "
-      "and gradients (G).\n\n"
-      "Each field is a row-major Eigen matrix mapped to/from numpy:\n"
-      "  R: (N_obs, 3*N_atoms) -- atomic coordinates\n"
-      "  E: (N_obs, 1)         -- potential energies\n"
-      "  G: (N_obs, 3*N_atoms) -- energy gradients")
+      "One row per geometry in atom order (x0, y0, z0, x1, ...).\n\n"
+      "R and G have shape (n, 3*m) for n samples and m atoms. E holds "
+      "one energy per row. G is dE/dR, the negative of the forces. "
+      "For two atoms, G[i, 3] is minus the x force on the second atom.")
       .def(nb::init<>())
       .def_rw("R", &gpr::Observation::R,
-              "Coordinates, shape (N_obs, 3*N_atoms)")
-      .def_rw("E", &gpr::Observation::E, "Energies, shape (N_obs, 1)")
-      .def_rw("G", &gpr::Observation::G, "Gradients, shape (N_obs, 3*N_atoms)")
+              "Positions in angstroms, shape (n, 3*m)")
+      .def_rw("E", &gpr::Observation::E, "Energies in eV, shape (n, 1) or (1, n)")
+      .def_rw("G", &gpr::Observation::G, "Gradients in eV per angstrom, shape (n, 3*m)")
       .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
 
   // --- AtomsConfiguration ---
@@ -7386,7 +7384,12 @@ NB_MODULE(_core, m) {
           },
           "query"_a, "reductions"_a);
 
-  nb::class_<PyParameterSearch>(m, "ParameterSearch")
+  nb::class_<PyParameterSearch>(
+      m, "ParameterSearch",
+      "Minimize a scalar loss over bounded physical parameters.\n\n"
+      "Each trial supplies one row and one loss. The internal fit maps "
+      "p axes to the unit hypercube. For example, a stiffness of 2 maps "
+      "to 0.5 on a log axis from 0.5 to 8. Supply 2 to observe().")
       .def(
           "__init__",
           [](PyParameterSearch *self, const Eigen::VectorXd &lower,
@@ -7429,7 +7432,9 @@ NB_MODULE(_core, m) {
                 constraint ? constraint->size() : 0, static_cast<int>(x.rows()),
                 static_cast<int>(x.cols())));
           },
-          "x"_a, "y"_a, "noise_var"_a = nb::none(), "constraint"_a = nb::none())
+          "x"_a, "y"_a, "noise_var"_a = nb::none(), "constraint"_a = nb::none(),
+          "Report x of shape (n, p) in physical units and n losses y. "
+          "Each optional variance or constraint vector has n entries.")
       .def(
           "propose",
           [](PyParameterSearch &self, int q) {
@@ -7441,7 +7446,8 @@ NB_MODULE(_core, m) {
             const FesRows out = rows.topRows(proposed);
             return out;
           },
-          "q"_a = 1)
+          "q"_a = 1,
+          "Return up to q physical parameter rows to evaluate next.")
       .def("best", [](PyParameterSearch &self) {
         Eigen::VectorXd x(self.dimension);
         double loss = 0.0;
