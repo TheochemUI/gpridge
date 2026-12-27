@@ -20,7 +20,6 @@
 
 #include "../numerics/PortableMath.h"
 #include "CanonicalTriangular.h"
-#include "CompensatedSum.h"
 #include "CovarianceEquilibration.h"
 #include "DistributedState.h"
 #include "ExactSchur.h"
@@ -1217,77 +1216,56 @@ inline EigenMatrix back_solve_mat(
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
-/// Column-wise sums of squares of a block-cyclic matrix whose tiles are
-/// owned whole by one rank. Each tile column contributes a partial sum
-/// accumulated in a fixed order inside the tile; the partials enter an exact
-/// accumulator, so the replicated result is independent of the grid.
+/// @brief Replicate squared column norms or the diagonal of a Schur complement.
+/// The descriptor determines the process grid, tile origins and local stride.
+/// A replicated prior enters each merged sum exactly once.
+inline Eigen::VectorXd reduceColumnSquares(
+    const std::vector<double>& buf, const int* desc, int m, int ncols,
+    const Eigen::VectorXd* prior, DistributedState& st)
+{
+    if (prior && prior->size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    int nprow, npcol, row, col;
+    Cblacs_gridinfo(desc[1], &nprow, &npcol, &row, &col);
+    const int rows = callNumroc(m, desc[4], row, desc[6], nprow);
+    const int cols = callNumroc(ncols, desc[5], col, desc[7], npcol);
+    const int coord = (col - desc[7] + npcol) % npcol;
+    std::vector<ExactAccumulator<2>> total(static_cast<std::size_t>(ncols));
+    if (rows > 0) {
+        parallelFor(cols, [&](long j) {
+            const int global = st.global_index_for_local(
+                static_cast<int>(j), desc[5], coord, npcol);
+            const Eigen::Map<const Eigen::VectorXd> column(
+                buf.data() + static_cast<std::size_t>(j) * desc[8], rows);
+            addColumnSquares(total[static_cast<std::size_t>(global)], column,
+                             prior != nullptr);
+        });
+    }
+    exact_sum_bcast(total.data(), ncols, st);
+    Eigen::VectorXd result(ncols);
+    parallelFor(ncols, [&](long j) {
+        auto& sum = total[static_cast<std::size_t>(j)];
+        if (prior) sum.add((*prior)(j));
+        result(j) = sum.value();
+    });
+    return result;
+}
+
+/// @brief Squared norms of the distributed columns, rounded after reduction.
 inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
                                                const int* desc, int m,
                                                int ncols, DistributedState& st)
 {
-    const int nb = desc[4];
-    const int lld = desc[8];
-    const int local_cols = st.local_cols(ncols);
-    std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    parallelFor(static_cast<long>(local_cols), [&](long lj) {
-        const int local_j = static_cast<int>(lj);
-        const int global_j =
-            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) return;
-        const double* column =
-            buf.data() + static_cast<std::size_t>(local_j) * lld;
-        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
-        for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
-            const int begin = (tile / st.nprow()) * nb;
-            const int rows = std::min(nb, m - tile * nb);
-            CompensatedSum partial;
-            for (int r = 0; r < rows; ++r)
-                partial.addProduct(column[begin + r], column[begin + r]);
-            accum.add(partial.sum);
-            accum.add(partial.corr);
-        }
-    });
-    exact_sum_bcast(total.data(), ncols, st);
-    Eigen::VectorXd result(ncols);
-    for (int j = 0; j < ncols; ++j)
-        result(j) = total[static_cast<std::size_t>(j)].value();
-    return result;
+    return reduceColumnSquares(buf, desc, m, ncols, nullptr, st);
 }
 
+/// @brief Subtract the distributed squares before rounding each posterior variance.
 inline Eigen::VectorXd columnSchurComplementsExact(
     const std::vector<double>& buf, const int* desc, int m, int ncols,
     const Eigen::VectorXd& prior, DistributedState& st)
 {
-    if (prior.size() != ncols)
-        throw std::invalid_argument(
-            "bordered Cholesky prior and cross covariance disagree");
-    const int nb = desc[4];
-    const int lld = desc[8];
-    const int local_cols = st.local_cols(ncols);
-    std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    parallelFor(static_cast<long>(local_cols), [&](long lj) {
-        const int local_j = static_cast<int>(lj);
-        const int global_j =
-            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) return;
-        const double* column =
-            buf.data() + static_cast<std::size_t>(local_j) * lld;
-        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
-        for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
-            const int begin = (tile / st.nprow()) * nb;
-            const int rows = std::min(nb, m - tile * nb);
-            for (int row = 0; row < rows; ++row)
-                accum.addSquare(column[begin + row], /*negative=*/true);
-        }
-    });
-    exact_sum_bcast(total.data(), ncols, st);
-    Eigen::VectorXd result(ncols);
-    parallelFor(static_cast<long>(ncols), [&](long col) {
-        const int column = static_cast<int>(col);
-        total[static_cast<std::size_t>(column)].add(prior(column));
-        result(column) = total[static_cast<std::size_t>(column)].value();
-    });
-    return result;
+    return reduceColumnSquares(buf, desc, m, ncols, &prior, st);
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(

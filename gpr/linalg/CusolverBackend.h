@@ -555,7 +555,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B)
 {
     const EigenMatrix X = forward_solve_mat(L, B);
-    return X.colwise().squaredNorm().transpose();
+    return columnSquaredNormsExact(X);
 }
 
 inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,

@@ -20,6 +20,7 @@
 
 #include "../../backend/Macros.h"
 #include "ExactSum.h"
+#include "TileParallel.h"
 
 namespace gpr::linalg {
 
@@ -386,6 +387,30 @@ template <typename Backend, typename Derived>
     return denseCholeskySchurRelativeError(factor);
 }
 
+/// @brief Add every square on the product lattice before rounding a column.
+template <typename Derived>
+inline void addColumnSquares(ExactAccumulator<2>& sum,
+                             const Eigen::MatrixBase<Derived>& column,
+                             bool negative)
+{
+    for (Eigen::Index i = 0; i < column.rows(); ++i)
+        sum.addSquare(column(i, 0), negative);
+}
+
+/// @brief Round each squared column norm once, including subnormal products.
+template <typename Derived>
+[[nodiscard]] Eigen::VectorXd columnSquaredNormsExact(
+    const Eigen::MatrixBase<Derived>& matrix)
+{
+    Eigen::VectorXd norms(matrix.cols());
+    parallelFor(static_cast<long>(matrix.cols()), [&](long j) {
+        ExactAccumulator<2> sum;
+        addColumnSquares(sum, matrix.col(j), false);
+        norms(j) = sum.value();
+    });
+    return norms;
+}
+
 /**
  * @brief Squared final pivots of bordered Cholesky factorizations.
  *
@@ -412,17 +437,14 @@ template <typename Derived, typename RelativeError>
         throw std::invalid_argument(
             "bordered Cholesky prior and cross covariance disagree");
     if (!stablePosteriorVarianceEnabled())
-        return prior - whitened.colwise().squaredNorm().transpose();
+        return prior - columnSquaredNormsExact(whitened);
     Eigen::VectorXd diagonal(prior.size());
     bool have_error = false;
     double error = 0.0;
     for (Eigen::Index column = 0; column < whitened.cols(); ++column) {
         ExactAccumulator<2> pivot;
         pivot.add(prior(column));
-        for (Eigen::Index row = 0; row < whitened.rows(); ++row) {
-            const double value = whitened(row, column);
-            pivot.addProduct(-value, value);
-        }
+        addColumnSquares(pivot, whitened.col(column), true);
         diagonal(column) = pivot.value();
         // The conditioning of the factor matters only for a negative value,
         // and estimating it costs a few triangular solves, so it is asked for
