@@ -43,6 +43,7 @@
 #include "MpmathPosteriorVariance.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
+#include "../../linalg/RestoreLinalgThreads.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
@@ -2971,7 +2972,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "StableBasisND: the library eigen fallback is the canonical host solver",
+    "StableBasisND: small kernels use the canonical host solver",
     "[hssvd][dual][lapack][determinism]")
 {
     constexpr Eigen::Index n = 8;
@@ -2987,17 +2988,6 @@ TEST_CASE(
     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
     const Eigen::MatrixXd Q = qr.householderQ();
     const Eigen::MatrixXd K = Q * spectrum.asDiagonal() * Q.transpose();
-
-    struct Restore {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~Restore()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore;
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
 
     gpr::StableBasisND basis;
     REQUIRE(basis.factorizeKernelLapackRrr(K, /*sv_rtol=*/0.0,
@@ -5784,7 +5774,7 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("StableBasisND: legacy names share one symmetric eigensolve",
+TEST_CASE("StableBasisND: symmetric eigensolve is bitwise stable across workers",
           "[hssvd][dual][lapack][determinism]")
 {
     constexpr Eigen::Index n = 40;
@@ -5801,21 +5791,13 @@ TEST_CASE("StableBasisND: legacy names share one symmetric eigensolve",
     const Eigen::MatrixXd Q = qr.householderQ();
     const Eigen::MatrixXd K = Q * spectrum.asDiagonal() * Q.transpose();
 
-    struct RestoreMode {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreMode()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore;
+    gpr::test_helpers::RestoreLinalgThreads restore;
     struct Factored {
         std::string driver;
         Eigen::VectorXd singular_values;
     };
-    const auto factorize = [&](gpr::linalg::DistributedFactorization mode,
-                               bool value_range) {
-        gpr::linalg::configureDistributedFactorization(mode);
+    const auto factorize = [&](int workers, bool value_range) {
+        gpr::linalg::configureLinalgThreads(workers);
         gpr::StableBasisND basis;
         REQUIRE(basis.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13,
                                                /*sv_abs_tol=*/1.0e-10,
@@ -5829,27 +5811,23 @@ TEST_CASE("StableBasisND: legacy names share one symmetric eigensolve",
     // fastEigenpairsAbove. Both must return identical singular values.
     for (const bool value_range: {false, true}) {
         CAPTURE(value_range);
-        using gpr::linalg::DistributedFactorization;
-        const Factored reproducible =
-            factorize(DistributedFactorization::Reproducible, value_range);
-        const Factored repeated =
-            factorize(DistributedFactorization::Reproducible, value_range);
-        const Factored library =
-            factorize(DistributedFactorization::Library, value_range);
+        const Factored single = factorize(1, value_range);
+        const Factored repeated = factorize(1, value_range);
+        const Factored team = factorize(4, value_range);
 
-        CHECK(reproducible.driver == "eigen_selfadjoint");
+        CHECK(single.driver == "eigen_selfadjoint");
         CHECK(repeated.driver == "eigen_selfadjoint");
-        CHECK(library.driver == "eigen_selfadjoint");
-        CHECK(reproducible.singular_values == repeated.singular_values);
-        REQUIRE(reproducible.singular_values.size() ==
-                library.singular_values.size());
-        REQUIRE(reproducible.singular_values.size() > 0);
-        CHECK(std::memcmp(reproducible.singular_values.data(),
-                          library.singular_values.data(),
-                          library.singular_values.size() * sizeof(double)) == 0);
-        const double scale = reproducible.singular_values(0);
-        for (Eigen::Index i = 0; i < reproducible.singular_values.size(); ++i)
-            CHECK(std::abs(reproducible.singular_values(i) -
-                           library.singular_values(i)) <= 1.0e-12 * scale);
+        CHECK(team.driver == "eigen_selfadjoint");
+        CHECK(single.singular_values == repeated.singular_values);
+        REQUIRE(single.singular_values.size() ==
+                team.singular_values.size());
+        REQUIRE(single.singular_values.size() > 0);
+        CHECK(std::memcmp(single.singular_values.data(),
+                          team.singular_values.data(),
+                          team.singular_values.size() * sizeof(double)) == 0);
+        const double scale = single.singular_values(0);
+        for (Eigen::Index i = 0; i < single.singular_values.size(); ++i)
+            CHECK(std::abs(single.singular_values(i) -
+                           team.singular_values(i)) <= 1.0e-12 * scale);
     }
 }

@@ -6,6 +6,7 @@
  *     Company: SURFSara
  */
 
+#include "../linalg/RestoreLinalgThreads.h"
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
@@ -9126,21 +9127,10 @@ TEST_F(GaussianProcessRegressionTest,
        DistributedAutomaticTilesRespectExplicitOverrides)
 {
     // The 7-row observation stride leaves the 64-row computation tile intact.
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
-    for (const auto mode:
-         {gpr::linalg::DistributedFactorization::Library,
-          gpr::linalg::DistributedFactorization::Reproducible}) {
-        SCOPED_TRACE(mode == gpr::linalg::DistributedFactorization::Library
-                         ? "library"
-                         : "reproducible");
-        gpr::linalg::configureDistributedFactorization(mode);
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    for (const int workers: {1, 4}) {
+        SCOPED_TRACE(workers);
+        gpr::linalg::configureLinalgThreads(workers);
         gpr::InputParameters params;
         this->initialize(params, conf_info);
         auto& state = this->backend().distributed();
@@ -9162,17 +9152,15 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
     }
 
-    // Reading an archived label must not change the physical grid.
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
+    // Changing the worker budget must not invalidate the process grid.
+    gpr::linalg::configureLinalgThreads(1);
     gpr::InputParameters params;
     this->initialize(params, conf_info);
     auto& state = this->backend().distributed();
     state.initialize(7);
     EXPECT_EQ(state.block_size(), 64);
     const auto generation = state.grid_generation();
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Reproducible);
+    gpr::linalg::configureLinalgThreads(4);
     state.initialize(7);
     EXPECT_EQ(state.block_size(), 64);
     EXPECT_EQ(state.grid_generation(), generation);
@@ -14701,18 +14689,6 @@ TEST_F(GaussianProcessRegressionTest, CutoffOrPairTypeChangeMatchesFreshFactor)
 TEST_F(GaussianProcessRegressionTest,
        FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
-#ifdef GPR_LINALG_SLATE
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
-#endif
     auto& st = this->backend().distributed();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);

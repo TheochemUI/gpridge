@@ -10,6 +10,7 @@
 //   mpirun -np 1 ./test_scalapack_scaling
 //   mpirun -np 4 ./test_scalapack_scaling
 
+#include "linalg/RestoreLinalgThreads.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -2704,21 +2705,12 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesShareOrderedTiles)
     if (mpi_size <= 1) {
         GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
+    gpr::test_helpers::RestoreLinalgThreads restore;
 
     buildProblem(6);
 
-    // Both archived spellings use ordered substitutions on the SLATE grid.
-    const auto solve = [&](gpr::linalg::DistributedFactorization mode,
-                           std::size_t& slate_solves) {
-        gpr::linalg::configureDistributedFactorization(mode);
+    const auto solve = [&](int workers, std::size_t& slate_solves) {
+        gpr::linalg::configureLinalgThreads(workers);
         ExposedGaussianProcessRegression gpr_model;
         auto& st = gpr_model.backend().distributed();
         ResetScalapackConfig reset_config{st};
@@ -2773,24 +2765,18 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesShareOrderedTiles)
         return Eigen::VectorXd(gpr_model.meanSolveVectorForTesting());
     };
 
-    std::size_t library_solves = 0;
-    const Eigen::VectorXd library =
-        solve(gpr::linalg::DistributedFactorization::Library, library_solves);
-    EXPECT_EQ(library_solves, std::size_t{0});
+    std::size_t single_solves = 0, team_solves = 0;
+    const Eigen::VectorXd single = solve(1, single_solves);
+    EXPECT_EQ(single_solves, std::size_t{0});
+    const Eigen::VectorXd team = solve(4, team_solves);
+    EXPECT_EQ(team_solves, std::size_t{0});
 
-    std::size_t reproducible_solves = 0;
-    const Eigen::VectorXd reproducible =
-        solve(gpr::linalg::DistributedFactorization::Reproducible,
-              reproducible_solves);
-    EXPECT_EQ(reproducible_solves, std::size_t{0});
-
-    ASSERT_EQ(library.size(), reproducible.size());
-    ASSERT_GT(library.size(), 0);
-    EXPECT_EQ(std::memcmp(library.data(), reproducible.data(),
-                          library.size() * sizeof(double)), 0);
-    EXPECT_LE((library - reproducible).norm(), 1e-8 * library.norm())
-        << "max |library - reproducible| = "
-        << (library - reproducible).cwiseAbs().maxCoeff();
+    ASSERT_EQ(single.size(), team.size());
+    ASSERT_GT(single.size(), 0);
+    EXPECT_EQ(std::memcmp(single.data(), team.data(),
+                          single.size() * sizeof(double)), 0);
+    EXPECT_LE((single - team).norm(), 1e-8 * single.norm())
+        << "max |single - team| = " << (single - team).cwiseAbs().maxCoeff();
 #endif
 }
 

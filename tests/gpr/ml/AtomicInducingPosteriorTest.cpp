@@ -21,6 +21,7 @@
 #include <thread>
 #include <vector>
 
+#include "../linalg/RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/ml/AtomicInducingPosterior.h"
 #include "../../../managers/MpiLifetime.h"
@@ -1634,16 +1635,7 @@ TEST(AtomicInducingPosteriorTest,
      ProductionShapePreservesReproducibleThreadAndProcessArithmetic)
 {
     initializeMpi();
-    struct RestorePolicy {
-        int threads = gpr::linalg::configuredLinalgThreads();
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestorePolicy()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-            gpr::linalg::configureLinalgThreads(threads);
-        }
-    } restore;
+    gpr::test_helpers::RestoreLinalgThreads restore;
     constexpr Eigen::Index atoms = 343, moving = 175, dimensions = 525,
                            centers = 96, configurations = 7;
     const auto complete = [](const Vector& x) {
@@ -1684,8 +1676,6 @@ TEST(AtomicInducingPosteriorTest,
     local.prepare(data, complete, inducing, 1e-8);
     distributed.prepare(data, complete, inducing, 1e-8);
     const Vector theta = local.initialParameters(1.3, {{78, 0.3}}, 0.17, 0.11);
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Reproducible);
     gpr::linalg::configureLinalgThreads(1);
     const auto expected = local.evaluate(theta);
     ASSERT_TRUE(std::isfinite(expected.value));
