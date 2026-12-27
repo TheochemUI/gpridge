@@ -170,23 +170,13 @@ bool GaussianProcessRegression::scoreObservationRemoval(
     scores.norms = Eigen::VectorXd::Constant(n_obs, unavailable);
     if (scores.band) scores.influence = scores.norms;
     const Eigen::Index available = n_obs - excluded.count();
-    if (available == 0) return true;
-    const Eigen::Index target = std::min(available, scores.count);
 
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix x;
     Eigen::VectorXd x_ind;
     aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, x, x_ind);
-    Eigen::VectorXd y;
-    aux_func.assembleVectorFromEnergyAndGradient(observation, y);
-    subtractPriorMeanFromTargets(observation.R, observation.E.size(), y);
-    // updateModelWithFullData standardizes these targets before the
-    // factorization, and the likelihood noise is stored in the same units.
-    // The mean shift and the variance inflation are scored against that
-    // noise, so they have to be computed from the standardized targets.
-    standardizeTargets(y, observation.E.size());
 
-    const Eigen::Index order = y.size();
+    const Eigen::Index order = x.rows();
     // A count-dependent nugget prevents appending to a factor, but a factor
     // at this exact order already contains the required regularization.
     bool reuse_factor = !use_hssvd_backend_ && !active_posterior_ &&
@@ -261,6 +251,19 @@ bool GaussianProcessRegression::scoreObservationRemoval(
         reuse_factor = reusable != 0;
     }
 #endif
+    if (reuse_factor) ++band_influence_factor_reuses_for_testing_;
+    if (available == 0) return true;
+    const Eigen::Index target = std::min(available, scores.count);
+
+    Eigen::VectorXd y;
+    aux_func.assembleVectorFromEnergyAndGradient(observation, y);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(), y);
+    // updateModelWithFullData standardizes these targets before the
+    // factorization, and the likelihood noise is stored in the same units.
+    // The mean shift and the variance inflation are scored against that
+    // noise, so they have to be computed from the standardized targets.
+    standardizeTargets(y, observation.E.size());
+
     // The local factor is taken in observation-major order, so that the
     // rows of geometry j are the contiguous block [j b, (j + 1) b),
     // b = dim + 1. With C' = Q C Q^T = L' L'^T the precision block is
@@ -311,8 +314,6 @@ bool GaussianProcessRegression::scoreObservationRemoval(
             local_lower.diagonal().array() += jitter_sigma2;
         if (!backend().factorReplicatedLower(local_lower, collective))
             return false;
-    } else {
-        ++band_influence_factor_reuses_for_testing_;
     }
     const auto whiten = [&](EigenMatrix rhs) -> EigenMatrix {
         if (reuse_factor) {
