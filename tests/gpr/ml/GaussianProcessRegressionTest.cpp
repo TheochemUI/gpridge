@@ -6887,13 +6887,16 @@ TEST_F(GaussianProcessRegressionTest,
                 orig_idx.erase(orig_idx.begin() + least);
             }
 
-            std::vector<Eigen::Index> actual;
             const auto reuses_before =
                 this->bandInfluenceFactorReusesForTesting();
-            ASSERT_TRUE(this->selectCeilingEvictions(observation, drop_count,
-                                                     protected_rows, actual,
-                                                     /*collective=*/false));
-            EXPECT_EQ(actual, expected);
+            for (const bool collective: {false, true}) {
+                SCOPED_TRACE(collective);
+                std::vector<Eigen::Index> actual;
+                ASSERT_TRUE(this->selectCeilingEvictions(
+                    observation, drop_count, protected_rows, actual,
+                    collective));
+                EXPECT_EQ(actual, expected);
+            }
             if (drop_count == 1)
                 EXPECT_GT(this->bandInfluenceFactorReusesForTesting(),
                           reuses_before);
