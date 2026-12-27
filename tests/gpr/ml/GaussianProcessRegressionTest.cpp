@@ -6902,6 +6902,67 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       CollectiveCeilingPreservesOrderAndCachedPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 17, 93, 0.25);
+    const Observation all = makePairPotentialObservation(configuration, set);
+    const Coord band = all.R.topRows(3);
+    const auto n = all.R.rows();
+    const std::vector<char> protected_rows = [&] {
+        std::vector<char> mask(static_cast<std::size_t>(n), 0);
+        mask.front() = mask.back() = mask[4] = 1;
+        return mask;
+    }();
+
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        configurePairLocalModel(*this, configuration, pairLocalTheta());
+        this->setJitterSigma2(1e-6);
+        this->setPrincipledNugget(nugget);
+        this->setKappaMax(1000.0);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getLikGaussian().setSigma2(0.001);
+        this->setUseZBLPriorMean(false);
+        this->setHssvdBackend(false);
+        Observation training = all;
+        training.eraseRow(n - 1);
+        this->updateModelWithFullData(training);
+        Eigen::VectorXd before, after;
+        ASSERT_TRUE(this->observationBandInfluence(training, band, before,
+                                                   /*collective=*/true));
+        // The additional geometry forces a temporary factor. Compare
+        // against a fresh local fit after each of five actual deletions.
+        std::vector<Eigen::Index> actual;
+        ASSERT_TRUE(this->selectCeilingEvictions(
+            all, 5, protected_rows, actual, /*collective=*/true));
+        ASSERT_EQ(actual.size(), 5u);
+        const auto reuses = this->bandInfluenceFactorReusesForTesting();
+        ASSERT_TRUE(this->observationBandInfluence(training, band, after,
+                                                   /*collective=*/true));
+        EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses);
+        EXPECT_EQ(before, after);
+
+        auto working = all;
+        auto mask = protected_rows;
+        std::vector<Eigen::Index> original;
+        for (Eigen::Index i = 0; i < n; ++i) original.push_back(i);
+        for (const auto row: actual) {
+            Eigen::VectorXd influence, norms;
+            ASSERT_TRUE(this->observationBandInfluence(
+                working, band, influence, /*collective=*/false, mask, &norms));
+            Eigen::Index least = -1;
+            ASSERT_TRUE(std::isfinite(norms.minCoeff(&least)));
+            ASSERT_EQ(original[least], row);
+            EXPECT_FALSE(protected_rows[row]);
+            working.eraseRow(least);
+            mask.erase(mask.begin() + least);
+            original.erase(original.begin() + least);
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        AppendedRegularizedFactorMatchesDensePrecisionAcrossNuggetChanges)
 {
     const auto configuration = makePairLocalConfiguration();
