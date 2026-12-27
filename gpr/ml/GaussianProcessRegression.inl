@@ -1137,32 +1137,30 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Eigen::MatrixXd diag, contraction_piece;
                     Eigen::VectorXd part;
                     std::vector<int> row_lane, col_lane;
-                    if (!linalg::unconstrainedLibraryReductions()) {
-                        if (tile_size >
-                            std::numeric_limits<std::int64_t>::max() /
-                                sizeof(double) / tile_size)
-                            throw std::length_error(
-                                "canonical contraction exceeds addressable "
-                                "storage");
-                        const Index_t last_owned_row =
-                            process_row < num_rep
-                                ? process_row + ((num_rep - 1 - process_row) /
-                                                 process_rows) *
-                                                    process_rows
-                                : -1;
-                        const bool has_pairs = last_owned_row >= process_col;
-                        const std::int64_t bytes =
-                            has_pairs ? static_cast<std::int64_t>(tile_size) *
-                                            tile_size * sizeof(double)
-                                      : 0;
-                        linalg::canonical::requireWorkspaceBudget(
-                            _mpi_st, "canonical contraction block", bytes,
-                            linalg::availableHostBudget());
-                        if (has_pairs) {
-                            contraction_piece.resize(tile_size, tile_size);
-                            row_lane.resize(tile_size);
-                            col_lane.resize(tile_size);
-                        }
+                    if (tile_size >
+                        std::numeric_limits<std::int64_t>::max() /
+                            sizeof(double) / tile_size)
+                        throw std::length_error(
+                            "canonical contraction exceeds addressable "
+                            "storage");
+                    const Index_t last_owned_row =
+                        process_row < num_rep
+                            ? process_row + ((num_rep - 1 - process_row) /
+                                             process_rows) *
+                                                process_rows
+                            : -1;
+                    const bool has_pairs = last_owned_row >= process_col;
+                    const std::int64_t bytes =
+                        has_pairs ? static_cast<std::int64_t>(tile_size) *
+                                        tile_size * sizeof(double)
+                                  : 0;
+                    linalg::canonical::requireWorkspaceBudget(
+                        _mpi_st, "canonical contraction block", bytes,
+                        linalg::availableHostBudget());
+                    if (has_pairs) {
+                        contraction_piece.resize(tile_size, tile_size);
+                        row_lane.resize(tile_size);
+                        col_lane.resize(tile_size);
                     }
                     for (Index_t obs_i = process_row; obs_i < num_rep;
                          obs_i += process_rows) {
@@ -1183,49 +1181,43 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             weight, part(p));
                                 }
                             };
-                            if (!linalg::unconstrainedLibraryReductions()) {
-                                // Two logical lanes per axis fix the rounding
-                                // partition of the factor blocks. The physical
-                                // grid moves complete observations; ExactSum
-                                // combines the same rounded pieces on any grid.
-                                const int nb = _mpi_st.block_size();
-                                for (Index_t c = 0; c < tile_size; ++c) {
-                                    row_lane[c] =
-                                        ((obs_i * tile_size + c) / nb) % 2;
-                                    col_lane[c] =
-                                        ((obs_j * tile_size + c) / nb) % 2;
-                                }
-                                for (int lane_i = 0; lane_i < 2; ++lane_i) {
-                                    for (int lane_j = 0; lane_j < 2; ++lane_j) {
-                                        contraction_piece.setZero();
-                                        bool has_entries = false;
-                                        for (Index_t col = 0; col < tile_size;
-                                             ++col) {
-                                            if (col_lane[col] != lane_j)
+                            // Two logical lanes per axis fix the rounding
+                            // partition of the factor blocks. The physical
+                            // grid moves complete observations; ExactSum
+                            // combines the same rounded pieces on any grid.
+                            const int nb = _mpi_st.block_size();
+                            for (Index_t c = 0; c < tile_size; ++c) {
+                                row_lane[c] =
+                                    ((obs_i * tile_size + c) / nb) % 2;
+                                col_lane[c] =
+                                    ((obs_j * tile_size + c) / nb) % 2;
+                            }
+                            for (int lane_i = 0; lane_i < 2; ++lane_i) {
+                                for (int lane_j = 0; lane_j < 2; ++lane_j) {
+                                    contraction_piece.setZero();
+                                    bool has_entries = false;
+                                    for (Index_t col = 0; col < tile_size;
+                                         ++col) {
+                                        if (col_lane[col] != lane_j)
+                                            continue;
+                                        const Index_t first =
+                                            obs_i == obs_j ? col : 0;
+                                        for (Index_t row = first;
+                                             row < tile_size; ++row) {
+                                            if (row_lane[row] != lane_i)
                                                 continue;
-                                            const Index_t first =
-                                                obs_i == obs_j ? col : 0;
-                                            for (Index_t row = first;
-                                                 row < tile_size; ++row) {
-                                                if (row_lane[row] != lane_i)
-                                                    continue;
-                                                contraction_piece(row, col) =
-                                                    block[row +
-                                                          col * inverse_ld];
-                                                has_entries = true;
-                                            }
+                                            contraction_piece(row, col) =
+                                                block[row +
+                                                      col * inverse_ld];
+                                            has_entries = true;
                                         }
-                                        if (!has_entries) continue;
-                                        evaluator.contract(
-                                            contraction_piece.data(), 1,
-                                            tile_size, obs_i == obs_j, part);
-                                        accumulate_part();
                                     }
+                                    if (!has_entries) continue;
+                                    evaluator.contract(
+                                        contraction_piece.data(), 1,
+                                        tile_size, obs_i == obs_j, part);
+                                    accumulate_part();
                                 }
-                            } else {
-                                evaluator.contract(block, 1, inverse_ld,
-                                                   obs_i == obs_j, part);
-                                accumulate_part();
                             }
                             if (obs_i != obs_j || diagonal_nugget <= 0.0)
                                 continue;

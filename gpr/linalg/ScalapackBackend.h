@@ -773,14 +773,12 @@ inline bool distributed_symmetric_eigen(
 
     const char* selected_driver = nullptr;
 #ifdef GPR_LINALG_SLATE
-    if (!unconstrainedLibraryReductions()) {
-        Aloc = Aloc_input;
-        if (collective_ok(
-                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                          descZ, Wvec, st),
-                st))
-            selected_driver = "slate_heev_canonical";
-    }
+    Aloc = Aloc_input;
+    if (collective_ok(
+            slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
+                                      descZ, Wvec, st),
+            st))
+        selected_driver = "slate_heev_canonical";
 #endif
     // Netlib ScaLAPACK's PDSYEVD can report INFO=0 after PDORMTR rejected its
     // internally chosen workspace (notably on narrow process grids), leaving

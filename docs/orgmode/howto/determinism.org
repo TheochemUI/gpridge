@@ -72,10 +72,8 @@ The drivers then apply =--linalg-threads= through the runtime APIs. An
 exported =OMP_NUM_THREADS= therefore does not override the numerical or
 engine team selected by the caller.
 
-The SLATE and distributed GP backends enforce fixed-tile reduction order
-across thread counts, MPI rank counts and 2D BLACS process grids by
-default (unconstrained fast reductions remain opt-in via
-=GPR_UNCONSTRAINED_REDUCTIONS=1=):
+The SLATE and distributed GP backends use a fixed tile order across
+thread counts, MPI rank counts and two-dimensional BLACS process grids.
 
 - *SLATE =v2025.05.28= host-task kernels* (=gpr/linalg/SlateKernels.cpp=):
   =src/trsm.cc:17= defaults to =MethodTrsm::A= when =B.nt() < 2=,
@@ -91,10 +89,9 @@ default (unconstrained fast reductions remain opt-in via
   which also restores the =depend(in:col[k-1])= edge and trailing-block guard
   in =src/trtri.cc:197-243=).
 - *Distributed GP, HS-SVD, RFF and Laplace reductions*:
-  =gpr/ml/GaussianProcessRegression.inl:1082,1128= runs the 2-lane aligned
-  =ExactSum= trace contraction in both =reproducible= and =library= modes;
-  =gpr/ml/gp/StableBasis.cpp:430= keeps the canonical eigensolve consistent
-  across rank counts; =gpr/linalg/ScalapackBackend.h:143,744,1082=
+  =gpr/ml/GaussianProcessRegression.inl= partitions each trace contraction
+  into two logical lanes per axis and adds the pieces with =ExactSum=.
+  =gpr/linalg/ScalapackBackend.h=
   partitions =distributed_gemm_nn= into fixed 64-column tiles, =TSQR= into
   fixed 64-mode leaves in global leaf order, and inverse diagonals via
   =ExactSum=; =gpr/ml/RFFModel.cpp:180= and =gpr/ml/gp/LaplaceSlice.cpp:678=

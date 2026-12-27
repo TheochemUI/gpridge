@@ -92,11 +92,6 @@ DescriptorGrid descriptor_grid(const int* desc, const DistributedState& st)
 // The cuSOLVER eigensolve dispatch is separate and still uses the GPU.
 slate::Options host_task_options()
 {
-    if (unconstrainedLibraryReductions()) {
-        return {
-            {slate::Option::Target, slate::Target::HostTask},
-        };
-    }
     return {
         {slate::Option::Target, slate::Target::HostTask},
         {slate::Option::MethodTrsm, slate::MethodTrsm::B},
@@ -188,20 +183,15 @@ bool potrf_lower(double* local_a, const int* desc, int n,
         auto A_view = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, lda, nb, slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());
-        if (unconstrainedLibraryReductions()) {
-            const int64_t info = slate::potrf(A_view, host_task_options());
-            success = info == 0;
-        } else {
-            slate::HermitianMatrix<double> A(slate::Uplo::Lower, n, nb,
-                                             slate::GridOrder::Row, grid.nprow,
-                                             grid.npcol, st.world_comm());
-            A.insertLocalTiles(slate::Target::HostTask);
-            copy_lower_tiles(A_view, A);
-            const int64_t info = slate::potrf(A, host_task_options());
-            if (info == 0) {
-                copy_lower_tiles(A, A_view);
-                success = true;
-            }
+        slate::HermitianMatrix<double> A(slate::Uplo::Lower, n, nb,
+                                         slate::GridOrder::Row, grid.nprow,
+                                         grid.npcol, st.world_comm());
+        A.insertLocalTiles(slate::Target::HostTask);
+        copy_lower_tiles(A_view, A);
+        const int64_t info = slate::potrf(A, host_task_options());
+        if (info == 0) {
+            copy_lower_tiles(A, A_view);
+            success = true;
         }
     } catch (const std::exception& e) {
         if (st.is_root()) {
@@ -230,17 +220,13 @@ bool potri_lower(double* local_a, const int* desc, int n,
         // a broadcast task queued on another rank.
         auto options = host_task_options();
         options[slate::Option::Lookahead] = int64_t(0);
-        if (unconstrainedLibraryReductions()) {
-            slate::potri(A_view, options);
-        } else {
-            slate::HermitianMatrix<double> A(slate::Uplo::Lower, n, nb,
-                                             slate::GridOrder::Row, grid.nprow,
-                                             grid.npcol, st.world_comm());
-            A.insertLocalTiles(slate::Target::HostTask);
-            copy_lower_tiles(A_view, A);
-            slate::potri(A, options);
-            copy_lower_tiles(A, A_view);
-        }
+        slate::HermitianMatrix<double> A(slate::Uplo::Lower, n, nb,
+                                         slate::GridOrder::Row, grid.nprow,
+                                         grid.npcol, st.world_comm());
+        A.insertLocalTiles(slate::Target::HostTask);
+        copy_lower_tiles(A_view, A);
+        slate::potri(A, options);
+        copy_lower_tiles(A, A_view);
         success = true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
@@ -279,37 +265,26 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
             n, nrhs, local_b, descriptor_leading_dim(desc_b, n, st), b_row_nb,
             b_col_nb, slate::GridOrder::Row, b_grid.nprow, b_grid.npcol,
             st.world_comm());
-        if (unconstrainedLibraryReductions()) {
-            if (transpose) {
-                auto Lt = slate::transpose(L_view);
-                slate::trsm(slate::Side::Left, 1.0, Lt, B_view,
-                            host_task_options());
-            } else {
-                slate::trsm(slate::Side::Left, 1.0, L_view, B_view,
-                            host_task_options());
-            }
+        slate::TriangularMatrix<double> L(
+            slate::Uplo::Lower, slate::Diag::NonUnit, n, l_nb,
+            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
+            st.world_comm());
+        L.insertLocalTiles(slate::Target::HostTask);
+        copy_lower_tiles(L_view, L);
+
+        slate::Matrix<double> B(n, nrhs, b_row_nb, b_col_nb,
+                                slate::GridOrder::Row, b_grid.nprow,
+                                b_grid.npcol, st.world_comm());
+        B.insertLocalTiles(slate::Target::HostTask);
+        copy_full_tiles(B_view, B);
+
+        if (transpose) {
+            auto Lt = slate::transpose(L);
+            slate::trsm(slate::Side::Left, 1.0, Lt, B, host_task_options());
         } else {
-            slate::TriangularMatrix<double> L(
-                slate::Uplo::Lower, slate::Diag::NonUnit, n, l_nb,
-                slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
-                st.world_comm());
-            L.insertLocalTiles(slate::Target::HostTask);
-            copy_lower_tiles(L_view, L);
-
-            slate::Matrix<double> B(n, nrhs, b_row_nb, b_col_nb,
-                                    slate::GridOrder::Row, b_grid.nprow,
-                                    b_grid.npcol, st.world_comm());
-            B.insertLocalTiles(slate::Target::HostTask);
-            copy_full_tiles(B_view, B);
-
-            if (transpose) {
-                auto Lt = slate::transpose(L);
-                slate::trsm(slate::Side::Left, 1.0, Lt, B, host_task_options());
-            } else {
-                slate::trsm(slate::Side::Left, 1.0, L, B, host_task_options());
-            }
-            copy_full_tiles(B, B_view);
+            slate::trsm(slate::Side::Left, 1.0, L, B, host_task_options());
         }
+        copy_full_tiles(B, B_view);
         ++triangular_solve_calls;
         success = true;
     } catch (const std::exception& e) {
@@ -397,26 +372,20 @@ bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
             descriptor_leading_dim(desc_product, columns, st), prod_nb,
             slate::GridOrder::Row, product_grid.nprow, product_grid.npcol,
             st.world_comm());
-        if (unconstrainedLibraryReductions()) {
-            auto transposed = slate::transpose(B_view);
-            slate::syrk(1.0, transposed, 0.0, product_view,
-                        host_task_options());
-        } else {
-            slate::Matrix<double> B(rows, columns, b_row_nb, b_col_nb,
-                                    slate::GridOrder::Row, b_grid.nprow,
-                                    b_grid.npcol, st.world_comm());
-            B.insertLocalTiles(slate::Target::HostTask);
-            copy_full_tiles(B_view, B);
+        slate::Matrix<double> B(rows, columns, b_row_nb, b_col_nb,
+                                slate::GridOrder::Row, b_grid.nprow,
+                                b_grid.npcol, st.world_comm());
+        B.insertLocalTiles(slate::Target::HostTask);
+        copy_full_tiles(B_view, B);
 
-            slate::SymmetricMatrix<double> product(
-                slate::Uplo::Lower, columns, prod_nb, slate::GridOrder::Row,
-                product_grid.nprow, product_grid.npcol, st.world_comm());
-            product.insertLocalTiles(slate::Target::HostTask);
+        slate::SymmetricMatrix<double> product(
+            slate::Uplo::Lower, columns, prod_nb, slate::GridOrder::Row,
+            product_grid.nprow, product_grid.npcol, st.world_comm());
+        product.insertLocalTiles(slate::Target::HostTask);
 
-            auto transposed = slate::transpose(B);
-            slate::syrk(1.0, transposed, 0.0, product, host_task_options());
-            copy_lower_tiles(product, product_view);
-        }
+        auto transposed = slate::transpose(B);
+        slate::syrk(1.0, transposed, 0.0, product, host_task_options());
+        copy_lower_tiles(product, product_view);
         success = true;
     } catch (const std::exception& e) {
         if (st.is_root())
@@ -465,18 +434,14 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
             }
             return false;
         };
-        if (unconstrainedLibraryReductions()) {
-            success = run_append(A_view);
-        } else {
-            slate::Matrix<double> A_stage(n, n, row_nb, col_nb,
-                                          slate::GridOrder::Row, grid.nprow,
-                                          grid.npcol, st.world_comm());
-            A_stage.insertLocalTiles(slate::Target::HostTask);
-            copy_full_tiles(A_view, A_stage);
-            if (run_append(A_stage)) {
-                copy_full_tiles(A_stage, A_view);
-                success = true;
-            }
+        slate::Matrix<double> A_stage(n, n, row_nb, col_nb,
+                                      slate::GridOrder::Row, grid.nprow,
+                                      grid.npcol, st.world_comm());
+        A_stage.insertLocalTiles(slate::Target::HostTask);
+        copy_full_tiles(A_view, A_stage);
+        if (run_append(A_stage)) {
+            copy_full_tiles(A_stage, A_view);
+            success = true;
         }
     } catch (const std::exception& e) {
         if (st.is_root()) {
