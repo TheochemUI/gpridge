@@ -191,10 +191,13 @@ inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
     constexpr int width = ExactAccumulator<Factors>::kReductionWords;
-    // Bound the temporary storage for a Gram matrix. Reuse it for every
-    // panel, including a partial final panel. A scalar trace stays on the stack.
-    constexpr std::size_t limit = 4096;
-    static_assert(limit <= std::numeric_limits<int>::max() / width);
+    // A panel of packed words shares cache with the source and destination.
+    // Keep the payload bounded in bytes even for triple products. Powers of
+    // two divide full Gram tiles without a short final reduction.
+    constexpr std::size_t panel_bytes = 256 * 1024;
+    constexpr std::size_t limit =
+        std::bit_floor(panel_bytes / (sizeof(std::int64_t) * width));
+    static_assert(limit > 0 && limit <= std::numeric_limits<int>::max() / width);
     std::size_t remaining = static_cast<std::size_t>(count);
     const std::size_t capacity = std::min(remaining, limit);
     std::int64_t single[width];
