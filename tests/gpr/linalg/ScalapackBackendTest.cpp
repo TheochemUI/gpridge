@@ -1304,6 +1304,22 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNorm)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ColumnNormRoundsOnceAcrossProcessRows)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+    state.initialize();
+    const int m = 2 * state.block_size() + 1;
+    gpr::EigenMatrix rhs = gpr::EigenMatrix::Zero(m, 2);
+    rhs(0, 0) = rhs(m / 2, 0) = rhs(m - 1, 0) = 0x1p-538;
+    rhs(0, 1) = std::numeric_limits<double>::max();
+    int desc[9];
+    auto data = state.scatter(rhs, m, 2, desc);
+    const auto norms =
+        gpr::linalg::columnSquaredNormsExact(data, desc, m, 2, state);
+    EXPECT_EQ(norms(0), 0x1p-1074);
+    EXPECT_EQ(norms(1), std::numeric_limits<double>::infinity());
+}
+
 TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
 {
     gpr::EigenMatrix C = make_spd_3x3();
