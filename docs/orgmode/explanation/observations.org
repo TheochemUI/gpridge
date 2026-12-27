@@ -1,0 +1,165 @@
+#+TITLE: From atom positions to observations and parameter bounds
+#+OPTIONS: toc:nil todo:nil num:nil author:nil
+
+Stretch a spring between two atoms. If you want a force at a new
+separation, each measurement gives a position, an energy and two force
+vectors. If you want the spring constant, keep those measurements fixed
+and try different springs. Now each trial gives a set of parameters and
+one error. The two fits use different coordinates.
+
+| Question | One input row | Measured output | Python entry point |
+|----------+---------------+-----------------+--------------------|
+| Where will the atoms move? | Six Cartesian coordinates in angstroms | Energy and six force components | =GaussianProcess.observe= |
+| Which spring fits the measurements? | Rest length, stiffness and offset | One mean squared energy error | =ParameterSearch.observe= |
+
+Select a separation to see which entries of the training vector it
+supplies. Then choose *Parameter cube* and move the offset to zero.
+All three energy errors vanish at the example rest length and stiffness.
+
+#+begin_export rst
+.. raw:: html
+
+   <iframe src="../_static/observation-coordinates.html" title="Explore the coordinates and observations of a two-atom spring" width="100%" height="650" style="display:block;border:0" loading="lazy"></iframe>
+   <p><a href="../_static/observation-coordinates.html">Open the interactive example on its own</a></p>
+#+end_export
+
+* Measure one geometry
+
+The spring has energy \(E(r)=k(r-r_0)^2/2+c\), with
+\(r=\lVert\mathbf R_B-\mathbf R_A\rVert\). Use \(r_0=1\) angstrom,
+\(k=2\) eV per square angstrom and \(c=0\) eV. The numbers are
+synthetic. The two H labels in the example specify the atom order.
+No electronic structure calculation is involved.
+
+Place A at the origin and B at \((r,0,0)\) in every sample. Both atoms
+can move. These three points trace a line through the six-dimensional
+space of configurations. Their order in a row is
+\((x_A,y_A,z_A,x_B,y_B,z_B)\). The transverse forces vanish here.
+
+| Row \(i\) | \(r\) (angstrom) | \(E_i\) (eV) | \(F_{Ax}\) (eV/angstrom) | \(F_{Bx}\) (eV/angstrom) |
+|-----------+------------------+--------------+-------------------------+-------------------------|
+| 0 | 0.75 | 0.0625 | -0.5 | 0.5 |
+| 1 | 1.00 | 0 | 0 | 0 |
+| 2 | 1.50 | 0.25 | 1 | -1 |
+
+At 1.5 angstroms the spring pulls B back towards A. ASE reports
+\(F_{Bx}=-1\) eV per angstrom. The native model stores
+\(G_{2,3}=\partial E/\partial x_B=+1\) in the same units.
+Pass forces to =observe= and let it change the sign once.
+
+#+begin_src python
+import numpy as np
+from ase import Atoms
+from gpridge.gp import GaussianProcess
+
+radii = np.array([0.75, 1.0, 1.5])
+gp = GaussianProcess()
+for r in radii:
+    atoms = Atoms("H2", positions=[[0, 0, 0], [r, 0, 0]])
+    f_b = -2.0 * (r - 1.0)
+    forces = np.array([[-f_b, 0, 0], [f_b, 0, 0]])
+    gp.observe(atoms, energy=(r - 1.0) ** 2, forces=forces)
+
+obs = gp.to_observation()
+assert obs.R.shape == obs.G.shape == (3, 6)
+assert obs.E.shape == (3, 1)
+np.testing.assert_array_equal(obs.R[2], [0, 0, 0, 1.5, 0, 0])
+np.testing.assert_array_equal(obs.G[2], [-1, 0, 0, 1, 0, 0])
+np.testing.assert_array_equal(obs.E[:, 0], [0.0625, 0, 0.25])
+#+end_src
+
+=observe= records an evaluation. =to_observation()= lets you inspect
+the rows before fitting. Call =gp.fit()= when the new rows should affect
+predictions. A prediction at another separation supplies no new
+measurement. In a [[file:surrogate_loop.org][saddle search]] the next row comes from an evaluation
+of the underlying potential at a selected geometry.
+
+* Trace a row through the joint fit
+
+For \(n\) geometries and \(D\) Cartesian coordinates, the dense joint
+fit has \(n(1+D)\) targets. It groups energies first, then all derivatives
+with respect to coordinate 0, then coordinate 1 and so on. With zero-based
+indices, \(y_i=E_i\) and \(y_{n(1+d)+i}=G_{i,d}\). Position columns label
+the inputs. They are never appended to the target vector.
+
+| Target slice | Quantity | Entries for the three geometries |
+|--------------+----------+----------------------------------|
+| =y[0:3]= | Energy | 0.0625, 0, 0.25 |
+| =y[3:6]= | Derivative along A's x axis | 0.5, 0, -1 |
+| =y[6:12]= | A's y and z derivatives | Six zeros |
+| =y[12:15]= | Derivative along B's x axis | -0.5, 0, 1 |
+| =y[15:21]= | B's y and z derivatives | Six zeros |
+
+#+begin_src python
+y = np.concatenate((obs.E.ravel(), obs.G.T.ravel()))
+assert y.size == 21
+np.testing.assert_array_equal(y[[2, 5, 8, 11, 14, 17, 20]],
+                              [0.25, -1, 0, 0, 1, 0, 0])
+#+end_src
+
+The covariance has 21 rows and 21 columns. Entry \((2,14)\) couples
+the last energy to the last B derivative through
+\(\partial k(\mathbf R_2,\mathbf R')/\partial x'_B\) at
+\(\mathbf R'=\mathbf R_2\). A derivative on each side gives the
+gradient-gradient block. This is why the order and sign of the columns
+matter even when all positions look plausible.
+
+For a band, each image is a geometry. A sequence of images becomes
+training data only where the potential has been evaluated. In the
+[[file:../reference/bindings/c.org][C model API]], provide three columns per moving atom and keep the frozen
+coordinates in the system configuration. If A is frozen, the same physical
+sample has =R[2] = [1.5, 0, 0]= and =G[2] = [1, 0, 0]= in that model.
+The [[file:../reference/bindings/python.org][ASE example]] above supplies all atoms to the Python estimator.
+
+* Fit the spring in a unit hypercube
+
+Hold the three geometries and their measured energies fixed. A trial is a
+physical parameter vector \(X=(r_0,k,c)\). Use the same spring formula to
+calculate three trial energies. Their mean squared error
+\(L(X)=\sum_i(E_X(r_i)-E_i)^2/3\) supplies one scalar observation in
+eV squared. This loss uses only the measured energies.
+
+| Axis | Lower bound | Upper bound | Trial \(X\) | Unit coordinate \(u\) |
+|------+-------------+-------------+-------------+-----------------------|
+| Rest length (angstrom) | 0.8 | 1.6 | 1 | 0.25 |
+| Stiffness (eV per square angstrom) | 0.5 | 8 | 2 | 0.50 |
+| Energy offset (eV) | -0.1 | 0.1 | 0.05 | 0.75 |
+
+On a linear axis with bounds \(a,b\), \(u=(X-a)/(b-a)\).
+On a positive logarithmic axis, \(u=\log(X/a)/\log(b/a)\).
+The stiffness at the centre is the geometric mean \(\sqrt{0.5\times8}=2\).
+With \(p\) parameters the internal search space is the unit hypercube
+\([0,1]^p\). The picture shows its three-dimensional case. The endpoints
+0 and 1 stand for the physical bounds on each axis.
+
+#+begin_src python
+from gpridge import ParameterSearch, PsearchAxis
+
+lo = np.array([0.8, 0.5, -0.1])
+hi = np.array([1.6, 8.0, 0.1])
+axes = [PsearchAxis.Linear, PsearchAxis.Log, PsearchAxis.Linear]
+search = ParameterSearch(lo, hi, axes)
+X = np.array([[1.0, 2.0, 0.05]])
+r0, k, c = X[0]
+trial = 0.5 * k * (radii - r0) ** 2 + c
+loss = np.array([np.mean((trial - obs.E[:, 0]) ** 2)])
+np.testing.assert_allclose(loss, [0.0025])
+
+search.observe(X, loss)
+best, value = search.best()
+np.testing.assert_allclose(best, X[0])
+np.testing.assert_allclose(value, loss[0])
+proposal = search.propose(q=1)
+assert proposal.shape == (1, 3)
+assert np.all((lo <= proposal) & (proposal <= hi))
+#+end_src
+
+Changing the offset by 0.05 eV adds 0.05 eV to every predicted energy.
+Squaring gives 0.0025 for each residual. The trial therefore consumes
+an array of shape =(1, 3)= and a loss vector of shape =(1,)=. Evaluate the
+proposed spring before reporting another loss. Both =observe= and
+=propose= use physical coordinates. Passing the unit point would apply
+the transformation twice and could clamp a value to the wrong bound.
+
+Use the [[file:scalar_surrogate.org][scalar surrogate guide]] for discrete axes, noise variances and
+constraints. The [[file:../reference/cpp_api.org][C++ reference]] identifies the native types for both fits.

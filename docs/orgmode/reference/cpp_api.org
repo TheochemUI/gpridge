@@ -56,6 +56,17 @@ Programs built against the earlier C++ declarations must be rebuilt.
 
 * Entry points
 
+The [[file:../explanation/observations.org][two-atom example]] shows the data behind two entry points.
+
+- In =gpr::Observation=, row /i/ of =R= is a geometry. Store its energy
+  in =E= and its gradient in row /i/ of =G=. For two moving atoms the
+  second atom's x coordinate is column 3. The joint fit stores its
+  derivative at index \(4n+i\) for \(n\) observations.
+- In =gpr::bo::ParameterSearch=, pass the physical parameter vector and
+  one loss to =observe=. The example's rest length, stiffness and offset
+  map to \((0.25,0.5,0.75)\) through =gpr::bo::parameterToUnit=.
+  Proposals return in the units of the bounds.
+
 #+begin_export rst
 .. list-table::
    :header-rows: 1

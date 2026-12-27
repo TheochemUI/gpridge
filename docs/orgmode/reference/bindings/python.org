@@ -69,6 +69,24 @@ assert gpridge.__version__ == _core.__version__
 
 * Conventions
 
+** From a measurement to a row
+
+The [[file:../../explanation/observations.org][interactive spring example]] includes runnable code for both fits.
+
+| Call | Data in one batch | When to call it |
+|------+-------------------+-----------------|
+| =gp.observe(atoms, energy=E, forces=F)= | One ASE geometry, a scalar in eV and forces of shape =(N, 3)= in eV per angstrom | After measuring a geometry |
+| =gp.to_observation()= | Returns positions and gradients of shape =(n, 3*N)= and energies of shape =(n, 1)= | Inspect all /n/ measurements before or after fitting |
+| =gp.fit()= | Uses the recorded rows | Include new measurements in predictions |
+| =ParameterSearch.observe(X, loss)= | Physical parameters of shape =(n, p)=, one loss per trial of shape =(n,)= | After evaluating /n/ trials with /p/ parameters |
+| =ParameterSearch.propose(q)= | Returns up to /q/ rows of /p/ parameters in physical units | Choose the next trials |
+
+For two atoms ordered A then B, =obs.R[i, 3]= holds the x coordinate of B.
+If its x force is -1 eV per angstrom, =obs.G[i, 3]= holds +1.
+For a spring fit, column 1 of the example's =X= is the stiffness in eV per
+square angstrom. Pass 2 for the midpoint of the logarithmic range from
+0.5 to 8. The search maps that value to 0.5 internally.
+
 ** Units and signs
 
 Positions are in angstrom (Å), energies in electronvolt (eV), forces and gradients in eV/Å, spring constants in eV/Å^2.

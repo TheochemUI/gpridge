@@ -27,6 +27,10 @@ uv run --script examples/plot_tutorial_surfaces.py gp-fit gp-fit.png
 
 * Build training data
 
+The plot shows a slice of the Cartesian input space. At each marked point
+the potential gives one energy and a force vector for each atom. See the
+[[file:../explanation/observations.org][coordinate example]] to follow a two-atom measurement into the fit.
+
 The four configurations use ASE's Lennard-Jones calculator as the true potential.
 =observe= reads both energy and forces.
 Setting =max_iter= to zero keeps this documentation example short; it still conditions the posterior.

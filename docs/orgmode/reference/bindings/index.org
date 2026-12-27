@@ -6,6 +6,10 @@ Bindings and external interfaces
 ================================
 #+end_export
 
+The [[file:../../explanation/observations.org][worked coordinate example]] follows a two-atom system across the
+interfaces. It shows how to order the position and force columns, where
+the force changes sign and when a parameter trial supplies one scalar loss.
+
 gpridge is a C++ library with a C API. The pages below describe the interfaces
 to it: the C and Fortran APIs, the Python package, the Rust sys crate, the R
 and Julia packages, the Cap'n Proto configuration schema and the native ABIs.

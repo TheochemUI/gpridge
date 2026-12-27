@@ -98,6 +98,9 @@ Runtime also includes surrogate fitting and relaxation.
 
 ** Interfaces and API reference
 
+[[file:explanation/observations.org][Explore a two-atom spring]] to see a geometry turn into energy and
+gradient rows, then fit its parameters in a unit cube.
+
 | Interface | Entry point                                          | Guide                                          |
 |-----------+------------------------------------------------------+------------------------------------------------|
 | Python    | =gpridge= (=GPDimer=, =GPNEB=, =GaussianProcess=)  | [[file:howto/python_usage.org][Python usage]]                                 |
@@ -244,6 +247,7 @@ Why the surrogate loop works, the mathematics behind the kernels and priors, and
    :caption: Explanation
 
    explanation/method
+   explanation/observations
    explanation/surrogate_loop
    explanation/scalar_surrogate
    explanation/irc_certificate

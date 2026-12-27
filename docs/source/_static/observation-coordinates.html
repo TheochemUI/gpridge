@@ -1,0 +1,245 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) gpridge developers -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One spring, two coordinate systems</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: #162e3b; --muted: #465f69; --paper: #fbfcfa; --line: #b8ccce;
+  --sea: #006c62; --wash: #e2f3ed; --orange: #af411b; --grid: #d8e5e3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8f3f6; --muted: #b4cdd4; --paper: #15232b; --line: #476570;
+    --sea: #6ee1c9; --wash: #183c3d; --orange: #ffa178; --grid: #2f4852;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; font: 15px/1.45 system-ui,sans-serif; color: var(--ink); background: var(--paper) }
+main { border: 1px solid var(--line); border-radius: 14px; padding: clamp(10px,3vw,22px) }
+h1 { font-size: clamp(18px,3.5vw,23px); line-height: 1.2; margin: 0 0 16px; letter-spacing: -.03em }
+p { margin: .65em 0 }
+small { font-size: 13px; color: var(--muted) }
+button,input { cursor: pointer; font: inherit; accent-color: var(--sea) }
+button { color: var(--muted); border: 1px solid var(--line); border-radius: 7px; background: transparent;
+         padding: 7px 11px; font-size: 14px; font-weight: 600 }
+button[aria-pressed="true"] { background: var(--wash); color: var(--sea); border-color: var(--sea) }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px }
+nav,.choices { display: flex; gap: 6px }
+nav button,.choices button { flex: 1; padding-inline: 3px }
+.panel { display: grid; gap: 12px; align-items: center; grid-template-columns: 1.15fr 1fr; margin: 12px 0 }
+section[hidden] { display: none }
+svg { display: block; width: 100%; max-height: 255px; overflow: visible }
+svg text { font: 16px system-ui,sans-serif; fill: var(--muted) }
+svg .strong { font-weight: bold; fill: var(--ink) }
+svg .ink { stroke: var(--ink) }
+svg .accent { stroke: var(--orange) }
+svg .axis { stroke: var(--line) }
+svg .wire { fill: none; stroke: var(--line); stroke-width: 1.6; stroke-linejoin: round }
+svg .guide { fill: none; stroke: var(--orange); stroke-width: 1.8; stroke-dasharray: 4 4 }
+svg .face { fill: var(--wash); stroke: var(--sea); stroke-width: 1.5 }
+label { font-weight: 600; font-size: 14px; display: block; margin-top: 10px }
+input { width: 100%; margin: 6px 0; display: block }
+output { font-variant-numeric: tabular-nums; color: var(--sea); font-weight: 600 }
+label output { float: right }
+.data { padding: 10px 14px; border-radius: 8px; background: var(--wash) }
+code { font: 14px/1.65 ui-monospace,monospace; color: var(--ink); display: block; overflow-wrap: anywhere }
+strong { color: var(--orange) }
+.values { display: grid; gap: 5px; grid-template-columns: repeat(7,1fr); margin-top: 9px }
+.values div { border: 1px solid var(--line); border-radius: 5px; text-align: center; font-size: 12px }
+.values b { font-weight: 600; background: var(--grid); display: block }
+.values span { display: block; font-variant-numeric: tabular-nums; padding: 2px 0 }
+.values .chosen { color: var(--sea); background: var(--wash); font-weight: 700; box-shadow: inset 0 -2px var(--sea) }
+@media (max-width: 530px) {
+  .panel { grid-template-columns: minmax(0,1fr); gap: 1px }
+  svg { max-height: 190px }
+  #geometry svg { max-height: 135px }
+  .values { gap: 2px }
+  .values div { font-size: 11px }
+  .data { padding: 9px }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>One spring, two coordinate systems</h1>
+<nav aria-label="Select a learning problem">
+  <button aria-controls="geometry" aria-pressed="true">Atom positions</button>
+  <button aria-controls="cube" aria-pressed="false">Parameter cube</button>
+</nav>
+<section id="geometry">
+<div class="panel">
+<svg viewBox="0 0 368 174" role="img" aria-labelledby="atomTitle">
+  <title id="atomTitle">Two atoms on the x axis. The arrows show ASE forces.</title>
+  <defs>
+    <marker id="arrow" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
+      <path d="M0 0L5 3L0 6Z" fill="var(--orange)"/>
+    </marker>
+  </defs>
+  <path class="axis" d="M24 121H344 M65 115v12 M145 115v12 M225 115v12 M305 115v12" fill="none"/>
+  <g text-anchor="middle">
+    <text x="65" y="147">0</text><text x="145" y="147">0.5</text>
+    <text x="225" y="147">1</text><text x="305" y="147">1.5</text>
+    <text x="185" y="170">x (Å)</text>
+    <text id="arrowLabel" class="strong" x="185" y="19">Forces</text>
+    <path id="spring" class="ink" stroke-width="2" fill="none"/>
+    <circle cx="65" cy="64" r="14" fill="var(--sea)"/>
+    <circle id="second" cy="64" r="14" fill="var(--sea)"/>
+    <text x="65" y="102">A</text><text id="labelB" y="102">B</text>
+    <g class="accent" stroke-width="3" marker-end="url(#arrow)">
+      <line id="forceA" y1="39" y2="39"/><line id="forceB" y1="39" y2="39"/>
+    </g>
+  </g>
+</svg>
+<div>
+  <small>Choose a measured separation</small>
+  <div class="choices" role="group" aria-label="Separation">
+    <button aria-pressed="false">0.75 Å</button><button aria-pressed="false">1 Å</button>
+    <button aria-pressed="true">1.5 Å</button>
+  </div>
+  <p>Energy <output id="energy"></output><br>Force on B along x <output id="force"></output></p>
+  <small>ASE returns forces. The joint model stores the opposite sign in G.</small>
+</div>
+</div>
+<div class="data" aria-live="polite" aria-atomic="true">
+  <code id="rRow"></code><code id="gRow"></code>
+</div>
+<p>Read down each column, from E to Bz. Each holds three consecutive entries of the target vector. The selected geometry supplies one entry in every block.</p>
+<div class="values" id="targets" role="group" aria-label="Energy and gradient targets"></div>
+</section>
+<section id="cube" hidden>
+<div class="panel">
+<svg viewBox="0 0 360 270" role="img" aria-labelledby="cubeTitle">
+  <title id="cubeTitle">Unit cube with spring parameter coordinates</title>
+  <path class="face" d="M110 191H284L214 236H40Z"/>
+  <path class="wire" d="M110 191V45H284V191 M284 45L214 90H40L110 45 M40 90V236 M214 90V236"/>
+  <g class="ink" stroke-width="2" fill="none"><path d="M110 45V191H284 M110 191L40 236"/></g>
+  <text x="80" y="184">0</text>
+  <text x="290" y="196">u<tspan baseline-shift="sub" font-size="12">r</tspan></text><text x="12" y="246">u<tspan baseline-shift="sub" font-size="12">k</tspan></text><text x="98" y="30">u<tspan baseline-shift="sub" font-size="12">c</tspan></text>
+  <text x="177" y="262" text-anchor="middle">Each axis runs from 0 to 1</text>
+  <path id="project" class="guide"/>
+  <circle id="trial" r="7" fill="var(--orange)" stroke="var(--paper)" stroke-width="2"/>
+</svg>
+<div>
+<label for="length">Rest length <output id="lengthValue"></output></label>
+<input id="length" type="range" min="0" max="100" value="25" aria-label="Rest length">
+<label for="stiffness">Stiffness <output id="stiffnessValue"></output></label>
+<input id="stiffness" type="range" min="0" max="100" value="50" aria-label="Stiffness">
+<label for="offset">Energy offset <output id="offsetValue"></output></label>
+<input id="offset" type="range" min="0" max="100" value="75" aria-label="Energy offset">
+<small>The stiffness scale is logarithmic. Each step multiplies k by the same factor.</small>
+</div>
+</div>
+<div class="data" aria-live="polite">
+  <code id="physical"></code><code id="normal"></code>
+  Mean squared loss <output id="loss"></output>
+</div>
+<p>One set of spring parameters gives three energies and one mean squared error. Report the physical row <strong>X</strong> and one loss to <code style="display:inline">observe</code>.</p>
+<button id="reset">Restore example</button>
+</section>
+</main>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const separations = [0.75, 1, 1.5];
+const energy = r => (r - 1) ** 2;
+const row = r => [energy(r), -2 * (r - 1), 0, 0, 2 * (r - 1), 0, 0];
+const compact = value => String(Number(value.toFixed(6)));
+const point = (node, x, y) => {
+  node.setAttribute("cx", x);
+  node.setAttribute("cy", y);
+};
+const selectors = [...document.querySelectorAll(".choices button")];
+const titles = ["E", "Ax", "Ay", "Az", "Bx", "By", "Bz"];
+function choose(i) {
+  selectors.forEach((b, j) => b.setAttribute("aria-pressed", j === i));
+  const r = separations[i], a = 65, b = a + 160 * r;
+  const force = -2 * (r - 1);
+  get("atomTitle").textContent = "At " + r + " Å the atoms " +
+    (force > 0 ? "repel." : force < 0 ? "attract." : "are at equilibrium.");
+  get("arrowLabel").textContent = force ? "Forces" : "Equilibrium";
+  point(get("second"), b, 64);
+  get("labelB").setAttribute("x", b);
+  get("spring").setAttribute("d", "M" + a + " 64 " +
+    Array.from({length: 13}, (_, k) =>
+      "L" + (a + (k + 1) * (b - a) / 14) + " " + (k % 2 ? 56 : 72)).join(" ") +
+    "L" + b + " 64");
+  for (const [atom, x, f] of [["A", a, -force], ["B", b, force]]) {
+    const arrow = get("force" + atom);
+    arrow.setAttribute("x1", x);
+    arrow.setAttribute("x2", x + 48 * f);
+    arrow.style.display = f ? "" : "none";
+  }
+  get("energy").value = compact(energy(r)) + " eV";
+  get("force").value = compact(force) + " eV/Å";
+  get("rRow").textContent = "R[" + i + "] = [0, 0, 0, " + r + ", 0, 0]";
+  get("gRow").textContent = "G[" + i + "] = [" + row(r).slice(1).map(compact).join(", ") + "]";
+  get("targets").replaceChildren(...titles.map((title, j) => {
+    const group = document.createElement("div");
+    const head = document.createElement("b");
+    head.textContent = title;
+    group.append(head);
+    separations.forEach((s, k) => {
+      const cell = document.createElement("span");
+      cell.textContent = compact(row(s)[j]);
+      cell.title = "y[" + (3 * j + k) + "]";
+      if (i === k) cell.className = "chosen";
+      group.append(cell);
+    });
+    return group;
+  }));
+}
+const sliders = ["length", "stiffness", "offset"].map(get);
+function compare() {
+  const u = sliders.map(s => Number(s.value) / 100);
+  const r0 = 0.8 + 0.8 * u[0], k = 0.5 * 16 ** u[1], c = 0.2 * u[2] - 0.1;
+  const x = 110 + 174 * u[0] - 70 * u[1], base = 191 + 45 * u[1], y = base - 146 * u[2];
+  point(get("trial"), x, y);
+  get("cubeTitle").textContent = "Trial at unit coordinates " + u.map(compact).join(", ");
+  get("project").setAttribute("d", "M" + x + " " + y + "V" + base +
+    "L" + (x + 70 * u[1]) + " 191 M" + x + " " + base + "H" + (110 - 70 * u[1]));
+  const parameters = [r0, k, c];
+  sliders.forEach((s, j) => {
+    const value = compact(parameters[j]) + [" Å", " eV/Å²", " eV"][j];
+    get(s.id + "Value").value = value;
+    s.setAttribute("aria-valuetext", value);
+  });
+  get("physical").textContent = "X = [" + parameters.map(compact).join(", ") + "]";
+  get("normal").textContent = "u = [" + u.map(v => v.toFixed(2)).join(", ") + "]";
+  const mse = separations.reduce((total, r) =>
+    total + (0.5 * k * (r - r0) ** 2 + c - energy(r)) ** 2, 0) / separations.length;
+  get("loss").value = Number(mse.toPrecision(6)) + " eV²";
+}
+const tabs = [...document.querySelectorAll("nav button")];
+function show(id) {
+  tabs.forEach(b => {
+    const panel = b.getAttribute("aria-controls");
+    get(panel).hidden = panel !== id;
+    b.setAttribute("aria-pressed", panel === id);
+  });
+}
+selectors.forEach((b, i) => b.addEventListener("click", () => choose(i)));
+tabs.forEach(b => b.addEventListener("click", () => show(b.getAttribute("aria-controls"))));
+sliders.forEach(s => s.addEventListener("input", compare));
+get("reset").addEventListener("click", () => {
+  sliders.forEach(s => { s.value = s.defaultValue; });
+  compare();
+});
+choose(2);
+compare();
+show(location.hash === "#cube" ? "cube" : "geometry");
+// Keep a narrow embedded guide in the page's normal scroll flow.
+const frame = window.frameElement;
+if (frame && "ResizeObserver" in window) {
+  const observer = new ResizeObserver(entries => {
+    frame.style.height = Math.ceil(entries[0].contentRect.height) + "px";
+  });
+  observer.observe(document.body);
+}
+</script>
+</body>
+</html>

@@ -497,6 +497,24 @@ The suite builds and runs this program as =example_capi_periodic_band=.
 
 * Reference
 
+** Reading the buffers
+
+The [[file:../../explanation/observations.org][worked spring example]] has three geometries and two moving atoms.
+Call =gpr_model_train= with =n_obs= equal to 3 and =n_coords= equal to 6.
+Pass 18 doubles in =R=, three in =E= and 18 in =G=. For the last
+geometry, =R[15]= is the x position of atom B (1.5 angstroms),
+=E[2]= is 0.25 eV and =G[15]= is +1 eV per angstrom. The force points
+towards atom A. Always pass whole rows in atom order. The model packs
+its own derivative blocks internally.
+
+For the same example's parameter fit, call =gpr_psearch_create= with
+three axes, linear, logarithmic and linear. Pass the three physical
+values 1, 2 and 0.05 to =gpr_psearch_observe_checked= as a single
+row, with =n_obs= equal to 1, =n_dims= equal to 3 and one loss of
+0.0025. The search converts the row to unit coordinates and converts
+proposals back. A direct scalar GP has no such box. Give
+=gpr_sgp_observe_checked= and its prediction calls the same coordinates.
+
 ** Conventions
 
 - Arrays are flat and row-major. A coordinate vector for \(N\) atoms is
