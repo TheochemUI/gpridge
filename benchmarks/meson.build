@@ -177,6 +177,14 @@ endif
 # hand; it is not a test.
 if linalg_backend in ['scalapack', 'slate']
     executable(
+        'bench_exact_reduction',
+        'bench_exact_reduction.cpp',
+        dependencies: [gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
+        link_language: 'cpp',
+        install: false,
+    )
+    executable(
         'bench_distributed_gp',
         'bench_distributed_gp.cpp',
         dependencies: [gpridge_deps, gpridge_dep],
