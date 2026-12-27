@@ -1445,6 +1445,7 @@ gpridge_sources = files(
     'gpr/ml/gp/LaplacePosterior.cpp',
     'gpr/ml/gp/HyperparameterPosterior.cpp',
     'gpr/ml/gp/LaplaceSlice.cpp',
+    'gpr/ml/gp/ObservationRemoval.cpp',
     'gpr/ml/gp/Optimize.cpp',
     'gpr/ml/gp/Predict.cpp',
     'gpr/ml/gp/ActivePosterior.cpp',

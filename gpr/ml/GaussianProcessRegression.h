@@ -3911,6 +3911,10 @@ public:
 
 private:
     friend class tests::GaussianProcessRegressionTest;
+    struct RemovalScores;
+    [[nodiscard]] bool scoreObservationRemoval(
+        const Observation& observation, const std::vector<char>& protected_rows,
+        bool collective, RemovalScores& scores);
     [[nodiscard]] MeanHessianAction prepareMeanHessianAction(
         const Coord& R, bool analytic_only);
     void ensurePosteriorFactorForPrediction();
