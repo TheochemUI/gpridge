@@ -37,8 +37,8 @@
 #include <execution>
 #include <numeric>
 
-#include "CovarianceEquilibration.h"
 #include "CholeskyReductions.h"
+#include "CovarianceEquilibration.h"
 #include "ExactSchur.h"
 #include "ExactSum.h"
 #include "LocalExecutor.h"

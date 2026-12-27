@@ -327,9 +327,10 @@ TEST(EigenBackendTest, SquaredNormRetainsSubnormalProducts)
     gpr::EigenMatrix rhs(3, 3);
     // Each square is a quarter of the smallest subnormal. The three
     // columns lie below, at and above the first rounding midpoint.
-    rhs << 0x1p-538, 0x1p-538, 0x1p-538, 0.0, 0x1p-538, -0x1p-538,
-        0.0, 0.0, 0x1p-538;
-    const auto values = gpr::linalg::forward_solve_mat_colwise_squared_norm(L, rhs);
+    rhs << 0x1p-538, 0x1p-538, 0x1p-538, 0.0, 0x1p-538, -0x1p-538, 0.0, 0.0,
+        0x1p-538;
+    const auto values =
+        gpr::linalg::forward_solve_mat_colwise_squared_norm(L, rhs);
     ASSERT_EQ(values.size(), 3);
     EXPECT_EQ(values(0), 0.0);
     EXPECT_EQ(values(1), 0.0);

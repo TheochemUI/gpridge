@@ -587,7 +587,9 @@ rgsafemath_scalar_dep = dependency(
 gpridge_deps += rgsafemath_scalar_dep
 if rgsafemath_scalar_dep.type_name() == 'internal'
     # Header-only consumers use gpridge_incdirs without linking the library.
-    gpridge_incdirs += subproject('rgsafemath').get_variable('rgsafemath_scalar_inc')
+    gpridge_incdirs += subproject('rgsafemath').get_variable(
+        'rgsafemath_scalar_inc',
+    )
 endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
@@ -4532,7 +4534,9 @@ gprd_deps = gpridge_deps
 
 if get_option('do_install')
     if rgsafemath_scalar_dep.type_name() == 'internal'
-        install_headers(subproject('rgsafemath').get_variable('rgsafemath_exact_header'))
+        install_headers(
+            subproject('rgsafemath').get_variable('rgsafemath_exact_header'),
+        )
     endif
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
     install_subdir('include/gpridge', install_dir: get_option('includedir'))

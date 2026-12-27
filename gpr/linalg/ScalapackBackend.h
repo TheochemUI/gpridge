@@ -1220,9 +1220,10 @@ inline EigenMatrix back_solve_mat(
 /// @brief Replicate squared column norms or the diagonal of a Schur complement.
 /// The descriptor determines the process grid, tile origins and local stride.
 /// A replicated prior enters each merged sum exactly once.
-inline Eigen::VectorXd reduceColumnSquares(
-    const std::vector<double>& buf, const int* desc, int m, int ncols,
-    const Eigen::VectorXd* prior, DistributedState& st)
+inline Eigen::VectorXd reduceColumnSquares(const std::vector<double>& buf,
+                                           const int* desc, int m, int ncols,
+                                           const Eigen::VectorXd* prior,
+                                           DistributedState& st)
 {
     if (prior && prior->size() != ncols)
         throw std::invalid_argument(
@@ -1235,8 +1236,8 @@ inline Eigen::VectorXd reduceColumnSquares(
     std::vector<ExactAccumulator<2>> total(static_cast<std::size_t>(ncols));
     if (rows > 0) {
         parallelFor(cols, [&](long j) {
-            const int global = st.global_index_for_local(
-                static_cast<int>(j), desc[5], coord, npcol);
+            const int global = st.global_index_for_local(static_cast<int>(j),
+                                                         desc[5], coord, npcol);
             const Eigen::Map<const Eigen::VectorXd> column(
                 buf.data() + static_cast<std::size_t>(j) * desc[8], rows);
             addColumnSquares(total[static_cast<std::size_t>(global)], column,
@@ -1261,7 +1262,8 @@ inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
     return reduceColumnSquares(buf, desc, m, ncols, nullptr, st);
 }
 
-/// @brief Subtract the distributed squares before rounding each posterior variance.
+/// @brief Subtract the distributed squares before rounding each posterior
+/// variance.
 inline Eigen::VectorXd columnSchurComplementsExact(
     const std::vector<double>& buf, const int* desc, int m, int ncols,
     const Eigen::VectorXd& prior, DistributedState& st)
@@ -1346,7 +1348,8 @@ inline double cachedFactorSchurRelativeError(
         // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
         // exact only because integer addition is associative, so value()
         // rounds once to the same bits on every rank and every rank count.
-        std::vector<ExactAccumulator<1>> column_sum(static_cast<std::size_t>(m));
+        std::vector<ExactAccumulator<1>> column_sum(
+            static_cast<std::size_t>(m));
         for (int j = 0; j < cols; ++j) {
             const int gj =
                 st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1369,7 +1372,8 @@ inline double cachedFactorSchurRelativeError(
         for (int row0 = 0; row0 < m; row0 += kRowChunk) {
             const int nchunk = std::min(kRowChunk, m - row0);
             const int count = nchunk * m;
-            std::vector<ExactAccumulator<2>> partial(static_cast<std::size_t>(count));
+            std::vector<ExactAccumulator<2>> partial(
+                static_cast<std::size_t>(count));
             for (int j = 0; j < cols; ++j) {
                 const int gj =
                     st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1660,7 +1664,8 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
                                      descriptor, &info);
     if (info != 0) return Eigen::VectorXd{};
-    std::vector<ExactAccumulator<2>> exact_diagonal(static_cast<std::size_t>(order));
+    std::vector<ExactAccumulator<2>> exact_diagonal(
+        static_cast<std::size_t>(order));
     for (int column = 0; column < columns; ++column) {
         const int global_column = st.global_index_for_local(
             column, st.block_size(), st.mycol(), st.npcol());
@@ -2243,7 +2248,8 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
     return result;
 }
 
-/// @brief Sum the logarithms of the owned diagonal without gathering the factor.
+/// @brief Sum the logarithms of the owned diagonal without gathering the
+/// factor.
 inline double distributedLogDiagonal(const double* data, const int* desc, int n,
                                      DistributedState& st)
 {

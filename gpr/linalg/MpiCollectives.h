@@ -197,13 +197,15 @@ inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
     constexpr std::size_t panel_bytes = 256 * 1024;
     constexpr std::size_t limit =
         std::bit_floor(panel_bytes / (sizeof(std::int64_t) * width));
-    static_assert(limit > 0 && limit <= std::numeric_limits<int>::max() / width);
+    static_assert(limit > 0 &&
+                  limit <= std::numeric_limits<int>::max() / width);
     std::size_t remaining = static_cast<std::size_t>(count);
     const std::size_t capacity = std::min(remaining, limit);
     std::int64_t single[width];
     std::unique_ptr<std::int64_t[]> batch;
     if (capacity > 1)
-        batch = std::make_unique_for_overwrite<std::int64_t[]>(capacity * width);
+        batch =
+            std::make_unique_for_overwrite<std::int64_t[]>(capacity * width);
     auto* words = capacity == 1 ? single : batch.get();
     while (remaining > 0) {
         const std::size_t length = std::min(remaining, capacity);

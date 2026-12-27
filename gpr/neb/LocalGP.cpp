@@ -217,8 +217,7 @@ struct LocalCartesianGP::Kernel {
     }
 
     void fill(const Eigen::VectorXd& x, const Eigen::VectorXd& local,
-              const Observation& b,
-              Eigen::Ref<Eigen::MatrixXd> out,
+              const Observation& b, Eigen::Ref<Eigen::MatrixXd> out,
               Eigen::Ref<Eigen::MatrixXd>* dout = nullptr);
 };
 
@@ -420,9 +419,10 @@ double LocalCartesianGP::fit(int max_iterations,
     const double before_sf2 = sf2_, before_ell = ell_;
     sf2_ = sf2;
     ell_ = ell;
-    const double after = sf2_ == before_sf2 && ell_ == before_ell
-                             ? start
-                             : evaluateObjective(logParameters(), nullptr, &candidate);
+    const double after =
+        sf2_ == before_sf2 && ell_ == before_ell
+            ? start
+            : evaluateObjective(logParameters(), nullptr, &candidate);
     // The fit never leaves the model worse than its warm start. A
     // non-finite warm start does not reject a finite improvement.
     const bool rollback =

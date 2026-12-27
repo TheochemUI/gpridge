@@ -76,11 +76,12 @@ void measure(const MpiContext& group)
             const bool same = (std::isnan(a) && std::isnan(b)) ||
                               std::bit_cast<std::uint64_t>(a) ==
                                   std::bit_cast<std::uint64_t>(b);
-            if (!same || !std::equal(work[i].limbs(),
-                                     work[i].limbs() + Sum::kLimbs,
-                                     serial[i].limbs())) {
-                std::fprintf(stderr, "reduction mismatch at rank %d, factor %d, "
-                                     "count %d, index %d\n",
+            if (!same ||
+                !std::equal(work[i].limbs(), work[i].limbs() + Sum::kLimbs,
+                            serial[i].limbs())) {
+                std::fprintf(stderr,
+                             "reduction mismatch at rank %d, factor %d, "
+                             "count %d, index %d\n",
                              group.rank, Factors, count, i);
                 MPI_Abort(group.comm, 1);
             }

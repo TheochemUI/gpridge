@@ -19,7 +19,8 @@ namespace gpr::linalg {
 
 /// @brief Round the sum of the binary64 logarithms once, in any pivot order.
 template <typename Derived>
-[[nodiscard]] inline double sumLogPivots(const Eigen::MatrixBase<Derived>& pivots)
+[[nodiscard]] inline double sumLogPivots(
+    const Eigen::MatrixBase<Derived>& pivots)
 {
     ExactAccumulator<1> sum;
     for (Eigen::Index i = 0; i < pivots.size(); ++i)

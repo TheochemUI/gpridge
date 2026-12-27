@@ -222,7 +222,8 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration&,
     constexpr Eigen::Index kObsTile = 8;
     const Eigen::Index n_obs_tiles = (N + kObsTile - 1) / kObsTile;
     std::vector<EigenMatrix> owned_A_tiles;
-    std::vector<linalg::ExactAccumulator<1>> rhs_exact(static_cast<std::size_t>(D_eff));
+    std::vector<linalg::ExactAccumulator<1>> rhs_exact(
+        static_cast<std::size_t>(D_eff));
     Eigen::VectorXd phi;
     EigenMatrix J_phi;
 
