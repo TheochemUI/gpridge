@@ -44,6 +44,54 @@ protected:
     }
 };
 
+TEST_F(BayesianModelAveragingTest, NoiseSweepSharesOnlyTrainingSpectra)
+{
+    const auto builder = makeBuilder();
+    const auto caller = std::this_thread::get_id();
+    for (const bool tp: {false, true}) {
+        BayesianModelAveraging independent, sweep;
+        independent.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
+        sweep.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
+        std::vector<std::pair<double, double>> visits;
+        independent.fit(y, [&](double ls, double noise) {
+            EXPECT_EQ(std::this_thread::get_id(), caller);
+            visits.emplace_back(ls, noise);
+            return builder(ls, noise);
+        }, tp, 1.5, 0.5);
+        ASSERT_EQ(visits.size(), 35U);
+        int builds = 0;
+        sweep.fitNoiseSweep(y, [&](double ls) -> EigenMatrix {
+            EXPECT_EQ(std::this_thread::get_id(), caller);
+            EXPECT_EQ(ls, visits.at(7 * builds++).first);
+            return std::get<0>(builder(ls, 0.0));
+        }, tp, 1.5, 0.5);
+        EXPECT_EQ(builds, 5);
+        ASSERT_EQ(sweep.totalModels(), 35);
+        EXPECT_EQ(sweep.getWeights(), independent.getWeights());
+        for (std::size_t i = 0; i < visits.size(); ++i)
+            EXPECT_EQ(sweep.gridPoint(i), visits[i]);
+        const auto a = independent.predict(y, builder);
+        const auto b = sweep.predict(y, builder);
+        EXPECT_TRUE(a.mean == b.mean);
+        EXPECT_TRUE(a.variance == b.variance);
+    }
+}
+
+TEST_F(BayesianModelAveragingTest, FailedNoiseSweepDropsTheOldFit)
+{
+    BayesianModelAveraging bma;
+    const auto builder = makeBuilder();
+    bma.setGrid(-1.0, 1.0, 5, -8.0, -2.0, 7);
+    bma.fit(y, builder);
+    EXPECT_THROW(bma.fitNoiseSweep(y, [](double) {
+        return EigenMatrix::Identity(2, 2);
+    }), std::invalid_argument);
+    EXPECT_TRUE(bma.getWeights().empty());
+    EXPECT_THROW(bma.predict(y, builder), std::invalid_argument);
+    EXPECT_THROW(bma.setGrid(-1.0, 1.0, 100000, -8.0, -2.0, 100000),
+                 std::length_error);
+}
+
 TEST_F(BayesianModelAveragingTest, FitProducesWeights)
 {
     gpr::BayesianModelAveraging bma;
