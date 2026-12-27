@@ -165,7 +165,30 @@ class NativeRecipeTest(unittest.TestCase):
         self.assertIn("-Dlinalg_backend=scalapack", recipe["configopts"])
         self.assertIn("-Duse_mpi=true", recipe["configopts"])
         self.assertEqual(recipe["versionsuffix"], "-scalapack")
-        self.assertIs(recipe["check_readelf_rpath"], False)
+        self.assertNotIn("check_readelf_rpath", recipe)
+        for phase in ("preconfigopts", "prebuildopts", "preinstallopts", "pretestopts"):
+            self.assertIn(GEN.MPI_LINK, recipe[phase])
+        self.assertNotIn("OMPI_LDFLAGS", self.recipe("eigen")["preconfigopts"])
+
+    def test_openmpi_keeps_module_paths_and_site_flags(self):
+        wrapper = """set -euo pipefail
+export EBROOTOPENMPI=/opt/mpi
+unset OMPI_LDFLAGS
+mpicc() {
+    test "$1" = --showme:link
+    echo "${OMPI_LDFLAGS:-${LINK}} -lmpi"
+}
+"""
+        for flag in ("--enable-new-dtags", "--disable-new-dtags"):
+            link = "-L/opt/mpi/lib -Wl,-rpath,/opt/mpi/lib -pthread -Wl," + flag
+            result = subprocess.check_output(
+                ["bash", "-c", wrapper + GEN.MPI_LINK + "mpicc --showme:link"],
+                env={"LINK": link},
+                text=True,
+            )
+            self.assertEqual(
+                result.strip(), link.replace("--enable-", "--disable-") + " -lmpi"
+            )
 
     def test_backend_selection_accepts_mixed_case(self):
         for mixed in ("ScaLAPACK", "Scalapack", "SCALAPACK"):

@@ -25,9 +25,19 @@ KOKKOS_CUDA_VERSIONS = ("13.3.0",)
 # libgpridge.so links the static Kokkos archives, so the recipe depends on
 # their position-independent variants, which kokkos_pic.py derives.
 KOKKOS_SUFFIX = "-pic"
-# OpenMPI's compiler wrapper and the CUDA driver search both request
-# --enable-new-dtags, so those builds carry RUNPATH where EasyBuild's
-# sanity check looks for RPATH. The entries are the same directories.
+# Keep module and site link flags. Open MPI appends its own libraries.
+MPI_LINK = r"""if test -n "${EBROOTOPENMPI:-}"; then
+    gpr_mpi_link=$(mpicc --showme:link);
+    if [[ "$gpr_mpi_link" == *--enable-new-dtags* ]]; then
+        gpr_mpi_flags=$(echo "$gpr_mpi_link" | sed 's/--enable-new-dtags/--disable-new-dtags/g;s/ -lmpi *$//');
+        export OMPI_LDFLAGS="$gpr_mpi_flags";
+        gpr_mpi_link=$(mpicc --showme:link);
+        [[ "$gpr_mpi_link" == *--disable-new-dtags* && "$gpr_mpi_link" != *--enable-new-dtags* ]];
+    fi;
+fi;
+"""
+
+# Kokkos CUDA needs the node driver to take precedence over toolkit stubs.
 RUNPATH_NOTE = (
     "\n# The link line of this backend requests --enable-new-dtags, so the\n"
     "# binaries carry RUNPATH with the directories EasyBuild adds as RPATH.\n"
@@ -212,6 +222,7 @@ def render_recipe(
         "@ARCHIVE@": repr(archive),
         "@SHA256@": repr(checksum),
         "@BACKEND@": repr(backend),
+        "@MPI_LINK@": MPI_LINK if backend == "scalapack" else "",
         "@MPI@": repr("true" if backend == "scalapack" else "false"),
         "@SUFFIX@": repr(
             ("-kokkos" if backend == "kokkos" else "")
@@ -281,8 +292,6 @@ def render_recipe(
             "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
-    if backend == "scalapack":
-        template += RUNPATH_NOTE
     if easyblock == "EB_gpridge":
         template = template.replace(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"
