@@ -3,7 +3,6 @@
 
 #include "KokkosBackend.h"
 
-#include <Eigen/Cholesky>
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
 #include <Kokkos_Core.hpp>
@@ -25,9 +24,7 @@
 #include "KokkosAuditedCopy.h"
 #include "KokkosDeviceOps.h"
 #include "KokkosFactor.h"
-#include "LinalgThreads.h"
 #include "TeamFactor.h"
-#include "TrainingCholesky.h"
 
 namespace gpr {
 namespace linalg {
@@ -264,42 +261,7 @@ bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     if (!kokkosHostExecutionMemory()) return deviceCholesky(C, scaling, L);
-    // Host execution memory: the matrix is already where the factor runs,
-    // so the Eigen backend's equilibrated factor runs in place.
-    KernelWall wall(KernelWall::Kind::Factor);
-    if (trainingCholeskySelected(C.rows())) {
-        EigenMatrix lower = EigenMatrix::NullaryExpr(
-            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
-                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
-            });
-        if (!trainingCholeskyLower(lower)) return false;
-        scaling.restoreFactor(lower);
-        if (!lower.allFinite()) return false;
-        L = std::move(lower);
-        return true;
-    }
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        EigenMatrix lower = EigenMatrix::NullaryExpr(
-            C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
-                return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
-            });
-        if (!teamCholeskyLower(lower)) return false;
-        scaling.restoreFactor(lower);
-        if (!lower.allFinite()) return false;
-        L = std::move(lower);
-        return true;
-    }
-#endif
-    Eigen::LLT<EigenMatrix> llt;
-    llt.compute(EigenMatrix::NullaryExpr(
-        C.rows(), C.cols(), [&](Eigen::Index i, Eigen::Index j) {
-            return i >= j ? scaling.covariance(C(i, j), i, j) : 0.0;
-        }));
-    if (llt.info() != Eigen::Success) return false;
-    L = llt.matrixL();
-    scaling.restoreFactor(L);
-    return L.allFinite();
+    return hostCholesky(C, scaling, L);
 }
 
 EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
@@ -310,15 +272,7 @@ EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
     requireKokkosRuntime();
     if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, false);
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        EigenMatrix X = B;
-        teamSolveLower(L, true, X);
-        return X;
-    }
-#endif
-    KernelWall wall(KernelWall::Kind::Solve);
-    return L.template triangularView<Eigen::Lower>().solve(B);
+    return hostSolveMatrix(L, true, B);
 }
 
 EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
@@ -329,19 +283,9 @@ EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     if (L.rows() == 0 || B.cols() == 0) return EigenMatrix(L.rows(), B.cols());
     requireKokkosRuntime();
     if (!kokkosHostExecutionMemory()) return deviceTriangularSolve(L, B, true);
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        EigenMatrix X = B;
-        teamSolveLower(L, false, X);
-        return X;
-    }
-#endif
-    KernelWall wall(KernelWall::Kind::Solve);
-    return L.transpose().template triangularView<Eigen::Upper>().solve(B);
+    return hostSolveMatrix(L, false, B);
 }
 
-// On host execution memory a vector takes the matrix-vector sweep, as the
-// Eigen backend does, so a vector solve has the Eigen backend's bits.
 Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
 {
     if (L.rows() != L.cols() || b.size() != L.rows())
@@ -352,15 +296,7 @@ Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
         const EigenMatrix rhs = b;
         return forward_solve_mat(L, rhs).col(0);
     }
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        Eigen::VectorXd x = b;
-        teamSolveLowerVector(L, true, x);
-        return x;
-    }
-#endif
-    KernelWall wall(KernelWall::Kind::Solve);
-    return L.template triangularView<Eigen::Lower>().solve(b);
+    return hostSolveVector(L, true, b);
 }
 
 Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
@@ -373,15 +309,7 @@ Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b)
         const EigenMatrix rhs = b;
         return back_solve_mat(L, rhs).col(0);
     }
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        Eigen::VectorXd x = b;
-        teamSolveLowerVector(L, false, x);
-        return x;
-    }
-#endif
-    KernelWall wall(KernelWall::Kind::Solve);
-    return L.transpose().template triangularView<Eigen::Upper>().solve(b);
+    return hostSolveVector(L, false, b);
 }
 
 Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
@@ -406,30 +334,12 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L)
     requireKokkosRuntime();
     if (!kokkosHostExecutionMemory()) return deviceCholeskyInverse(L);
     detail::kokkosSolverExtent(static_cast<std::size_t>(L.rows()));
-    EigenMatrix L_inv;
-#if defined(USE_OPENMP)
-    if (teamPanelKernels()) {
-        L_inv = EigenMatrix::Identity(L.rows(), L.cols());
-        teamSolveLower(L, true, L_inv);
-        EigenMatrix invC(L.rows(), L.cols());
-        teamSymmetricGram(L_inv.data(), L_inv.outerStride(), invC.data(),
-                          invC.outerStride(), L_inv.rows());
-        return invC;
-    }
-#endif
-    KernelWall wall(KernelWall::Kind::Solve);
-    L_inv = L.template triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L.rows(), L.cols()));
-    return L_inv.transpose() * L_inv;
+    return hostCholeskyInverse(L);
 }
 
 double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
-    if (A.rows() != B.rows() || A.cols() != B.cols())
-        throw std::invalid_argument(
-            "Kokkos trace product has incompatible shapes");
-    // Both operands are host results; a linear reduction needs no device copy.
-    return (A.cwiseProduct(B)).sum();
+    return hostTraceProduct(A, B);
 }
 
 namespace {

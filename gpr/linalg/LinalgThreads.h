@@ -86,18 +86,6 @@ void configureLibrarySerialKernels(bool enabled) noexcept;
 
 [[nodiscard]] bool librarySerialKernels() noexcept;
 
-/// Panel factorization and substitution. False when the library serial
-/// flag is set, when OpenMP is off, and when the configured team is one
-/// thread. The one-thread case is Eigen's own kernels.
-[[nodiscard]] inline bool teamPanelKernels() noexcept
-{
-#if defined(USE_OPENMP)
-    return !librarySerialKernels() && configuredLinalgThreads() > 1;
-#else
-    return false;
-#endif
-}
-
 }  // namespace linalg
 }  // namespace gpr
 
