@@ -60,6 +60,12 @@ public:
     [[nodiscard]] DistributedState& distributed() const;
 #endif
 
+    /// @brief Factor a temporary covariance without changing the model cache.
+    /// Collective callers supply a common square matrix on the whole grid.
+    /// Every caller receives the lower factor for independent block solves.
+    [[nodiscard]] bool factorReplicatedLower(EigenMatrix& lower,
+                                             bool collective) const;
+
     [[nodiscard]] bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     {
 #ifdef GPR_LINALG_SCALAPACK

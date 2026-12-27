@@ -5253,8 +5253,8 @@ bool GaussianProcessRegression::observationBandInfluence(
         covariance.resize(0, 0);
         if (jitter_sigma2 > 0.0)
             local_lower.diagonal().array() += jitter_sigma2;
-        const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
-        if (factor.info() != Eigen::Success) return false;
+        if (!backend().factorReplicatedLower(local_lower, collective))
+            return false;
     } else {
         ++band_influence_factor_reuses_for_testing_;
     }
@@ -5608,8 +5608,8 @@ bool GaussianProcessRegression::selectCeilingEvictions(
             covariance.resize(0, 0);
             if (jitter_sigma2 > 0.0)
                 local_lower.diagonal().array() += jitter_sigma2;
-            const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
-            if (factor.info() != Eigen::Success) return false;
+            if (!backend().factorReplicatedLower(local_lower, collective))
+                return false;
         } else {
             ++band_influence_factor_reuses_for_testing_;
         }
@@ -5830,8 +5830,8 @@ bool GaussianProcessRegression::selectCeilingEvictions(
     covariance.resize(0, 0);
     if (jitter_sigma2 > 0.0) local_lower.diagonal().array() += jitter_sigma2;
 
-    const Eigen::LLT<Eigen::Ref<EigenMatrix>> factor(local_lower);
-    if (factor.info() != Eigen::Success) return false;
+    if (!backend().factorReplicatedLower(local_lower, collective))
+        return false;
 
     // Exact alpha = C^{-1} y in observation-major order via Cholesky solves.
     Eigen::VectorXd alpha_obs = y_obs;
