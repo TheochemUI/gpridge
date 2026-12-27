@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
@@ -331,4 +332,44 @@ TEST(TileProduct, InPlaceFactorMatchesTheZeroFilledCopy)
             for (int i = 0; i < j; ++i)
                 ASSERT_EQ(bits(strided(i, j)), bits(3.0));
     }
+}
+
+TEST(TileProduct, WorkerOrderOnlyChangesTheSchedule)
+{
+    using namespace gpr::linalg::portable_tiles;
+    const auto reverse = [](void* context, std::ptrdiff_t count,
+                            void (*item)(void*, std::ptrdiff_t), void* data) {
+        if (count > 1) ++*static_cast<int*>(context);
+        while (count > 0)
+            item(data, --count);
+    };
+    std::uint64_t seed = 0x213c4fe06f7425aULL;
+    int calls = 0;
+    for (const int n: {1, 31, 32, 33, 47, 48, 65, 129, 257}) {
+        SCOPED_TRACE(n);
+        Eigen::MatrixXd lower(n, n);
+        fill(lower, seed, 2);
+        lower = lower * lower.transpose();
+        lower.diagonal().array() += n;
+        const auto bytes = static_cast<std::size_t>(n) * n * sizeof(double);
+        Eigen::MatrixXd scheduled = lower;
+        ASSERT_TRUE(factorLowerGeneral(lower.data(), n, n));
+        ASSERT_TRUE(factorLowerGeneral(scheduled.data(), n, n, reverse, &calls));
+        ASSERT_EQ(std::memcmp(lower.data(), scheduled.data(), bytes), 0);
+        Eigen::MatrixXd rhs(n, n);
+        fill(rhs, seed, 3);
+        scheduled = rhs;
+        for (const bool forward: {true, false}) {
+            solveLeftGeneral(lower.data(), n, forward, rhs.data(), n, n, n);
+            solveLeftGeneral(lower.data(), n, forward, scheduled.data(), n, n,
+                             n, reverse, &calls);
+            ASSERT_EQ(std::memcmp(rhs.data(), scheduled.data(), bytes), 0);
+        }
+        Eigen::MatrixXd gram(n, n);
+        assignTransposeGram(rhs.data(), n, gram.data(), n, n);
+        assignTransposeGram(rhs.data(), n, scheduled.data(), n, n, reverse,
+                            &calls);
+        ASSERT_EQ(std::memcmp(gram.data(), scheduled.data(), bytes), 0);
+    }
+    EXPECT_GT(calls, 0);
 }
