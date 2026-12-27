@@ -8,6 +8,9 @@
 
 #include "TeamFactor.h"
 #include "TrainingCholesky.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "CanonicalTriangular.h"
+#endif
 
 namespace gpr::linalg {
 
@@ -32,10 +35,10 @@ bool BackendContext::factorReplicatedLower(EigenMatrix& lower,
         return false;
     if (lower.rows() == 0) return true;
 #ifdef GPR_LINALG_SCALAPACK
+    const int n = static_cast<int>(lower.rows());
     if (collective) {
         auto& st = distributed();
         st.initialize();
-        const int n = static_cast<int>(lower.rows());
         int desc[9];
         auto tiles = st.scatter(lower, n, n, desc);
         // The model still owns the training factor. This short-lived
@@ -45,12 +48,27 @@ bool BackendContext::factorReplicatedLower(EigenMatrix& lower,
         lower = st.gather(tiles.data(), desc, n, n);
         return true;
     }
+    if (trainingCholeskyDistributedSelected(n))
+        return trainingCholeskyLower(lower);
+    // Match the collective path's tile-ordered arithmetic without entering MPI.
+    int nb = DistributedState::recommended_block_size(64, 1);
+    if (distributed_) {
+        if (distributed_->grid_generation() > 0) {
+            nb = distributed_->block_size();
+        } else if (const int configured =
+                       distributed_->effective_configured_block_size();
+                   configured > 0) {
+            nb = DistributedState::recommended_block_size(configured, 1);
+        }
+    }
+    return canonical::potrfLowerLocal(
+        lower.data(), static_cast<int>(lower.outerStride()), n, nb);
 #else
     (void)collective;
-#endif
     return trainingCholeskySelected(lower.rows())
                ? trainingCholeskyLower(lower)
                : teamCholeskyLower(lower);
+#endif
 }
 
 int BackendContext::memorySharingRanks() const
