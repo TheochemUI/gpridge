@@ -176,7 +176,7 @@ TEST(FactorizedSpectrum, StudentLikelihoodRetainsSubUlpCorrection)
 TEST(FactorizedSpectrum, FiniteQuotientsSurviveExtremeProjections)
 {
     FactorizedLikelihood fit;
-    for (int sign : {-1, 1}) {
+    for (int sign: {-1, 1}) {
         fit.setEigendecomposition(
             Eigen::VectorXd::Constant(1, std::ldexp(1.0, sign * 1000)),
             EigenMatrix::Identity(1, 1),

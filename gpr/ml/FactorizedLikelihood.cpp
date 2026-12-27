@@ -4,10 +4,9 @@
 
 #include "FactorizedLikelihood.h"
 
+#include <numbers>
 #include <rgsafemath_log.hpp>
 #include <rgsafemath_scalar.hpp>
-
-#include <numbers>
 #include <stdexcept>
 
 #include "../linalg/ExactSum.h"
@@ -22,7 +21,8 @@ void FactorizedLikelihood::setEigendecomposition(
 {
     if (eigenvectors.rows() != targets.size() ||
         eigenvectors.cols() != eigenvalues.size()) {
-        throw std::invalid_argument("incompatible likelihood projection shapes");
+        throw std::invalid_argument(
+            "incompatible likelihood projection shapes");
     }
 
     D_ = eigenvalues;
