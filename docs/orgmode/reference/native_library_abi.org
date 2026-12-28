@@ -142,6 +142,12 @@ run. The Python function
 Each line has the form
 =[startup] abi library=NAME header=STAMP loaded=STAMP status=verified|UNVERIFIED=.
 
+Rank zero also reports the requested linear algebra workers per rank.
+For example, =[startup] linalg arithmetic=rgsafemath threads=4= records
+four workers. The team can divide independent tiles among them. Each
+BLAS product uses one thread. The same line appears during a search and
+when =gprn --dump-cli-args= prints its configuration.
+
 - =header= is the stamp of the header GPRidge was built against.
 - =loaded= is the stamp of the library in the process.
 - A stamp of a native library reads =<major>.<minor>/<layout>=.

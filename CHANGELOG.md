@@ -8,6 +8,13 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.0.1 - 2026-12-28
+
+### Fixed
+
+- Both drivers report the arithmetic and worker count once on rank zero. The band search and `gprn --dump-cli-args` share the same startup report.
+
+
 ## 2.0.0 - 2026-12-27
 
 ### Removed
