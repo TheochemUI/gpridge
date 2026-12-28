@@ -1,0 +1,1 @@
+gpridge configures with the `libzstd-dev` package of Ubuntu 26.04. Its `libzstd.pc` names the directory that also holds a static library without position-independent code, and configure stopped there with `readcon-db` and `anneal` both on. The build now takes the shared library beside it.

@@ -142,18 +142,18 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-The revision in `subprojects/rgpot.wrap` includes `9fe882a4`
+The revision in `subprojects/rgpot.wrap` includes `b2e852fe`
 (`fix(vesin): do not poison a null pairs pointer`), so
 the empty pair-list reset needs no overlay.
 
-`ef558571` (`fix(export): make the AOTI package export deterministic`)
+`45701c94` (`fix(export): make the AOTI package export deterministic`)
 is an ancestor. `scripts/export_uma_aoti.py` calls
 `torch.use_deterministic_algorithms(True)` for the compile, and
 `tests/test_export_aoti_deterministic.py` is in that revision. Inductor
 bakes the export thread count into each OpenMP region. An accumulating
 `index_put` inside one becomes float `atomic_add`, so a package minted
 with `OMP_NUM_THREADS` above 1, or unset, by an exporter without
-`ef558571` returns different forces for one geometry on every call,
+`45701c94` returns different forces for one geometry on every call,
 whatever `--kernel-threads` gprn passes. A package minted with
 `OMP_NUM_THREADS=2` made `birkholz/10_ene` take 31 to 36 calls. With
 that export it takes 35 calls on every run. The wrap needs no overlays.
@@ -162,4 +162,4 @@ rgsafemath. The schema in rgconf matches the revision in rgpot's
 `CppCore/rgpot/rpc/schema.pin`.
 `aoti-deterministic-export.patch` is still in
 `subprojects/packagefiles/rgpot/` and does not apply to this pin.
-`eb357630` is an ancestor and does not contain `ef558571`.
+`eafe6c7a` is an ancestor and does not contain `45701c94`.

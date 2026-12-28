@@ -33,11 +33,11 @@ gen_capnp_unified = custom_target(
     command: [
         capnpc_,
         capnp_import_flag,
-        '-I' + (meson.project_source_root() / 'subprojects/rgpot/CppCore'),
+        '-I' + (wrap_sources['rgpot'] / 'CppCore'),
         # Potentials.capnp imports "common.capnp" from the rgpot rpc tree.
         # capnpc does not inherit that directory from the CppCore prefix.
         '-I' + (
-            meson.project_source_root() / 'subprojects/rgpot/CppCore/rgpot/rpc'
+            wrap_sources['rgpot'] / 'CppCore/rgpot/rpc'
         ),
         capnpc_cpp_out,
         '@INPUT@',
