@@ -31,8 +31,8 @@ constexpr int kCudaSuccess = 0;
 constexpr int kCudaMemcpyHostToDevice = 1;
 constexpr int kCudaMemcpyDeviceToHost = 2;
 constexpr int kCusolverStatusSuccess = 0;
-constexpr int kCusolverEigModeVector = 1;    // CUSOLVER_EIG_MODE_VECTOR
-constexpr int kCublasFillModeLower = 0;      // CUBLAS_FILL_MODE_LOWER
+constexpr int kCusolverEigModeVector = 1;  // CUSOLVER_EIG_MODE_VECTOR
+constexpr int kCublasFillModeLower = 0;    // CUBLAS_FILL_MODE_LOWER
 
 // cudart entry points.
 using cudaMalloc_t = cudaError_t (*)(void**, std::size_t);
@@ -416,9 +416,10 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         d_a = d.eig_a.ptr;
         d_w = d.eig_w.ptr;
         d_info = reinterpret_cast<int*>(d.eig_info.ptr);
-        if (!chk("cudaMemcpy(A,HtoD)",
-                 d.cudaMemcpy(d_a, sym.data(), bytes_a, kCudaMemcpyHostToDevice),
-                 kCudaSuccess))
+        if (!chk(
+                "cudaMemcpy(A,HtoD)",
+                d.cudaMemcpy(d_a, sym.data(), bytes_a, kCudaMemcpyHostToDevice),
+                kCudaSuccess))
             break;
 
         int lwork = 0;

@@ -408,8 +408,8 @@ int main()
         "lib_train_ok %d lib_threads %d lib_blas %d lib_n %d "
         "predict_api %.17g factor_api %.17g ozaki_pred %.17g exact_pred %.17g "
         "lib_pred %.17g\n",
-        lib_ok ? 1 : 0, workers, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
-        exact_pred, lib_pred);
+        lib_ok ? 1 : 0, workers, lib_blas, lib_n, lib_pred, factor_api,
+        ozaki_pred, exact_pred, lib_pred);
     std::printf(
         "lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
         lib_scale, lib_mean, contract, contract_n);

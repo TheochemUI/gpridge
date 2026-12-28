@@ -75,7 +75,9 @@ PROSE = (
 def generated_prose(path: Path, pattern: str, replacement: str) -> str:
     major, minor = header_abi()
     text = path.read_text(encoding="utf-8")
-    updated, count = re.subn(pattern, replacement.format(major=major, minor=minor), text)
+    updated, count = re.subn(
+        pattern, replacement.format(major=major, minor=minor), text
+    )
     if count < 1:
         raise RuntimeError(f"could not locate ABI prose in {path.relative_to(ROOT)}")
     return updated

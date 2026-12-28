@@ -65,9 +65,8 @@ bool BackendContext::factorReplicatedLower(EigenMatrix& lower,
         lower.data(), static_cast<int>(lower.outerStride()), n, nb);
 #else
     (void)collective;
-    return trainingCholeskySelected(lower.rows())
-               ? trainingCholeskyLower(lower)
-               : teamCholeskyLower(lower);
+    return trainingCholeskySelected(lower.rows()) ? trainingCholeskyLower(lower)
+                                                  : teamCholeskyLower(lower);
 #endif
 }
 

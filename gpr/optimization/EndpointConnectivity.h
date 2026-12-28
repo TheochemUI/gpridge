@@ -1358,8 +1358,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
             if (!spec.ok || !(spec.lowest < -spec.resolution) ||
                 pass == vibrational)
                 break;
-            Eigen::VectorXd direction = projectOutRigidMotions(
-                point.position, spec.cartesian_lowest);
+            Eigen::VectorXd direction =
+                projectOutRigidMotions(point.position, spec.cartesian_lowest);
             if (!(direction.norm() > 0.0)) break;
             direction.normalize();
             call_bucket = &relaxation;
@@ -1505,9 +1505,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.ambiguous = forward.negative_remains || reverse.negative_remains;
         report.reported = endpoint_detail::matchEndpoints(
             report, relaxed_reactant, relaxed_product, atomic_numbers);
-        report.match_seconds = std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - match_started)
-                                   .count();
+        report.match_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          match_started)
+                .count();
         if (!report.reported) return report;
         call_bucket = &report.calls_energy;
         const auto energy_of = [&](const Eigen::VectorXd& position) {

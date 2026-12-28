@@ -326,9 +326,9 @@ TEST(CusolverInverseTest, OriginalTriangleDeterminesEveryRoundedComponent)
     EXPECT_EQ(std::memcmp(X.data(), expected.data(), 4 * sizeof(double)), 0);
     for (int j = 0; j < 2; ++j) {
         const auto x = op.solve(B.col(j));
-        EXPECT_EQ(std::memcmp(x.data(), expected.col(j).data(),
-                              2 * sizeof(double)),
-                  0);
+        EXPECT_EQ(
+            std::memcmp(x.data(), expected.col(j).data(), 2 * sizeof(double)),
+            0);
     }
     EXPECT_EQ(op.solve_mat(gpr::EigenMatrix(2, 0)).size(), 0);
     EXPECT_THROW((void)op.solve(Eigen::VectorXd::Ones(3)),

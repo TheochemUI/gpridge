@@ -113,7 +113,8 @@ EigenMatrix CusolverInverse::solve_mat(const EigenMatrix& B) const
     if (status == rgsafemath::SolveStatus::solver_failed)
         throw std::runtime_error("CusolverInverse: factor solve failed");
     if (status != rgsafemath::SolveStatus::certified)
-        throw std::runtime_error("CusolverInverse: cannot prove solve rounding");
+        throw std::runtime_error(
+            "CusolverInverse: cannot prove solve rounding");
     return X;
 }
 
@@ -133,7 +134,8 @@ double CusolverInverse::trace_inv_times(const EigenMatrix& A) const
     if (!factor_)
         throw std::logic_error("CusolverInverse: trace before factorise");
     if (A.rows() != A.cols())
-        throw std::invalid_argument("CusolverInverse: trace needs a square RHS");
+        throw std::invalid_argument(
+            "CusolverInverse: trace needs a square RHS");
     const EigenMatrix X = solve_mat(A);
     return hostTrace(X);
 }

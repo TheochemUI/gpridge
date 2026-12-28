@@ -558,7 +558,8 @@ inline bool factorDistributedLower(DistributedState& st, double* data,
     return canonical::potrfLower(st, data, desc, n);
 }
 
-/// @brief Equilibrate, factor and restore the physical factor in its original layout.
+/// @brief Equilibrate, factor and restore the physical factor in its original
+/// layout.
 inline bool cholesky_distributed(
     std::vector<double> buffer, const int* desc, int n, EigenMatrix& L,
     DistributedState& st = DistributedState::instance())
@@ -1496,19 +1497,16 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
     std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
     {
-        const canonical::TileGeometry g =
-            canonical::geometryOf(st, descriptor);
+        const canonical::TileGeometry g = canonical::geometryOf(st, descriptor);
         for (int k = 0; k < g.tiles(order); ++k) {
-            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol)
-                continue;
+            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol) continue;
             const int bk = g.span(k, order);
             canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
                 .setIdentity();
         }
     }
-    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(),
-                    descriptor, work.data(), descriptor, order, order,
-                    true);
+    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(), descriptor,
+                    work.data(), descriptor, order, order, true);
     return columnSquaredNormsExact(work, descriptor, order, order, st);
 }
 

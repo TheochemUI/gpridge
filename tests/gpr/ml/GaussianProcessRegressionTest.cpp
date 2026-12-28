@@ -6,7 +6,6 @@
  *     Company: SURFSara
  */
 
-#include "../linalg/RestoreLinalgThreads.h"
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
@@ -46,6 +45,7 @@
 #include "../../../gpr/prior/MorsePriorMean.h"
 #include "../../../gpr/prior/PriorMeanHessian.h"
 #include "../../../gpr/prior/ZBLPriorMean.h"
+#include "../linalg/RestoreLinalgThreads.h"
 #include "gp/BorderedCertificateEnvelope.h"
 #include "gp/MpmathPosteriorVariance.h"
 #include "gp/MpmathSpectrumFloor.h"
@@ -6937,8 +6937,8 @@ TEST_F(GaussianProcessRegressionTest,
         // The additional geometry forces a temporary factor. Compare
         // against a fresh local fit after each of five actual deletions.
         std::vector<Eigen::Index> actual;
-        ASSERT_TRUE(this->selectCeilingEvictions(
-            all, 5, protected_rows, actual, /*collective=*/true));
+        ASSERT_TRUE(this->selectCeilingEvictions(all, 5, protected_rows, actual,
+                                                 /*collective=*/true));
         ASSERT_EQ(actual.size(), 5u);
         const auto reuses = this->bandInfluenceFactorReusesForTesting();
         ASSERT_TRUE(this->observationBandInfluence(training, band, after,
@@ -6949,7 +6949,8 @@ TEST_F(GaussianProcessRegressionTest,
         auto working = all;
         auto mask = protected_rows;
         std::vector<Eigen::Index> original;
-        for (Eigen::Index i = 0; i < n; ++i) original.push_back(i);
+        for (Eigen::Index i = 0; i < n; ++i)
+            original.push_back(i);
         for (const auto row: actual) {
             Eigen::VectorXd influence, norms;
             ASSERT_TRUE(this->observationBandInfluence(

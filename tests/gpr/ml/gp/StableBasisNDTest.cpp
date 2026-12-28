@@ -38,12 +38,12 @@
 
 #include "../../../support/ExactBinary128.h"
 #include "../../../support/TemporaryDirectory.h"
+#include "../../linalg/RestoreLinalgThreads.h"
 #include "BorderedCertificateEnvelope.h"
 #include "BorderedVarianceExactFixture.h"
 #include "MpmathPosteriorVariance.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
-#include "../../linalg/RestoreLinalgThreads.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
@@ -2971,9 +2971,8 @@ TEST_CASE(
     }
 }
 
-TEST_CASE(
-    "StableBasisND: small kernels use the canonical host solver",
-    "[hssvd][dual][lapack][determinism]")
+TEST_CASE("StableBasisND: small kernels use the canonical host solver",
+          "[hssvd][dual][lapack][determinism]")
 {
     constexpr Eigen::Index n = 8;
     std::mt19937 rng(2026);
@@ -5774,8 +5773,9 @@ TEST_CASE(
     }
 }
 
-TEST_CASE("StableBasisND: symmetric eigensolve is bitwise stable across workers",
-          "[hssvd][dual][lapack][determinism]")
+TEST_CASE(
+    "StableBasisND: symmetric eigensolve is bitwise stable across workers",
+    "[hssvd][dual][lapack][determinism]")
 {
     constexpr Eigen::Index n = 40;
     std::mt19937 rng(2718);
@@ -5819,8 +5819,7 @@ TEST_CASE("StableBasisND: symmetric eigensolve is bitwise stable across workers"
         CHECK(repeated.driver == "eigen_selfadjoint");
         CHECK(team.driver == "eigen_selfadjoint");
         CHECK(single.singular_values == repeated.singular_values);
-        REQUIRE(single.singular_values.size() ==
-                team.singular_values.size());
+        REQUIRE(single.singular_values.size() == team.singular_values.size());
         REQUIRE(single.singular_values.size() > 0);
         CHECK(std::memcmp(single.singular_values.data(),
                           team.singular_values.data(),

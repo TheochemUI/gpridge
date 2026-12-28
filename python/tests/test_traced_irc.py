@@ -103,7 +103,9 @@ def test_observing_the_stencil_preserves_every_oracle_query():
 
     requests, plain = sample()
     checked, report = sample(check_minimum=accept)
-    assert observed == [(name, plain[name].tobytes()) for name in ("forward", "reverse")]
+    assert observed == [
+        (name, plain[name].tobytes()) for name in ("forward", "reverse")
+    ]
     assert checked == requests
     for key in plain:
         if isinstance(plain[key], np.ndarray):

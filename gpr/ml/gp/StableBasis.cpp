@@ -458,7 +458,8 @@ bool replicateSpectrum(linalg::DistributedState& st, Eigen::Index n,
     if (st.is_root()) {
         try {
             ok = solve() && values.size() == n && vectors.rows() == n &&
-                 vectors.cols() == n && values.allFinite() && vectors.allFinite();
+                 vectors.cols() == n && values.allFinite() &&
+                 vectors.allFinite();
         } catch (const std::exception&) {
             // All ranks must learn of a failed solve before any rank
             // enters the following projection.
@@ -474,7 +475,7 @@ bool replicateSpectrum(linalg::DistributedState& st, Eigen::Index n,
     }
     linalg::canonical::broadcastDoubles(values.data(), n, 0, st.world_comm());
     linalg::canonical::broadcastDoubles(vectors.data(), vectors.size(), 0,
-                                       st.world_comm());
+                                        st.world_comm());
     return true;
 }
 #endif
@@ -513,7 +514,8 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
     if (!(std::isfinite(upper) && upper > min_eval)) return false;
     Eigen::VectorXd all_evals;
     Eigen::MatrixXd all_evecs;
-    if (!fastAllEigenpairs(process_group, sym, all_evals, all_evecs, driver_name))
+    if (!fastAllEigenpairs(process_group, sym, all_evals, all_evecs,
+                           driver_name))
         return false;
     if (all_evals.size() != all_evecs.cols() || all_evecs.rows() != sym.rows())
         return false;
@@ -1711,8 +1713,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     // is the right one.
     auto solve_local = [&]() -> bool {
         bool solved = false;
-        if (fastAllEigenpairs(linalg::MpiContext::local(), projected,
-                              evals_asc, evecs_asc)) {
+        if (fastAllEigenpairs(linalg::MpiContext::local(), projected, evals_asc,
+                              evecs_asc)) {
             fast_kernel_eigensolver_used_ = true;
             solved = true;
         } else {
@@ -1734,7 +1736,7 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     };
 #ifdef GPR_LINALG_SCALAPACK
     const bool eigen_ok = replicateSpectrum(backend().distributed(), m_small,
-                                             evals_asc, evecs_asc, solve_local);
+                                            evals_asc, evecs_asc, solve_local);
 #else
     const bool eigen_ok = solve_local();
 #endif

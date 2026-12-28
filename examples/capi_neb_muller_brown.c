@@ -33,7 +33,8 @@ int main(void)
         fprintf(stderr, "%s\n", gpr_last_error());
         return 1;
     }
-    printf("gpridge %s, linear algebra: %s\n", gpr_version(), gpr_backend_name());
+    printf("gpridge %s, linear algebra: %s\n", gpr_version(),
+           gpr_backend_name());
 
     config = gpr_neb_config_defaults();
     config.mode = GPR_NEB_STANDARD;

@@ -385,8 +385,8 @@ struct CliArgs {
     bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
     int linalg_threads = 1;         // --linalg-threads
     double max_wall_seconds = 0.0;  // --max-wall-seconds
-    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
-    int kernel_threads = 1;       // --kernel-threads
+    long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
+    int kernel_threads = 1;         // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention

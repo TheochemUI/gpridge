@@ -100,7 +100,8 @@ bool matchEndpoints(EndpointConnectivityReport& report,
     neb::RgsaddleClient::requireCompatible();
     const std::size_t n = atomic_numbers.size();
     if (n == 0 || n > std::numeric_limits<std::size_t>::max() / n ||
-        n > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() / 3))
+        n > static_cast<std::size_t>(std::numeric_limits<Eigen::Index>::max() /
+                                     3))
         return false;
     const auto size = static_cast<Eigen::Index>(3 * n);
     if (reactant.size() != size || product.size() != size ||

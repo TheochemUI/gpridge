@@ -155,8 +155,8 @@ void requirePublicationArgv()
     }
     for (const char* needle: required) {
         if (text.find(needle) == std::string::npos) {
-            std::cerr << "FAIL: missing canonical band argument ("
-                      << needle << ")\n";
+            std::cerr << "FAIL: missing canonical band argument (" << needle
+                      << ")\n";
             std::exit(1);
         }
     }

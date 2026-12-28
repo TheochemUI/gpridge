@@ -4509,7 +4509,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * @{
  */
 
-/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one thread. */
+/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one
+ * thread. */
 int gpr_set_linalg_threads(int threads);
 
 /**

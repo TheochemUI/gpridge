@@ -29,9 +29,8 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
                    double tolerance, double step, nb::object check_minimum) {
   const Eigen::Index n = masses.size();
   if (n < 2 || static_cast<std::size_t>(n) != numbers.size() ||
-      !masses.allFinite() || (masses.array() <= 0).any() ||
-      !(tolerance > 0) || !std::isfinite(tolerance) || !(step > 0) ||
-      !std::isfinite(step))
+      !masses.allFinite() || (masses.array() <= 0).any() || !(tolerance > 0) ||
+      !std::isfinite(tolerance) || !(step > 0) || !std::isfinite(step))
     throw std::invalid_argument("invalid IRC masses, atom count or tolerance");
   for (int number : numbers)
     if (gpr::geometry::covalentRadiusOr(number, 0.0) <= 0.0)

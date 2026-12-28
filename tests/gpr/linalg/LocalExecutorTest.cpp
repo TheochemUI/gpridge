@@ -12,10 +12,10 @@
 #include <thread>
 #include <vector>
 
-#include "RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/linalg/LocalExecutor.h"
 #include "../../../gpr/linalg/TileParallel.h"
+#include "RestoreLinalgThreads.h"
 
 using gpr::linalg::LocalExecutor;
 
@@ -261,7 +261,8 @@ TEST(LocalExecutorTest, NestedProductsDeferNewLimitsAndRestoreOnThrow)
             executor.forEach(32, [&](std::size_t index) {
                 if (index == 0) {
                     EXPECT_EQ(Eigen::nbThreads(), 1);
-                    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+                    EXPECT_EQ(gpr::linalg::blasThreadCount(),
+                              std::min(1, blas));
                     throw std::domain_error("worker failure");
                 }
             });

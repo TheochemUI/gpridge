@@ -267,8 +267,7 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
             st.world_comm());
         slate::TriangularMatrix<double> L(
             slate::Uplo::Lower, slate::Diag::NonUnit, n, l_nb,
-            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
-            st.world_comm());
+            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol, st.world_comm());
         L.insertLocalTiles(slate::Target::HostTask);
         copy_lower_tiles(L_view, L);
 

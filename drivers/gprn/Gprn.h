@@ -351,8 +351,8 @@ struct CliArgs {
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
-    long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
-    int kernel_threads = 1;       // --kernel-threads
+    long oracle_batch_chunk = 0;    // --oracle-batch-chunk K
+    int kernel_threads = 1;         // --kernel-threads
     std::string environment_gpu_library;
     std::string training_product_library;
     double spring_constant = 5.0;       // --spring-constant (k_max). The

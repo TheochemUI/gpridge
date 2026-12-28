@@ -295,8 +295,8 @@ TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
     EXPECT_TRUE(any_rank(true, world));
     for (int owner = 0; owner < world.nprocs; ++owner) {
         EXPECT_TRUE(any_rank(world.rank == owner, world));
-        const unsigned mine = (world.rank == owner ? 1u : 0u) |
-                              (world.rank == 0 ? 4u : 0u);
+        const unsigned mine =
+            (world.rank == owner ? 1u : 0u) | (world.rank == 0 ? 4u : 0u);
         EXPECT_EQ(rank_flags(mine, world), 5u);
         EXPECT_EQ(rank_flags(mine, MpiContext::local()), mine);
     }

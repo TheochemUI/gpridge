@@ -225,8 +225,7 @@ public:
     [[nodiscard]] int effective_configured_block_size() const noexcept
     {
         if (configured_block_size_ > 0) return configured_block_size_;
-        if (computation_tile_)
-            return recommended_block_size(0, nprocs_);
+        if (computation_tile_) return recommended_block_size(0, nprocs_);
         return 0;
     }
 
@@ -982,8 +981,8 @@ public:
                 "distributed column-vector gather requires source buffers on "
                 "ranks that own vector entries");
 
-        const auto result = gather_block(local, desc, 0, 0, m, 1,
-                                         broadcast_result);
+        const auto result =
+            gather_block(local, desc, 0, 0, m, 1, broadcast_result);
         if (result.size() == 0) return {};
         return result.col(0);
     }

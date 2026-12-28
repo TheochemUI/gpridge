@@ -23,7 +23,7 @@ namespace {
 
 // Independent references for the labelled edges and strict ball boundary.
 std::string referenceBonds(const Eigen::VectorXd& positions,
-                             const std::vector<int>& atomic_numbers)
+                           const std::vector<int>& atomic_numbers)
 {
     std::vector<std::string> edges;
     if (positions.size() <= 0 || positions.size() % 3 != 0 ||
@@ -57,8 +57,7 @@ std::string referenceBonds(const Eigen::VectorXd& positions,
     return out.str();
 }
 
-bool insideEndpointBall(double to_this, double to_other,
-                               double ball) noexcept
+bool insideEndpointBall(double to_this, double to_other, double ball) noexcept
 {
     return std::isfinite(to_this) && std::isfinite(to_other) &&
            std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
@@ -695,8 +694,7 @@ TEST(EndpointConnectivity, SameGraphRotamerLetsTheBallDecide)
     const Eigen::VectorXd product = surface.geometry(surface.right);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(reactant_bonds, product_bonds);
 
@@ -793,8 +791,7 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
     const Eigen::VectorXd product = surface.geometry(1);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_NE(reactant_bonds, product_bonds);
     const double permuted =
@@ -883,10 +880,9 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
     const Eigen::VectorXd product = surface.geometry(surface.product);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
-    const std::string conformer_bonds = referenceBonds(
-        surface.geometry(surface.conformer), surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
+    const std::string conformer_bonds =
+        referenceBonds(surface.geometry(surface.conformer), surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(conformer_bonds, reactant_bonds);
     ASSERT_NE(reactant_bonds, product_bonds);
