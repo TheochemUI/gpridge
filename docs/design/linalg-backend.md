@@ -14,7 +14,7 @@ selected backend header defines at compile time (`-Dlinalg_backend=`):
 |----------------------------|----------------------|---------------------------------|----------|
 | eigen (default)            | `EigenBackend.h` + `DenseFactorOperations.h` | Eigen kernels, `TrainingCholesky` panels, OpenMP `TeamFactor` | host `EigenMatrix` |
 | cholmod `GPR_LINALG_CHOLMOD`   | `CholmodBackend.h`   | CHOLMOD + Eigen            | host |
-| stdpar `GPR_LINALG_STDPAR`     | `StdParBackend.h`    | LAPACKE/CBLAS + TBB        | host |
+| stdpar `GPR_LINALG_STDPAR`     | `StdParBackend.h`    | `EigenBackend.h` and `DenseFactorOperations.h` for the factor and solves, TBB for independent blocks | host |
 | kokkos `GPR_LINALG_KOKKOS`     | `KokkosBackend.h` (declarations), `KokkosBackend.cpp` (`.cu` twin on CUDA), `KokkosFactor.h` | Kokkos, KokkosKernels BLAS, cuSOLVER/rocSOLVER potrf | host in, host out for the free functions; `KokkosWorkspace` (one per `BackendContext`) and the immutable `KokkosFactor` keep the physical factor in execution memory between solves; `KokkosMolecularPosterior` keeps descriptors, covariance, factor and coefficients in execution memory |
 | cusolver `GPR_LINALG_CUSOLVER` | `CusolverBackend.h`  | cuSOLVER/cuBLAS via gpulite (`dlopen` CUDA 13/12/11, grow-only pooled scratch) | host in, host out |
 | scalapack `GPR_LINALG_SCALAPACK` | `ScalapackBackend.h` + `DistributedState.h` | MPI, BLACS, ScaLAPACK, canonical tile kernels | block-cyclic host buffers |
@@ -125,7 +125,7 @@ block, so `disjoint_sum_bcast` replicates the matrix under MPI):
 | `KernelOperator` compositions | `SexpatOperator` (long double accumulation), `ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance`, `AdditivePairKernel::configurationPairBlocks`, `SpeciesEnvironmentKernel::environmentBlocks` and `assemblePairs`, `ConditionedKernel` (Schur through ScaLAPACK or Cholesky) | virtual `covarianceBlock`, chart evaluation, species hash maps stay on the host |
 | Pair-local tiles | `PairLocalKernel.cpp: TileEvaluator::prepare, tile, directional, contract` | `(dof+1)^2` tiles from a pair list and weights; `exp(-s_t)` and outer products; the cheapest next device port |
 | Geometry | `auxiliary/Distance.cpp` (OpenMP above 4096 rows, Highway inner loops), `Gradient.cpp`, `InternalCoordinates.cpp` charts | pair enumeration, PBC, rotations and charts are host preprocessing |
-| Parallel runtimes | `LocalExecutor.h` (`std::execution::par` or OpenMP), `TileParallel.h` (work stealing, disjoint writes), `EnvironmentGpuExecutor` (dlopen stdpar), `StdParBackend.h` | every one writes disjoint output, which is why none changes a bit with the thread count |
+| Parallel runtimes | `LocalExecutor.h` (`std::execution::par` or OpenMP), `TileParallel.h` (work stealing, disjoint writes), `EnvironmentGpuExecutor` (dlopen stdpar) | Scheduling assigns disjoint output blocks. The host panel order and the reduction order stay fixed. |
 
 Port order by isolation: (1) `EnvironmentKernelWork` (done in
 `EnvironmentKokkosAssembly`); (2) `TileEvaluator::tile` on structure-of-arrays

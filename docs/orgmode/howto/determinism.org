@@ -99,13 +99,14 @@ thread counts, MPI rank counts and two-dimensional BLACS process grids.
   =gpr/potentials/EnginePotential.cpp:178-201= scopes plugin =force= and
   =forceBatch= calls to the thread count passed by the driver when the engine
   is opened. It does not read =OMP_NUM_THREADS= or another environment
-  override, so the oracle team is fully caller-controlled; local OpenMP,
-  =stdpar=, and =Kokkos= reductions
-  (=gpr/ml/GaussianProcessRegression.inl:2232=,
-  =gpr/covariance_functions/ManifoldEnergyForceKernel.cpp:370=,
-  =gpr/ml/ARDGridSearch.cpp:71=, =gpr/linalg/StdParBackend.h:132=,
-  =gpr/linalg/KokkosJointKernel.h:736=, =gpr/linalg/KokkosDensePosterior.h:308=)
-  use static fixed-tile schedules folded in canonical index order.
+  override. The caller sets the size of the oracle team.
+- *Host factors and worker counts.* The Eigen and StdPar backends
+  use the same ordered panels and solves. With parallel STL enabled,
+  =gpr/linalg/LocalExecutor.h= assigns independent blocks to workers
+  in a bounded oneTBB arena. Each block owns its output. A change in
+  the number of workers leaves the summation order within a block
+  unchanged. =gpr/linalg/TeamFactor.cpp= uses the shared rgsafemath
+  dot product for the trace of a matrix product.
 
 The oracle has to repeat as well. A Python-defined potential with
 unseeded randomness, or a model package that gives a new output for the
