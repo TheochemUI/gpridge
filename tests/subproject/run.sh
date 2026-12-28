@@ -21,6 +21,9 @@ meson subprojects download --sourcedir "$work" rgpot
 find "$work/subprojects/rgpot" -name meson.build -exec sed -i \
     's/\brgpot_dep_no_openmp\b/_rgpot_serial_dep/; s/\bengine_abi_header\b/_rgpot_engine_header/' {} +
 
+# It brings the rgsafemath that gpridge needs, since rgpot would fetch an older one.
+cp "$source_root/subprojects/rgsafemath.wrap" "$work/subprojects/"
+
 # It has its own minimage as well, without the patch of gpridge that installs it
 # from a subproject. It does not name the library that it compiles, like that of
 # a parent with only the headers, which links the crate itself.

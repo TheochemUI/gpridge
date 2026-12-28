@@ -11,6 +11,16 @@ project(
 # A parent with Rust parts of its own looks its tools up before gpridge does.
 find_program('cargo')
 find_program('cbindgen')
+# rgpot asks for the scalar headers of rgsafemath alone. The parent configures
+# all of it first, because Meson configures a subproject only once.
+subproject(
+    'rgsafemath',
+    default_options: [
+        'build_tests=false',
+        'build_fortran=false',
+        'with_highway=disabled',
+    ],
+)
 rgpot = subproject(
     'rgpot',
     default_options: ['use_openmp=false', 'with_rpc=true'],
