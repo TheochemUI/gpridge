@@ -1979,6 +1979,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     pot::PotentialWrapper& potential, gpr::Observation& recovery,
     gpr::Coord* measured_mode, bool complete_stencil_follows)
 {
+    last_certificate_probe_calls_ = 0;
     recovery = midpoint;
     if (measured_mode) measured_mode->resize(0, 0);
     if (!want_second_negative_mode_) return true;
@@ -2041,23 +2042,20 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
         return false;
     transverse /= transverse_norm;
 
-    // Stencil probes certify curvature; they are not training rows. The
-    // rows a certificate appended (86 on 14_hydro, 290 on 16_oxirane)
-    // multiplied every later prediction and refit by their count.
-    last_certificate_probe_calls_ = 0;
+    // Each stencil is a single budget decision. Only calls that reach the
+    // potential count, including failed evaluations and excluding rows
+    // promoted to training data below.
     const auto measure = [&](gpr::Observation& observation) {
-        evaluateAccurateProbe(observation, potential);
+        const auto rows = observation.R.rows();
+        const auto before = getNumEvaluations();
+        const bool ok = evaluateAccurateProbe(observation, potential);
         broadcastObservation(observation);
         last_certificate_probe_calls_ +=
-            static_cast<std::size_t>(observation.R.rows());
-    };
-    // Escape trials are geometry along the mode and remain training rows.
-    const auto measure_retained = [&](gpr::Observation& observation) {
-        // Curvature observations must survive pair-distance coalescence.
-        evaluateAccurateEnergyAndForce(observation, potential,
-                                       /*apply_emd_dedup=*/false);
-        broadcastObservation(observation);
-        synchronizeObservedData();
+            static_cast<std::size_t>(getNumEvaluations() - before);
+        return ok && observation.G.rows() == rows &&
+               observation.G.cols() == midpoint.R.cols() &&
+               observation.E.rows() == rows && observation.E.cols() == 1 &&
+               observation.G.allFinite() && observation.E.allFinite();
     };
     const double separation = std::max(dimer_sep, 1.0e-3);
     gpr::Observation plus, minus;
@@ -2084,11 +2082,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
     probes.R.row(1) = minus.R;
     if (!owned_axis_plus) probes.R.row(2) = axis_plus.R;
     probes.R.bottomRows(1) = axis_minus.R;
-    measure(probes);
-    if (probes.G.rows() != probes.R.rows() ||
-        probes.G.cols() != probes.R.cols() || !probes.G.allFinite() ||
-        probes.E.rows() != probes.R.rows() || !probes.E.allFinite())
-        return false;
+    if (!measure(probes)) return false;
     const auto copy_probe = [&](gpr::Observation& target, gpr::Index_t row) {
         target.resizeToMatch(probes, 1);
         target.copyRow(0, probes, row);
@@ -2156,11 +2150,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                 fine_probes.R.row(2 * column) = midpoint.R.row(0) + offset;
                 fine_probes.R.row(2 * column + 1) = midpoint.R.row(0) - offset;
             }
-            measure(fine_probes);
-            if (fine_probes.G.rows() != 4 ||
-                fine_probes.G.cols() != midpoint.R.cols() ||
-                !fine_probes.G.allFinite())
-                return false;
+            if (!measure(fine_probes)) return false;
             Eigen::MatrixXd fine(midpoint.R.cols(), 2);
             for (Eigen::Index column = 0; column < 2; ++column)
                 fine.col(column) = (fine_probes.G.row(2 * column) -
@@ -2352,9 +2342,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             probes.R.resize(2, midpoint.R.cols());
             probes.R.row(0) = midpoint.R.row(0) + step * cartesian.transpose();
             probes.R.row(1) = midpoint.R.row(0) - step * cartesian.transpose();
-            measure(probes);
-            return probes.G.rows() == 2 &&
-                   probes.G.cols() == midpoint.R.cols() && probes.G.allFinite();
+            return measure(probes);
         };
         // A coarse column: two calls at the separation.
         const auto measure_column = [&](const Eigen::VectorXd& direction) {
@@ -2457,7 +2445,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                         gpr::Observation probes;
                         probes.R.resize(positions.rows(), positions.cols());
                         probes.R = positions;
-                        measure(probes);
+                        if (!measure(probes)) return Eigen::MatrixXd{};
                         pair_rows.append(probes);
                         return Eigen::MatrixXd(probes.G);
                     },

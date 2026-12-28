@@ -9686,6 +9686,19 @@ void AtomicDimerTest::verifyRefinedPositiveComplement()
     EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
     EXPECT_EQ(dimer.all_obs.R.rows(), training.R.rows() + total_measured -
                                           dimer.last_certificate_probe_calls_);
+
+    // A second certificate cannot start a three-row stencil with one
+    // call left. Its count excludes both the refused batch and the first
+    // certificate. Neither the midpoint nor the training set changes.
+    const auto rows = dimer.all_obs.R.rows();
+    dimer.setMaxOracleCalls(dimer.getNumEvaluations() + 1);
+    EXPECT_FALSE(dimer.resolveAdditionalNegativeMode(midpoint, orientation,
+                                                     oracle, recovery));
+    EXPECT_EQ(recovery.R, reference);
+    EXPECT_EQ(dimer.last_certificate_probe_calls_, 0u);
+    EXPECT_EQ(totalRecoveryCalls(measured), total_measured);
+    EXPECT_EQ(dimer.getTotalForceCalls(), total_measured);
+    EXPECT_EQ(dimer.all_obs.R.rows(), rows);
 }
 
 TEST_F(AtomicDimerTest, CrossTermResidualMeasuresThePositiveComplement)
