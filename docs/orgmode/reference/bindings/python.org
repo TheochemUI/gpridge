@@ -616,7 +616,7 @@ gpridge.set_linalg_threads(2)
 assert gpridge.backend_name() in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
-print(gpridge.backend_name())
+print("backend:", gpridge.backend_name())
 gpridge.set_linalg_threads(1)
 try:
     gpridge.set_training_product("scheme2:quad")
@@ -640,7 +640,7 @@ assert line.split()[-1] == "status=verified"
 InternalError - the oracle failed at image 3 of the initial band
 FloatingPointError: surface unavailable
 the oracle failed at a band endpoint (the given reactant or product): oracle returned a non-finite energy or force
-library <reason>
+backend: <reason>
 refused: unknown Scheme II engine quad
 refused: linalg threads must be at least 1
 status=verified
