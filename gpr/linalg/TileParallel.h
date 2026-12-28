@@ -15,6 +15,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
+
 namespace gpr {
 namespace linalg {
 
@@ -185,10 +189,38 @@ private:
 
     void ensureWorkers(int wanted)
     {
-        while (static_cast<int>(workers_.size()) < wanted) {
-            const int id = static_cast<int>(workers_.size());
+        const int existing = static_cast<int>(workers_.size());
+        if (wanted <= existing) return;
+        workers_.reserve(wanted);
+        const auto add = [this](int id) {
             workers_.emplace_back([this, id] { workerLoop(id); });
+        };
+#if defined(USE_OPENMP)
+        // A new worker inherits its creator's mask. Start each worker on
+        // the corresponding OpenMP place, leaving place zero to the caller.
+        // Only pool growth enters this region. The ordered section keeps
+        // worker IDs contiguous, including on thread creation failure.
+        if (omp_get_proc_bind() != omp_proc_bind_false && !omp_in_parallel()) {
+            std::exception_ptr failure;
+#pragma omp parallel for ordered schedule(static, 1) num_threads(wanted + 1)
+            for (int lane = 0; lane <= wanted; ++lane) {
+#pragma omp ordered
+                {
+                    if (lane > existing && !failure) {
+                        try {
+                            add(lane - 1);
+                        } catch (...) {
+                            failure = std::current_exception();
+                        }
+                    }
+                }
+            }
+            if (failure) std::rethrow_exception(failure);
+            return;
         }
+#endif
+        for (int id = existing; id < wanted; ++id)
+            add(id);
     }
 
     void drain()

@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <mutex>
 #include <numeric>
 #include <vector>
 
@@ -65,36 +66,37 @@ public:
             return;
         }
         const ScopedSerialProducts products;
-#ifdef GPR_USE_STDPAR
+#if defined(USE_OPENMP) || defined(GPR_USE_STDPAR)
+        std::mutex lock;
+        std::exception_ptr failure;
+        std::size_t first = count;
+        const auto run = [&](std::size_t index) noexcept {
+            try {
+                operation(index);
+            } catch (...) {
+                const std::lock_guard guard(lock);
+                if (index < first) {
+                    first = index;
+                    failure = std::current_exception();
+                }
+            }
+        };
+#if defined(USE_OPENMP)
+        // When both runtimes are present, OpenMP owns the thread places.
+        // A task arena can inherit only the primary thread's CPU mask.
+#pragma omp parallel for schedule(static) num_threads(concurrency_)
+        for (std::size_t index = 0; index < count; ++index)
+            run(index);
+#else
         std::vector<std::size_t> indices(count);
         std::iota(indices.begin(), indices.end(), std::size_t{0});
-        std::vector<std::exception_ptr> failures(count);
         tbb::task_arena arena(concurrency_);
         arena.execute([&] {
             std::for_each(std::execution::par, indices.begin(), indices.end(),
-                          [&](std::size_t index) noexcept {
-                              try {
-                                  operation(index);
-                              } catch (...) {
-                                  failures[index] = std::current_exception();
-                              }
-                          });
+                          run);
         });
-        for (const auto& failure: failures)
-            if (failure) std::rethrow_exception(failure);
-#elif defined(USE_OPENMP)
-        std::vector<std::exception_ptr> failures(count);
-#pragma omp parallel for schedule(static) num_threads(concurrency_)
-        for (long index = 0; index < static_cast<long>(count); ++index) {
-            try {
-                operation(static_cast<std::size_t>(index));
-            } catch (...) {
-                failures[static_cast<std::size_t>(index)] =
-                    std::current_exception();
-            }
-        }
-        for (const auto& failure: failures)
-            if (failure) std::rethrow_exception(failure);
+#endif
+        if (failure) std::rethrow_exception(failure);
 #else
         for (std::size_t index = 0; index < count; ++index)
             operation(index);
