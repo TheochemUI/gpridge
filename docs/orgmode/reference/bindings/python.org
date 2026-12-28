@@ -138,6 +138,9 @@ Masses have shape =(N,)= in amu. The callback receives one coordinate array
 and returns the energy in eV and the gradient in eV/angstrom. Negate the
 forces once at this boundary. The optional =hessian_step= is in angstrom.
 
+The two traced ends use a full Cartesian stencil to decide whether to
+descend along a remaining negative mode. An approving observer sees
+the same positions and the same oracle calls as a run without one.
 For an independent frequency check, pass =check_minimum(label, xyz, columns)=.
 The label is =forward= or =reverse=. For atom /i/ the entries =3i= to =3i+2=
 are /x/, /y/, /z/ in the flattened gradient. Column /j/ is its central

@@ -1542,11 +1542,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
             const int before = state.calls;
             bool rejected = false;
             const auto measure = [&](const Eigen::VectorXd& x, double target) {
+                // A passive observer must see the same descent as an
+                // unobserved walk. Both need the same curvature and sign.
                 Eigen::MatrixXd columns;
                 auto [point, spec] =
                     settle(x, report.calls_polish, report.calls_end_check,
-                           hessian_step, target,
-                           traced->check_minimum ? &columns : nullptr);
+                           hessian_step, target, &columns);
                 if (traced->check_minimum && !state.failed && !point.stopped) {
                     if (!point.converged || !spec.ok || columns.rows() != dof ||
                         columns.cols() != dof) {
