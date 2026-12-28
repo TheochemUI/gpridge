@@ -7,9 +7,9 @@
 
 #include <rgsaddle.h>
 
-#define GPR_RGSADDLE_MIN_ABI_MINOR 84
+#define GPR_RGSADDLE_MIN_ABI_MINOR 85
 #if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < GPR_RGSADDLE_MIN_ABI_MINOR
-#error "gpridge requires rgsaddle ABI 2 with accepted IRC samples"
+#error "gpridge requires rgsaddle ABI 2 with IRC launch and trace support"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.

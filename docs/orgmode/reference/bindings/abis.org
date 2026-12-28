@@ -74,7 +74,7 @@ gpridge.check_abi()
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
-| rgsaddle         | band and saddle sessions, dimer kernels, the index-1 test and IRC samples, relaxation and matching | major 2, minor 84 or later; the library is linked at build time             |
+| rgsaddle         | band and saddle sessions, dimer kernels, the index-1 test and IRC samples, relaxation and matching | major 2, minor 85 or later; the library is linked at build time             |
 | rgsafemath       | binary64 math, reductions, GEV/SPD refinement, normal tails and log beta | version >= 0.16.0 plus the C++ scalar, exact sum and solver headers in the pinned revision. |
 | rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.4.1 via pkg-config / Meson subproject (wrap pin 0.4.5)         |
 | rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | version >= 0.6.0 via pkg-config / Meson subproject (wrap pin 0.6.0)                 |
@@ -82,9 +82,9 @@ gpridge.check_abi()
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
-is linked (ABI major 2, minor 84 or later). =RgsaddleClient::load= checks
-that stamp. Meson requires rgsaddle 3.1.0 or later for the spring rule
-that includes both endpoints in the maximum. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
+is linked (ABI major 2, minor 85 or later). =RgsaddleClient::load= checks
+that stamp. Meson requires rgsaddle 3.6.0 or later for the measured IRC
+samples and the bounded launch correction. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
 index-test selection. The linked library runs the test.
 
 ** Rust crate
