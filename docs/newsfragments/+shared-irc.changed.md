@@ -1,1 +1,1 @@
-Both a saved pair of IRC traces and an in-process roll down use rgsaddle's labelled endpoint matcher. GPRidge still measures the force and curvature at the relaxed ends and counts each call to the potential.
+Saved IRC traces and in-process roll-downs both use rgsaddle's labeled endpoint matcher. GPRidge still measures the force and curvature at the relaxed ends and counts each call to the potential.

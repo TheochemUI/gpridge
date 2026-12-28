@@ -1,3 +1,3 @@
-Covariance derivatives, manifold row contributions and equilibration
-diagonals copy the sole owning rank's bits in bounded panels. The reported
-distributed covariance norm uses an exact sum of squares.
+Bounded panels copy each owning rank's bits for covariance derivatives,
+manifold row contributions, and equilibration diagonals. The distributed
+covariance norm uses an exact sum of squares.

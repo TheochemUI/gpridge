@@ -1,1 +1,1 @@
-Exact distributed traces and posterior sums now carry the finite digits, infinities and NaNs in one MPI reduction. A single accumulator needs no heap allocation for the collective.
+One MPI reduction carries finite digits, infinities, and NaNs for exact distributed traces and posterior sums. A single accumulator needs no heap allocation for the collective.

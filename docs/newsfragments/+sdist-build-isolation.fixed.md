@@ -1,1 +1,1 @@
-The source-distribution install jobs pass `--no-config` to `uv pip install`, so the checkout's `no-build-isolation-package` setting no longer leaves the clean environment without `meson-python`.
+Source-distribution installs pass `--no-config` to `uv pip install`. Clean build environments keep `meson-python` instead of inheriting `no-build-isolation-package` from the checkout.
