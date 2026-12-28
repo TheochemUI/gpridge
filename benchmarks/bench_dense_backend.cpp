@@ -351,8 +351,9 @@ int main(int argc, char** argv)
                 const double error =
                     solveError(covariance, rhs, result, reference_solution);
                 requireAccurate(error, "selected-backend covariance solve");
-                printRow(selectedRouteName(order, rhs_columns), "covariance_solve", order,
-                         rhs_columns, repeat, seconds, error);
+                printRow(selectedRouteName(order, rhs_columns),
+                         "covariance_solve", order, rhs_columns, repeat,
+                         seconds, error);
             }
         }
 
@@ -371,8 +372,9 @@ int main(int argc, char** argv)
                 const double error =
                     relativeDifference(result, reference_variance);
                 requireAccurate(error, "selected-backend variance diagonal");
-                printRow(selectedRouteName(order, rhs_columns), "variance_diagonal", order,
-                         rhs_columns, repeat, seconds, error);
+                printRow(selectedRouteName(order, rhs_columns),
+                         "variance_diagonal", order, rhs_columns, repeat,
+                         seconds, error);
             }
         }
 

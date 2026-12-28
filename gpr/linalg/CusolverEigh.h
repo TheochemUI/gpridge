@@ -24,7 +24,8 @@ namespace gpr {
 namespace linalg {
 
 /// @brief Sizes at which a host-resident operation transfers its operands.
-/// Decisions depend only on shape, including for a repeated run on another node.
+/// Decisions depend only on shape, including for a repeated run on another
+/// node.
 struct DenseDeviceDispatch {
     static constexpr int minProductOrder = 128;
     static constexpr int minFactorOrder = 96;
@@ -36,10 +37,12 @@ struct DenseDeviceDispatch {
         return order >= minFactorOrder;
     }
 
-    static constexpr bool solve(Eigen::Index order, Eigen::Index columns) noexcept
+    static constexpr bool solve(Eigen::Index order,
+                                Eigen::Index columns) noexcept
     {
-        return columns > 0 && (order >= minNarrowOrder ||
-                               (order >= minBlockOrder && columns >= minBlockOrder));
+        return columns > 0 &&
+               (order >= minNarrowOrder ||
+                (order >= minBlockOrder && columns >= minBlockOrder));
     }
 };
 

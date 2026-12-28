@@ -34,7 +34,8 @@ inline Rhs denseSolve(const EigenMatrix& lower, bool forward, const Rhs& rhs)
     if (DenseDeviceDispatch::solve(lower.rows(), rhs.cols())) {
         if (lower.rows() > std::numeric_limits<int>::max() ||
             rhs.cols() > std::numeric_limits<int>::max())
-            throw std::overflow_error("triangular solve exceeds CUDA dimensions");
+            throw std::overflow_error(
+                "triangular solve exceeds CUDA dimensions");
         return deviceTriangularSolve(lower, forward, rhs);
     }
 #endif

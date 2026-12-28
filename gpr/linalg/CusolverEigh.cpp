@@ -4,10 +4,6 @@
 
 #include "CusolverEigh.h"
 
-#include "LocalExecutor.h"
-
-#include <rgsafemath_eigensystem.hpp>
-
 #include <dlfcn.h>
 
 #include <algorithm>
@@ -16,6 +12,9 @@
 #include <cstdlib>
 #include <limits>
 #include <mutex>
+#include <rgsafemath_eigensystem.hpp>
+
+#include "LocalExecutor.h"
 
 namespace gpr {
 namespace linalg {

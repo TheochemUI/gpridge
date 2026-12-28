@@ -398,16 +398,15 @@ inline bool deviceCholesky(const EigenMatrix& C, EigenMatrix& L,
     h2d(state.d_L, scaled.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
-    check_cusolver(csol.cusolverDnDpotrf_bufferSize(
-                               cusolver_handle(),
-                               CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
-                           "potrf_bufferSize");
+    check_cusolver(
+        csol.cusolverDnDpotrf_bufferSize(
+            cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
+        "potrf_bufferSize");
     state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
     check_cusolver(
-        csol.cusolverDnDpotrf(cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                              n, state.d_L, n, state.d_work, lwork,
-                              state.d_info),
+        csol.cusolverDnDpotrf(cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n,
+                              state.d_L, n, state.d_work, lwork, state.d_info),
         "potrf");
 
     int info = state.d_info.get();
@@ -440,15 +439,17 @@ inline Rhs deviceTriangularSolve(const EigenMatrix& L, bool forward,
     auto& blas = CublasLib::instance();
     if constexpr (Rhs::IsVectorAtCompileTime) {
         check_cublas(blas.cublasDtrsv(cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                                     op, CUBLAS_DIAG_NON_UNIT, n, state.d_L, n,
-                                     state.d_x, 1), "dtrsv");
+                                      op, CUBLAS_DIAG_NON_UNIT, n, state.d_L, n,
+                                      state.d_x, 1),
+                     "dtrsv");
     } else {
         const double one = 1.0;
-        check_cublas(blas.cublasDtrsm(cublas_handle(), CUBLAS_SIDE_LEFT,
-                                     CUBLAS_FILL_MODE_LOWER, op,
-                                     CUBLAS_DIAG_NON_UNIT, n,
-                                     static_cast<int>(rhs.cols()), &one,
-                                     state.d_L, n, state.d_x, n), "dtrsm");
+        check_cublas(
+            blas.cublasDtrsm(cublas_handle(), CUBLAS_SIDE_LEFT,
+                             CUBLAS_FILL_MODE_LOWER, op, CUBLAS_DIAG_NON_UNIT,
+                             n, static_cast<int>(rhs.cols()), &one, state.d_L,
+                             n, state.d_x, n),
+            "dtrsm");
     }
     Rhs result(rhs.rows(), rhs.cols());
     d2h(result.data(), state.d_x, count);
@@ -469,16 +470,15 @@ inline EigenMatrix deviceInverse(const EigenMatrix& L)
     h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
-    check_cusolver(csol.cusolverDnDpotri_bufferSize(
-                               cusolver_handle(),
-                               CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
-                           "potri_bufferSize");
+    check_cusolver(
+        csol.cusolverDnDpotri_bufferSize(
+            cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
+        "potri_bufferSize");
     state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
     check_cusolver(
-        csol.cusolverDnDpotri(cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                              n, state.d_L, n, state.d_work, lwork,
-                              state.d_info),
+        csol.cusolverDnDpotri(cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n,
+                              state.d_L, n, state.d_work, lwork, state.d_info),
         "potri");
 
     if (state.d_info.get() != 0)
