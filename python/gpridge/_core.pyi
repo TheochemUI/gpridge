@@ -27,6 +27,9 @@ def assess_traced_irc(
     reverse: NDArray[np.float64],
     force_tolerance: float,
     hessian_step: float = 0.01,
+    check_minimum: Callable[
+        [str, NDArray[np.float64], NDArray[np.float64]], bool
+    ] | None = None,
 ) -> dict[str, Any]:
     """Relax measured IRC ends and compare both with the deposited structures."""
     ...

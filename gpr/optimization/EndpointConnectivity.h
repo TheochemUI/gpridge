@@ -1087,7 +1087,7 @@ struct RelaxedPoint {
     Eigen::VectorXd position;
     double max_force = std::numeric_limits<double>::infinity();
     bool converged = false;
-    /// A negative vibrational eigenvalue remains after the step-off.
+    /// A negative or independently unresolved vibrational mode remains.
     bool negative_remains = false;
     /// The IRC budget expired before this end was finished.
     bool stopped = false;
@@ -1169,6 +1169,12 @@ RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
 struct TracedIrcEnds {
     Eigen::VectorXd forward;
     Eigen::VectorXd reverse;
+
+    /// An independent sign check on the unsymmetrized Cartesian gradient
+    /// differences. A rejected end can be relaxed once more before matching.
+    std::function<bool(const char*, const Eigen::VectorXd&,
+                       const Eigen::MatrixXd&)>
+        check_minimum = {};
 };
 
 /// Relax the deposited endpoints once, walk downhill both ways from the
@@ -1322,13 +1328,14 @@ EndpointConnectivityReport reportEndpointConnectivity(
     // A force-quiet deposit or branch end can still have a negative
     // vibrational mode. Relax all four points with the same criterion.
     const auto settle = [&](const Eigen::VectorXd& start, int& relaxation,
-                            int& check, double initial_step) {
+                            int& check, double initial_step, double target,
+                            Eigen::MatrixXd* columns = nullptr) {
         const auto relax = [&](const Eigen::VectorXd& x, double step) {
             call_bucket = &relaxation;
             // Independent IRC deposits can lie far from a stationary
             // geometry. The descent window bounds the local probes only.
             return endpoint_detail::relaxWithLbfgs(
-                state, x, polish_tolerance, traced == nullptr ? max_steps : 0,
+                state, x, target, traced == nullptr ? max_steps : 0,
                 step, std::max(reach, step), vibrational);
         };
         auto point = relax(start, initial_step);
@@ -1340,7 +1347,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
                 break;
             }
             call_bucket = &check;
-            spec = minimum_at(point.position);
+            // A second sign test reads the same complete stencil. Each
+            // test projects and bounds its own antisymmetric residual.
+            spec = columns == nullptr
+                       ? minimum_at(point.position)
+                       : spectrumAt(point.position, masses, hessian_step,
+                                    gradient_at, std::numeric_limits<double>::infinity(),
+                                    columns);
             if (state.stopped) point.stopped = true;
             if (!spec.ok || !(spec.lowest < -spec.resolution) ||
                 pass == vibrational)
@@ -1351,7 +1364,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
             direction.normalize();
             call_bucket = &relaxation;
             const double step = endpoint_detail::descendMode(
-                state, point, direction, spec.lowest, polish_tolerance,
+                state, point, direction, spec.lowest, target,
                 std::max(reach, hessian_step), max_steps);
             if (!(step > 0.0) || point.stopped || state.failed) break;
             const int descended = point.steps;
@@ -1396,10 +1409,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
     } else {
         const auto reactant_settled =
             settle(reactant, report.calls_deposit, report.calls_endpoint_check,
-                   hessian_step);
+                   hessian_step, polish_tolerance);
         const auto product_settled =
             settle(product, report.calls_deposit, report.calls_endpoint_check,
-                   hessian_step);
+                   hessian_step, polish_tolerance);
         const auto& reactant_min = reactant_settled.first;
         const auto& product_min = product_settled.first;
         const auto& reactant_spectrum = reactant_settled.second;
@@ -1524,16 +1537,43 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // same surface as the deposits, including a step off a residual
         // negative mode when a low force has stopped the path on a ridge.
         report.saddle_index_measured = false;
-        const auto polish = [&](const Eigen::VectorXd& start, int& calls) {
+        const auto polish = [&](const char* name, const Eigen::VectorXd& start,
+                                int& calls) {
             const int before = state.calls;
-            auto point = settle(start, report.calls_polish,
-                                report.calls_end_check, hessian_step)
-                             .first;
+            bool rejected = false;
+            const auto measure = [&](const Eigen::VectorXd& x, double target) {
+                Eigen::MatrixXd columns;
+                auto [point, spec] = settle(
+                    x, report.calls_polish, report.calls_end_check, hessian_step,
+                    target, traced->check_minimum ? &columns : nullptr);
+                if (traced->check_minimum && !state.failed && !point.stopped) {
+                    if (!point.converged || !spec.ok || columns.rows() != dof ||
+                        columns.cols() != dof) {
+                        state.failed = true;
+                    } else if (!traced->check_minimum(name, point.position,
+                                                      columns)) {
+                        rejected = true;
+                        point.negative_remains = true;
+                    }
+                }
+                return point;
+            };
+            auto point = measure(start, polish_tolerance);
+            // A quiet end may still lie on a ridge. Continue only this end
+            // while a tighter stopping force can change its geometry.
+            const double tighter = 0.1 * polish_tolerance;
+            if (rejected && tighter > 0.0 && point.max_force > tighter) {
+                const int previous = point.steps;
+                point = measure(point.position, tighter);
+                point.steps += previous;
+            }
             calls = state.calls - before;
             return point;
         };
-        const auto forward = polish(traced->forward, report.forward_calls);
-        const auto reverse = polish(traced->reverse, report.reverse_calls);
+        const auto forward =
+            polish("forward", traced->forward, report.forward_calls);
+        const auto reverse =
+            polish("reverse", traced->reverse, report.reverse_calls);
         return finish(forward, reverse);
     }
 
@@ -1866,7 +1906,7 @@ EndpointConnectivityReport reportEndpointConnectivity(
         const int descended = out.steps;
         if (!std::isfinite(carried_step)) carried_step = hessian_step;
         out = settle(out.position, report.calls_polish, report.calls_end_check,
-                     carried_step)
+                     carried_step, polish_tolerance)
                   .first;
         out.steps += descended;
         return out;
