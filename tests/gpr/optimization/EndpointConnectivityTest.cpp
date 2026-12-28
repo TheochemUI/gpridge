@@ -156,6 +156,96 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
     }
 }
 
+TEST(EndpointConnectivity, SoftModeBacktracksUntilTheEnergyFalls)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    std::vector<double> trials;
+    state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                       Eigen::VectorXd& gradient) {
+        const double q = x(0);
+        trials.push_back(q);
+        energy = q * q * (q * q - 0.004);
+        gradient = Eigen::VectorXd::Zero(3);
+        gradient(0) = 4.0 * q * q * q - 0.008 * q;
+        return true;
+    };
+    RelaxedPoint point;
+    point.position = Eigen::VectorXd::Zero(3);
+    point.energy = 0.0;
+    point.steps = 3;
+    const auto step = descendMode(state, point, Eigen::VectorXd::Unit(3, 0),
+                                  -0.008, 0.051, 8.0, 8);
+    ASSERT_GE(trials.size(), 6u);
+    EXPECT_DOUBLE_EQ(trials[0], 0.2);
+    EXPECT_DOUBLE_EQ(trials[1], -0.2);
+    EXPECT_DOUBLE_EQ(step, 0.05);
+    EXPECT_LT(point.energy, 0.0);
+    EXPECT_DOUBLE_EQ(point.position.norm(), step);
+    EXPECT_EQ(point.steps, 4);
+    EXPECT_FALSE(state.failed);
+}
+
+TEST(EndpointConnectivity, UphillOrStoppedProbeKeepsTheMeasuredPoint)
+{
+    using namespace gpr::optim::endpoint_detail;
+    for (bool stop: {false, true}) {
+        MinimizerState state;
+        state.n = 3;
+        int calls = 0;
+        state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                           Eigen::VectorXd& gradient) {
+            ++calls;
+            EXPECT_LE(x.norm(), 0.0625);
+            if (stop && calls == 2) {
+                state.stopped = true;
+                return false;
+            }
+            gradient = x;
+            energy = 0.5 * x.squaredNorm();
+            return true;
+        };
+        RelaxedPoint point;
+        point.position = Eigen::VectorXd::Zero(3);
+        point.energy = 0.0;
+        const auto step = descendMode(state, point, Eigen::VectorXd::Unit(3, 0),
+                                      -0.008, 0.051, 0.0625, 8);
+        EXPECT_GE(calls, 2);
+        EXPECT_FALSE(state.failed);
+        EXPECT_EQ(point.stopped, stop);
+        EXPECT_EQ(step, 0.0);
+        EXPECT_EQ(point.position.norm(), 0.0);
+        EXPECT_EQ(point.energy, 0.0);
+        EXPECT_EQ(point.steps, 0);
+    }
+}
+
+TEST(EndpointConnectivity, DepositCacheTracksMassesAndStencil)
+{
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    const auto assess = [&](double step) {
+        return gpr::optim::assessTracedIrc(
+            surface.geometry(1.0), surface.masses, 0.005, left, right,
+            surface.numbers, {right, left},
+            [&](const Eigen::VectorXd& x) { return surface(x); }, cache,
+            step);
+    };
+    const auto measured = assess(0.01);
+    ASSERT_TRUE(measured.connected);
+    const auto replay = assess(0.01);
+    EXPECT_EQ(replay.calls_deposit, 0);
+    EXPECT_EQ(replay.calls_endpoint_check, 0);
+    EXPECT_EQ(replay.lowest_reactant, measured.lowest_reactant);
+    EXPECT_EQ(replay.resolution_product, measured.resolution_product);
+    EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
+    surface.masses(0) *= 2.0;
+    EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
+}
+
 TEST(EndpointConnectivity, TracedEndsUseBothDepositsAndRejectOneBasin)
 {
     DoubleWell surface;
