@@ -6,12 +6,6 @@
 
 #include <cstdio>
 
-void funcmin::RgminTensorDeleter::operator()(
-    DLManagedTensorVersioned* tensor) const noexcept
-{
-    rgmin_tensor_free(tensor);
-}
-
 rgmin_status_t funcmin::RgminCallbackFailure::capture(
     const char* callback) noexcept
 {

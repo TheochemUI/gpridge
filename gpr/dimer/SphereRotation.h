@@ -5,7 +5,7 @@
 #ifndef GPR_DIMER_SPHERE_ROTATION_H_
 #define GPR_DIMER_SPHERE_ROTATION_H_
 
-#include <rgmin.h>
+#include <rgmin/optimize.hpp>
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -202,10 +202,8 @@ public:
                 return RGMIN_INTERNAL_ERROR;
             }
         };
-        using Tensor = std::unique_ptr<DLManagedTensorVersioned,
-                                       decltype(&rgmin_tensor_free)>;
-        Tensor tensor(rgmin_tensor_borrow_cpu_f64(axis.data(), axis.size()),
-                      rgmin_tensor_free);
+        const rgmin::TensorHandle tensor(
+            rgmin::borrow_cpu_f64(axis.data(), axis.size()));
         rgmin_report_t report{};
         if (!tensor ||
             rgmin_solver_step_fg(solver_.get(), callback, &context,
