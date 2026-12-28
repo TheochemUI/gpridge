@@ -56,6 +56,7 @@ def test_the_driver_follows_the_analytic_well():
     assert (version.major, version.minor) == (2, 74)
     assert driver.self_test(library) == 0
 
+
 def _trace_well(evaluate, *, from_surface=False, max_steps=40):
     import numpy as np
 
@@ -111,4 +112,3 @@ def test_driver_propagates_the_surface_exception(from_surface):
     with pytest.raises(ValueError, match="failed gradient") as result:
         _trace_well(broken, from_surface=from_surface)
     assert result.value is error
-
