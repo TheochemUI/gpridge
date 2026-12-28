@@ -28,13 +28,14 @@
 
 #include "../../../gpr/linalg/CusolverInverse.h"
 #include "../../../gpr/linalg/DenseLLTInverse.h"
+#include "../../../gpr/linalg/LocalExecutor.h"
+#include "RestoreLinalgThreads.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <vector>
 
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
-#include "RestoreLinalgThreads.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../../gpr/linalg/SlateKernels.h"
 #endif
@@ -334,6 +335,37 @@ TEST(CusolverInverseTest, OriginalTriangleDeterminesEveryRoundedComponent)
                  std::invalid_argument);
     EXPECT_FALSE(op.factorise(K));
     EXPECT_THROW((void)op.solve_mat(B), std::logic_error);
+}
+
+TEST(CusolverInverseTest, ParallelRowsRoundEveryRightHandSide)
+{
+    // Each independent pair solves [4, 1; 1, 3] x = [u, v].
+    constexpr int n = 32, columns = 5;
+    gpr::EigenMatrix K = gpr::EigenMatrix::Zero(n, n);
+    gpr::EigenMatrix B(n, columns), expected(n, columns);
+    for (int i = 0; i < n; i += 2) {
+        K.block<2, 2>(i, i) << 4, 1, 1, 3;
+        for (int j = 0; j < columns; ++j) {
+            const double u = i + 1, v = j + 1;
+            B(i, j) = u;
+            B(i + 1, j) = v;
+            expected(i, j) = (3 * u - v) / 11;
+            expected(i + 1, j) = (4 * v - u) / 11;
+        }
+    }
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    for (int workers: {1, 2, 4, 8}) {
+        if (workers > 1 && !gpr::linalg::LocalExecutor::parallelAvailable())
+            break;
+        gpr::linalg::configureLinalgThreads(workers);
+        const auto X = op.solve_mat(B);
+        EXPECT_EQ(std::memcmp(X.data(), expected.data(),
+                              n * columns * sizeof(double)),
+                  0)
+            << "workers = " << workers;
+    }
 }
 
 TEST(CusolverInverseTest, FactoriseSucceedsOnPSD)

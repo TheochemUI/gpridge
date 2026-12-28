@@ -489,14 +489,10 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
     // The device estimates are private until every eigenpair passes.
     // Release the device while independent columns use the host team.
-    const LocalExecutor team;
     const auto order = static_cast<std::size_t>(n);
     const auto status = rgsafemath::rounded_symmetric_eigen_cm(
         {sym.data(), order * order}, {values.data(), order},
-        {vectors.data(), order * order},
-        [&](std::size_t count, auto work) {
-            team.forEach(count, work, LocalExecutor::Grain::Coarse);
-        });
+        {vectors.data(), order * order}, LocalExecutor().coarseTasks());
     if (status != rgsafemath::SolveStatus::certified) {
         if (g_cusolver_eigh_verbose)
             std::fprintf(stderr,

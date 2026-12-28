@@ -103,6 +103,14 @@ public:
 #endif
     }
 
+    /// @brief Give a synchronous row or column algorithm the current budget.
+    [[nodiscard]] auto coarseTasks() const
+    {
+        return [*this](std::size_t count, auto&& work) {
+            forEach(count, work, Grain::Coarse);
+        };
+    }
+
 private:
     int concurrency_;
 };

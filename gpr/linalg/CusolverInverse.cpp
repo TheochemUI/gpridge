@@ -10,6 +10,7 @@
 
 #include "Backend.h"
 #include "DenseLLTInverse.h"
+#include "LocalExecutor.h"
 #include "TeamFactor.h"
 
 namespace gpr::linalg {
@@ -107,7 +108,8 @@ EigenMatrix CusolverInverse::solve_mat(const EigenMatrix& B) const
 #endif
     const auto status = rgsafemath::rounded_spd_solve_cm(
         {K.data(), static_cast<std::size_t>(K.size())},
-        static_cast<std::size_t>(n), {B.data(), size}, {X.data(), size}, apply);
+        static_cast<std::size_t>(n), {B.data(), size}, {X.data(), size}, apply,
+        LocalExecutor().coarseTasks());
     if (status == rgsafemath::SolveStatus::solver_failed)
         throw std::runtime_error("CusolverInverse: factor solve failed");
     if (status != rgsafemath::SolveStatus::certified)
