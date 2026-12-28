@@ -33,14 +33,6 @@
 #include "ArrowheadSpectrum.h"
 #include "ExtendedReal.h"
 
-// Eigen 3.4's lapacke.h does not declare the Fortran dsyevr_ entry. Keep
-// the declaration when EIGEN_USE_LAPACKE selects that header.
-extern "C" {
-void dsyevr_(char*, char*, char*, int*, double*, int*, double*, double*, int*,
-             int*, double*, int*, double*, double*, int*, int*, double*, int*,
-             int*, int*, int*);
-}
-
 namespace {
 
 Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
