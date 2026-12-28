@@ -62,6 +62,22 @@ public:
         finalize();
     }
 
+    /// @brief Return the current world rank or zero outside an active world.
+    [[nodiscard]] static int worldRank() noexcept
+    {
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+        int initialized = 0, finalized = 0;
+        MPI_Initialized(&initialized);
+        MPI_Finalized(&finalized);
+        if (initialized && !finalized) {
+            int rank = 0;
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            return rank;
+        }
+#endif
+        return 0;
+    }
+
     /// Set when an owned world was left open by an escaping exception.
     static bool& ownedWorldPending() noexcept
     {

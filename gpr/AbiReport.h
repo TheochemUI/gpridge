@@ -105,6 +105,14 @@ struct LibraryStatus {
     return lines;
 }
 
+/// @brief Emit the same native-library and arithmetic record for both drivers.
+inline void writeStartup(std::ostream& out, bool anneal, int threads)
+{
+    for (const auto& line: reportLines()) out << line << "\n";
+    out << startup::annealLine(anneal) << "\n"
+        << startup::linalgLine(threads) << "\n";
+}
+
 /// Checks every library gpridge is built with. Throws std::runtime_error
 /// naming both stamps on the first mismatch.
 inline void requireAll()
