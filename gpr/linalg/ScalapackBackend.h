@@ -665,9 +665,8 @@ inline bool distributed_thin_svd(
     return true;
 }
 
-// Every multi-rank eigensolve must enter a collective driver. A size floor
-// used to turn the common dimer orders into a rank-0 serial fallback, hiding
-// both regressions and process-grid dependence.
+// The direct distributed solver accepts every positive order. The GP
+// basis separately replicates a single signed spectrum.
 inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 1;
 
 inline bool distributed_symmetric_eigen(

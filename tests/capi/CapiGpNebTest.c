@@ -7,9 +7,9 @@
  * between them. gpr_neb_search_gp, gpr_neb_search_gp_potential and
  * gpr_ocineb_search each converge on the bridge saddle with fewer oracle
  * evaluations than a plain climbing-image NEB of the same band, the frozen
- * atoms stay where they are, and the report says a GP ran. Under the
- * reproducible linalg mode each band takes the oracle calls that
- * tests/meson.build pins for the backend, at every thread and rank count.
+ * atoms stay where they are, and the report says a GP ran. Each band
+ * must match the oracle counts in tests/meson.build on every thread
+ * and rank layout.
  */
 
 #include <math.h>
