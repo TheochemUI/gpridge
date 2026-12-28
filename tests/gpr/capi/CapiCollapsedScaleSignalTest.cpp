@@ -24,6 +24,7 @@
 #include "gpr/capi/gpridge_testing.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "tests/support/ScopedEnv.h"
 
 namespace {
 
@@ -203,32 +204,6 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
     expect_bits("magn", out.magn, magn);
 }
 
-class ScopedEnv {
-public:
-    ScopedEnv(const char* name, const char* value) : name_(name)
-    {
-        if (const char* old = std::getenv(name)) {
-            had_ = true;
-            old_ = old;
-        }
-        setenv(name, value, 1);
-    }
-    ~ScopedEnv()
-    {
-        if (had_)
-            setenv(name_, old_.c_str(), 1);
-        else
-            unsetenv(name_);
-    }
-    ScopedEnv(const ScopedEnv&) = delete;
-    ScopedEnv& operator=(const ScopedEnv&) = delete;
-
-private:
-    const char* name_;
-    bool had_ = false;
-    std::string old_;
-};
-
 }  // namespace
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
@@ -303,11 +278,11 @@ TEST(CapiCollapsedScaleSignal, ThrowingForceCheckKeepsTheBaseFit)
 #if defined(GPR_LINALG_SCALAPACK)
     GTEST_SKIP() << "the force check does not throw a catchable error here";
 #endif
-    const ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
+    const gpr_test::ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
                             "/nonexistent/libscheme_ii_product.so");
     if (gpr::linalg::kernelFloatProductAvailable())
         GTEST_SKIP() << "a kernel_float device library is already loaded";
-    const ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");
+    const gpr_test::ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");
 
     std::vector<double> R, G, E;
     bond(1e-12, 1e4, R, G, E);

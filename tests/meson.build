@@ -1779,6 +1779,10 @@ test_array = [  #
     ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
+    [
+        'test_device_product_failure',
+        files('gpr/linalg/DeviceProductFailureTest.cpp'),
+    ],
     ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
     [
         'test_scheme_ii',
@@ -2608,6 +2612,12 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+product_probe = shared_library(
+    'device_product_probe',
+    'gpr/linalg/DeviceProductProbe.cpp',
+    install: false,
+)
+test_env.set('GPR_TEST_PRODUCT_PROBE', product_probe.full_path())
 engine_abi_probe = shared_library(
     'engine_abi_probe',
     'gpr/potentials/EngineAbiProbe.cpp',
@@ -2715,6 +2725,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_device_product_failure'
+        runtime_dependencies += product_probe
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
