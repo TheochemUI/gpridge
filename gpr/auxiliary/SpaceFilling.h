@@ -93,11 +93,10 @@ inline constexpr uint8_t MORTON_TO_HILBERT_LUT[96] = {
 // clang-format on
 
 /**
- * @brief Convert Morton index to Hilbert index using 96-byte LUT.
+ * @brief Check the grid resolution for a 3D Hilbert index.
  *
- * @param morton Morton (Z-order) index
- * @param bits Number of bits per dimension (max 10 for 32-bit output)
- * @return Hilbert index
+ * @param bits Number of bits per axis, from 1 to 10 inclusive.
+ * @throws std::invalid_argument If bits is outside this range.
  */
 inline void require_hilbert_bits(uint32_t bits)
 {
@@ -106,6 +105,15 @@ inline void require_hilbert_bits(uint32_t bits)
             "Hilbert bits per axis must be between 1 and 10");
 }
 
+/**
+ * @brief Convert a 3D Morton index to a Hilbert index.
+ *
+ * @param morton Z-order index. The conversion reads one three-bit group per level,
+ * starting with the most significant group of the selected grid.
+ * @param bits Number of bits per axis, from 1 to 10 inclusive.
+ * @return The Hilbert index of the same grid point.
+ * @throws std::invalid_argument If bits is outside this range.
+ */
 inline uint32_t morton_to_hilbert_3d(uint32_t morton, uint32_t bits)
 {
     require_hilbert_bits(bits);

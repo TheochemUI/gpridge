@@ -103,6 +103,32 @@ For guided C++ recipes covering the newer model and numeric layers, see
 [[file:../explanation/theory/spectral_matern_pullback.org][the pullback kernel theory page]],
 and [[file:../explanation/methods/numerics.org][Methods: numerics and gpr::safemath]].
 
+* Check the resolution of a Hilbert grid
+
+In =gpr::sfc=, =bits= counts bits per axis. Two bits give four positions on
+each axis, so a cube contains 64 grid points. The Morton and Hilbert
+indices both range from 0 to 63. They visit the points in different orders.
+
+From the source tree, compile this example with the repository root on
+the include path. The first number is the Morton index of =(2, 0, 0)=.
+The second is the Hilbert index of that same point.
+
+#+begin_src cpp
+#include "gpr/auxiliary/SpaceFilling.h"
+#include <iostream>
+
+int main()
+{
+    const auto morton = gpr::sfc::morton_3d(2, 0, 0);
+    const auto hilbert = gpr::sfc::morton_to_hilbert_3d(morton, 2);
+    std::cout << morton << ' ' << hilbert << '\n';
+}
+#+end_src
+
+The conversion accepts 1 to 10 bits per axis. It calls
+=require_hilbert_bits=, which throws =std::invalid_argument= for any
+other resolution. The check returns no index.
+
 * The standalone tree
 
 A second HTML tree built from the same comments, with inline source and a tree view, is published beside this site as [[https://gpridge.rgoswami.me/api-cpp/index.html][api-cpp]].
