@@ -11,10 +11,9 @@
 #include <cstdlib>
 #include <exception>
 #include <limits>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <string>
-
-#include <rgsafemath_exact.hpp>
 
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/OzakiScheme.h"
@@ -336,7 +335,7 @@ double evaluateStoredProduct(const double* left, const double* right,
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
     return rgsafemath::portable::repro_dot(left, right,
-                                          static_cast<std::size_t>(length));
+                                           static_cast<std::size_t>(length));
 }
 
 }  // namespace gpr::linalg

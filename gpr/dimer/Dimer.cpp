@@ -12,12 +12,11 @@
 
 #include "Dimer.h"
 
-#include <rgmin/optimize.hpp>
-
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <rgmin/optimize.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>

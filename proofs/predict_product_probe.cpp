@@ -2,7 +2,6 @@
 // Copyright (c) gpridge developers
 
 #include <algorithm>
-
 #include <rgsafemath_exact.hpp>
 
 #include "gpr/linalg/CompensatedSum.h"
@@ -10,8 +9,9 @@
 extern "C" int certified_product(const double* a, const double* b, int n,
                                  double* out)
 {
-    return out && n >= 0 && rgsafemath::portable::try_certified_dot(
-                                a, b, static_cast<std::size_t>(n), *out);
+    return out && n >= 0 &&
+           rgsafemath::portable::try_certified_dot(
+               a, b, static_cast<std::size_t>(n), *out);
 }
 extern "C" double product(const double* a, const double* b, int n, int mode)
 {

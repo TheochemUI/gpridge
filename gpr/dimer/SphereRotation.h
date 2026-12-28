@@ -5,12 +5,11 @@
 #ifndef GPR_DIMER_SPHERE_ROTATION_H_
 #define GPR_DIMER_SPHERE_ROTATION_H_
 
-#include <rgmin/optimize.hpp>
-
 #include <Eigen/Dense>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <rgmin/optimize.hpp>
 
 #include "../../structures/Structures.h"
 #include "../ml/RgminAbi.h"

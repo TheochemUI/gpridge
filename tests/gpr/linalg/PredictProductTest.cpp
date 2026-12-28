@@ -10,10 +10,10 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <vector>
 
-#include <rgsafemath_exact.hpp>
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/ExactSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"

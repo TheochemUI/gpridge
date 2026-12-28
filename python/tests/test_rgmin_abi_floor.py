@@ -76,7 +76,9 @@ def compile_with_rgmin_minor(tmp_path: Path, minor: int) -> subprocess.Completed
 def test_rgmin_abi_floor_rejects_older_header(tmp_path: Path) -> None:
     for minor in (67, 68, 76):
         older = compile_with_rgmin_minor(tmp_path, minor)
-        assert older.returncode != 0, f"rgmin ABI 1.{minor} unexpectedly passed the guard"
+        assert older.returncode != 0, (
+            f"rgmin ABI 1.{minor} unexpectedly passed the guard"
+        )
         assert "static assertion failed" in older.stderr
 
 

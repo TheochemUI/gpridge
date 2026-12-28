@@ -600,7 +600,9 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
                 # Even removing the measured truncation envelope cannot
                 # close a larger gap. The mirrored coupling block contributes
                 # at most twice its Frobenius norm to the comparison.
-                gap = min(-report["minimum_lower_bound"], report["negative_upper_bound"])
+                gap = min(
+                    -report["minimum_lower_bound"], report["negative_upper_bound"]
+                )
                 if error <= report["roundoff_allowance"] or gap > 2 * error:
                     break
             next_step = 0.5 * step

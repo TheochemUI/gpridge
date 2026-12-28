@@ -321,6 +321,7 @@ def test_rotated_envelope_bounds_every_error_and_tail_vertex(scale):
         actual[3, 3] = 0.5
         assert bound <= np.linalg.eigvalsh(scale * actual)[0]
 
+
 @pytest.mark.parametrize("curvature", [-1e-4, 1e-4])
 def test_lowest_mode_refines_its_own_error_before_assigning_the_index(curvature):
     from validate_saddle import adaptive_positive_complement

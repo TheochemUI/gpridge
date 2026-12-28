@@ -1901,7 +1901,10 @@ if rgmin_dep.found()
     # Check the same header guard for an installed or a bundled dependency.
     # Only the installed HiGHS probe needs a linkable archive.
     rgmin_cpp = meson.get_compiler('cpp')
-    rgmin_headers = rgmin_dep.partial_dependency(includes: true, compile_args: true)
+    rgmin_headers = rgmin_dep.partial_dependency(
+        includes: true,
+        compile_args: true,
+    )
     rgmin_probe_args = ['-I' + meson.project_source_root()]
     rgmin_api = '''
 #include "gpr/ml/RgminAbi.h"

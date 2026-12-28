@@ -5,8 +5,6 @@
 #ifndef GPR_ML_RGMIN_OBJECTIVE_H_
 #define GPR_ML_RGMIN_OBJECTIVE_H_
 
-#include <rgmin/optimize.hpp>
-
 #include <Eigen/Core>
 #include <cmath>
 #include <concepts>
@@ -16,6 +14,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <rgmin/optimize.hpp>
 #include <stdexcept>
 #include <utility>
 
