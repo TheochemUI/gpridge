@@ -2541,15 +2541,10 @@ endif
 
 predict_residual_gate = executable(
     'test_predict_residual_gate',
-    files(
-        'gpr/linalg/PredictProductResidualGate.cpp',
-        '../gpr/linalg/PredictProduct.cpp',
-        '../gpr/linalg/OzakiScheme.cpp',
-    ),
+    'gpr/linalg/PredictProductResidualGate.cpp',
     include_directories: gpridge_incdirs,
-    dependencies: predict_residual_deps + [dependency('eigen3')],
+    dependencies: predict_residual_deps + [gpridge_dep],
     cpp_args: predict_residual_cpp_args,
-    link_args: ['-ldl'],
     link_language: 'cpp',
 )
 test(
