@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../../gpr/optimization/EndpointConnectivity.h"
+#include "../linalg/RestoreLinalgThreads.h"
 
 namespace {
 
@@ -244,6 +245,31 @@ TEST(EndpointConnectivity, DepositCacheTracksMassesAndStencil)
     EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
     surface.masses(0) *= 2.0;
     EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
+}
+
+TEST(EndpointConnectivity, TracedEndsRestoreCallerProductLimits)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    const auto report = gpr::optim::assessTracedIrc(
+        surface.geometry(1.0), surface.masses, 0.005, left, right,
+        surface.numbers, {left, right},
+        [&](const Eigen::VectorXd& x) {
+            EXPECT_EQ(Eigen::nbThreads(), 1);
+            EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+            return surface(x);
+        },
+        cache);
+    EXPECT_TRUE(report.connected);
+    EXPECT_GT(report.calls, 0);
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
 }
 
 TEST(EndpointConnectivity, TracedEndsUseBothDepositsAndRejectOneBasin)

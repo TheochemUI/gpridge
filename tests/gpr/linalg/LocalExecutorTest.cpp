@@ -187,6 +187,56 @@ TEST(LocalExecutorTest, ReturnsWorkerExceptionsToTheCallingThread)
     }
 }
 
+TEST(LocalExecutorTest, ConcurrentProductScopesRestoreAfterTheLastExit)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    auto first = std::make_unique<gpr::linalg::ScopedSerialProducts>();
+    std::atomic<bool> entered{false}, release{false};
+    std::thread worker([&] {
+        const gpr::linalg::ScopedSerialProducts second;
+        entered.store(true);
+        entered.notify_one();
+        release.wait(false);
+    });
+    entered.wait(false);
+    first.reset();
+    EXPECT_EQ(Eigen::nbThreads(), 1);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+    release.store(true);
+    release.notify_one();
+    worker.join();
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
+}
+
+TEST(LocalExecutorTest, NestedProductsDeferNewLimitsAndRestoreOnThrow)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    gpr::linalg::configureProductThreads(1);
+    const LocalExecutor executor(LocalExecutor::parallelAvailable() ? 3 : 1);
+    EXPECT_THROW(
+        {
+            const gpr::linalg::ScopedSerialProducts outer;
+            gpr::linalg::configureProductThreads(3);
+            executor.forEach(32, [&](std::size_t index) {
+                if (index == 0) {
+                    EXPECT_EQ(Eigen::nbThreads(), 1);
+                    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+                    throw std::domain_error("worker failure");
+                }
+            });
+        },
+        std::domain_error);
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
+}
+
 TEST(LocalExecutorTest, ExistingExecutorsKeepTheirConfiguredLimit)
 {
     const int original = LocalExecutor{}.concurrency();
