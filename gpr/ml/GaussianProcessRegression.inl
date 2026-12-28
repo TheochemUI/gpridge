@@ -944,8 +944,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // them side by side for one collective. A cached inverse supplies
         // its own trace, so the last channel can stay local in that case.
         const std::size_t parameter_count = n_hp;
-        std::vector<linalg::ExactSum> owned_terms(
-            parameter_count * (serial_per_rank ? 1 : 3));
+        std::vector<linalg::ExactSum> owned_terms(parameter_count *
+                                                  (serial_per_rank ? 1 : 3));
         auto* Bex = owned_terms.data();
         auto* Bdist = serial_per_rank ? nullptr : Bex + parameter_count;
         auto* Cdist = serial_per_rank ? nullptr : Bdist + parameter_count;
@@ -1137,17 +1137,16 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Eigen::MatrixXd diag, contraction_piece;
                     Eigen::VectorXd part;
                     std::vector<int> row_lane, col_lane;
-                    if (tile_size >
-                        std::numeric_limits<std::int64_t>::max() /
-                            sizeof(double) / tile_size)
+                    if (tile_size > std::numeric_limits<std::int64_t>::max() /
+                                        sizeof(double) / tile_size)
                         throw std::length_error(
                             "canonical contraction exceeds addressable "
                             "storage");
                     const Index_t last_owned_row =
                         process_row < num_rep
-                            ? process_row + ((num_rep - 1 - process_row) /
-                                             process_rows) *
-                                                process_rows
+                            ? process_row +
+                                  ((num_rep - 1 - process_row) / process_rows) *
+                                      process_rows
                             : -1;
                     const bool has_pairs = last_owned_row >= process_col;
                     const std::int64_t bytes =
@@ -1198,8 +1197,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     bool has_entries = false;
                                     for (Index_t col = 0; col < tile_size;
                                          ++col) {
-                                        if (col_lane[col] != lane_j)
-                                            continue;
+                                        if (col_lane[col] != lane_j) continue;
                                         const Index_t first =
                                             obs_i == obs_j ? col : 0;
                                         for (Index_t row = first;
@@ -1207,15 +1205,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             if (row_lane[row] != lane_i)
                                                 continue;
                                             contraction_piece(row, col) =
-                                                block[row +
-                                                      col * inverse_ld];
+                                                block[row + col * inverse_ld];
                                             has_entries = true;
                                         }
                                     }
                                     if (!has_entries) continue;
-                                    evaluator.contract(
-                                        contraction_piece.data(), 1,
-                                        tile_size, obs_i == obs_j, part);
+                                    evaluator.contract(contraction_piece.data(),
+                                                       1, tile_size,
+                                                       obs_i == obs_j, part);
                                     accumulate_part();
                                 }
                             }

@@ -568,10 +568,10 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     // second per-rank predicate (weights, coincident atoms). One rank
     // entering the tile collectives while another enters the block
     // reduction deadlocks, so agree before either path runs.
-    bool reject_pair_local =
-        (!pair_local_candidate || !pair_weights.valid);
+    bool reject_pair_local = (!pair_local_candidate || !pair_weights.valid);
     if (do_reduce && !serial_per_rank)
-        reject_pair_local = linalg::any_rank(reject_pair_local, workspace.mpi());
+        reject_pair_local =
+            linalg::any_rank(reject_pair_local, workspace.mpi());
     if (!reject_pair_local) {
         if (replicated != nullptr) *replicated = do_reduce;
         ++gpr.pair_local_assemblies_for_testing_;
@@ -754,7 +754,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         }
     });
     bool failed = std::find(valid_workers.begin(), valid_workers.end(), 0) !=
-                    valid_workers.end();
+                  valid_workers.end();
 #ifdef GPR_LINALG_SCALAPACK
     // All owners agree on failure before entering covariance collectives.
     if (do_reduce && !serial_per_rank && mpi_np > 1)
@@ -1988,10 +1988,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     bool geometry_missing = shared == nullptr;
     if (!serial_per_rank)
         geometry_missing = linalg::any_rank(geometry_missing, backend().mpi());
-    if (!geometry_missing &&
-        evaluateTrainingCovarianceMatrixFromGeometry(
-            *shared, x, x_ind, cov_matrix, serial_per_rank, include_constant,
-            include_noise)) {
+    if (!geometry_missing && evaluateTrainingCovarianceMatrixFromGeometry(
+                                 *shared, x, x_ind, cov_matrix, serial_per_rank,
+                                 include_constant, include_noise)) {
         return;
     }
     ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
@@ -2126,8 +2125,8 @@ bool GaussianProcessRegression::evaluateActiveCovarianceFromGeometry(
     // assembleSexpatCovFromGeometry reduces when serial_per_rank is false.
     // A rank that returns before that call leaves the others blocked in it.
     bool rejected = (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
-                       sexpat_cov_func == nullptr ||
-                       sexpat_cov_func->usesManifoldChart() || !parameters_ok);
+                     sexpat_cov_func == nullptr ||
+                     sexpat_cov_func->usesManifoldChart() || !parameters_ok);
     if (!serial_per_rank)
         rejected = linalg::any_rank(rejected, backend().mpi());
     if (rejected) return fail();
@@ -2159,8 +2158,8 @@ bool GaussianProcessRegression::contractActiveCovarianceDerivatives(
                             derivative_lengths, active_theta);
     // The contraction assembly reduces on the non-serial path. Agree on a
     // rejected precondition before any rank enters that reduction.
-    bool rejected =
-        (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() || !parameters_ok);
+    bool rejected = (!geom.valid || geom.n <= 0 || geom.n != x_ind.size() ||
+                     !parameters_ok);
     if (!serial_per_rank)
         rejected = linalg::any_rank(rejected, backend().mpi());
     if (rejected) return false;
@@ -2227,7 +2226,8 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
         (invalid ? invalid_bit : 0u) | (usable ? 0u : unsupported_bit),
         backend().mpi());
     if (flags & invalid_bit) return DistributedCovarianceStatus::Invalid;
-    if (flags & unsupported_bit) return DistributedCovarianceStatus::Unsupported;
+    if (flags & unsupported_bit)
+        return DistributedCovarianceStatus::Unsupported;
 
     auto& state = backend().distributed();
     const int n = static_cast<int>(x.rows());
