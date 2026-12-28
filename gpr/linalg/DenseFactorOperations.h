@@ -10,6 +10,7 @@
 
 #include "../../backend/Macros.h"
 #include "CholeskyReductions.h"
+#include "DenseDeviceDispatch.h"
 #include "DenseFactorTrace.h"
 #include "ExactSchur.h"
 #include "TeamFactor.h"

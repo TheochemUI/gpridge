@@ -35,7 +35,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "CusolverEigh.h"
+#include "DenseDeviceDispatch.h"
 #include "TeamFactor.h"
 
 // CUDA type aliases (avoid including CUDA headers)

@@ -4648,6 +4648,7 @@ if get_option('do_install')
             'OzakiSchemeII.inl',
             'CovarianceEquilibration.h',
             'CusolverBackend.h',
+            'DenseDeviceDispatch.h',
             'DenseFactorOperations.h',
             'DenseFactorTrace.h',
             'DenseLLTInverse.h',
