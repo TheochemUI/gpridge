@@ -1123,8 +1123,8 @@ inline double descendMode(MinimizerState& state, RelaxedPoint& point,
         candidate.max_force = norm(gradient);
         return true;
     };
-    double step = std::min({tolerance / -curvature, reach,
-                            endpointAtomLimit / atom});
+    double step =
+        std::min({tolerance / -curvature, reach, endpointAtomLimit / atom});
     double sign = 1.0;
     const double floor = std::sqrt(std::numeric_limits<double>::epsilon()) *
                          std::max(1.0, origin.cwiseAbs().maxCoeff());
@@ -1368,8 +1368,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const bool cache_hit =
         cache != nullptr && cache->ready &&
         cache->tolerance == polish_tolerance &&
-        cache->hessian_step == hessian_step && cache->masses.size() == n_atoms &&
-        cache->masses == masses &&
+        cache->hessian_step == hessian_step &&
+        cache->masses.size() == n_atoms && cache->masses == masses &&
         cache->atomic_numbers == atomic_numbers &&
         cache->deposited_reactant.size() == dof &&
         cache->deposited_product.size() == dof &&
@@ -1394,12 +1394,12 @@ EndpointConnectivityReport reportEndpointConnectivity(
         report.resolution_reactant = cache->resolution_reactant;
         report.resolution_product = cache->resolution_product;
     } else {
-        const auto reactant_settled = settle(
-            reactant, report.calls_deposit, report.calls_endpoint_check,
-            hessian_step);
-        const auto product_settled = settle(
-            product, report.calls_deposit, report.calls_endpoint_check,
-            hessian_step);
+        const auto reactant_settled =
+            settle(reactant, report.calls_deposit, report.calls_endpoint_check,
+                   hessian_step);
+        const auto product_settled =
+            settle(product, report.calls_deposit, report.calls_endpoint_check,
+                   hessian_step);
         const auto& reactant_min = reactant_settled.first;
         const auto& product_min = product_settled.first;
         const auto& reactant_spectrum = reactant_settled.second;

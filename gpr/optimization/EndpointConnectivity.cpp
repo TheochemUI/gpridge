@@ -43,8 +43,9 @@ RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
     config.version = RGSADDLE_VERSION_INIT;
     config.force_tol = tolerance;
     config.initial_step = initial_step;
-    config.max_atom_move =
-        max_move > 0.0 ? std::min(max_move, endpointAtomLimit) : endpointAtomLimit;
+    config.max_atom_move = max_move > 0.0
+                               ? std::min(max_move, endpointAtomLimit)
+                               : endpointAtomLimit;
     config.max_steps = max_steps;
     config.memory = memory;
 
@@ -52,8 +53,9 @@ RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
         MinimizerState& state;
         std::exception_ptr error;
     } callback{state, {}};
-    const auto surface = [](void* context, rgsaddle_surface_request_t* request)
-        noexcept -> rgsaddle_status_t {
+    const auto surface =
+        [](void* context,
+           rgsaddle_surface_request_t* request) noexcept -> rgsaddle_status_t {
         auto& host = *static_cast<Callback*>(context);
         return neb::detail::evaluateSurface(
             request, [&](const auto& positions, Observation& batch) {
@@ -75,9 +77,9 @@ RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
             });
     };
     rgsaddle_report_t report{};
-    const auto status = rgsaddle_irc_relax(
-        &config, state.n / 3, point.position.data(), surface, &callback,
-        &point.energy, &report);
+    const auto status =
+        rgsaddle_irc_relax(&config, state.n / 3, point.position.data(), surface,
+                           &callback, &point.energy, &report);
     if (callback.error) std::rethrow_exception(callback.error);
     if (status != RGSADDLE_OK) {
         point.stopped = state.stopped;

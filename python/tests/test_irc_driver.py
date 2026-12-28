@@ -26,7 +26,9 @@ def load_driver():
 @pytest.mark.parametrize("version", [(1, 82), (2, 0), (2, 34), (2, 73), (3, 82)])
 def test_driver_rejects_incompatible_configs(version):
     driver = load_driver()
-    library = SimpleNamespace(rgsaddle_abi_version=lambda: version[0] << 16 | version[1])
+    library = SimpleNamespace(
+        rgsaddle_abi_version=lambda: version[0] << 16 | version[1]
+    )
     with pytest.raises(RuntimeError, match="rgsaddle ABI"):
         driver.stated_version(library)
 

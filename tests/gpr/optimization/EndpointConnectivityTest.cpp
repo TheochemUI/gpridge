@@ -171,9 +171,9 @@ TEST(EndpointConnectivity, PolishKeepsCallbackFailuresOutsideTheCAbi)
         energy = 0.5 * x.squaredNorm();
         return true;
     };
-    EXPECT_THROW(relaxWithLbfgs(state, Eigen::VectorXd::Ones(3), 0.001, 0,
-                                0.1, 0.2, 4),
-                 std::runtime_error);
+    EXPECT_THROW(
+        relaxWithLbfgs(state, Eigen::VectorXd::Ones(3), 0.001, 0, 0.1, 0.2, 4),
+        std::runtime_error);
     EXPECT_EQ(calls, 3);
 }
 
@@ -270,8 +270,7 @@ TEST(EndpointConnectivity, DepositCacheTracksMassesAndStencil)
         return gpr::optim::assessTracedIrc(
             surface.geometry(1.0), surface.masses, 0.005, left, right,
             surface.numbers, {right, left},
-            [&](const Eigen::VectorXd& x) { return surface(x); }, cache,
-            step);
+            [&](const Eigen::VectorXd& x) { return surface(x); }, cache, step);
     };
     const auto measured = assess(0.01);
     ASSERT_TRUE(measured.connected);
