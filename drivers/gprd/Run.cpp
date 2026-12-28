@@ -33,7 +33,8 @@ int runGprd(int argc, char** argv)
     gpr::abi::requireAllOrExit();
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (shouldReportProcessStatus())
-        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage, cli.linalg_threads);
+        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
+                               cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");

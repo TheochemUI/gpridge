@@ -108,7 +108,8 @@ struct LibraryStatus {
 /// @brief Emit the same native-library and arithmetic record for both drivers.
 inline void writeStartup(std::ostream& out, bool anneal, int threads)
 {
-    for (const auto& line: reportLines()) out << line << "\n";
+    for (const auto& line: reportLines())
+        out << line << "\n";
     out << startup::annealLine(anneal) << "\n"
         << startup::linalgLine(threads) << "\n";
 }

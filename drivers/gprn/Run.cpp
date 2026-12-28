@@ -130,7 +130,8 @@ int runGprn(int argc, char** argv)
 
     gpr::abi::requireAllOrExit();
     if (log_rank == 0)
-        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage, cli.linalg_threads);
+        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
+                               cli.linalg_threads);
 
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);

@@ -673,10 +673,13 @@ TEST(GprnLennardJones, ZeroMaxIterationsExitsZeroAndNonzeroUnconvergedExitsTwo)
     EXPECT_EQ(WEXITSTATUS(setup.status), 0) << setup.output;
     const auto stamp = setup.output.find("[startup] linalg ");
     ASSERT_NE(stamp, std::string::npos) << setup.output;
-    EXPECT_EQ(setup.output.find("[startup] linalg arithmetic=rgsafemath threads=1"),
-              stamp) << setup.output;
+    EXPECT_EQ(
+        setup.output.find("[startup] linalg arithmetic=rgsafemath threads=1"),
+        stamp)
+        << setup.output;
     EXPECT_EQ(setup.output.find("[startup] linalg ", stamp + 1),
-              std::string::npos) << setup.output;
+              std::string::npos)
+        << setup.output;
     EXPECT_NE(setup.output.find(
                   "setup only (max-iterations 0): band built, not relaxed"),
               std::string::npos)
