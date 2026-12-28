@@ -73,6 +73,9 @@ def baker_uma_aoti_package_label(label: str) -> str:
 
 
 RGSADDLE_OK = 0
+# ABI 2.74 defines the IRC fields through eigen_kind. Configurations
+# before minor 35 interpret kind 0 as the full sphere about the last point.
+RGSADDLE_CONFIG_ABI = (2, 74)
 RGSADDLE_IRC_GS2 = 0
 RGSADDLE_IRC_MOROKUMA = 1
 RGSADDLE_IRC_FORWARD = 0
@@ -94,6 +97,7 @@ class SurfaceRequest(ctypes.Structure):
         ("positions", POINTER(c_double)),
         ("energies", POINTER(c_double)),
         ("gradients", POINTER(c_double)),
+        ("image", c_int64),
     ]
 
 
@@ -108,6 +112,12 @@ class IrcConfig(ctypes.Structure):
         ("max_inner", c_int64),
         ("kind", c_int32),
         ("direction", c_int32),
+        ("kick", c_double),
+        ("max_step", c_double),
+        ("min_step", c_double),
+        ("dr", c_double),
+        ("krylov_dim", c_int64),
+        ("eigen_kind", c_int32),
     ]
 
 
@@ -123,6 +133,9 @@ class MinModeConfig(ctypes.Structure):
         ("krylov_dim", c_int64),
         ("force_tol", c_double),
         ("max_move", c_double),
+        ("rotation_angle_tol", c_double),
+        ("difference", c_int32),
+        ("reserved", c_int32),
     ]
 
 
@@ -135,7 +148,7 @@ class Report(ctypes.Structure):
         ("version", Version),
         ("flags", c_uint64),
         ("status", c_int32),
-        ("reserved", c_int32),
+        ("evaluations", c_int32),
         ("max_force", c_double),
         ("ci_index", c_int64),
         ("iteration", c_int64),
@@ -322,14 +335,14 @@ def load_lib(path: Path):
 
 
 def stated_version(lib) -> Version:
-    """The version that a configuration states to ``lib``.
-
-    The library returns no session for a major version other than its own.
-    Minor 0 ends every configuration at the fields declared above. For
-    ``gs2`` it selects the step that the library ran before minor 35: the
-    energy minimum on the sphere of radius ``dx`` about the last point.
-    """
-    return Version(lib.rgsaddle_abi_version() >> 16, 0)
+    """Check the library before passing the layouts declared in this module."""
+    major, minor = divmod(lib.rgsaddle_abi_version(), 1 << 16)
+    expected, minimum = RGSADDLE_CONFIG_ABI
+    if major != expected or minor < minimum:
+        raise RuntimeError(
+            f"rgsaddle ABI {major}.{minor} cannot use the {expected}.{minimum} configuration"
+        )
+    return Version(expected, minimum)
 
 
 def _con_io():
@@ -901,6 +914,15 @@ def run_cell(
         rec = {
             "label": label,
             "kind": kind_name,
+            "irc_config": {
+                "config_abi": [cfg.version.major, cfg.version.minor],
+                "runtime_abi": divmod(lib.rgsaddle_abi_version(), 1 << 16),
+                "kind": cfg.kind,
+                "force_gate": cfg.force_gate,
+                "max_inner": cfg.max_inner,
+                "dx": cfg.dx,
+                "force_tol": cfg.force_tol,
+            },
             "charge": charge,
             "spin": spin,
             "fmax_tol": FMAX,
