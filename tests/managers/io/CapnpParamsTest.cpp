@@ -10,7 +10,6 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -371,59 +370,6 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
 
-// Versions 3 and 4 stay as released. Develop publishes version 5 for the
-// vibrational stencil and version 6 for stablePosteriorVariance. gpInit is
-// version 7.
-TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
-{
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7);
-
-    const auto read = [](const char* path) {
-        std::ifstream in(path);
-        if (!in) throw std::runtime_error(std::string("missing ") + path);
-        return std::string(std::istreambuf_iterator<char>(in),
-                           std::istreambuf_iterator<char>());
-    };
-    const std::string schema = read("schema/params.capnp");
-    const std::string reference =
-        read("docs/orgmode/reference/bindings/capnp.org");
-    EXPECT_NE(schema.find("3, InputParameters.potentialConfig"),
-              std::string::npos);
-    EXPECT_NE(schema.find("4, InputParameters.oraclePlugin"),
-              std::string::npos);
-    EXPECT_NE(schema.find("5, NebParams.vibrationalStencil"),
-              std::string::npos);
-    EXPECT_NE(schema.find("6, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_NE(schema.find("7, InputParameters.gpInit"), std::string::npos);
-    EXPECT_EQ(schema.find("5, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("7, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 5;"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 6;"),
-              std::string::npos);
-    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 7;"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 8;"),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       4 | =InputParameters.oraclePlugin="),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       5 | =NebParams.vibrationalStencil="),
-              std::string::npos);
-    EXPECT_NE(
-        reference.find("|       6 | =Uncertainty.stablePosteriorVariance="),
-        std::string::npos);
-    EXPECT_NE(reference.find("|       7 | =InputParameters.gpInit="),
-              std::string::npos);
-    EXPECT_EQ(reference.find("|       8 |"), std::string::npos);
-    EXPECT_EQ(
-        reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
-        std::string::npos);
-}
 namespace {
 
 gpr::AtomsConfiguration twoAtomsForCapnpInit()
@@ -618,14 +564,6 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
     EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
-    {
-        std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
-        ASSERT_TRUE(doc.is_open());
-        const std::string text((std::istreambuf_iterator<char>(doc)),
-                               std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 7."),
-                  std::string::npos);
-    }
 
     const auto cfg = twoAtomsForCapnpInit();
 

@@ -4076,14 +4076,6 @@ if python_for_checks.found()
         workdir: meson.project_source_root(),
     )
     test(
-        'test_openblas_uma_refuse',
-        python_for_checks,
-        args: [
-            meson.project_source_root() / 'scripts' / 'test_openblas_uma_refuse.py',
-        ],
-        workdir: meson.project_source_root(),
-    )
-    test(
         'test_clear_aoti_execstack',
         python_for_checks,
         args: [

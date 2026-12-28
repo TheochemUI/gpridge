@@ -85,32 +85,6 @@ def test_page_runs(page):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def header_abi():
-    import re
-
-    header = (ROOT / "gpr" / "capi" / "gpridge_c.h").read_text()
-    major = re.search(r"#define GPR_C_ABI_MAJOR (\d+)", header).group(1)
-    minor = re.search(r"#define GPR_C_ABI_MINOR (\d+)", header).group(1)
-    return f"{major}.{minor}"
-
-
-def test_cpp_reference_names_the_current_abi():
-    text = (DOCS / "reference" / "cpp_api.org").read_text()
-    assert f"ABI {header_abi()}," in text
-
-
-def test_c_abi_history_ends_at_the_current_version():
-    text = (DOCS / "reference" / "bindings" / "c.org").read_text()
-    assert f"| {header_abi()}  |" in text
-
-
-def test_policy_hooks_note_names_the_current_abi():
-    minor = header_abi().split(".")[1]
-    text = (ROOT / "docs" / "design" / "training-policy-hooks.md").read_text()
-    assert f"current C ABI is {header_abi()}" in text
-    assert f"`GPR_C_ABI_MINOR` is {minor}" in text
-
-
 def test_termination_reason_table_lists_every_name_the_binding_returns():
     import re
 

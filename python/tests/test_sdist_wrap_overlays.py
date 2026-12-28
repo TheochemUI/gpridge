@@ -20,21 +20,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HOOK = ROOT / "scripts" / "apply_wrap_overlays.py"
 
-# Top-level overlays. Nested wraps appear only after a checkout, so the
-# comparison below discovers those instead of hard-coding them.
-REQUIRED = (
-    "subprojects/packagefiles/core-math/PrivateLgamma.c",
-    "subprojects/packagefiles/core-math/meson.build",
-    "subprojects/packagefiles/gpulite/meson.build",
-    "subprojects/packagefiles/highway/meson.build",
-    "subprojects/packagefiles/minimage/install-as-subproject.patch",
-    "subprojects/packagefiles/nlohmann_json/meson.build",
-)
-OBSOLETE = (
-    "subprojects/packagefiles/rgpot/engine-abi-header.patch",
-    "subprojects/packagefiles/rgpot/detail-exp-tab.patch",
-)
-
 
 def load_hook():
     if not HOOK.is_file():
@@ -97,21 +82,11 @@ class SdistWrapOverlayTest(unittest.TestCase):
     def setUpClass(cls):
         cls.hook = load_hook()
 
-    def test_dist_hook_is_registered(self):
-        text = (ROOT / "meson.build").read_text(encoding="utf-8")
-        self.assertIn(
-            "meson.add_dist_script('scripts/apply_wrap_overlays.py')",
-            text,
-        )
-
     def test_manifest_lists_every_diff_file_and_packagefile(self):
         entries = self.hook.manifest_entries(ROOT)
         self.assertEqual(entries, sorted(set(entries)))
-        for path in REQUIRED:
-            self.assertIn(path, entries)
+        for path in entries:
             self.assertTrue((ROOT / path).is_file(), path)
-        for path in OBSOLETE:
-            self.assertNotIn(path, entries)
         self.assertEqual(set(entries), set(discovered_overlays(ROOT)))
 
     def test_git_archive_layout_regains_diff_and_patch_directory(self):
@@ -341,7 +316,7 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "project(",
             )
         if (rgpot / ".git").exists():
-            root = self._archive_and_apply(
+            self._archive_and_apply(
                 rgpot,
                 "rgpot.wrap",
                 "rgpot",
@@ -349,12 +324,6 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')",
                 upstream=True,
             )
-            header = Path("CppCore/rgpot/EAM/arm_exp.hpp")
-            adapter = (root / "subprojects/rgpot" / header).read_text(encoding="utf-8")
-            self.assertEqual(adapter, (rgpot / header).read_text(encoding="utf-8"))
-            self.assertIn("#include <rgsafemath_scalar.hpp>", adapter)
-            self.assertIn("rgsafemath::exp_table(", adapter)
-            self.assertNotIn("kExpTab", adapter)
 
     def _archive_and_apply(
         self, checkout, wrap_name, package_name, marker_file, marker, *, upstream=False

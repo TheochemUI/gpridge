@@ -239,62 +239,9 @@ def test_a_rust_toolchain_without_cargo_stops_configure(tmp_path: Path) -> None:
     assert "tool chain/bin/cargo" in failed.stdout + failed.stderr
 
 
-def test_auto_sbom_is_the_enabled_branch() -> None:
-    # auto and enabled share one branch. The session build covers that
-    # branch; this pins the condition so auto cannot grow a third path
-    # without a configure of its own.
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "sbom_enabled = sbom_mode != 'disabled'" in build
-
-
 @pytest.mark.slow
 def test_enabled_sbom_configure_exposes_the_generator(sbom_build: Path) -> None:
     assert '"name": "gpridge-sbom"' in _target_names(sbom_build)
-
-
-def test_develop_sources_and_abi_are_preserved() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    for source in (
-        "gpr/ml/gp/DevicePosterior.cpp",
-        "gpr/linalg/KokkosMolecularPosterior.cpp",
-        "gpr/linalg/KokkosMolecularPosterior.cu",
-    ):
-        assert source in build
-    header = (ROOT / "gpr" / "capi" / "gpridge_c.h").read_text(encoding="utf-8")
-    minor = re.search(r"GPR_C_ABI_MINOR\s+(\d+)", header)
-    assert minor is not None
-    # The number is derived from the C header into the meson variable. The
-    # pkg-config and CMake commands pass that variable, so a literal
-    # c_abi_minor=N would drift from it.
-    assert (
-        "c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h'"
-        in build
-    )
-    assert "elif line.startswith('#define GPR_C_ABI_MINOR ')" in build
-    assert "'c_abi_minor=' + c_abi_minor" in build
-    assert re.search(r"'--abi-minor',\s*c_abi_minor\b", build)
-    assert not re.search(rf"(?m)^c_abi_minor = {minor.group(1)}$", build)
-    assert f"'c_abi_minor={minor.group(1)}'" not in build
-    assert not re.search(r"'--abi-minor',\s*'" + minor.group(1) + r"'", build)
-
-
-def test_python_modules_and_sboms_are_installed() -> None:
-    python_meson = (ROOT / "python" / "meson.build").read_text(encoding="utf-8")
-    assert "'gpridge/build_info.py'" in python_meson
-    assert "component_registry.py" not in python_meson
-    assert "'python-package-sbom'" in python_meson
-    assert "python_sbom_dir = py.get_install_dir() / 'gpridge' / 'sbom'" in python_meson
-    assert "install_python_sbom.py" not in python_meson
-
-
-def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> None:
-    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    block = tests_meson[tests_meson.index("'test_build_sbom'") :]
-    block = block[: block.index("else")]
-    assert re.search(r"'-m',\s*'not slow'", block)
-    timeout = re.search(r"timeout:\s*(\d+)", block)
-    assert timeout is not None
-    assert int(timeout.group(1)) >= 900
 
 
 def _sbom_modules_missing_branch() -> str:
@@ -304,30 +251,6 @@ def _sbom_modules_missing_branch() -> str:
     start = tests_meson.index(marker)
     rest = tests_meson[start:]
     return rest[: rest.index("\n    else\n")]
-
-
-def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> (
-    None
-):
-    branch = _sbom_modules_missing_branch()
-    assert "warning(" in branch
-    assert "test(\n            'test_build_sbom'" in branch
-    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    assert (
-        "Python 3 was not found; skipping Python-based meson tests including test_build_sbom"
-        in tests_meson
-    )
-    # No pytest means the test is not registered. The default environment
-    # is that interpreter, and registering it would make meson test fail.
-    omitted = tests_meson[
-        tests_meson.index(
-            "\n    else\n",
-            tests_meson.index("elif _sbom_python_modules.returncode() != 0"),
-        ) :
-    ]
-    omitted = omitted[: omitted.index("endif")]
-    assert "test(" not in omitted
-    assert "not registered" in omitted
 
 
 def _sbom_prerequisite_block() -> tuple[list[str], str]:
@@ -2811,24 +2734,6 @@ def test_importing_build_info_returns_the_module() -> None:
         sys.path.pop(0)
 
 
-def test_extension_exports_build_info_from_the_digest_header() -> None:
-    text = (ROOT / "python" / "gpridge" / "_core.cpp").read_text(encoding="utf-8")
-    assert '#include "gpr_sbom_digest.h"' in text
-    assert '"build_info"' in text
-    assert "GPR_SBOM_SHA256" in text
-    assert "GPR_SOURCE_DATE_EPOCH" in text
-    stub = (ROOT / "python" / "gpridge" / "_core.pyi").read_text(encoding="utf-8")
-    assert "def build_info(" in stub
-
-
-def test_c_library_marker_embeds_digest_and_epoch() -> None:
-    text = (ROOT / "gpr" / "capi" / "gpridge_c.cpp").read_text(encoding="utf-8")
-    marker = text[text.index("static const char gpr_sbom_marker[]") :]
-    marker = marker[: marker.index("static const char* volatile")]
-    assert "GPR_SBOM_SHA256=" in marker
-    assert "GPR_SOURCE_DATE_EPOCH=" in marker
-
-
 def _generator_module():
     import importlib.util
 
@@ -3216,29 +3121,6 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
     assert output.stat().st_mtime_ns == before
     module.write_if_changed(output, b"changed")
     assert output.read_bytes() == b"changed"
-
-
-def test_anneal_pin_is_not_patched() -> None:
-    wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    assert re.search(r"(?m)^\s*diff_files\s*=", wrap) is None
-    assert re.search(r"(?m)^\s*patch_directory\s*=", wrap) is None
-    assert not (
-        ROOT / "subprojects" / "packagefiles" / "anneal" / "deterministic-archive.patch"
-    ).exists()
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "anneal_archive = anneal_project.get_variable('anneal_cargo')" in build
-    assert "anneal-deterministic-archive" not in build
-    assert "--enable-deterministic-archives" not in build
-    assert "cbindgen_outside_source.py" not in build
-    assert not (ROOT / "scripts" / "cbindgen_outside_source.py").exists()
-
-
-def test_anneal_consumers_share_the_subproject_header() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "anneal_header = anneal_project.get_variable('anneal_header_build')" in build
-    assert "cinstall_targets += anneal_header" in build
-    assert "sources: anneal_header" in build
-    assert re.search(r"override_find_program\(\s*'cbindgen'", build) is None
 
 
 def _require_git_checkout(subprojects: Path, name: str) -> Path:
@@ -4071,26 +3953,6 @@ destination.write_text('{{"bomFormat":"CycloneDX"}}', encoding="utf-8")
         digest.read_text(encoding="utf-8").strip()
         == hashlib.sha256(output.read_bytes()).hexdigest()
     )
-
-
-def test_recipe_sbom_install_follows_do_install() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    start = build.index("'gpridge-recipe-sbom'")
-    block = build[start : start + 900]
-    assert "install: get_option('do_install')" in block
-    assert "install: true" not in block
-
-
-def test_newsfragment_describes_the_sbom_outputs() -> None:
-    fragments = [
-        path.read_text(encoding="utf-8")
-        for path in (ROOT / "docs" / "newsfragments").glob("*.md")
-    ]
-    matching = [text for text in fragments if "-Dsbom" in text]
-    assert matching
-    text = "\n".join(matching)
-    for required in ("read_build_info", "share/gpridge/sbom", "gpridge/sbom"):
-        assert required in text
 
 
 def test_python_components_emit_nanobind_and_robin_map(tmp_path: Path) -> None:

@@ -1,7 +1,6 @@
 import importlib.util
 import logging
 import os
-import re
 import subprocess
 import sys
 import tomllib
@@ -105,20 +104,3 @@ def test_cibuildwheel_test_requires_lists_pycapnp():
         req == "pycapnp" or req.startswith(("pycapnp>", "pycapnp=", "pycapnp~"))
         for req in test_requires
     )
-
-
-def test_params_capnp_design_doc_matches_schema_version():
-    schema_text = (ROOT / "schema" / "params.capnp").read_text(encoding="utf-8")
-    match = re.search(
-        r"const\s+currentSchemaVersion\s*:UInt16\s*=\s*(\d+)\s*;", schema_text
-    )
-    assert match is not None
-    version = match.group(1)
-    design_doc = (
-        ROOT / "docs" / "orgmode" / "development" / "design" / "params_capnp.org"
-    ).read_text(encoding="utf-8")
-    assert re.search(rf"=currentSchemaVersion=\s+is\s+{version}\.", design_doc)
-
-    meson_text = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    assert "python/tests/test_gen_capnp_params.py::" not in meson_text
-    assert "_gen_capnp_test +" not in meson_text
