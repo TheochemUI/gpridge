@@ -16,8 +16,53 @@
 #include <vector>
 
 #include "../../../gpr/optimization/EndpointConnectivity.h"
+#include "../linalg/RestoreLinalgThreads.h"
 
 namespace {
+
+// Independent references for the labelled edges and strict ball boundary.
+std::string referenceBonds(const Eigen::VectorXd& positions,
+                             const std::vector<int>& atomic_numbers)
+{
+    std::vector<std::string> edges;
+    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
+        static_cast<std::size_t>(positions.size() / 3) != atomic_numbers.size())
+        return {};
+    const Eigen::Index n = positions.size() / 3;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double ri = gpr::geometry::covalentRadiusOr(
+            atomic_numbers[static_cast<std::size_t>(i)], 0.0);
+        if (!(ri > 0.0)) continue;
+        for (Eigen::Index j = i + 1; j < n; ++j) {
+            const double rj = gpr::geometry::covalentRadiusOr(
+                atomic_numbers[static_cast<std::size_t>(j)], 0.0);
+            if (!(rj > 0.0)) continue;
+            const double cutoff = 1.2 * (ri + rj);
+            const double dx = positions(3 * i) - positions(3 * j);
+            const double dy = positions(3 * i + 1) - positions(3 * j + 1);
+            const double dz = positions(3 * i + 2) - positions(3 * j + 2);
+            if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
+                edges.push_back(std::to_string(static_cast<long long>(i)) +
+                                "-" +
+                                std::to_string(static_cast<long long>(j)));
+        }
+    }
+    std::sort(edges.begin(), edges.end());
+    std::ostringstream out;
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        if (i != 0) out << ",";
+        out << edges[i];
+    }
+    return out.str();
+}
+
+bool insideEndpointBall(double to_this, double to_other,
+                               double ball) noexcept
+{
+    return std::isfinite(to_this) && std::isfinite(to_other) &&
+           std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
+           to_this < ball;
+}
 
 // Three atoms of different elements. Atom 2 moves on a double well along x;
 // the other coordinates are pinned. The deposited reactant is the left
@@ -88,6 +133,193 @@ double depositedBend(const DoubleWell& surface, double target_rmsd)
 
 }  // namespace
 
+TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
+{
+    using namespace gpr::optim::endpoint_detail;
+    for (const double reach: {0.0625, 4.0}) {
+        MinimizerState state;
+        state.n = 3;
+        state.oracle = [](const Eigen::VectorXd& x, double& energy,
+                          Eigen::VectorXd& gradient) {
+            gradient = x;
+            gradient(0) -= 4.0;
+            energy = 0.5 * gradient.squaredNorm();
+            return true;
+        };
+        const auto point = relaxWithLbfgs(state, Eigen::VectorXd::Zero(3),
+                                          0.005, 1, 0.01, reach, 1);
+        ASSERT_FALSE(state.failed);
+        ASSERT_EQ(point.steps, 1);
+        EXPECT_GT(point.position(0), 0.0);
+        EXPECT_LE(point.position.norm(), std::min(0.2, reach));
+        EXPECT_FALSE(point.converged);
+        EXPECT_DOUBLE_EQ(point.max_force, 4.0 - point.position(0));
+    }
+}
+
+TEST(EndpointConnectivity, SoftModeBacktracksUntilTheEnergyFalls)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    std::vector<double> trials;
+    state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                       Eigen::VectorXd& gradient) {
+        const double q = x(0);
+        trials.push_back(q);
+        energy = q * q * (q * q - 0.004);
+        gradient = Eigen::VectorXd::Zero(3);
+        gradient(0) = 4.0 * q * q * q - 0.008 * q;
+        return true;
+    };
+    RelaxedPoint point;
+    point.position = Eigen::VectorXd::Zero(3);
+    point.energy = 0.0;
+    point.steps = 3;
+    const auto step = descendMode(state, point, Eigen::VectorXd::Unit(3, 0),
+                                  -0.008, 0.051, 8.0, 8);
+    ASSERT_GE(trials.size(), 6u);
+    EXPECT_DOUBLE_EQ(trials[0], 0.2);
+    EXPECT_DOUBLE_EQ(trials[1], -0.2);
+    EXPECT_DOUBLE_EQ(step, 0.05);
+    EXPECT_LT(point.energy, 0.0);
+    EXPECT_DOUBLE_EQ(point.position.norm(), step);
+    EXPECT_EQ(point.steps, 4);
+    EXPECT_FALSE(state.failed);
+}
+
+TEST(EndpointConnectivity, UphillOrStoppedProbeKeepsTheMeasuredPoint)
+{
+    using namespace gpr::optim::endpoint_detail;
+    for (bool stop: {false, true}) {
+        MinimizerState state;
+        state.n = 3;
+        int calls = 0;
+        state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                           Eigen::VectorXd& gradient) {
+            ++calls;
+            EXPECT_LE(x.norm(), 0.0625);
+            if (stop && calls == 2) {
+                state.stopped = true;
+                return false;
+            }
+            gradient = x;
+            energy = 0.5 * x.squaredNorm();
+            return true;
+        };
+        RelaxedPoint point;
+        point.position = Eigen::VectorXd::Zero(3);
+        point.energy = 0.0;
+        const auto step = descendMode(state, point, Eigen::VectorXd::Unit(3, 0),
+                                      -0.008, 0.051, 0.0625, 8);
+        EXPECT_GE(calls, 2);
+        EXPECT_FALSE(state.failed);
+        EXPECT_EQ(point.stopped, stop);
+        EXPECT_EQ(step, 0.0);
+        EXPECT_EQ(point.position.norm(), 0.0);
+        EXPECT_EQ(point.energy, 0.0);
+        EXPECT_EQ(point.steps, 0);
+    }
+}
+
+TEST(EndpointConnectivity, DepositCacheTracksMassesAndStencil)
+{
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    const auto assess = [&](double step) {
+        return gpr::optim::assessTracedIrc(
+            surface.geometry(1.0), surface.masses, 0.005, left, right,
+            surface.numbers, {right, left},
+            [&](const Eigen::VectorXd& x) { return surface(x); }, cache,
+            step);
+    };
+    const auto measured = assess(0.01);
+    ASSERT_TRUE(measured.connected);
+    const auto replay = assess(0.01);
+    EXPECT_EQ(replay.calls_deposit, 0);
+    EXPECT_EQ(replay.calls_endpoint_check, 0);
+    EXPECT_EQ(replay.lowest_reactant, measured.lowest_reactant);
+    EXPECT_EQ(replay.resolution_product, measured.resolution_product);
+    EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
+    surface.masses(0) *= 2.0;
+    EXPECT_GT(assess(0.005).calls_endpoint_check, 0);
+}
+
+TEST(EndpointConnectivity, TracedEndsRestoreCallerProductLimits)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    const auto report = gpr::optim::assessTracedIrc(
+        surface.geometry(1.0), surface.masses, 0.005, left, right,
+        surface.numbers, {left, right},
+        [&](const Eigen::VectorXd& x) {
+            EXPECT_EQ(Eigen::nbThreads(), 1);
+            EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+            return surface(x);
+        },
+        cache);
+    EXPECT_TRUE(report.connected);
+    EXPECT_GT(report.calls, 0);
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
+}
+
+TEST(EndpointConnectivity, TracedEndsUseBothDepositsAndRejectOneBasin)
+{
+    DoubleWell surface;
+    const auto left = surface.geometry(0.0);
+    const auto right = surface.geometry(2.0);
+    gpr::optim::RelaxedEndpointCache cache;
+    int calls = 0;
+    const auto assess = [&](const gpr::optim::TracedIrcEnds& ends) {
+        calls = 0;
+        return gpr::optim::assessTracedIrc(
+            surface.geometry(1.0), surface.masses, 0.005, left, right,
+            surface.numbers, ends,
+            [&](const Eigen::VectorXd& x) {
+                ++calls;
+                return surface(x);
+            },
+            cache);
+    };
+    const auto swapped = assess({right, left});
+    EXPECT_TRUE(swapped.connected)
+        << gpr::optim::formatEndpointConnectivity(swapped);
+    EXPECT_TRUE(swapped.graph_connected);
+    EXPECT_EQ(swapped.reactant_bonds, swapped.reverse_bonds);
+    EXPECT_EQ(swapped.product_bonds, swapped.forward_bonds);
+    EXPECT_NE(swapped.reactant_bonds, swapped.product_bonds);
+    EXPECT_FALSE(swapped.saddle_index_measured);
+    EXPECT_EQ(calls, swapped.calls);
+    EXPECT_EQ(swapped.calls_saddle, 0);
+    EXPECT_EQ(swapped.forward_reactant, swapped.separation);
+    EXPECT_LT(swapped.reverse_reactant, 1.0e-12);
+    const auto same = assess({left, left});
+    EXPECT_FALSE(same.connected);
+    EXPECT_EQ(calls, same.calls);
+    EXPECT_EQ(same.calls_deposit, 0);
+    EXPECT_FALSE(assess({Eigen::VectorXd::Zero(3), right}).reported);
+    EXPECT_EQ(calls, 0);
+}
+
+TEST(EndpointConnectivity, MagnesiumBondsRetainTheirAtomLabels)
+{
+    Eigen::VectorXd x(9);
+    x << 0, 0, 0, 2.15, 0, 0, -2.0, 0, 0;
+    EXPECT_EQ(referenceBonds(x, {12, 6, 8}), "0-1,0-2");
+    EXPECT_EQ(referenceBonds(x, {0, 6, 8}), "");
+    x[3] = 2.7;
+    EXPECT_EQ(referenceBonds(x, {12, 6, 8}), "0-2");
+}
+
 TEST(EndpointConnectivity, IdenticalAtomsMayBeReordered)
 {
     Eigen::VectorXd reference(9);
@@ -131,7 +363,7 @@ TEST(EndpointConnectivity, DepositedShiftPastPointThreeStillConnects)
     const double forward_deposit = std::min(report.deposited_forward_reactant,
                                             report.deposited_reverse_reactant);
     EXPECT_GT(forward_deposit, 0.30);
-    EXPECT_FALSE(gpr::optim::insideEndpointBall(0.340, 0.746, 0.30));
+    EXPECT_FALSE(insideEndpointBall(0.340, 0.746, 0.30));
     EXPECT_TRUE(report.connected)
         << gpr::optim::formatEndpointConnectivity(report);
     EXPECT_LT(std::min(report.forward_reactant, report.reverse_reactant),
@@ -425,9 +657,9 @@ TEST(EndpointConnectivity, SameGraphRotamerLetsTheBallDecide)
     const Eigen::VectorXd reactant = surface.geometry(surface.left);
     const Eigen::VectorXd product = surface.geometry(surface.right);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
+        referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(reactant_bonds, product_bonds);
 
@@ -523,9 +755,9 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
     const Eigen::VectorXd reactant = surface.geometry(-1);
     const Eigen::VectorXd product = surface.geometry(1);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
+        referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_NE(reactant_bonds, product_bonds);
     const double permuted =
@@ -613,10 +845,10 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
     const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
     const Eigen::VectorXd product = surface.geometry(surface.product);
     const std::string reactant_bonds =
-        gpr::optim::bondGraph(reactant, surface.numbers);
+        referenceBonds(reactant, surface.numbers);
     const std::string product_bonds =
-        gpr::optim::bondGraph(product, surface.numbers);
-    const std::string conformer_bonds = gpr::optim::bondGraph(
+        referenceBonds(product, surface.numbers);
+    const std::string conformer_bonds = referenceBonds(
         surface.geometry(surface.conformer), surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(conformer_bonds, reactant_bonds);
@@ -654,8 +886,8 @@ TEST(EndpointConnectivity, FarEndOutsideBothBallsIsNotConnected)
     ConformerWell surface;
     const Eigen::VectorXd reactant = surface.geometry(surface.reactant);
     const Eigen::VectorXd product = surface.geometry(surface.conformer);
-    ASSERT_EQ(gpr::optim::bondGraph(reactant, surface.numbers),
-              gpr::optim::bondGraph(product, surface.numbers));
+    ASSERT_EQ(referenceBonds(reactant, surface.numbers),
+              referenceBonds(product, surface.numbers));
     const auto report = gpr::optim::reportEndpointConnectivity(
         surface.geometry(1.8), surface.masses, 0.005, reactant, product,
         surface.numbers, [&](const Eigen::VectorXd& x) { return surface(x); });

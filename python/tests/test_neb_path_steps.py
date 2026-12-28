@@ -62,6 +62,34 @@ def test_neb_path_construct_and_positions_matrix():
     np.testing.assert_allclose(M[-1], R1)
 
 
+@pytest.mark.parametrize("energy_shape", [(1, 2), (2, 1)])
+def test_neb_loads_a_complete_surface_or_keeps_the_band(energy_shape):
+    path = NEBPath(*_endpoints_diatomic(), 2)
+    obs = gpridge.Observation()
+    obs.R = path.intermediate_positions()
+    obs.E = np.array([3.0, 7.0]).reshape(energy_shape)
+    obs.G = np.arange(12.0).reshape(2, 6)
+    path.set_from_observation(obs)
+    assert [path.image(i).energy for i in (1, 2)] == [3.0, 7.0]
+    np.testing.assert_array_equal(path.image(2).gradient, obs.G[1])
+
+    obs.E = np.array([[11.0], [13.0]])
+    for bad in (np.ones((1, 6)), np.ones((2, 5)), np.full((2, 6), np.nan)):
+        obs.G = bad
+        with pytest.raises(ValueError, match="observation"):
+            path.set_from_observation(obs)
+        assert [path.image(i).energy for i in (1, 2)] == [3.0, 7.0]
+        np.testing.assert_array_equal(path.image(1).gradient, np.arange(6.0))
+
+
+def test_neb_checks_endpoint_dimensions_and_image_count():
+    initial, final = _endpoints_diatomic()
+    with pytest.raises(ValueError):
+        NEBPath(initial, final[:3], 2)
+    with pytest.raises(ValueError):
+        NEBPath(initial, final, -1)
+
+
 def test_neb_path_initialize_idpp_mutates_interiors():
     R0, R1 = _endpoints_diatomic(1.0, 2.5)
     path = NEBPath(R0, R1, 3, 0.1)
@@ -73,6 +101,57 @@ def test_neb_path_initialize_idpp_mutates_interiors():
     # interiors should still be finite; may differ from pure linear
     assert np.all(np.isfinite(after))
     assert after.shape == before.shape
+
+
+@pytest.mark.parametrize(
+    ("function", "method", "arguments", "controls"),
+    [
+        (neb_idpp_path, "initialize_idpp", {}, {}),
+        (
+            gpridge.neb_idpp_collective_path,
+            "initialize_idpp",
+            {"collective": True},
+            {"spring_constant": 0.64},
+        ),
+        (
+            neb_sidpp_path,
+            "initialize_sidpp",
+            {"alpha": 0.29},
+            {"spring_constant": 1.0, "alpha": 0.29},
+        ),
+        (
+            gpridge.neb_sidpp_geodesic_path,
+            "initialize_sidpp_geodesic",
+            {"alpha": 0.29},
+            {"spring_constant": 1.0, "alpha": 0.29},
+        ),
+    ],
+)
+def test_seed_uses_the_same_kernel_and_controls(function, method, arguments, controls):
+    initial, final = _endpoints_diatomic(1.0, 1.9)
+    final[4] = 0.7
+    path = NEBPath(initial, final, 3, spring_constant=0.64)
+    getattr(path, method)(n_atoms=2, **arguments)
+    result = function(initial, final, 3, 2, **controls)
+    assert result.flags.c_contiguous
+    np.testing.assert_array_equal(result, path.positions_matrix())
+    with pytest.raises(ValueError, match="image count"):
+        function(initial, final, np.iinfo(np.int32).max, 2, **controls)
+    for invalid in (final[:3], np.full(6, np.nan)):
+        with pytest.raises(ValueError, match="endpoint"):
+            function(initial, invalid, 3, 2, **controls)
+
+
+def test_invalid_seed_preserves_measured_band():
+    path = NEBPath(*_endpoints_diatomic(), 2)
+    path.image(1).energy = 4.5
+    path.image(1).evaluated = True
+    before = path.positions_matrix()
+    with pytest.raises(ValueError, match="endpoint"):
+        path.initialize_idpp(n_atoms=3)
+    np.testing.assert_array_equal(path.positions_matrix(), before)
+    assert path.image(1).energy == 4.5
+    assert path.image(1).evaluated
 
 
 def test_neb_idpp_path_finite():

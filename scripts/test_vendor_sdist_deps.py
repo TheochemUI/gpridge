@@ -20,9 +20,21 @@ class DependencyTestInputs(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.sub = self.root / "subprojects"
         self.sub.mkdir()
+        self.pin = self.root / "scripts" / "rust-version"
+        self.pin.parent.mkdir()
+        self.pin.write_bytes((vendor.ROOT / "scripts" / "rust-version").read_bytes())
         self.root_patch = patch.object(vendor, "ROOT", self.root)
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
+
+    def test_cargo_environment_uses_wheel_pin_unless_explicit(self):
+        with patch.dict(os.environ):
+            os.environ.pop("RUSTUP_TOOLCHAIN", None)
+            expected = self.pin.read_text().strip()
+            self.assertTrue(expected)
+            self.assertEqual(vendor.cargo_env()["RUSTUP_TOOLCHAIN"], expected)
+            os.environ["RUSTUP_TOOLCHAIN"] = "stable"
+            self.assertEqual(vendor.cargo_env()["RUSTUP_TOOLCHAIN"], "stable")
 
     def write(self, relative, data=b"fixture\n"):
         path = self.sub / relative

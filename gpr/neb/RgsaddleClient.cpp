@@ -4,45 +4,169 @@
 
 #include "RgsaddleClient.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "../auxiliary/CorderoRadii.h"
 #include "../potentials/ActiveGP.h"
+#include "RgsaddleSurface.h"
+#include "gpr/NativeAbi.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/optimization/SecantHessian.h"
 
 namespace gpr {
+namespace {
+
+struct SaddleLibrary {
+    int status;
+    native_abi::Stamp<neb::RgsaddleClient> version;
+
+    bool covers(std::uint32_t minor) const noexcept
+    {
+        return status == RGSADDLE_OK &&
+               version.covers({RGSADDLE_ABI_MAJOR, minor});
+    }
+};
+
+const SaddleLibrary& linkedSaddle()
+{
+    static const SaddleLibrary library = [] {
+        rgsaddle_version_t version{};
+        const int status = rgsaddle_abi_stamp(&version);
+        return SaddleLibrary{status, {version.major, version.minor}};
+    }();
+    return library;
+}
+
+// The Bofill kernel predates the band and path APIs.
+constexpr std::uint32_t kHessianBofillAbiMinor = 3;
+
+}  // namespace
+
+namespace geometry {
+
+double covalentRadiusOr(int number, double fallback) noexcept
+{
+    // Fill once at first use. Pair loops reuse the library's table.
+    static const auto radii = [] {
+        std::array<double, 97> values{};
+        if (linkedSaddle().covers(neb::RgsaddleClient::kMinimumAbiMinor)) {
+            for (std::size_t z = 1; z < values.size(); ++z) {
+                if (rgsaddle_covalent_radius(static_cast<int>(z), &values[z]) !=
+                    RGSADDLE_OK)
+                    values[z] = 0.0;
+            }
+        }
+        return values;
+    }();
+    if (number < 1 || static_cast<std::size_t>(number) >= radii.size())
+        return fallback;
+    const double r = radii[static_cast<std::size_t>(number)];
+    return r > 0.0 ? r : fallback;
+}
+
+double atomicMassOr(int number, double fallback) noexcept
+{
+    double mass = 0.0;
+    return linkedSaddle().covers(neb::RgsaddleClient::kMinimumAbiMinor) &&
+                   rgsaddle_atomic_mass(number, &mass) == RGSADDLE_OK
+               ? mass
+               : fallback;
+}
+
+}  // namespace geometry
+
 namespace neb {
 
 RgsaddleClient::RgsaddleClient()
 {
-    rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) == RGSADDLE_OK &&
-        ver.major == RGSADDLE_ABI_MAJOR && ver.minor >= kMinimumAbiMinor) {
-        major_ = ver.major;
-        minor_ = ver.minor;
-    }
+    load();
+}
+
+void RgsaddleClient::requireCompatible()
+{
+    static const RgsaddleClient client;
+    if (!client.loaded()) throw std::runtime_error(client.lastMessage());
 }
 
 bool RgsaddleClient::load(const std::string&)
 {
     major_ = 0;
     minor_ = 0;
-    rgsaddle_version_t ver{};
-    if (rgsaddle_abi_stamp(&ver) != RGSADDLE_OK) {
+    const auto& library = linkedSaddle();
+    if (library.status != RGSADDLE_OK) {
         message_ = "rgsaddle_abi_stamp failed";
         return false;
     }
-    if (ver.major != RGSADDLE_ABI_MAJOR || ver.minor < kMinimumAbiMinor) {
-        message_ = "rgsaddle requires ABI major 2 and minor 71 or later";
+    if (!library.covers(kMinimumAbiMinor)) {
+        message_ = "rgsaddle requires ABI major " +
+                   std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
+                   std::to_string(kMinimumAbiMinor) + " or later";
         return false;
     }
-    major_ = ver.major;
-    minor_ = ver.minor;
+    major_ = library.version.major;
+    minor_ = library.version.minor;
     message_.clear();
     return true;
+}
+
+Coord RgsaddleClient::seedPath(const Eigen::VectorXd& initial,
+                               const Eigen::VectorXd& final_state,
+                               int n_intermediate, int n_atoms,
+                               const PathSeed& seed,
+                               std::span<const char> moving_atoms,
+                               const std::array<double, 9>* cell)
+{
+    if (!hasPathSeeds())
+        throw std::runtime_error("rgsaddle path seed: " + lastMessage());
+    if (n_intermediate < 1 ||
+        n_intermediate > std::numeric_limits<int>::max() - 2)
+        throw std::invalid_argument("invalid rgsaddle path image count");
+    if (n_atoms <= 0 || initial.size() != 3LL * n_atoms ||
+        final_state.size() != initial.size() || !initial.allFinite() ||
+        !final_state.allFinite())
+        throw std::invalid_argument(
+            "rgsaddle path seed requires finite xyz endpoints for n_atoms");
+
+    const Eigen::Index n_images = n_intermediate + 2;
+    const Eigen::Index dof = initial.size();
+    if (dof > std::numeric_limits<Eigen::Index>::max() / n_images /
+                  static_cast<Eigen::Index>(sizeof(double)))
+        throw std::invalid_argument("rgsaddle path size overflows");
+
+    // rgsaddle marks held atoms. The band marks moving atoms.
+    std::vector<uint8_t> mask;
+    if (!moving_atoms.empty()) {
+        if (moving_atoms.size() != static_cast<std::size_t>(n_atoms))
+            throw std::invalid_argument(
+                "rgsaddle path seed: moving_atoms size does not match n_atoms");
+        mask.reserve(moving_atoms.size());
+        for (char moves: moving_atoms)
+            mask.push_back(moves ? 0 : 1);
+    }
+    const auto* held = mask.empty() ? nullptr : mask.data();
+    const auto* lattice = cell ? cell->data() : nullptr;
+    Coord path(n_images, dof);
+    const int status =
+        seed.kind == PathSeed::Kind::Idpp
+            ? idppFixedPath(n_images, n_atoms, initial.data(),
+                            final_state.data(), lattice, held, seed.max_iter,
+                            seed.force_tol, seed.step_size, path.data())
+            : sidppAlternatingPath(
+                  seed.kind == PathSeed::Kind::SidppInverseDistance, n_images,
+                  n_atoms, initial.data(), final_state.data(), lattice, held,
+                  seed.alpha, seed.relax_steps, seed.max_iter, seed.force_tol,
+                  seed.step_size, seed.spring, path.data());
+    if (status != RGSADDLE_OK)
+        throw std::runtime_error("rgsaddle path seed failed with status " +
+                                 std::to_string(status));
+    if (!path.allFinite())
+        throw std::runtime_error("rgsaddle returned a nonfinite path");
+    return path;
 }
 
 int RgsaddleClient::idppFixedPath(int64_t n_images, int64_t n_atoms,
@@ -322,154 +446,45 @@ int RgsaddleClient::ircSetLengths(Irc session, double kick, double max_step,
 rgsaddle_status_t activeGpRgsaddleSurface(void* user,
                                           rgsaddle_surface_request_t* req)
 {
-    if (user == nullptr || req == nullptr || req->positions == nullptr ||
-        req->energies == nullptr || req->gradients == nullptr ||
-        req->n_images <= 0 || req->n_atoms <= 0) {
-        return RGSADDLE_NULL_SESSION;
-    }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_ABI_MISMATCH;
-    try {
-        auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
-        if (ctx->gp == nullptr || ctx->atomic_nrs == nullptr)
-            return RGSADDLE_NULL_SESSION;
-        // One-image requests carry a single geometry. n_images is the
-        // band length on that path, not the buffer length.
-        const int64_t n_eval = (req->flags & RGSADDLE_REQ_ONE_IMAGE) != 0
-                                   ? static_cast<int64_t>(1)
-                                   : req->n_images;
-        if (req->n_atoms > std::numeric_limits<int64_t>::max() / 3)
-            return RGSADDLE_SHAPE;
-        const int64_t dof64 = req->n_atoms * 3;
-        if (dof64 > std::numeric_limits<long>::max() ||
-            n_eval >
-                std::numeric_limits<long>::max() / static_cast<long>(dof64))
-            return RGSADDLE_SHAPE;
-        const long n_atoms = static_cast<long>(req->n_atoms);
-        const long dof = static_cast<long>(dof64);
-        const long n_geom = static_cast<long>(n_eval);
-        std::vector<double> energies(static_cast<std::size_t>(n_geom));
-        std::vector<double> gradients(static_cast<std::size_t>(n_geom) *
-                                      static_cast<std::size_t>(dof));
-        std::vector<double> forces(static_cast<std::size_t>(dof));
-        for (long im = 0; im < n_geom; ++im) {
-            const double* p = req->positions + im * dof;
-            double e = 0.0;
-            double var = 0.0;
-            const int rc = ctx->gp->force(n_atoms, p, ctx->atomic_nrs,
-                                          forces.data(), &e, &var, ctx->box);
-            if (rc != 0) return RGSADDLE_SURFACE_FAILED;
-            if (!std::isfinite(e)) return RGSADDLE_NON_FINITE;
-            double* gout = gradients.data() + static_cast<std::size_t>(im) *
-                                                  static_cast<std::size_t>(dof);
-            for (long k = 0; k < dof; ++k) {
-                const double gk = -forces[static_cast<std::size_t>(k)];
-                if (!std::isfinite(gk)) return RGSADDLE_NON_FINITE;
-                gout[k] = gk;
-            }
-            energies[static_cast<std::size_t>(im)] = e;
+    auto* ctx = static_cast<ActiveGpRgsaddleUser*>(user);
+    if (!ctx || !ctx->gp || !ctx->atomic_nrs) return RGSADDLE_NULL_SESSION;
+    // Each acquisition may affect the next image. Preserve the request order.
+    return detail::evaluateSurface(req, [&](const auto& positions,
+                                            Observation& batch) {
+        batch.E.resize(1, positions.rows());
+        batch.G.resize(positions.rows(), positions.cols());
+        for (Eigen::Index i = 0; i < positions.rows(); ++i) {
+            double variance = 0.0;
+            if (ctx->gp->force(req->n_atoms, positions.row(i).data(),
+                               ctx->atomic_nrs, batch.G.row(i).data(),
+                               &batch.E(0, i), &variance, ctx->box) != 0)
+                return RGSADDLE_SURFACE_FAILED;
+            if (!std::isfinite(batch.E(0, i)) || !batch.G.row(i).allFinite())
+                return RGSADDLE_NON_FINITE;
         }
-        for (long im = 0; im < n_geom; ++im) {
-            req->energies[im] = energies[static_cast<std::size_t>(im)];
-            double* g = req->gradients + im * dof;
-            const double* src =
-                gradients.data() +
-                static_cast<std::size_t>(im) * static_cast<std::size_t>(dof);
-            for (long k = 0; k < dof; ++k)
-                g[k] = src[k];
-        }
+        batch.G *= -1;
         return RGSADDLE_OK;
-    } catch (...) {
-        return RGSADDLE_SURFACE_FAILED;
-    }
+    });
 }
 
 rgsaddle_status_t gprRgsaddleSurface(void* user,
                                      rgsaddle_surface_request_t* req)
 {
-    if (user == nullptr || req == nullptr || req->positions == nullptr ||
-        req->energies == nullptr || req->gradients == nullptr ||
-        req->n_images <= 0 || req->n_atoms <= 0) {
-        return RGSADDLE_NULL_SESSION;
-    }
-    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_ABI_MISMATCH;
-    try {
-        auto* ctx = static_cast<GprRgsaddleUser*>(user);
-        if (ctx->gp == nullptr) return RGSADDLE_NULL_SESSION;
-        // One-image requests carry a single geometry. n_images is the
-        // band length on that path, not the buffer length.
-        const int64_t n_eval = (req->flags & RGSADDLE_REQ_ONE_IMAGE) != 0
-                                   ? static_cast<int64_t>(1)
-                                   : req->n_images;
-        if (req->n_atoms > std::numeric_limits<int64_t>::max() / 3)
-            return RGSADDLE_SHAPE;
-        const int64_t dof64 = req->n_atoms * 3;
-        if (dof64 > std::numeric_limits<long>::max() ||
-            n_eval >
-                std::numeric_limits<long>::max() / static_cast<long>(dof64))
-            return RGSADDLE_SHAPE;
-        const long dof = static_cast<long>(dof64);
-        const long n_geom = static_cast<long>(n_eval);
-        std::vector<double> energies(static_cast<std::size_t>(n_geom));
-        std::vector<double> gradients(static_cast<std::size_t>(n_geom) *
-                                      static_cast<std::size_t>(dof));
-        for (long im = 0; im < n_geom; ++im) {
-            const double* p = req->positions + im * dof;
-            Observation probe;
-            probe.R.resize(1, dof);
-            for (long k = 0; k < dof; ++k)
-                probe.R(0, k) = p[k];
-            ctx->gp->calculatePotentialDispatched(probe);
-            if (probe.E.rows() < 1 || probe.E.cols() < 1 ||
-                probe.G.rows() < 1 || probe.G.cols() < dof)
-                return RGSADDLE_SURFACE_FAILED;
-            const double energy = probe.E(0, 0);
-            if (!std::isfinite(energy)) return RGSADDLE_NON_FINITE;
-            double* gout = gradients.data() + static_cast<std::size_t>(im) *
-                                                  static_cast<std::size_t>(dof);
-            for (long k = 0; k < dof; ++k) {
-                const double gk = probe.G(0, k);
-                if (!std::isfinite(gk)) return RGSADDLE_NON_FINITE;
-                gout[k] = gk;
-            }
-            energies[static_cast<std::size_t>(im)] = energy;
-        }
-        for (long im = 0; im < n_geom; ++im) {
-            req->energies[im] = energies[static_cast<std::size_t>(im)];
-            double* g = req->gradients + im * dof;
-            const double* src =
-                gradients.data() +
-                static_cast<std::size_t>(im) * static_cast<std::size_t>(dof);
-            for (long k = 0; k < dof; ++k)
-                g[k] = src[k];
-        }
-        return RGSADDLE_OK;
-    } catch (...) {
-        return RGSADDLE_SURFACE_FAILED;
-    }
+    auto* ctx = static_cast<GprRgsaddleUser*>(user);
+    if (!ctx || !ctx->gp) return RGSADDLE_NULL_SESSION;
+    return detail::evaluateSurface(
+        req, [&](const auto& positions, Observation& batch) {
+            batch.R = positions;
+            ctx->gp->calculatePotentialDispatched(batch);
+            return RGSADDLE_OK;
+        });
 }
 
 }  // namespace neb
 
-namespace {
-
-std::string& bofillLibraryOverride()
+std::string optim::bofillRgsaddleAbiRefusal()
 {
-    static std::string path;
-    return path;
-}
-
-// rgsaddle_hessian_bofill shipped when the header's ABI minor became 3.
-// The pinned rgsaddle.h still declares that signature.
-constexpr std::uint32_t kHessianBofillAbiMinor = 3;
-
-std::string& bofillAbiRefusalSlot()
-{
-    static std::string text;
-    return text;
-}
-
-std::string formatBofillAbiRefusal(int stamp, const rgsaddle_version_t& ver)
-{
+    const auto& [stamp, ver] = linkedSaddle();
     std::string text = "rgsaddle_hessian_bofill requires rgsaddle ABI major " +
                        std::to_string(RGSADDLE_ABI_MAJOR) + " and minor " +
                        std::to_string(kHessianBofillAbiMinor) + "; found ";
@@ -482,20 +497,7 @@ std::string formatBofillAbiRefusal(int stamp, const rgsaddle_version_t& ver)
     return text;
 }
 
-}  // namespace
-
-std::string optim::bofillRgsaddleAbiRefusal()
-{
-    if (!bofillAbiRefusalSlot().empty()) return bofillAbiRefusalSlot();
-    rgsaddle_version_t ver{};
-    const int stamp = rgsaddle_abi_stamp(&ver);
-    return formatBofillAbiRefusal(stamp, ver);
-}
-
-void optim::setBofillRgsaddleLibrary(const char* path)
-{
-    bofillLibraryOverride() = path == nullptr ? std::string() : path;
-}
+void optim::setBofillRgsaddleLibrary(const char*) { }
 
 int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
                                        const double* step,
@@ -504,17 +506,7 @@ int optim::bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian,
     if (n < 1 || hessian == nullptr || step == nullptr ||
         gradient_change == nullptr)
         return 0;
-    // The recorded path is the index-test choice. The Hessian update is
-    // the linked symbol, present from ABI minor 3.
-    (void)bofillLibraryOverride();
-    rgsaddle_version_t ver{};
-    const int stamp = rgsaddle_abi_stamp(&ver);
-    if (stamp != RGSADDLE_OK || ver.major != RGSADDLE_ABI_MAJOR ||
-        ver.minor < kHessianBofillAbiMinor) {
-        bofillAbiRefusalSlot() = formatBofillAbiRefusal(stamp, ver);
-        return -1;
-    }
-    bofillAbiRefusalSlot().clear();
+    if (!linkedSaddle().covers(kHessianBofillAbiMinor)) return -1;
     const int status =
         rgsaddle_hessian_bofill(n, step, gradient_change, hessian);
     return status == RGSADDLE_OK ? 1 : 0;

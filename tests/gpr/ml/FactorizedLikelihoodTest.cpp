@@ -7,6 +7,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 
 #include "../../../backend/Macros.h"
 #include "../../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -117,6 +118,73 @@ TEST_F(FactorizedLikelihoodTest, SelfDistanceZeroNoise)
     EXPECT_TRUE(std::isfinite(result))
         << "GP NLML at near-zero noise should be finite for SPD K, got "
         << result;
+}
+
+TEST(FactorizedSpectrum, TargetProjectionKeepsCancellationResidual)
+{
+    EigenMatrix u(4, 4);
+    u << 1, 1, 1, 1, 1, -1, 1, -1, 1, 1, -1, -1, 1, -1, -1, 1;
+    u *= 0.5;
+    Eigen::Vector4d y(0x1p54, 1.0, -0x1p54, 1.0);
+    Eigen::Vector4d d(1.0, 0x1p1023, 0x1p1023, 0x1p1023);
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(d, u, y);
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), 0.25);
+    fit.setEigendecomposition(d, u.colwise().reverse(), y.reverse());
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), 0.25);
+}
+
+TEST(FactorizedSpectrum, ChecksTargetAndModeSizesBeforeProjection)
+{
+    FactorizedLikelihood fit;
+    const Eigen::VectorXd v = Eigen::VectorXd::Ones(3);
+    EXPECT_THROW(fit.setEigendecomposition(v, EigenMatrix::Ones(3, 2), v),
+                 std::invalid_argument);
+    EXPECT_THROW(fit.setEigendecomposition(v, EigenMatrix::Ones(2, 3), v),
+                 std::invalid_argument);
+}
+
+TEST(FactorizedSpectrum, ReorderingModesPreservesThePrefactor)
+{
+    const Eigen::VectorXd d = Eigen::VectorXd::Ones(5);
+    const EigenMatrix u = EigenMatrix::Identity(5, 5);
+    Eigen::VectorXd y = Eigen::VectorXd::Constant(5, 0x1p-27);
+    y(0) = 1.0;
+
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(d, u, y);
+    const double expected = std::nextafter(1.0, 2.0) / 5.0;
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), expected);
+    const double gp = fit.evaluateGP(0.0);
+    const double tp = fit.evaluateTP(0.0, 0.5, 0.5);
+
+    fit.setEigendecomposition(d, u.rowwise().reverse(), y);
+    EXPECT_EQ(fit.analyticalPrefactor(0.0), expected);
+    EXPECT_EQ(fit.evaluateGP(0.0), gp);
+    EXPECT_EQ(fit.evaluateTP(0.0, 0.5, 0.5), tp);
+}
+
+TEST(FactorizedSpectrum, StudentLikelihoodRetainsSubUlpCorrection)
+{
+    FactorizedLikelihood fit;
+    fit.setEigendecomposition(Eigen::VectorXd::Ones(1),
+                              EigenMatrix::Identity(1, 1),
+                              Eigen::VectorXd::Constant(1, 0x1p-27));
+    EXPECT_EQ(fit.evaluateTP(0.0, 0.5, 0.5), 0x1p-54);
+}
+
+TEST(FactorizedSpectrum, FiniteQuotientsSurviveExtremeProjections)
+{
+    FactorizedLikelihood fit;
+    for (int sign: {-1, 1}) {
+        fit.setEigendecomposition(
+            Eigen::VectorXd::Constant(1, std::ldexp(1.0, sign * 1000)),
+            EigenMatrix::Identity(1, 1),
+            Eigen::VectorXd::Constant(1, std::ldexp(1.0, sign * 600)));
+        EXPECT_EQ(fit.analyticalPrefactor(0.0), std::ldexp(1.0, sign * 200));
+        EXPECT_TRUE(std::isfinite(fit.evaluateGP(0.0)));
+        EXPECT_TRUE(std::isfinite(fit.evaluateTP(0.0, 0.5, 0.5)));
+    }
 }
 
 namespace {

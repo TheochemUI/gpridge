@@ -100,6 +100,8 @@ struct IRCStep {
 struct IRCBranch {
     std::vector<IRCStep> path;  // includes the saddle as path[0]
     bool converged = false;
+    // Includes the shared surface launch on the first requested branch.
+    // The sum over branches is the total number of gradient calls.
     int gradient_evals = 0;
     double final_energy = 0.0;
 };

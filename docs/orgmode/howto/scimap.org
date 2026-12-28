@@ -15,7 +15,32 @@ The other tools can supply that evaluation, read the search results or turn them
 
 * Libraries used by GPRidge
 
+The Cap'n Proto build uses [[https://github.com/OmniPotentRPC/rgconf][rgconf]] for TOML settings and for the force norm on the command line.
+The reader looks up each resolved enumeration by name in the destination schema.
+For example, ~kind = "ei"~ and ~kind = "expectedImprovement"~ in ~[acquisition]~ select the same rule.
+An option without a matching wire value, such as the band mode ~gpLocal~, raises an error.
+Both drivers accept the catalog aliases ~norm~, ~max_component~ and ~fmax~ for ~l2~, ~linf~ and ~max_force_on_atom~.
+The three short driver names also work in builds without Cap'n Proto.
+For example, the band setting ~convergence_force_norm = "maxAtomL2"~ selects the same stopping test as ~--convergence-force-norm max_force_on_atom~.
+With an explicit norm, the band, the OCINEB dimer and the optional rgsaddle index test and refinement all use that norm.
+An automatic selection preserves each search's default. For example, a molecular dimer checks the largest force on any atom.
+With [[https://github.com/OmniPotentRPC/rgsafemath][rgsafemath]] enabled, its scaled Euclidean norms keep representable forces measurable even when their squares underflow or overflow.
+From rgsafemath 0.12, Bayesian quadrature uses its inverse normal survival function and log beta for leave-one-out calibration.
+GPRidge sums predictive densities in log space so a rare observation keeps its contribution to the score.
+
 GPRidge calls [[https://github.com/OmniPotentRPC/rgmin][rgmin]] for numerical optimization and [[https://github.com/OmniPotentRPC/rgsaddle][rgsaddle]] for path and saddle solvers.
+The dimer uses rgsaddle to compute rotational forces, estimate a trial angle and reflect a force along the mode.
+On a measured band, rgsaddle sets the variable spring constants relative to the lower endpoint.
+The highest image can be an endpoint.
+A band with both measured and predicted energies keeps the nominal spring constant.
+The optional rgsaddle inner solver uses that spring, the periodic cell and the moving-atom mask.
+GPRidge switches the solver to the climbing projection when the outer search activates the climbing image.
+A host correction to a trial restarts the optimizer while keeping the endpoint energies. A change to the fitted surface clears those energies too.
+For SOAP, [[https://github.com/OmniPotentRPC/rgdesc][rgdesc]] supplies a derivative block for each moving atom in a center's neighborhood.
+A frozen atom still contributes an environment to the energy.
+The [[file:../explanation/performance.org][SOAP benchmark]] compares local and dense derivatives at fixed coordination.
+The [[file:../reference/bindings/abis.org][native library requirements]] list the compatible versions.
+
 [[https://github.com/d-SEAMS/linkcell][LinkCell]] builds neighbour lists and [[https://github.com/lode-org/minimage][MinImage]] handles periodic distances.
 The optional [[https://github.com/HaoZeke/anneal][anneal]] stage searches for GP hyperparameters.
 Python examples analyse arrays with [[https://numpy.org/][NumPy]] and [[https://scipy.org/][SciPy]].

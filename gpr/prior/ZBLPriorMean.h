@@ -62,12 +62,7 @@ public:
     /// Cordero single-bond covalent radius (Angstrom) of atomic number Z.
     [[nodiscard]] static double covalentRadius(int Z) noexcept
     {
-        if (Z < 1 ||
-            static_cast<std::size_t>(Z) >= geometry::kCorderoRadiusPm.size())
-            return kDefaultCovalentRadius;
-        const double radius =
-            geometry::kCorderoRadiusPm[static_cast<std::size_t>(Z)] / 100.0;
-        return radius > 0.0 ? radius : kDefaultCovalentRadius;
+        return geometry::covalentRadiusOr(Z, kDefaultCovalentRadius);
     }
 
     /// Pair distance below which the switched repulsion is nonzero: the

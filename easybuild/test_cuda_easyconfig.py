@@ -172,6 +172,36 @@ class KokkosRecipeTest(unittest.TestCase):
             ).stdout
             self.assertEqual(path, "/a/lib:/b/lib64")
 
+    def test_driver_paths_stay_inside_the_build_or_the_allocation(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        recipe = {"SYSTEM": "SYSTEM"}
+        text = GEN.render_recipe(
+            "v1.2.3", "gpridge.tar.gz", "0" * 64, "kokkos", cuda="13.3.0"
+        )
+        exec(compile(text, "generated.eb", "exec"), recipe)
+        for variable in ("TMPDIR", "CUDA_CACHE_PATH"):
+            with tempfile.TemporaryDirectory() as root:
+                driver = Path(root, "libcuda.so.1")
+                driver.touch()
+                run = recipe["local_cuda_test_driver"].replace(
+                    "/sbin/ldconfig -p", 'echo "libcuda.so.1 => $DRIVER"'
+                )
+                path = subprocess.check_output(
+                    ["bash", "-eu", "-c", run + 'echo "$LD_LIBRARY_PATH"'],
+                    env={
+                        variable: root,
+                        "DRIVER": str(driver),
+                        "LD_LIBRARY_PATH": "/cuda/stubs/",
+                        "PATH": "/usr/bin:/bin",
+                    },
+                    text=True,
+                ).strip()
+                self.assertEqual(Path(path).parent, Path(root))
+                self.assertEqual((Path(path) / driver.name).resolve(), driver)
+
 
 if __name__ == "__main__":
     unittest.main()

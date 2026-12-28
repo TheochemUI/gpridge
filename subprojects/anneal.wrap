@@ -2,14 +2,8 @@
 directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
-# The pin stays unmodified. A diff_files or patch_directory copy of a
-# tracked file fails the crate's clean-checkout check. The parent build
-# seals the static archive in its own build tree, and redirects the pin's
-# in-tree C header to the build root.
-# Latest --locked-clean commit on origin/develop (v0.12.0+): commits
-# 81e460e9f and 8a62af283 edited Cargo.toml without refreshing Cargo.lock,
-# failing `cargo rustc --locked`.
-revision = 4e20e6b39bd5741df08974f1fcef6421b45bba07
+# The pin generates the C header and a deterministic localized archive.
+revision = 5f4c31ccdf70221abdc430a409fab59c04a26f23
 
 [provide]
 dependency_names = anneal-core

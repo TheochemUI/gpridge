@@ -6,6 +6,7 @@
  *     Company: SURFSara
  */
 
+#include "../linalg/RestoreLinalgThreads.h"
 #include "GaussianProcessRegressionTest.h"
 
 #include <algorithm>
@@ -6886,16 +6887,80 @@ TEST_F(GaussianProcessRegressionTest,
                 orig_idx.erase(orig_idx.begin() + least);
             }
 
-            std::vector<Eigen::Index> actual;
             const auto reuses_before =
                 this->bandInfluenceFactorReusesForTesting();
-            ASSERT_TRUE(this->selectCeilingEvictions(observation, drop_count,
-                                                     protected_rows, actual,
-                                                     /*collective=*/false));
-            EXPECT_EQ(actual, expected);
+            for (const bool collective: {false, true}) {
+                SCOPED_TRACE(collective);
+                std::vector<Eigen::Index> actual;
+                ASSERT_TRUE(this->selectCeilingEvictions(
+                    observation, drop_count, protected_rows, actual,
+                    collective));
+                EXPECT_EQ(actual, expected);
+            }
             if (drop_count == 1)
                 EXPECT_GT(this->bandInfluenceFactorReusesForTesting(),
                           reuses_before);
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CollectiveCeilingPreservesOrderAndCachedPosterior)
+{
+    const auto configuration = makePairLocalConfiguration();
+    const auto set = makePairLocalTrainingSet(configuration, 17, 93, 0.25);
+    const Observation all = makePairPotentialObservation(configuration, set);
+    const Coord band = all.R.topRows(3);
+    const auto n = all.R.rows();
+    const std::vector<char> protected_rows = [&] {
+        std::vector<char> mask(static_cast<std::size_t>(n), 0);
+        mask.front() = mask.back() = mask[4] = 1;
+        return mask;
+    }();
+
+    for (const bool nugget: {false, true}) {
+        SCOPED_TRACE(nugget);
+        configurePairLocalModel(*this, configuration, pairLocalTheta());
+        this->setJitterSigma2(1e-6);
+        this->setPrincipledNugget(nugget);
+        this->setKappaMax(1000.0);
+        this->getConstantCovarianceFunction().setConstSigma2(1.0);
+        this->getLikGaussian().setSigma2(0.001);
+        this->setUseZBLPriorMean(false);
+        this->setHssvdBackend(false);
+        Observation training = all;
+        training.eraseRow(n - 1);
+        this->updateModelWithFullData(training);
+        Eigen::VectorXd before, after;
+        ASSERT_TRUE(this->observationBandInfluence(training, band, before,
+                                                   /*collective=*/true));
+        // The additional geometry forces a temporary factor. Compare
+        // against a fresh local fit after each of five actual deletions.
+        std::vector<Eigen::Index> actual;
+        ASSERT_TRUE(this->selectCeilingEvictions(
+            all, 5, protected_rows, actual, /*collective=*/true));
+        ASSERT_EQ(actual.size(), 5u);
+        const auto reuses = this->bandInfluenceFactorReusesForTesting();
+        ASSERT_TRUE(this->observationBandInfluence(training, band, after,
+                                                   /*collective=*/true));
+        EXPECT_GT(this->bandInfluenceFactorReusesForTesting(), reuses);
+        EXPECT_EQ(before, after);
+
+        auto working = all;
+        auto mask = protected_rows;
+        std::vector<Eigen::Index> original;
+        for (Eigen::Index i = 0; i < n; ++i) original.push_back(i);
+        for (const auto row: actual) {
+            Eigen::VectorXd influence, norms;
+            ASSERT_TRUE(this->observationBandInfluence(
+                working, band, influence, /*collective=*/false, mask, &norms));
+            Eigen::Index least = -1;
+            ASSERT_TRUE(std::isfinite(norms.minCoeff(&least)));
+            ASSERT_EQ(original[least], row);
+            EXPECT_FALSE(protected_rows[row]);
+            working.eraseRow(least);
+            mask.erase(mask.begin() + least);
+            original.erase(original.begin() + least);
         }
     }
 }
@@ -9125,33 +9190,15 @@ TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 TEST_F(GaussianProcessRegressionTest,
        DistributedAutomaticTilesRespectExplicitOverrides)
 {
-    // The training paths request the observation stride (7 here). SLATE
-    // and the reproducible tile kernels compute on the 64-row automatic
-    // tile instead; the ScaLAPACK library routines keep the stride.
-    constexpr bool slate = gpr::linalg::DistributedState::compiled_backend() ==
-                           gpr::linalg::DistributedBackendKind::Slate;
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
-    for (const auto mode:
-         {gpr::linalg::DistributedFactorization::Library,
-          gpr::linalg::DistributedFactorization::Reproducible}) {
-        SCOPED_TRACE(mode == gpr::linalg::DistributedFactorization::Library
-                         ? "library"
-                         : "reproducible");
-        gpr::linalg::configureDistributedFactorization(mode);
+    // The 7-row observation stride leaves the 64-row computation tile intact.
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    for (const int workers: {1, 4}) {
+        SCOPED_TRACE(workers);
+        gpr::linalg::configureLinalgThreads(workers);
         gpr::InputParameters params;
         this->initialize(params, conf_info);
         auto& state = this->backend().distributed();
-        const int automatic_block_size =
-            mode == gpr::linalg::DistributedFactorization::Library && !slate
-                ? 7
-                : 64;
+        constexpr int automatic_block_size = 64;
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
         state.initialize(7);
         EXPECT_EQ(state.block_size(), automatic_block_size);
@@ -9169,19 +9216,18 @@ TEST_F(GaussianProcessRegressionTest,
         EXPECT_EQ(this->getScalapackBlockSize(), 0);
     }
 
-    // The tile follows the factorization selected when the grid is built,
-    // not the one selected when the model was configured.
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
+    // Changing the worker budget must not invalidate the process grid.
+    gpr::linalg::configureLinalgThreads(1);
     gpr::InputParameters params;
     this->initialize(params, conf_info);
     auto& state = this->backend().distributed();
     state.initialize(7);
-    EXPECT_EQ(state.block_size(), slate ? 64 : 7);
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Reproducible);
+    EXPECT_EQ(state.block_size(), 64);
+    const auto generation = state.grid_generation();
+    gpr::linalg::configureLinalgThreads(4);
     state.initialize(7);
     EXPECT_EQ(state.block_size(), 64);
+    EXPECT_EQ(state.grid_generation(), generation);
 }
 #endif
 
@@ -14707,18 +14753,6 @@ TEST_F(GaussianProcessRegressionTest, CutoffOrPairTypeChangeMatchesFreshFactor)
 TEST_F(GaussianProcessRegressionTest,
        FreshCholeskyAfterAppendKeepsObservationTilesSeparateFromBlockSize)
 {
-#ifdef GPR_LINALG_SLATE
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
-#endif
     auto& st = this->backend().distributed();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);

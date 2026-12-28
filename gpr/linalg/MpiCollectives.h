@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -17,6 +19,26 @@
 #include "MpiContext.h"
 
 namespace gpr::linalg {
+
+/// @brief Combine independent status bits in the fitting communicator.
+inline unsigned rank_flags(unsigned flags, const MpiContext& context)
+{
+    if (context.nprocs == 1) return flags;
+#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
+    if (MPI_Allreduce(MPI_IN_PLACE, &flags, 1, MPI_UNSIGNED, MPI_BOR,
+                      context.comm) != MPI_SUCCESS)
+        throw std::runtime_error("rank flag reduction failed");
+    return flags;
+#else
+    throw std::logic_error("distributed status agreement requires MPI");
+#endif
+}
+
+/// @brief Report whether any participating rank set the flag.
+inline bool any_rank(bool flag, const MpiContext& context)
+{
+    return rank_flags(static_cast<unsigned>(flag), context) != 0;
+}
 
 /// Replicate entries with exactly one owner and positive zero elsewhere.
 /// Integer OR preserves the owner's bits, including signed zero, without
@@ -58,21 +80,13 @@ inline void disjoint_sum_bcast(double* data, int count,
 #endif
 }
 
-/// Sum overlapping contributions in rank order and replicate the result.
+/// Round the exact sum of the supplied binary64 contributions once.
 /// Only the supplied process group participates. Local views enter no MPI.
 inline void ordered_sum_bcast(double* data, int count,
                               const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-
-    if (count <= 0) return;
-
-    if (context.nprocs == 1) return;
-
-#ifdef GPR_NATIVE_REDUCTIONS
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM, context.comm);
-#else
     std::vector<double> gathered;
     int failed = 0;
     if (context.rank == 0) {
@@ -97,20 +111,16 @@ inline void ordered_sum_bcast(double* data, int count,
                (context.rank == 0) ? gathered.data() : nullptr, count,
                MPI_DOUBLE, 0, context.comm);
 
-    if ((context.rank == 0)) {
+    if (context.rank == 0) {
         for (int i = 0; i < count; ++i) {
-            long double accum = 0.0L;
-            for (int rank = 0; rank < context.nprocs; ++rank) {
-                accum += static_cast<long double>(
-                    gathered[static_cast<size_t>(rank) * count + i]);
-            }
-            data[i] = static_cast<double>(accum);
+            ExactAccumulator<1> accum;
+            for (int rank = 0; rank < context.nprocs; ++rank)
+                accum.add(gathered[static_cast<std::size_t>(rank) * count + i]);
+            data[i] = accum.value();
         }
     }
 
     MPI_Bcast(data, count, MPI_DOUBLE, 0, context.comm);
-#endif
-
 #else
     (void)data;
     throw std::logic_error("distributed reduction requires MPI");
@@ -182,30 +192,40 @@ inline void compensated_sum_bcast(CompensatedSum* data, int count,
 /// replicate the result. Digits are integers, so the reduction is
 /// associative: the outcome does not depend on the rank count, the reduction
 /// tree or the way the addends were split over ranks.
-inline void exact_sum_bcast(ExactSum* sums, int count,
+template <int Factors, std::integral Count>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
                             const MpiContext& context)
 {
     if (count <= 0 || context.nprocs == 1) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    constexpr int kDigits = ExactSum::kLimbs;
-    if (kDigits < 1 || count > std::numeric_limits<int>::max() / kDigits)
-        throw std::length_error("exact reduction exceeds MPI count");
-    std::vector<std::int64_t> digits(static_cast<std::size_t>(count) * kDigits);
-    std::vector<double> nonfinite(static_cast<std::size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        sums[i].normalize();
-        std::copy_n(sums[i].limbs(), kDigits,
-                    digits.data() + static_cast<std::size_t>(i) * kDigits);
-        nonfinite[static_cast<std::size_t>(i)] = sums[i].nonfinite();
-    }
-    MPI_Allreduce(MPI_IN_PLACE, digits.data(), static_cast<int>(digits.size()),
-                  MPI_INT64_T, MPI_SUM, context.comm);
-    MPI_Allreduce(MPI_IN_PLACE, nonfinite.data(), count, MPI_DOUBLE, MPI_SUM,
-                  context.comm);
-    for (int i = 0; i < count; ++i) {
-        sums[i].assignLimbs(digits.data() +
-                            static_cast<std::size_t>(i) * kDigits);
-        sums[i].setNonfinite(nonfinite[static_cast<std::size_t>(i)]);
+    constexpr int width = ExactAccumulator<Factors>::kReductionWords;
+    // A panel of packed words shares cache with the source and destination.
+    // Keep the payload bounded in bytes even for triple products. Powers of
+    // two divide full Gram tiles without a short final reduction.
+    constexpr std::size_t panel_bytes = 256 * 1024;
+    constexpr std::size_t limit =
+        std::bit_floor(panel_bytes / (sizeof(std::int64_t) * width));
+    static_assert(limit > 0 &&
+                  limit <= std::numeric_limits<int>::max() / width);
+    std::size_t remaining = static_cast<std::size_t>(count);
+    const std::size_t capacity = std::min(remaining, limit);
+    std::int64_t single[width];
+    std::unique_ptr<std::int64_t[]> batch;
+    if (capacity > 1)
+        batch =
+            std::make_unique_for_overwrite<std::int64_t[]>(capacity * width);
+    auto* words = capacity == 1 ? single : batch.get();
+    while (remaining > 0) {
+        const std::size_t length = std::min(remaining, capacity);
+        for (std::size_t i = 0; i < length; ++i)
+            sums[i].packReduction(words + i * width);
+        if (MPI_Allreduce(MPI_IN_PLACE, words, static_cast<int>(length * width),
+                          MPI_INT64_T, MPI_SUM, context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("exact sum reduction failed");
+        for (std::size_t i = 0; i < length; ++i)
+            sums[i].assignReduction(words + i * width);
+        remaining -= length;
+        sums += length;
     }
 #else
     (void)sums;

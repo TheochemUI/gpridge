@@ -161,8 +161,6 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
 
 gpr::GPModelProfile parseModelProfile(const std::string& profile);
 
-int parseConvergenceForceNorm(const std::string& norm);
-
 void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer);
 
 bool applySeedKernel(const char* seed_archive_dir, atmd::AtomicDimer& dimer,
@@ -387,8 +385,6 @@ struct CliArgs {
     bool nn_auto = gpr::gprdUnflaggedDimerOptions().nn_auto != 0;
     int linalg_threads = 1;         // --linalg-threads
     double max_wall_seconds = 0.0;  // --max-wall-seconds
-    gpr::linalg::DistributedFactorization linalg_mode =
-        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
     int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;

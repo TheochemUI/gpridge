@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "../Enums.h"
+#include "../linalg/SafeMath.h"
 
 namespace gpr {
 
@@ -16,11 +17,14 @@ namespace gpr {
 inline std::optional<ConvergenceNormType> parseForceNorm(std::string_view name)
 {
     if (name.empty() || name == "auto") return std::nullopt;
-    if (name == "l2" || name == "l2_norm" || name == "l2Norm")
+    if (name == "l2" || name == "l2_norm" || name == "l2Norm" ||
+        name == "l2Euclidean")
         return ConvergenceNormType::L2_NORM;
-    if (name == "linf" || name == "linf_norm" || name == "linfNorm")
+    if (name == "linf" || name == "linf_norm" || name == "linfNorm" ||
+        name == "maxComponentLinf")
         return ConvergenceNormType::LINF_NORM;
-    if (name == "max_force_on_atom" || name == "maxForceOnAtom")
+    if (name == "max_force_on_atom" || name == "maxForceOnAtom" ||
+        name == "maxAtomL2")
         return ConvergenceNormType::MAX_FORCE_ON_ATOM;
     throw std::invalid_argument("unknown convergence force norm: " +
                                 std::string(name));
@@ -40,7 +44,34 @@ inline std::string_view forceNormName(std::optional<ConvergenceNormType> norm)
     throw std::invalid_argument("invalid convergence force norm");
 }
 
-/** Force magnitude in the selected convergence norm. */
+/** @brief Select the atomic norm for Cartesian triples and L2 otherwise. */
+inline ConvergenceNormType defaultForceNorm(Eigen::Index dof)
+{
+    return dof % 3 == 0 ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                        : ConvergenceNormType::L2_NORM;
+}
+
+namespace detail {
+
+// Each atom contributes the length of one Cartesian triple. Bind a strided
+// row once and batch the norms so the workspace stays independent of system
+// size for contiguous forces.
+inline double atomicForceNorm(const Eigen::Ref<const Eigen::VectorXd>& force,
+                              bool dual)
+{
+    if (force.size() % 3 != 0) return std::numeric_limits<double>::infinity();
+    double result = 0.0;
+    safemath::forEachRowNorm2(
+        force.data(), static_cast<std::size_t>(force.size() / 3), 3,
+        [&](std::size_t, double length) {
+            result = dual ? result + length : std::max(result, length);
+        });
+    return result;
+}
+
+}  // namespace detail
+
+/** @brief Force magnitude in the selected convergence norm. */
 template <class Derived>
 double forceNorm(const Eigen::MatrixBase<Derived>& force,
                  ConvergenceNormType norm)
@@ -50,18 +81,12 @@ double forceNorm(const Eigen::MatrixBase<Derived>& force,
     switch (norm) {
         case ConvergenceNormType::LINF_NORM:
             return force.cwiseAbs().maxCoeff();
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-            if (force.size() % 3 != 0)
-                return std::numeric_limits<double>::infinity();
-            double maximum = 0.0;
-            for (Eigen::Index i = 0; i < force.size(); i += 3)
-                maximum =
-                    std::max(maximum, force.template segment<3>(i).norm());
-            return maximum;
-        }
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return detail::atomicForceNorm(force.template cast<double>(),
+                                           false);
         case ConvergenceNormType::L2_NORM:
         default:
-            return force.norm();
+            return safemath::blueNorm2(force);
     }
 }
 
@@ -76,17 +101,12 @@ double forceDualNorm(const Eigen::MatrixBase<Derived>& direction,
     switch (norm) {
         case ConvergenceNormType::LINF_NORM:
             return direction.cwiseAbs().sum();
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-            if (direction.size() % 3 != 0)
-                return std::numeric_limits<double>::infinity();
-            double total = 0.0;
-            for (Eigen::Index i = 0; i < direction.size(); i += 3)
-                total += direction.template segment<3>(i).norm();
-            return total;
-        }
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM:
+            return detail::atomicForceNorm(direction.template cast<double>(),
+                                           true);
         case ConvergenceNormType::L2_NORM:
         default:
-            return direction.norm();
+            return safemath::blueNorm2(direction);
     }
 }
 

@@ -8,6 +8,304 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.0.0 - 2026-12-27
+
+### Removed
+
+- C ABI 2 removes `gpr_set_linalg_mode`, `gpr_linalg_mode` and `gpr_set_library_serial`. Rebuild native callers against the new library. Set `gpr_set_linalg_threads` before the first fit to share work across tiles and panels.
+- Python uses one arithmetic policy for all worker counts. Use `set_linalg_threads(n)` to set the worker budget. The factorization selector and serial override are removed.
+- The drivers and nudged elastic band (NEB) configuration use rgsafemath throughout. The `--linalg-mode` flag and `linalg.mode` key are removed. `--linalg-threads` sets the number of tile and panel workers per rank.
+
+### Added
+
+- Added a molecular surrogate that learns energies, gradients, and Hessians: `gpr_hgp_t` in the C API (C ABI 1.30), `gpr::HessianSurrogate` in C++, `gpridge.HessianSurrogate` in Python, and the Fortran, Rust, R, and Julia bindings. Its predicted Hessian interpolates between calculated second derivatives; `gpr_model_t` trains on energies and gradients alone.
+- Both drivers report the total number of potential evaluations. The band
+  driver identifies calls spent on diagnostics after the search. Search
+  counts and the cost recorded with the final stencil remain separate.
+- CusolverInverse now checks every solution component against the original
+  symmetric matrix with rgsafemath. cuSOLVER reuses a resident factor for the
+  solve and corrections. An inconclusive verification raises an error.
+- Explore how a two-atom measurement supplies energy and gradient targets,
+  then fit the same spring in a unit cube. The API guides give the array
+  shapes, units and force signs for both tasks.
+- Python's `assess_traced_irc` matches two measured intrinsic reaction coordinate (IRC) branches to relaxed reference structures. Its callback takes Cartesian coordinates and returns the energy and gradient.
+- `assessTracedIrc` relaxes measured downhill path ends and both reference structures with rgmin on one potential. It reports the atom-labeled graph and distance checks, residual forces, and oracle calls without repeating a saddle search.
+
+### Developer
+
+- A single integer all-reduce synchronizes the training geometry and
+  factorization status across ranks. Independent flags share one word.
+  Rank-local evaluation bypasses the collective.
+- Band pruning and training-set selection use the same ordered removal of a geometry, its energy and its gradients. Both energy vector orientations are accepted.
+- Bayesian model averaging can reuse the training eigensystem for all
+  noise levels at a fixed length scale. Covariance builders run on the
+  calling thread in grid order so they can enter Message Passing Interface (MPI) collectives safely.
+- Build and install the same Anneal C header without writing to its source
+  directory. The C and C++ interfaces can include either library first.
+- Build the band and dimer clients against rgsaddle 3.4.0 and the rgsafemath
+  headers for exact sums and certified symmetric eigensystems.
+  The minimum C interface for an installed rgsaddle library is ABI 2.82.
+- Build the global and local optimizers with Anneal 0.16 and rgmin 2.2.2.
+  Both use the same readcon-core release as the structure reader. Anneal
+  uses the readcon-db 0.4 series for its archive. A fresh build can
+  fetch the locked dependencies unless Cargo is configured to run offline.
+- Check the StackHands environment on the allocated node and compare a device solve with a rational reference.
+- Check the neighbor libraries in the build inventory against the linkcell and minimage
+  lockfiles and the digests of the archives in the build tree.
+- NEBPath copies consecutive image positions into preallocated matrices in
+  either storage order. Checkpoints, restarts, GP fitting and the rgsaddle
+  band solver use the same range and dimension checks.
+- The C and Fortran GP-NEB checks require the same oracle counts on
+  cuSOLVER, Eigen, Kokkos, and ScaLAPACK. A `gp_oie` run takes 13 calls, and
+  an `ocineb` run takes 18 calls including the three calls in its dimer burst.
+- The MPI benchmark bench_exact_reduction checks sums against serial digits before timing value, pair and triple reductions.
+- The SciMap guide connects a force norm from the configuration format (TOML)
+  to its stopping test and describes how the dimer and
+  smooth overlap of atomic positions (SOAP) descriptor use the native libraries.
+- The `bench_rgdesc` executable measures dense and sparse SOAP derivative
+  construction for separated water molecules with fixed oxygen atoms.
+- The dimer, NEB, endpoint and prefactor routines expand atomic masses in
+  one place. A mass-weighted mode with inconsistent coordinates or invalid
+  masses is rejected before Cartesian conversion.
+- The optional `bench_featomic` executable runs the same water geometries as `bench_rgdesc`. Both support `--values` for exact comparisons of a given backend across builds, including frozen atoms, missing pairs and slab periodicity.
+- The pullback chart delegates metric ownership, inner products and curvature
+  diagnostics to rgdesc. Vector derivatives still write into Eigen buffers.
+- The two band L-BFGS engines sample the same chronological history indices.
+  They pass selected pairs directly to rgmin and compute the host direction
+  only when the angle reset needs it.
+- Use 69 signed words for a sum of binary64 values and 135 for a dot
+  product. All ranks reuse a buffer of at most 4096 accumulators for a
+  matrix reduction.
+- Wall-clock and oracle budget stops use the same measured midpoint and
+  orientation recovery. Both count completed force-stop certificate calls.
+- `bench_distributed_gp --threads 1,4` compares the factor and solution hashes, log determinant and traces at two worker counts on a common MPI grid. A mismatch fails the benchmark.
+- `bench_local_gp` measures local GP likelihoods, derivatives, conditional variances, predictions and conditioning with partial gradients. Use `--values` to compare fitted models and predictions between builds.
+
+### Changed
+
+- A collective selection of training rows factors the temporary covariance
+  once across the process grid. Each rank receives the lower triangle for its
+  observation blocks. The model keeps its training factor and cached transpose.
+- Band influence and training-set pruning share the same factor checks and row scores. Independent geometries are distributed over ranks and workers. Batch removal stores only the selected columns of the precision matrix and the diagonal blocks needed to score the remaining rows.
+- Distributed Cholesky solves, inverse products and incremental updates use the same tile order on every process grid. Inverse operations reuse the stored factor and avoid a full copy of it.
+- Distributed gradient contractions use aligned tiles and a fixed reduction
+  order. They match Software for Linear Algebra Targeting Exascale (SLATE) host
+  operations across worker counts and process grids.
+- Every backend now uses rgsafemath for numerical primitives and probability
+  functions. Meson requires the library and installs its C++ headers with
+  GPRidge when built from the wrap. The use_rgsafemath switch is removed.
+- Exact MPI reductions reuse a buffer of at most 256 KiB per process. The panel length follows the number of digits in each sum.
+- Full and appended GP bases share one status, eigenvalue, and eigenvector
+  broadcast. Both split large matrices into chunks that fit the MPI count.
+  The separate distributed eigensolver remains available through the backend.
+  Environment variables leave the reduction order fixed.
+- GPRidge takes SOAP derivatives from rgdesc's sparse environment blocks.
+  The descriptor keeps frozen centers in the energy sum and only stores
+  the moving coordinates that contribute to each force. The bundled rgdesc
+  is 0.4.5. An installed rgdesc must be at least 0.4.1.
+- Local GP conditioning reuses the Cholesky factor of the accepted likelihood when both covariance parameters match exactly. A rejected fit or a change on conversion from log parameters still recomputes the factor.
+- Local GP fits evaluate value-only marginal likelihoods without forming an inverse. The solver reports the accepted fit's likelihood, even when it keeps the initial parameters.
+- MPI sums of overlapping binary64 values use rgsafemath and round once.
+  The build no longer accepts the deterministic_reductions switch.
+- One MPI reduction carries finite digits, infinities, and NaNs for exact distributed traces and posterior sums. A single accumulator needs no heap allocation for the collective.
+- One rank solves the dual kernel and projected basis on every process
+  grid, including the one-rank case. Independent tiles share one arithmetic
+  order. The process-wide factorization and serial kernel switches are removed.
+- Reduce the leave-one-out objective with its gradient, and the predicted
+  energies with their gradients. Each channel still rounds independently.
+- Saved IRC traces and in-process roll-downs both use rgsaddle's labeled endpoint matcher. GPRidge still measures the force and curvature at the relaxed ends and counts each call to the potential.
+- Share the equilibrated Cholesky, triangular solves, inverse and rgsafemath trace reduction between Eigen and host Kokkos. Each worker count uses the same panel order.
+- The TOML reader registers a single setter per field and applies only values
+  supplied by the user. It resolves aliases through rgconf and matches enum
+  names to the Cap'n Proto schema. Canonical spellings such as gpAie and
+  expectedImprovement work alongside gp_aie and ei.
+- The band takes its energy-weighted spring constants from rgsaddle.
+  Meson requires at least v3.1.0 so a maximum at either endpoint enters
+  the taper. A mixed profile keeps uniform springs.
+- The cuSOLVER adapter checks the rounding of each eigenvalue and each
+  component of its unit vector with rgsafemath. An unresolved spectrum
+  returns to the host solver without exposing partial results.
+- The embedded-atom method (EAM) potential and the local Gaussian process use
+  the same scalar exponential from rgsafemath. The rgpot and rgconf revisions
+  share the potential schema. Source builds use the engine header supplied by rgpot.
+- The local GP builds only the covariance row needed for energy variance. It reuses displacement storage across observation pairs and writes length-scale derivatives directly into the covariance derivative matrix.
+- The molecular model average uses five training eigensystems for its
+  25 models. Prediction and mean curvature share the same grid and
+  reuse each length scale's noise-independent covariance blocks.
+- The priors, band and endpoint checks use rgsaddle's Cordero radii. The IRC mass vector uses its standard atomic masses. These calls require rgsaddle ABI 2.82 or later in major 2.
+- The source build requires Rust 1.91.1 or newer. The bundled readcon-core 0.27.3 and readcon-db 0.4.1 use the same frame specification. Wheel and source-distribution builds take their Rust version from `scripts/rust-version`.
+
+### Fixed
+
+- A band accepts row and column vectors of scalar energies and checks
+  observation shapes and finite values before updating any image.
+  Invalid endpoint dimensions and negative image counts raise an error.
+- A build whose rgmin has no HiGHS (`-Drgmin:rgmin_features=capi`, or an installed one built with `--features capi`) is refused. Its L-BFGS fits could not keep the hyperparameters inside their bounds, so all of them failed and the search went on with parameters that were not fitted. Configure now stops, and a program that loads such an rgmin stops at its first call.
+- A build with `CARGO_TARGET_DIR` set in the environment finds the `liblinkcell.so` that it makes for rgpot. It had stopped with `cargo did not write`.
+- A rejected ASE measurement leaves both the training rows and the reference
+  geometry unchanged. Observations, fixed-parameter appends and held-out
+  calibration use the same checks for finite positions, energies and forces.
+- A static gpridge that is to be installed (`-Ddefault_library=static` without `-Ddo_install=false`) stops at configure with the reason and the two ways out. It had stopped with a message of Meson about link_whole.
+- An explicit convergence force norm now reaches the OCINEB dimer, rgsaddle
+  band and minimum-mode searches, and the optional Sella refinements.
+  Automatic selection keeps the molecular dimer's maximum atomic force test.
+- Anneal and rgsafemath preserve the static archive on an unchanged rebuild. The build inventory generates the Anneal header, records the linked librgsaddle and omits optional crates that only appear in the lock file.
+- Assign each NEB force-stop refinement and escape geometry to one MPI rank.
+  Batched providers receive the same probes as scalar providers. A rejected
+  step counts as an evaluation and leaves the last measured image in place.
+- Band step limits keep finite atomic displacements measurable when their
+  squares overflow or underflow. The fast inertial relaxation engine (FIRE) and
+  L-BFGS preserve the direction of the full step. The rgsaddle and eOn adapters
+  cap each atom independently.
+- Bind parked Cholesky factors to the originating process group and grid generation. Two contexts with the same grid dimensions now reject each other's factors. A change in worker count preserves the factor.
+- Both band optimizers use rgmin's L-BFGS pair store and curvature checks.
+  A nonfinite block stays visible to the full-pair check. A length mismatch
+  returns the fallback inverse scale without reading past either input.
+- Both gprn and gprd accept the TOML reader's rgconf force-norm aliases when
+  Cap'n Proto is enabled. An explicit auto preserves the file setting.
+  An invalid norm causes gprn to report a command-line error.
+- Bounded panels copy each owning rank's bits for covariance derivatives,
+  manifold row contributions, and equilibration diagonals. The distributed
+  covariance norm uses an exact sum of squares.
+- Building the platinum Morse TOML test alone now supplies the LinkCell and
+  MinImage libraries that rgpot opens when it evaluates the force. Programs
+  that link libgpridge inherit these dependencies from the potential factory.
+- Cartesian bands use rgsaddle for linear redistribution. Weighted, fixed,
+  periodic, and inverse-distance bands retain their own geometry. All paths
+  normalize spring rest lengths independently on each side of the fixed
+  image, keeping the shorter side intact alongside large finite lengths.
+- Cholesky column norms and Schur complements accumulate exact squares across ranks. A shifted or padded block-cyclic panel uses its own process grid, block sizes and leading dimension.
+- Concurrent Bofill updates share an immutable rgsaddle ABI check.
+  Broyden-Fletcher-Goldfarb-Shanno (BFGS), SR1, and Bofill use the same
+  row-major buffer conversion and leave the Hessian unchanged on a refused
+  or nonfinite update.
+- Count the Lanczos launch and curvature checks in the first requested
+  IRC branch. Both branches use scaled mass-weighted norms and reject
+  non-finite surface samples, invalid directions and mode indices below one.
+- Each exact accumulator retains the last subnormal bit across partitioned
+  sums, inner products, and streamed merges, with or without compiled
+  rgsafemath. Streaming products cancel accurately beyond the binary64 range.
+  The same rgsafemath header supplies exact digits for distributed posteriors.
+- Endpoint descent bounds each atom's step off a negative mode and requires a
+  decrease in energy. Every deposited structure shares this relaxation with
+  both branch ends. An independent IRC check polishes each point to at most
+  0.001 eV/A before measuring frequencies, while keeping the search tolerance
+  for endpoint matching.
+- Endpoint matching and adaptive rotations use the same covalent radii as reactive atom typing. The endpoint graph now accounts for magnesium bonds in Grignard reactions.
+- Exporting the README with Emacs 30 retains links to tracked Org files
+  under `docs/orgmode`. The exporter handles ordinary Markdown links as before.
+- Factorized Gaussian and Student-t likelihoods sum projected targets and weighted modes reproducibly. The shared arithmetic keeps small Student-t corrections and finite weighted squares at extreme exponents.
+- Fix a crash on the first optimizer call from a Python extension linked
+  against the shared library. The rgmin, rgpot, readcon-core and readcon-db
+  checks cache the result of each library's compatibility check in one
+  thread-safe initializer.
+- GPRidge uses the signed rgsafemath 0.15.0 release for exact reductions,
+  the covariance exponential and verification of device solves. The
+  eigenpair check updates its exact residual once per correction.
+- Host Cholesky backends and the distributed inverse use the same logarithm and exact sum for the log determinant. Cancellation between large and small Cholesky diagonal entries preserves changes close to one.
+- Idle ranks report invalid inputs as argument errors when another member
+  of their communicator rejects a Hessian product, covariance block or atomic
+  fit. The error is shared before the next data transfer.
+- Leave-one-out calibration keeps the log predictive density of rare
+  observations, including repeats at the same site, using rgsafemath
+  normal quantiles and Student-t normalization (0.13.0 or newer; builds
+  with an older system library retain the local fallback).
+- Linux builds stage the shared linkcell and minimage libraries selected by Meson next to rgpot. Both C headers must match rgpot's pins. An offline build no longer needs a second linkcell checkout or Cargo build.
+- Local GP bands share rgsafemath's scalar exponential and logarithm for
+  the covariance, log determinant and length-scale fit. One-bit differences
+  in these functions could change which observations enter the finite history.
+  The scalar header works with the compiled kernels enabled or disabled.
+- Local GP fits use the shared `log1p` kernel to keep the duplicate distance accurate when the noise variance is small compared with the signal variance.
+- Local GP prediction accepts the query vector as the gradient output, including when the model retains only a subset of the coordinates.
+- NEB tangents and spring forces stay finite for large chords whose squared
+  length overflows. Weighted springs and path redistribution use the same
+  scaled length.
+- Order-one dimer escapes validate Cartesian coordinates before fitting the
+  surrogate and use the masses of the moving atoms. The duplicate threshold
+  stays finite for large coordinates whose squared norm overflows.
+- Path seeding clears stale energies, forces, and uncertainties on replaced
+  images across linear, image-dependent pair potential (IDPP), and S-IDPP
+  layouts. Python shares the rgsaddle seed adapter with C++, and each Python
+  IDPP function returns the row-major result directly.
+- Preserve the magnitude of opposing triple products below the range of a
+  binary64 pair. These contributions can decide a rounding tie when different
+  ranks hold the positive and negative terms.
+- Random Fourier feature predictions share one feature matrix per geometry.
+  Rank-local solvers batch its energy and gradient columns, with verified
+  solutions on cuSOLVER. The covariance is symmetric and its diagonal uses
+  the same exact dot products as the marginal variances.
+- Reject invalid Hessian products before assembling a Nystrom sketch.
+  A failed rebuild clears the old factors on every participating rank.
+  Independent columns use the fitting group's collective assembly and
+  share one product matrix per rank.
+- Rejecting a new rgsaddle band, minimum-mode or Sella session preserves the
+  active session and its positions. The session owns its native handle even
+  when the client that created it goes out of scope.
+- Resolve soft vibrational minima with measured curvature and a bound on the coupling to all other physical modes. Reports use JSON null when a comparison block is absent.
+- Share the random stream between posterior sampling, Krylov probes,
+  Hessian sketches and reaction paths. The largest uniform variate stays
+  strictly below one. Hessian sketches retain their original seed and
+  coordinate order.
+- Source-distribution installs pass `--no-config` to `uv pip install`. Clean build environments keep `meson-python` instead of inheriting `no-build-isolation-package` from the checkout.
+- The C example uses the configured linker flags with installed libraries
+  and Python wheels so the linker can find the matching C++ runtime.
+- The NEB and dimer stopping tests use scaled Euclidean norms for whole
+  gradients and Cartesian triples. A finite force stays representable even when
+  its square overflows or underflows binary64.
+- The OpenMP scaling benchmark checks the measured worker and BLAS counts and
+  compares repeated predictions bit for bit. It reports speedups only for
+  successful runs with a paired single-worker reference.
+- The ScaLAPACK EasyBuild recipe retains the module search paths when
+  Open MPI selects new dynamic tags. The drivers and shared library now
+  use the standard EasyBuild runtime library search path (RPATH) check.
+- The TOML loader resolves band force norms through rgconf 0.6 or newer.
+  It accepts the canonical names and historical aliases, preserves automatic
+  selection, and rejects unsupported search norms. Both drivers
+  use the same parser for the convergence force norm.
+- The dimer and NEB checks classify a saddle using only the independent
+  displacements the stencil measured. Reconstructed columns and frozen
+  coordinates are excluded from negative modes. The dimer reuses the measured
+  spectrum for its orientation vector, and complete anchored stencils avoid three
+  dense matrix products.
+- The dimer uses rgsaddle for rotational forces, trial angles and force
+  reflection. Scaled norms preserve the trial angle at extreme force scales.
+  An invalid torque prevents the measured mode from passing the rotation test.
+  The linked rgsaddle library must provide ABI 2.75 or a later 2.x minor.
+- The distributed GP benchmark escapes labels and product paths, reports the
+  inverse trace in hexadecimal, and exits with an error on write failure.
+  Cross-rank runs show identical factor, solve, and trace hashes across worker
+  counts.
+- The distributed benchmark uses the same exponential as the covariance
+  kernels and records the seed and kernel parameters in every row. Points
+  above 64 dimensions have independent coordinate counters. Invalid numbers
+  and process grids produce an error before measurement.
+- The distributed factor, inverse and triangular solves use one tile order.
+  The thread budget applies to independent tiles, with one BLAS thread per
+  product. Archived configuration names preserve their cache invalidation
+  and use the same default tile size and worker count.
+- The endpoint certificate bounds each atom's L-BFGS step by the smaller
+  of 0.2 Å and the local reach. A steep polishing step can otherwise
+  leave the basin reached by the downhill walk.
+- The legacy dimer reader validates the binary layout and translates it through
+  the shared Cap'n Proto reader before updating any runtime settings. Both
+  readers reject nonregular binary inputs without waiting for a pipe writer.
+- The rgsaddle band now uses the configured GP band spring, step limit, convergence tolerance and periodic cell. It excludes fixed atoms from the projected force and follows the outer search's climbing phase.
+- The rgsaddle callbacks reject an invalid band before acquiring any image and return only complete, finite results. The fixed GP evaluates a whole band in one prediction. An active GP keeps the order of acquisitions.
+- The rgsafemath norm and angle adapters accept matrices and strided views.
+  Contiguous double inputs pass directly to the kernels when their orders
+  agree. Mismatched matrix shapes return NaN for angles, and row norms reject
+  overflowing buffer sizes.
+- The thread guard restores the caller's Eigen and BLAS thread counts across
+  endpoint checks and parallel local kernels on normal return and exceptions.
+  Each overlapping scope keeps products single-threaded until the last active
+  call finishes.
+- Use the same Cholesky, solve and Gram panels with one worker and a worker pool. Reverse scheduling tests compare the complete output bit for bit.
+- Vector gathers preserve signed zero, infinities and NaN payloads on both
+  linear and rectangular process grids. They use the matrix column gather,
+  which copies the owner's bits without floating-point addition.
+- `GPRidge.jl` loads on Julia 1.13. It stopped with `TypeError: in ccall library name, expected Symbol`, because every call named the library through an expression, which Julia 1.13 no longer accepts.
+
+
 ## 1.6.1 - 2026-12-26
 
 ### Fixed

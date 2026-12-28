@@ -28,6 +28,7 @@
 #include "../../linalg/CanonicalTriangular.h"
 #include "../../linalg/DistributedState.h"
 #include "../../linalg/ExactSum.h"
+#include "../../linalg/MpiCollectives.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../linalg/SlateKernels.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -343,14 +344,8 @@ bool GaussianProcessRegression::activateMaterializedPosterior()
     }
     auto snapshot = std::move(scalapack_state_->parked_training_cholesky);
     auto& dist = backend().distributed();
-    // restore_cached_L takes the snapshot by value. Moving it in and
-    // moving the local back on failure stores a hollow factor: the
-    // values are gone and order/descriptor still pass valid().
-    const bool restorable =
-        snapshot.valid() &&
-        snapshot.factorization_generation == dist.factorization_generation() &&
-        snapshot.grid_generation == dist.grid_generation();
-    if (!restorable) {
+    // Check before moving. A rejected snapshot still owns its buffer.
+    if (!dist.can_restore_cached_L(snapshot)) {
         scalapack_state_->parked_training_cholesky = std::move(snapshot);
         return false;
     }
@@ -591,9 +586,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     auto all_ranks_accept = [&](bool local_ok) {
 #ifdef GPR_LINALG_SCALAPACK
         if (backend().distributed().nprocs() > 1) {
-            double invalid = local_ok ? 0.0 : 1.0;
-            backend().ordered_sum_bcast(&invalid, 1);
-            return invalid == 0.0;
+            return !linalg::any_rank(!local_ok, backend().mpi());
         }
 #endif
         return local_ok;
@@ -728,8 +721,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_factorized = true;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    else if (backend().distributed().nprocs() > 1 &&
-             hssvd_basis_.factorizeKernelDistributed(
+    else if (hssvd_basis_.factorizeKernelDistributed(
                  *kernel_to_factor, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
@@ -1139,10 +1131,9 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                     [](double value) { return std::isfinite(value); });
     // A process with no matrix entries still participates in the solve.
     // All ranks must agree on validity before entering its collectives.
-    double invalid =
+    const bool invalid =
         !layout_ok || !finite || desc[2] != nobs || desc[3] != nobs;
-    backend().ordered_sum_bcast(&invalid, 1);
-    if (invalid != 0.0) return false;
+    if (linalg::any_rank(invalid, backend().mpi())) return false;
     ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     return true;
 }
@@ -3127,7 +3118,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
         // Exact accumulation: the trace does not depend on which rank owns
         // a diagonal entry.
-        linalg::ExactSum sum;
+        linalg::ExactAccumulator<1> sum;
         for (int i = 0; i < n; ++i) {
             if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(
@@ -3403,16 +3394,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         st.invalidate_inv();
         if (snapshot.values.empty()) snapshot.values.resize(1, 0.0);
         const int k = n - n_old;
-#ifdef GPR_LINALG_SLATE
-        const bool canonical_append = st.reproducible();
-#else
-        const bool canonical_append = st.tile_kernels(desc, "pdpotrf");
-#endif
         // The tile kernels extend a factor from a tile boundary. When the
         // old order ends inside a computation tile, the rows of that tile
         // are rebuilt from the covariance and factored with the new rows;
         // the factor of the leading n_keep rows and columns is kept.
-        const int n_keep = canonical_append ? n_old / desc[4] * desc[4] : n_old;
+        const int n_keep = n_old / desc[4] * desc[4];
         const Index_t first_obs = static_cast<Index_t>(n_keep) / obs_tile_size;
         std::vector<double> factor = build_distributed_covariance(first_obs);
         if (factor.empty()) factor.resize(1, 0.0);
@@ -3459,48 +3445,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             Cpdgemr2d(n_keep, n_keep, snapshot.values.data(), 1, 1, old_desc,
                       factor.data(), 1, 1, desc, st.context());
         }
-#ifdef GPR_LINALG_SLATE
-        if (canonical_append) {
-            linalg::slate_kernels::configure_nested_blas_threading(st);
-            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_keep)) {
-                return false;
-            }
-        } else if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
-                       factor.data(), desc, n, n_old, st)) {
+        linalg::prepareDistributedTiles(st);
+        if (!linalg::canonical::potrfLower(st, factor.data(), desc, n, n_keep))
             return false;
-        }
-#else
-        if (canonical_append) {
-            // Tile-ordered extension: the border tiles receive the same
-            // updates in the same order whatever the process grid.
-            linalg::ScopedTileKernelThreads tile_threads(st);
-            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
-                                               n_keep)) {
-                return false;
-            }
-        } else {
-            linalg::KernelWall wall(linalg::KernelWall::Kind::Factor);
-            const int one = 1;
-            const int trailing = n_old + 1;
-            const double plus_one = 1.0, minus_one = -1.0;
-            pdtrsm_("R", "L", "T", "N", &k, &n_old, &plus_one, factor.data(),
-                    &one, &one, desc, factor.data(), &trailing, &one, desc);
-            pdsyrk_("L", "N", &k, &n_old, &minus_one, factor.data(), &trailing,
-                    &one, desc, &plus_one, factor.data(), &trailing, &trailing,
-                    desc);
-            int info = 0;
-            pdpotrf_("L", &k, factor.data(), &trailing, &trailing, desc, &info);
-            // INFO is documented to agree across the grid. Reduce it
-            // anyway so one rank cannot commit while another restores.
-            if (st.nprocs() > 1)
-                MPI_Allreduce(MPI_IN_PLACE, &info, 1, MPI_INT, MPI_MAX,
-                              st.world_comm());
-            if (info != 0) {
-                return false;
-            }
-        }
-#endif
         st.cache_L(std::move(factor), desc, n);
         st.claim_cached_L(this);
         clearTrainingCholeskyFactor();

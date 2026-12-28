@@ -46,6 +46,49 @@ TEST(SafeMathTest, BlueNorm2AvoidsOverflowAndUnderflow)
                 1e186);
 }
 
+TEST(SafeMathTest, MatrixNormAndAnglesExcludePaddingAndMatchCoordinates)
+{
+    using namespace gpr::safemath;
+    using Rows =
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    Rows padded = Rows::Constant(2, 5, std::numeric_limits<double>::infinity());
+    auto a = padded.middleCols(1, 3);
+    a << 3.0e200, 0, 0, 0, 0, 4.0e200;
+    Eigen::MatrixXd b(2, 3);
+    b << 0, 4.0e-200, 0, 0, 0, 0;
+    EXPECT_NEAR(blueNorm2(a), 5.0e200, 1e186);
+    EXPECT_NEAR(blueNorm2(b + b), 8.0e-200, 1e-214);
+    EXPECT_NEAR(kahanAngle(a, b), M_PI / 2, 1e-15);
+    EXPECT_NEAR(kahanAcuteAxisAngle(b, -a), M_PI / 2, 1e-15);
+
+    b = a;
+    EXPECT_DOUBLE_EQ(kahanAngle(a, b), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(a, -b), 0.0);
+    EXPECT_TRUE(std::isnan(kahanAngle(a, b.transpose())));
+    EXPECT_TRUE(std::isnan(kahanAcuteAxisAngle(b.transpose(), a)));
+
+    b << 1, 2, 3, 4, 5, 6;
+    const Rows row_major = b;
+    EXPECT_DOUBLE_EQ(kahanAngle(b, row_major), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(b, -row_major), 0.0);
+    EXPECT_DOUBLE_EQ(blueNorm2(b.block(0, 1, 2, 1)), std::sqrt(29.0));
+    EXPECT_DOUBLE_EQ(kahanAngle(b.row(0), Eigen::Vector3f(1, 2, 3)), 0.0);
+    EXPECT_DOUBLE_EQ(kahanAcuteAxisAngle(row_major.row(1), -b.row(1)), 0.0);
+}
+
+TEST(SafeMathTest, RowNormChecksExtentsBeforeReading)
+{
+    using gpr::safemath::blueNorm2Rows;
+    double output[2] = {1.0, 2.0};
+    blueNorm2Rows(nullptr, 2, 0, output);
+    EXPECT_EQ(output[0], 0.0);
+    EXPECT_EQ(output[1], 0.0);
+    const double x = 1.0;
+    EXPECT_THROW(
+        blueNorm2Rows(&x, 2, std::numeric_limits<std::size_t>::max(), output),
+        std::invalid_argument);
+}
+
 TEST(SafeMathTest, KahanFullAnglePreservesPrecisionNearZeroAndPi)
 {
     const Eigen::Vector3d a(1.0, 0.0, 0.0);
@@ -339,6 +382,38 @@ TEST(SafeMathTest, LogSumExpIsOverflowFreeAndExact)
     }
 }
 
+TEST(SafeMathTest, ReproducibleSumsRetainTheLastBitAcrossAllSplits)
+{
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    std::vector<double> terms{0x1p1000, 0x1p200, tiny, -0x1p200, -0x1p1000};
+    std::sort(terms.begin(), terms.end());
+    do {
+        ASSERT_EQ(gpr::safemath::reproSum(terms.data(), terms.size()), tiny);
+        ASSERT_EQ(gpr::safemath::exactSumSign(terms.data(), terms.size()), 1);
+        for (std::size_t cut = 0; cut <= terms.size(); ++cut) {
+            gpr::safemath::ReproAccumulator left, right;
+            left.addSlice(terms.data(), cut);
+            right.addSlice(terms.data() + cut, terms.size() - cut);
+            left.merge(right);
+            ASSERT_EQ(left.finalize(), tiny);
+        }
+    } while (std::next_permutation(terms.begin(), terms.end()));
+}
+
+TEST(SafeMathTest, ReproducibleProductsCancelOutsideBinary64)
+{
+    const double big = std::numeric_limits<double>::max();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double x[] = {big, tiny, -big, tiny};
+    const double y[] = {big, 0.5, big, 0.5};
+    EXPECT_EQ(gpr::safemath::reproDot(x, y, 4), tiny);
+    gpr::safemath::ReproAccumulator parts[2];
+    for (int i = 0; i < 4; ++i)
+        parts[i / 2].addProd(x[i], y[i]);
+    parts[0].merge(parts[1]);
+    EXPECT_EQ(parts[0].finalize(), tiny);
+}
+
 TEST(SafeMathTest, ReproSumAndReproDotAreExactAndPermutationInvariant)
 {
     std::vector<double> vals = {1e16, 1.0, -1e16, 0.25, 1e-12, -1e-12, 0.75};
@@ -348,14 +423,10 @@ TEST(SafeMathTest, ReproSumAndReproDotAreExactAndPermutationInvariant)
     std::vector<double> reversed(vals.rbegin(), vals.rend());
     const double backward =
         gpr::safemath::reproSum(reversed.data(), reversed.size());
-#ifdef GPR_HAS_RGSAFEMATH
     // Exact radix-2^32 superaccumulator gives bit-identical output under any
     // permutation.
-    EXPECT_DOUBLE_EQ(forward, 2.0);
-    EXPECT_DOUBLE_EQ(forward, backward);
-#else
-    EXPECT_NEAR(backward, 2.0, 1e-15);
-#endif
+    EXPECT_EQ(forward, 2.0);
+    EXPECT_EQ(forward, backward);
 
     Eigen::VectorXd x(3), y(3);
     x << 1e8, 2.0, -1e8;

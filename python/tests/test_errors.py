@@ -87,8 +87,8 @@ def test_classes_are_exported_from_the_package():
 
 
 def test_binding_argument_checks_raise_invalid_argument():
-    with pytest.raises(errors.InvalidArgumentError, match="linalg mode"):
-        core.set_linalg_mode("neither")
+    with pytest.raises(errors.InvalidArgumentError, match="at least 1"):
+        core.set_linalg_threads(-1)
     with pytest.raises(errors.InvalidArgumentError, match="at least 1"):
         core.set_linalg_threads(0)
     with pytest.raises(errors.InvalidArgumentError, match="Unknown parameter key"):

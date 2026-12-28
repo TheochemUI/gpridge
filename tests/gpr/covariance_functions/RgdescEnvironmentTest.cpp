@@ -75,6 +75,62 @@ TEST(RgdescEnvironmentTest, NeighborSpeciesVocabularySurvivesCutoffCrossings)
             repeated.jacobians[atom].isApprox(bonded.jacobians[atom], 1e-13));
 }
 
+TEST(RgdescEnvironmentTest, SparseBlocksIndexMovingAtomsAcrossFrozenCenters)
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.positions.resize(1, 15);
+    cfg.positions << 0, 0, 0, 0.96, 0, 0, 8, 0, 0, -0.24, 0.93, 0, 16, 0, 0;
+    cfg.atomicNrs.resize(1, 5);
+    cfg.atomicNrs << 8, 1, 1, 1, 8;
+    cfg.is_frozen.resize(1, 5);
+    cfg.is_frozen << FROZEN_ATOM, MOVING_ATOM, MOVING_ATOM, MOVING_ATOM,
+        FROZEN_ATOM;
+    cfg.atoms_mov.type.setZero(1, 3);
+    using Soap = gpr::RgdescEnvironmentDescriptor;
+    const auto sparse = Soap::forConfigurationSupported(cfg);
+    const auto dense = Soap::forConfiguration(cfg);
+    const auto values = Soap::forConfigurationSupported(cfg, 4.0, false);
+    Eigen::VectorXd moving = cfg.positions.middleCols(3, 9).transpose();
+    const auto check = [&](const Eigen::VectorXd& query) {
+        const auto rows = sparse(query);
+        const auto full = dense(query);
+        const auto energy = values(query);
+        ASSERT_EQ(rows.dimensions, query.size());
+        ASSERT_EQ(rows.support.size(), 5u);
+        ASSERT_EQ(rows.jacobians.size(), 5u);
+        ASSERT_EQ(full.jacobians.size(), 5u);
+        EXPECT_EQ(rows.atomic_numbers, (std::vector<int>{8, 1, 1, 1, 8}));
+        EXPECT_TRUE(rows.values.isApprox(full.values, 1e-13));
+        EXPECT_TRUE(rows.values.isApprox(energy.values, 1e-13));
+        EXPECT_TRUE(energy.jacobians.empty());
+        EXPECT_TRUE(energy.support.empty());
+        for (std::size_t atom = 0; atom < rows.support.size(); ++atom) {
+            const auto& indices = rows.support[atom];
+            ASSERT_EQ(rows.jacobians[atom].rows(),
+                      static_cast<Eigen::Index>(indices.size()));
+            Eigen::MatrixXd expanded =
+                Eigen::MatrixXd::Zero(query.size(), rows.values.cols());
+            for (std::size_t k = 0; k < indices.size(); ++k) {
+                ASSERT_GE(indices[k], 0);
+                ASSERT_LT(indices[k], query.size());
+                if (k > 0) EXPECT_GT(indices[k], indices[k - 1]);
+                expanded.row(indices[k]) = rows.jacobians[atom].row(k);
+            }
+            EXPECT_TRUE(expanded.isApprox(full.jacobians[atom], 1e-13));
+        }
+    };
+    const auto isolated = sparse(moving);
+    ASSERT_EQ(isolated.support.size(), 5u);
+    EXPECT_EQ(isolated.support[0],
+              (std::vector<Eigen::Index>{0, 1, 2, 6, 7, 8}));
+    EXPECT_TRUE(isolated.support[2].empty());
+    EXPECT_TRUE(isolated.support[4].empty());
+    check(moving);
+    moving.segment<3>(3) << 0.4, 1.2, -0.5;
+    check(moving);
+    EXPECT_EQ(sparse(moving).support[0].size(), 9u);
+}
+
 TEST(RgdescEnvironmentTest, FrozenEnvironmentRetainsOnlyMovingDerivatives)
 {
     gpr::AtomsConfiguration cfg;

@@ -324,12 +324,10 @@ test_that("a dimer search converges to the bond maximum", {
 test_that("ABI constants match the loaded library, and HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
   av <- abi_version()
-  expect_identical(av$major, 1L)
+  expect_identical(av$major, 2L)
   expect_identical(consts$GPR_C_ABI_MAJOR, av$major)
   expect_identical(consts$GPR_C_ABI_MINOR, av$minor)
-  # This block exercises the 1.25 surface. The loaded minor is newer when
-  # later additions land; the constant table has to follow the library.
-  expect_gte(av$minor, 25L)
+  expect_gte(av$minor, 0L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
@@ -357,10 +355,10 @@ test_that("ABI constants match the loaded library, and HVP, support, RFF, uncert
   q0 <- c(0, 0, 0, 1.2, 0.02, 0)
   expect_false(model_prediction_supported(model, q0))
 
-  set_library_serial(TRUE)
+  set_linalg_threads(1L)
   train_phase_reset()
   model_train(model, positions, energies, gradients)
-  set_library_serial(FALSE)
+  set_linalg_threads(2L)
   # MAP pin for stop reason "library": 18.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(model_fit_iterations(model), pins$map)
@@ -1536,4 +1534,36 @@ test_that("the parameter search proposes on listed axes", {
   best <- psearch_best(search)
   expect_identical(best$loss, min(losses))
   expect_identical(nrow(psearch_propose(search, 2L)), 2L)
+})
+
+test_that("a Hessian surrogate learns energies, gradients and Hessians", {
+  # A Morse diatomic along z.
+  bond <- function(r) {
+    u <- exp(-(r - 1.4))
+    slope <- 0.34 * (u - u^2)
+    block <- diag(c(slope / r, slope / r, 0.34 * (2 * u^2 - u)))
+    list(x = matrix(c(0, 0, 0, 0, 0, r), 1), e = 0.17 * (u^2 - 2 * u),
+         g = matrix(c(0, 0, -slope, 0, 0, slope), 1),
+         h = rbind(cbind(block, -block), cbind(-block, block)))
+  }
+  hgp <- hgp_create(c(1L, 1L))
+  expect_identical(hgp_n_observations(hgp), 0L)
+  for (r in c(1.2, 1.7)) {
+    s <- bond(r)
+    hgp_observe(hgp, s$x, s$e, s$g, s$h)
+  }
+  s <- bond(1.45)
+  hgp_observe(hgp, s$x, s$e, s$g)
+  expect_identical(hgp_n_observations(hgp), 3L)
+  expect_true(is.finite(hgp_fit(hgp)))
+  expect_length(hgp_hyperparameters(hgp)$length_scales, 1L)
+  s <- bond(1.2)
+  found <- hgp_predict(hgp, s$x)
+  expect_equal(found$gradient, s$g, tolerance = 1e-6)
+  expect_equal(found$hessian[, , 1], s$h, tolerance = 1e-4)
+  s <- bond(1.55)
+  found <- hgp_predict(hgp, s$x)
+  expect_lt(abs(found$energy - s$e), 1e-4)
+  expect_lt(abs(found$hessian[6, 6, 1] - s$h[6, 6]), 1e-2)
+  expect_error(hgp_create(1L))
 })

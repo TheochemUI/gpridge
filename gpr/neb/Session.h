@@ -104,26 +104,6 @@ inline void insertObservationRow(gpr::Observation& obs, Eigen::Index k,
     }
 }
 
-/// Remove row ~k~ from every field of ~obs~, preserving row order.
-inline void eraseObservationRow(gpr::Observation& obs, Eigen::Index k)
-{
-    const Eigen::Index n = obs.R.rows();
-    if (k < 0 || k >= n) return;
-    if (obs.E.rows() != n || obs.E.cols() != 1 || obs.G.rows() != n ||
-        obs.G.cols() != obs.R.cols()) {
-        throw std::logic_error(
-            "observation row erase requires aligned energy and gradient");
-    }
-    for (Eigen::Index r = k; r + 1 < n; ++r) {
-        obs.R.row(r) = obs.R.row(r + 1);
-        obs.E.row(r) = obs.E.row(r + 1);
-        obs.G.row(r) = obs.G.row(r + 1);
-    }
-    obs.R.conservativeResize(n - 1, obs.R.cols());
-    obs.E.conservativeResize(n - 1, obs.E.cols());
-    obs.G.conservativeResize(n - 1, obs.G.cols());
-}
-
 /// True when two configurations coincide to ~1e-6 in the coordinate
 /// norm -- far below any meaningful geometric step, far above the
 /// floating-point noise of a restart re-evaluating a stored point.
@@ -781,7 +761,7 @@ struct ActiveLearningSession {
                     throw std::logic_error(
                         "image local set is shorter than its selected rows");
                 }
-                detail::eraseObservationRow(observations_, position);
+                observations_.eraseRow(position);
             }
             auto compact = [removed_row](std::vector<int>& indices) {
                 std::size_t w = 0;
@@ -954,7 +934,7 @@ struct ActiveLearningSession {
             if (r_min < 0 || !(v_min < noise_sigma)) return 0;
             const int global_row =
                 selected_indices_[static_cast<std::size_t>(r_min)];
-            detail::eraseObservationRow(observations_, r_min);
+            observations_.eraseRow(r_min);
             selected_indices_.erase(selected_indices_.begin() + r_min);
             const auto direct_it = std::find(direct_indices_.begin(),
                                              direct_indices_.end(), global_row);
@@ -1582,7 +1562,7 @@ struct ActiveLearningSession {
         for (Eigen::Index row = 0; row < rows; ++row)
             distance_column[static_cast<std::size_t>(row)] = row;
         const auto erase_row = [&](Eigen::Index row) {
-            detail::eraseObservationRow(training_obs, row);
+            training_obs.eraseRow(row);
             if (static_cast<std::size_t>(row) < training_multiplicity.size())
                 training_multiplicity.erase(training_multiplicity.begin() +
                                             row);
@@ -2042,7 +2022,7 @@ struct ActiveLearningSession {
             return false;
         if (virtual_obs.R.rows() >=
             static_cast<Eigen::Index>(kMaxVirtualObservations)) {
-            detail::eraseObservationRow(virtual_obs, 0);
+            virtual_obs.eraseRow(0);
             virtual_retire_radii.erase(virtual_retire_radii.begin());
         }
         detail::appendObservationRow(virtual_obs, positions, prior_energy,
@@ -2066,7 +2046,7 @@ struct ActiveLearningSession {
             const double d =
                 (virtual_obs.R.row(r).transpose() - positions).norm();
             if (d < virtual_retire_radii[static_cast<std::size_t>(r)]) {
-                detail::eraseObservationRow(virtual_obs, r);
+                virtual_obs.eraseRow(r);
                 virtual_retire_radii.erase(virtual_retire_radii.begin() +
                                            static_cast<std::ptrdiff_t>(r));
                 changed = true;
@@ -3291,7 +3271,7 @@ struct ActiveLearningSession {
             }
         }
         if (r_min >= 0 && (ignore_noise || v_min < noise_sigma)) {
-            detail::eraseObservationRow(training_obs, r_min);
+            training_obs.eraseRow(r_min);
             if (static_cast<size_t>(r_min) < training_multiplicity.size()) {
                 training_multiplicity.erase(training_multiplicity.begin() +
                                             r_min);

@@ -69,6 +69,24 @@ assert gpridge.__version__ == _core.__version__
 
 * Conventions
 
+** From a measurement to a row
+
+The [[file:../../explanation/observations.org][interactive spring example]] includes runnable code for both fits.
+
+| Call | Data in one batch | When to call it |
+|------+-------------------+-----------------|
+| =gp.observe(atoms, energy=E, forces=F)= | One ASE geometry, a scalar in eV and forces of shape =(N, 3)= in eV per angstrom | After measuring a geometry |
+| =gp.to_observation()= | Returns positions and gradients of shape =(n, 3*N)= and energies of shape =(n, 1)= | Inspect all /n/ measurements before or after fitting |
+| =gp.fit()= | Uses the recorded rows | Include new measurements in predictions |
+| =ParameterSearch.observe(X, loss)= | Physical parameters of shape =(n, p)=, one loss per trial of shape =(n,)= | After evaluating /n/ trials with /p/ parameters |
+| =ParameterSearch.propose(q)= | Returns up to /q/ rows of /p/ parameters in physical units | Choose the next trials |
+
+For two atoms ordered A then B, =obs.R[i, 3]= holds the x coordinate of B.
+If its x force is -1 eV per angstrom, =obs.G[i, 3]= holds +1.
+For a spring fit, column 1 of the example's =X= is the stiffness in eV per
+square angstrom. Pass 2 for the midpoint of the logarithmic range from
+0.5 to 8. The search maps that value to 0.5 internally.
+
 ** Units and signs
 
 Positions are in angstrom (Å), energies in electronvolt (eV), forces and gradients in eV/Å, spring constants in eV/Å^2.
@@ -108,6 +126,25 @@ For constraints such as =FixCartesian= or =Hookean=, use an ASE optimizer with =
 ASE applies the constraint when it requests the forces or energy, and the GP learns the underlying calculator's unconstrained surface.
 
 * Searches
+
+** Matching the two ends of an IRC
+
+After tracing both branches from a measured saddle, call
+=assess_traced_irc(oracle, atomic_numbers, masses, saddle, reactant, product,
+forward, reverse, force_tolerance)=. Each of the five structures is an
+=(N, 3)= array in angstrom. Keep the atom order fixed. For a hydrogen transfer,
+row /i/ follows the same hydrogen all the way from reactant to product.
+Masses have shape =(N,)= in amu. The callback receives one coordinate array
+and returns the energy in eV and the gradient in eV/angstrom. Negate the
+forces once at this boundary. The optional =hessian_step= is in angstrom.
+
+The result includes four relaxed geometries, their energies, the bond lists
+and distances used for assignment, and counts for the surface evaluations.
+=connected= requires opposite endpoints under the
+[[file:../../explanation/irc_certificate.org][endpoint matching rule]]. Two branches that return to the same minimum
+fail this test. Check the saddle index and the energies along the measured
+paths separately. This function sees only the five supplied geometries and
+the steps it takes to relax them.
 
 ** GPDimer
 
@@ -471,7 +508,7 @@ These groups cover everything it exports:
 | Group            | Names                                                                  |
 |------------------+------------------------------------------------------------------------|
 | Dimer            | =AtomicDimer=, =AtomsConfiguration=, =Observation=, =PotentialWrapper=, =FrozenAndMovingAtoms= |
-| GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms=, =LinalgMode= |
+| GP model         | =GaussianProcessRegression=, =StudentTProcessRegression=, =GPModelProfile=, =UncertaintyMode=, =HyperparameterOptimizationMode=, =HyperparameterObjectiveMode=, =OptimizationAlgorithms= |
 | Priors           | =PriorBase=, =PriorGaussian=, =PriorLogNormal=, =PriorLogUnif=, =PriorSqrtt=, =PriorT=, =PriorUnif= |
 | Band             | =NEBPath=, =Image=, =GPNEBConfig=, =GPNEBResult=, =OCINEBConfig=, =OCINEBResult=, =PeriodicBandDefaults=, =NEBMode=, =ConvergenceNorm=, =BandEngineKind=, =AcquisitionType= |
 | Other enumerations | =DistanceMetricType=, =DebugLevels=, =_core.HssvdBackend=            |
@@ -521,8 +558,7 @@ They act on the whole process.
 
 | Function                                      | CLI option or purpose                                   |
 |-----------------------------------------------+---------------------------------------------------------|
-| =set_linalg_mode(mode)=, =linalg_mode()=      | =--linalg-mode=: ="reproducible"= (default) or ="library"=; another name raises =InvalidArgumentError=. =GPNEBConfig.linalg_mode= sets it per NEB |
-| =set_linalg_threads(n)=                       | =--linalg-threads=; call it before building models. It also sets the OpenMP team. A value below 1 raises =InvalidArgumentError= |
+| =set_linalg_threads(n)=                       | =--linalg-threads= sets the tile and panel worker budget per rank before the first fit. Each BLAS product uses one thread. A value below 1 raises =InvalidArgumentError=. |
 | =set_training_product(spec)=, =training_product_configured()= | =--training-product-library=: ="="= (native), ="scheme2:fp64[...]"=, ="scheme2:int8[...]"= or a library path. A malformed specification raises =ValueError=, a missing library =RuntimeError= |
 | =check_model_package(path)=                   | Raises =RuntimeError= when an AOTInductor package needs a CPU extension the host lacks |
 | =backend_name()=                              | The compiled linear-algebra backend, such as ="eigen"= or ="scalapack"= |
@@ -576,13 +612,12 @@ except gpridge.InternalError as error:
 else:
     raise AssertionError("a NaN endpoint did not stop the band")
 
-gpridge.set_linalg_mode("library")
+gpridge.set_linalg_threads(2)
 assert gpridge.backend_name() in {
     "eigen", "cholmod", "kokkos", "cusolver", "stdpar", "scalapack", "slate"
 }
-print(gpridge.linalg_mode(), gpridge.backend_name())
-gpridge.set_linalg_mode("reproducible")
-assert gpridge.linalg_mode() == "reproducible"
+print("backend:", gpridge.backend_name())
+gpridge.set_linalg_threads(1)
 try:
     gpridge.set_training_product("scheme2:quad")
 except ValueError as error:
@@ -605,7 +640,7 @@ assert line.split()[-1] == "status=verified"
 InternalError - the oracle failed at image 3 of the initial band
 FloatingPointError: surface unavailable
 the oracle failed at a band endpoint (the given reactant or product): oracle returned a non-finite energy or force
-library <reason>
+backend: <reason>
 refused: unknown Scheme II engine quad
 refused: linalg threads must be at least 1
 status=verified

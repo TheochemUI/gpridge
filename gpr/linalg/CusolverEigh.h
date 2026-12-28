@@ -6,25 +6,11 @@
  * @file CusolverEigh.h
  * @brief Runtime-dlopen'd cuSOLVER dense symmetric eigensolver (syevd).
  *
- * This is a drop-in GPU accelerator for the dense symmetric eigendecomposition
- * on the GPR critical path: the rank-N dual-kernel HS-SVD eigensolve that
- * StableBasisND runs once per outer iteration. For the large-molecule cells
- * (dim ~ 60, design rows ~ 7000, rank ~ 6000) that eigensolve is the campaign
- * bottleneck and dominates wall time; cusolverDnDsyevd moves
- * it onto the A100 with no change to the math (same all-eigenpairs ascending
- * decomposition as Eigen SelfAdjointEigenSolver / LAPACK dsyevr range 'A').
- *
- * Deliberately NOT wired through the compile-time linalg_backend macro
- * (Backend.h): the production campaign build is GPR_LINALG_SCALAPACK, which is
- * mutually exclusive with GPR_LINALG_CUSOLVER. Instead this mirrors the
- * LapackRrrLib dlopen pattern in StableBasis.cpp -- libcusolver / libcudart are
- * loaded at runtime, so the same binary GPU-accelerates where the CUDA runtime
- * is present (build-gpu-scalapack on A100 nodes) and transparently falls back
- * to LAPACK MRRR / Eigen where it is not (CPU-only builds link nothing CUDA).
- *
- * available() reports whether the cuSOLVER + CUDA runtime symbols loaded AND a
- * CUDA device is usable. allEigenpairs() returns false on any device error so
- * the caller falls through to the CPU eigensolve; it never aborts.
+ * The runtime loader serves both local and distributed builds. cuSOLVER
+ * supplies a candidate spectrum. rgsafemath encloses the eigenvalues
+ * and the components of the associated unit vectors before publication.
+ * A missing device, a solver failure or an inconclusive bound returns
+ * control to the host eigensolver.
  */
 
 #ifndef GPR_LINALG_CUSOLVER_EIGH_H_
@@ -45,25 +31,19 @@ public:
     /// usable. When false, allEigenpairs() always returns false.
     [[nodiscard]] bool available() const noexcept;
 
-    /// Loader/step chatter on stderr. Wired from the GP report_level
-    /// (>= 3); failures print regardless of this flag. Set before the
-    /// first available()/allEigenpairs() call to cover dlopen loading.
+    /// @brief Trace loader errors and inconclusive rounding checks on stderr.
+    /// Set the reporting level before the first solve.
     static void setVerbose(bool verbose) noexcept;
 
-    /// Full symmetric eigendecomposition via cusolverDnDsyevd.
-    ///
-    /// On success @p evals holds all eigenvalues in ASCENDING order and
-    /// @p evecs the corresponding orthonormal eigenvectors as columns
-    /// (matching Eigen::SelfAdjointEigenSolver and LAPACK dsyevr range 'A').
-    /// @p sym must be square; only its lower triangle is read. Returns false
-    /// on any device/solver error (the caller falls back to the CPU path).
+    /// @brief Certified symmetric eigendecomposition via cusolverDnDsyevd.
+    /// The input must be finite and symmetric in both triangles. On success
+    /// evals is ascending and evecs contains the signed unit columns.
+    /// On failure the caller's outputs are unchanged.
     [[nodiscard]] bool allEigenpairs(const Eigen::MatrixXd& sym,
                                      Eigen::VectorXd& evals,
                                      Eigen::MatrixXd& evecs) const;
 
-    /// Eigenvalues-only symmetric eigensolve via cusolverDnDsyevd
-    /// (CUSOLVER_EIG_MODE_NOVECTOR), skipping eigenvector back-transformation.
-    /// Returns eigenvalues in ASCENDING order.
+    /// @brief Return the same certified values, discarding the vectors.
     [[nodiscard]] bool allEigenvalues(const Eigen::MatrixXd& sym,
                                       Eigen::VectorXd& evals) const;
 

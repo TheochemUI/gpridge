@@ -163,6 +163,8 @@ public:
     }
 
 private:
+    void projectObservation(const Coord& point, EigenMatrix& features,
+                            EigenMatrix& solved) const;
     std::shared_ptr<const linalg::MpiCommunicator> communication_;
     std::shared_ptr<linalg::DistributedState> distributed_state_;
     bool built_ = false;
@@ -177,18 +179,7 @@ private:
     Eigen::VectorXd alpha_;  // (D_rff + 1,) BLR weights (last entry = const)
 
     // KernelInverse over the BLR system A = sum_r Z_r^T diag(prec_r) Z_r + I.
-    // Held by unique_ptr so the concrete impl is selected at build()-time:
-    //   * scalapack build, np > 1 -> ScalapackPDPotrfInverse: A is scattered
-    //     through the BLACS grid, factorised via pdpotrf, and consumed by
-    //     pdtrsm-distributed solves. Per-instance L_dist_ keeps the RFF
-    //     factorisation off the DistributedState singleton L cache that the
-    //     GP-side cholesky_distributed owns (the cache pollution that
-    //     SEGV'd calculateVarianceLaplaceDelta in PR-pre-A6).
-    //   * eigen build OR np == 1 -> DenseLLTInverse: rank-local Eigen LLT;
-    //     threaded BLAS via EIGEN_USE_BLAS gives single-rank parallelism.
-    // Both impls satisfy the same interface (solve / solve_mat / log_det /
-    // trace_inv_times); calculatePotential / calculateVariance consume them
-    // through the abstract base, no #ifdef leakage into the predict path.
+    // The factor belongs to this model across predictions.
     std::unique_ptr<linalg::KernelInverse> inverse_;
 
     double e_ref_ = 0.0;  // training_data.E(0, 0); subtracted before

@@ -879,7 +879,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             double obj_cnorm = (report_level >= 3) ? C.norm() : 0.0;
 #ifdef GPR_LINALG_SCALAPACK
             if (distributed_covariance && report_level >= 3) {
-                double norm_squared = 0.0;
+                linalg::ExactAccumulator<2> norm_squared;
                 const int order = static_cast<int>(x.rows());
                 for (int col = 0; col < st_obj.local_cols(order); ++col) {
                     const int j = st_obj.global_index_for_local(
@@ -893,11 +893,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         const double value =
                             pending_owned[row + static_cast<std::size_t>(col) *
                                                     covariance_descriptor[8]];
-                        norm_squared += (i == j ? 1.0 : 2.0) * value * value;
+                        norm_squared.addSquare(value);
+                        if (i != j) norm_squared.addSquare(value);
                     }
                 }
-                backend().ordered_sum_bcast(&norm_squared, 1);
-                obj_cnorm = std::sqrt(norm_squared);
+                backend().exact_sum_bcast(&norm_squared, 1);
+                obj_cnorm = std::sqrt(norm_squared.value());
             }
 #endif
             if (chol_ok) {
@@ -1954,30 +1955,23 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooObjective(
     // Rank r owns geometries with i % nprocs == r. Each term is a
     // deterministic double, so an exact accumulator merged by integer
     // addition gives the same objective for every rank count.
-    linalg::ExactSum objective;
-    std::vector<linalg::ExactSum> grad_sums;
-    if (gradient != nullptr) grad_sums.resize(gradient->size());
-    for (Eigen::Index i = 0; i < n_geom; ++i) {
-        if (static_cast<int>(i % nprocs) != rank) continue;
-        if (gradient == nullptr) {
-            objective.add(evaluateLocalLooGeometryTerm(
-                x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2));
-            continue;
-        }
-        Eigen::VectorXd term_gradient = Eigen::VectorXd::Zero(gradient->size());
+    // The first channel carries the objective. Each remaining channel
+    // carries one component of its gradient through the same collective.
+    Eigen::VectorXd term_gradient(gradient ? gradient->size() : 0);
+    std::vector<linalg::ExactAccumulator<1>> totals(
+        static_cast<std::size_t>(term_gradient.size()) + 1);
+    auto& objective = totals.front();
+    for (Eigen::Index i = rank; i < n_geom; i += nprocs) {
+        term_gradient.setZero();
         objective.add(evaluateLocalLooGeometryTerm(
             x, x_ind, y, geom_dist, i, n_geom, n_blocks, total_sigma2,
-            &term_gradient));
+            gradient ? &term_gradient : nullptr));
         for (Eigen::Index j = 0; j < term_gradient.size(); ++j)
-            grad_sums[static_cast<std::size_t>(j)].add(term_gradient(j));
+            totals[1 + static_cast<std::size_t>(j)].add(term_gradient(j));
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (nprocs > 1) {
-        backend().exact_sum_bcast(&objective, 1);
-        for (auto& component: grad_sums)
-            backend().exact_sum_bcast(&component, 1);
-    }
+    if (nprocs > 1) backend().exact_sum_bcast(totals.data(), totals.size());
 #endif
 
     double eprior = 0.0;
@@ -1986,7 +1980,7 @@ double GaussianProcessRegression::evaluateLocalNeighborhoodLooObjective(
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
     if (gradient != nullptr) {
         for (Eigen::Index j = 0; j < gradient->size(); ++j)
-            (*gradient)(j) = grad_sums[static_cast<std::size_t>(j)].value();
+            (*gradient)(j) = totals[1 + static_cast<std::size_t>(j)].value();
         if (sexpat_cov_func) {
             const FieldMatrixd gprior_cf =
                 -sexpat_cov_func->calculateLogPriorGradient();

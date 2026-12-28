@@ -16,6 +16,37 @@ if linalg_backend not in ['scalapack', 'slate']
 endif
 
 executable(
+    'bench_local_gp',
+    'bench_local_gp.cpp',
+    dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
+    link_language: 'cpp',
+    install: false,
+)
+
+if featomic_dep.found()
+    executable(
+        'bench_featomic',
+        'bench_rgdesc.cpp',
+        dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args + ['-DGPR_BENCH_FEATOMIC'],
+        link_language: 'cpp',
+        install: false,
+    )
+endif
+
+if rgdesc_dep.found()
+    executable(
+        'bench_rgdesc',
+        'bench_rgdesc.cpp',
+        dependencies: [gbench_dep, gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
+        link_language: 'cpp',
+        install: false,
+    )
+endif
+
+executable(
     'bench_training_product',
     'bench_training_product.cpp',
     dependencies: [gpridge_deps, gpridge_dep],
@@ -145,6 +176,14 @@ endif
 # log-determinant and solve-based trace. Launched under mpiexec or srun by
 # hand; it is not a test.
 if linalg_backend in ['scalapack', 'slate']
+    executable(
+        'bench_exact_reduction',
+        'bench_exact_reduction.cpp',
+        dependencies: [gpridge_deps, gpridge_dep],
+        cpp_args: gpridge_args,
+        link_language: 'cpp',
+        install: false,
+    )
     executable(
         'bench_distributed_gp',
         'bench_distributed_gp.cpp',

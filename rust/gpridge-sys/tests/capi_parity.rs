@@ -207,12 +207,12 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
         g[i * n_coords..(i + 1) * n_coords].copy_from_slice(&gi);
     }
 
-    safe::set_library_serial(true).expect("serial on");
+    safe::set_linalg_threads(1).expect("one worker");
     safe::train_phase_reset();
     model
         .train(&r, &e, &g, n_obs as i32, n_coords as i32)
         .expect("train");
-    safe::set_library_serial(false).expect("serial off");
+    safe::set_linalg_threads(2).expect("two workers");
 
     assert_eq!(model.n_observations(), n_obs as i32);
     // MAP pin for stop reason "library": 18.

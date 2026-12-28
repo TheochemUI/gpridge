@@ -75,6 +75,7 @@ endif
 gpr_py_core = py.extension_module(
     '_core',
     'gpridge/_core.cpp',
+    'gpridge/_irc.cpp',
     gpr_sbom_digest_h,
     dependencies: [nanobind_dep, gpridge_dep, gpridge_deps],
     cpp_args: gpridge_args + ['-I' + meson.project_build_root()],

@@ -615,6 +615,16 @@ test(
     timeout: 300,
 )
 
+fortran_hgp_test = executable(
+    'test_fortran_hessian_surrogate',
+    files('../fortran/gpridge.f90', 'fortran/HessianSurrogateTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpridge,
+)
+test('test_fortran_hessian_surrogate', fortran_hgp_test, env: test_env)
+
 # The C API from strict C99: the header must compile as C without warnings,
 # and a real search runs through C callbacks.
 add_languages('c', required: true)
@@ -649,40 +659,28 @@ capi_c99_bq_test = executable(
 test('test_capi_c99_bq', capi_c99_bq_test, env: test_env, timeout: 300)
 
 # Oracle calls of the GP-OIE and OCINEB bands of the adatom hop that
-# CapiGpNebTest.c and GpNebTest.f90 run under the reproducible linalg mode:
-# band and dimer bursts together, over every MPI rank. The counts are exact.
+# CapiGpNebTest.c and GpNebTest.f90 run: band and dimer bursts together, over
+# every MPI rank. The counts are exact.
 # They do not move with simd_baseline, use_highway, the BLAS or LAPACK build,
 # the OpenBLAS kernel set, the thread count or the rank count, and
 # test_gp_neb_invariance below runs those variants. eigen_use_blas routes
 # the same kernels through BLAS. The counts then move with that rounding,
 # and the meson tests named in eigen_blas_rounding_pins exit 77. The
 # default leaves the option false, and these pins are that reference
-# build. They differ between the backends. Eigen factors the covariance
-# with its own LLT, and ScaLAPACK with the tile-ordered kernels that give
-# every process grid the same bits, one rank included. The two orders round
-# differently. A backend without a measured count takes the Eigen counts,
-# and its GP-NEB tests fail until its own count is measured and added here.
+# build. The invariance test compares the path and oracle sequence across
+# rank and thread layouts within each backend.
 # The signal-variance floor replaces a sub-noise robust spread, including
 # the few-ulp split of symmetry-equivalent endpoints, with the plain
 # variance. The training energy scale is the second moment about the mean.
-# This eigen build measures GP-OIE 13 and OCINEB 22. The OCI-NEB band takes
-# 15 oracle calls and one dimer burst takes 7; the burst converges
-# (status 0) and the barrier stays 1.3389, the plain CI-NEB value.
-# Kokkos shares that count: the Serial and OpenMP host spaces run the Eigen
-# kernels in place. ScaLAPACK measures GP-OIE 13 and OCINEB 18: the band
-# takes the same 15 calls, and the one burst stops after 3, because the true
-# force rose at its point, and hands the image back (status -1). The band
-# finishes from there at the same barrier. Scalar Eigen's summation order
+# Eigen, Kokkos, cuSOLVER and ScaLAPACK all measure GP-OIE 13 and
+# OCINEB 18: the band takes 15 oracle calls, and the one dimer burst stops
+# after 3, because the true force rose at its point, and hands the image
+# back (status -1). The band finishes from there at the same barrier
+# (1.3389, the plain CI-NEB value). Scalar Eigen's summation order
 # replaces packet order inside the band; test_gp_neb_invariance checks the
 # count at every simd_baseline.
 # -Dscalar_eigen=false is the vectorized opt-in and is not this contract.
-gp_neb_pins = {
-    'eigen': {'gp_oie': 13, 'ocineb': 22},
-    'kokkos': {'gp_oie': 13, 'ocineb': 22},
-    'cusolver': {'gp_oie': 15, 'ocineb': 27},
-    'scalapack': {'gp_oie': 13, 'ocineb': 18},
-}
-gp_neb_pin = gp_neb_pins.get(linalg_backend, gp_neb_pins['eigen'])
+gp_neb_pin = {'gp_oie': 13, 'ocineb': 18}
 
 # The rest of the C surface, and the GP-accelerated NEB entry points.
 foreach _capi_c : [
@@ -754,7 +752,7 @@ fortran_layout_test = executable(
 test('test_fortran_layout', fortran_layout_test, env: test_env)
 
 # The generated module carries the linear-algebra backend this build
-# selected and its gp_neb_pins counts, which GpNebTest.f90 checks exactly.
+# selected and the exact counts checked by GpNebTest.f90.
 gp_neb_call_contract = configure_file(
     input: 'fortran/GpNebCallContract.f90.in',
     output: 'gp_neb_call_contract.f90',
@@ -1601,6 +1599,10 @@ test_array = [  #
         'test_capi_scalar_surrogate',
         files('gpr/capi/CapiScalarSurrogateTest.cpp'),
     ],
+    [
+        'test_capi_hessian_surrogate',
+        files('gpr/capi/CapiHessianSurrogateTest.cpp'),
+    ],
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_fit_rows', files('gpr/capi/CapiFitRowsTest.cpp')],
@@ -1696,6 +1698,7 @@ test_array = [  #
     ['test_tersoff_potential', files('gpr/potentials/TersoffPotentialTest.cpp')],
     ['test_parameter_search', files('gpr/bo/ParameterSearchTest.cpp')],
     ['test_scalar_surrogate', files('gpr/bo/ScalarSurrogateTest.cpp')],
+    ['test_hessian_surrogate', files('gpr/ml/HessianSurrogateTest.cpp')],
     [
         'test_continuum_kernels_spectral',
         files('gpr/bo/ContinuumKernelsSpectralTest.cpp'),
@@ -4069,14 +4072,6 @@ if python_for_checks.found()
         python_for_checks,
         args: [
             meson.project_source_root() / 'scripts' / 'test_install_built_engines.py',
-        ],
-        workdir: meson.project_source_root(),
-    )
-    test(
-        'test_openblas_uma_refuse',
-        python_for_checks,
-        args: [
-            meson.project_source_root() / 'scripts' / 'test_openblas_uma_refuse.py',
         ],
         workdir: meson.project_source_root(),
     )

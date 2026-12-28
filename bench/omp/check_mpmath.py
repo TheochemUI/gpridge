@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) gpridge developers
 """High-precision checks for the OpenBLAS dot, dsyevr, and a small GP."""
 
 import math
@@ -209,8 +210,9 @@ def main():
         and ozaki_err <= lib_bound
         and exact_err <= lib_bound
         and api_gap <= lib_bound
-        and lib_threads > 1
-        and lib_blas == lib_threads
+        and lib_threads == 4
+        and lib_blas == 1
+        and int(cert_text[cert_text.index("dsyevr_threads") + 1]) == 1
         and lib_order is not None
         and lib_order > 1
         and eigen_err <= eigen_bound

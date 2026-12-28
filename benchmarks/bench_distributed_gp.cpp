@@ -10,15 +10,14 @@
 // forward and back substitution against the cached factor for k right-hand
 // sides, the log-determinant, and the solve-based trace tr(C^{-1} B).
 //
-// Each factorization mode named by --linalg-mode runs in turn on the same
-// matrix. The first mode is the reference: later modes report their relative
-// difference from it, against the bound n u kappa with kappa <= tr(C) /
-// sigma^2. Every mode also reports order-independent hashes of the factor
-// and the solution (an XOR over all entries of a mix of the global index and
-// the bits), so runs on different process grids compare bit for bit from the
-// JSON records alone.
+// Each worker count in --threads runs on the same grid and matrix.
+// Compare the solution, factor, log determinant and traces with the first
+// run, including their bit patterns. The trace identity uses the bound
+// n u kappa with kappa <= tr(C) / sigma^2. Hashes mix each global index
+// with its entry bits before XOR reduction, so layouts can be compared
+// without gathering a matrix on a single rank.
 //
-// One JSON object per mode is written to stdout by rank 0, and appended to
+// Rank zero prints one JSON object per worker count and appends it to
 // --json when given.
 
 #include <mpi.h>
@@ -26,6 +25,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -39,9 +39,11 @@
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/linalg/DistributedState.h"
 #include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/ScalapackBackend.h"
 #include "gpr/linalg/TileParallel.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -55,8 +57,7 @@ struct Options {
     int dim = 3;
     int nb = 64;
     int nprow = 0;
-    int threads = 1;
-    std::vector<std::string> modes{"reproducible"};
+    std::vector<int> workers{1};
     std::string product;
     int rhs = 16;
     long trace_cols = 0;
@@ -75,20 +76,35 @@ struct Options {
     throw std::invalid_argument(
         message +
         "\nusage: bench_distributed_gp --n N [--dim D] [--nb NB] [--nprow R]"
-        " [--threads T] [--linalg-mode reproducible,library]"
+        " [--threads T[,T...]]"
         " [--training-product LIB] [--rhs K] [--trace-cols M|-1]"
-        " [--reps R] [--panel-group G] [--lengthscale L] [--noise S2] [--seed "
-        "S]"
+        " [--reps R] [--panel-group G] [--lengthscale L] [--signal S]"
+        " [--noise S2] [--seed N]"
         " [--json FILE] [--label TEXT]");
 }
 
-std::vector<std::string> splitList(const std::string& text)
+template<class T>
+T number(const std::string& key, const std::string& text)
 {
-    std::vector<std::string> out;
+    T value{};
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, value);
+    if (result.ec != std::errc{} || result.ptr != end)
+        usage("invalid value for " + key + ": " + text);
+    return value;
+}
+
+std::vector<int> workerCounts(const std::string& text)
+{
+    if (text.empty() || text.back() == ',') usage("missing worker count");
+    std::vector<int> out;
     std::stringstream stream(text);
     std::string item;
-    while (std::getline(stream, item, ','))
-        if (!item.empty()) out.push_back(item);
+    while (std::getline(stream, item, ',')) {
+        const int count = number<int>("--threads", item);
+        if (count < 1) usage("worker count must be positive");
+        out.push_back(count);
+    }
     return out;
 }
 
@@ -100,35 +116,34 @@ Options parse(int argc, char** argv)
         if (a + 1 >= argc) usage("missing value for " + key);
         const std::string value = argv[++a];
         if (key == "--n")
-            o.n = std::stoi(value);
+            o.n = number<int>(key, value);
         else if (key == "--dim")
-            o.dim = std::stoi(value);
+            o.dim = number<int>(key, value);
         else if (key == "--nb")
-            o.nb = std::stoi(value);
+            o.nb = number<int>(key, value);
         else if (key == "--nprow")
-            o.nprow = std::stoi(value);
+            o.nprow = number<int>(key, value);
         else if (key == "--threads")
-            o.threads = std::stoi(value);
-        else if (key == "--linalg-mode")
-            o.modes = splitList(value);
+            o.workers = workerCounts(value);
         else if (key == "--training-product")
             o.product = value;
         else if (key == "--rhs")
-            o.rhs = std::stoi(value);
+            o.rhs = number<int>(key, value);
         else if (key == "--trace-cols")
-            o.trace_cols = std::stol(value);
-        else if (key == "--panel-group")
-            o.panel_group = std::stoi(value);
-        else if (key == "--reps")
-            o.reps = std::stoi(value);
+            o.trace_cols = number<long>(key, value);
+        else if (key == "--panel-group") {
+            o.panel_group = number<int>(key, value);
+            if (o.panel_group < 1) usage("--panel-group must be positive");
+        } else if (key == "--reps")
+            o.reps = number<int>(key, value);
         else if (key == "--lengthscale")
-            o.lengthscale = std::stod(value);
+            o.lengthscale = number<double>(key, value);
         else if (key == "--signal")
-            o.signal = std::stod(value);
+            o.signal = number<double>(key, value);
         else if (key == "--noise")
-            o.noise = std::stod(value);
+            o.noise = number<double>(key, value);
         else if (key == "--seed")
-            o.seed = std::stoull(value);
+            o.seed = number<std::uint64_t>(key, value);
         else if (key == "--json")
             o.json = value;
         else if (key == "--label")
@@ -136,16 +151,14 @@ Options parse(int argc, char** argv)
         else
             usage("unknown option " + key);
     }
-    if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.threads < 1 || o.rhs < 0 ||
-        o.reps < 1 || o.modes.empty() || !(o.noise > 0.0) ||
-        !(o.lengthscale > 0.0) || !std::isfinite(o.lengthscale) ||
-        !std::isfinite(o.noise) || !std::isfinite(o.signal) || o.signal < 0.0)
+    if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.rhs < 0 || o.reps < 1 ||
+        o.nprow < 0 || o.trace_cols < -1 ||
+        !(o.noise > 0.0) || !(o.lengthscale > 0.0) ||
+        !std::isfinite(o.lengthscale) || !std::isfinite(o.noise) ||
+        !std::isfinite(o.signal) || o.signal < 0.0)
         usage("invalid option value");
-    if (o.trace_cols < 0) o.trace_cols = o.n;
+    if (o.trace_cols == -1) o.trace_cols = o.n;
     o.trace_cols = std::min<long>(o.trace_cols, o.n);
-    for (const std::string& mode: o.modes)
-        if (!gpr::linalg::parseDistributedFactorization(mode))
-            usage("unknown --linalg-mode " + mode);
     return o;
 }
 
@@ -264,14 +277,6 @@ std::string hex(std::uint64_t value)
     return text;
 }
 
-std::string number(double value)
-{
-    if (!std::isfinite(value)) return "null";
-    char text[40];
-    std::snprintf(text, sizeof text, "%.17g", value);
-    return text;
-}
-
 /// Lower triangle (and diagonal) of the covariance in the block-cyclic
 /// layout. Entries above the diagonal stay zero; no routine reads them.
 std::vector<double> assemble(DistributedState& st, const Options& o,
@@ -296,8 +301,8 @@ std::vector<double> assemble(DistributedState& st, const Options& o,
                 const int i = globalIndex(il, nb, st.myrow(), st.nprow());
                 if (i < j) continue;
                 const double r2 = (points.col(i) - xj).squaredNorm();
-                column[il] =
-                    o.signal * std::exp(scale * r2) + (i == j ? o.noise : 0.0);
+                column[il] = o.signal * gpr::safemath::expCertified(scale * r2) +
+                             (i == j ? o.noise : 0.0);
             }
         }
     });
@@ -329,7 +334,9 @@ std::vector<double> rightHandSides(DistributedState& st, int n, int cols,
 
 struct Reference {
     bool set = false;
-    std::string mode;
+    int threads = 0;
+    std::uint64_t factor_hash = 0;
+    std::uint64_t solution_hash = 0;
     std::vector<double> solution;
     double logdet = 0.0;
     double trace = 0.0;
@@ -350,16 +357,19 @@ int main(int argc, char** argv)
         st.configure(o.nb, o.nprow);
         st.initialize(o.nb, o.nprow);
         MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+        if (o.nprow > 0 && o.nprow != st.nprow())
+            usage("--nprow must divide the number of ranks");
         const int nodes = countNodes(MPI_COMM_WORLD);
         char host[256] = {0};
         gethostname(host, sizeof host - 1);
 
         // Points are replicated: n x d doubles, a function of the seed only.
         Eigen::MatrixXd points(o.dim, o.n);
+        // Keep each point's counter range disjoint beyond 64 dimensions.
+        const std::uint64_t stride = std::max(64, o.dim);
         for (int i = 0; i < o.n; ++i)
             for (int k = 0; k < o.dim; ++k)
-                points(k, i) = uniform(
-                    mix(o.seed) ^ (static_cast<std::uint64_t>(i) * 64 + k));
+                points(k, i) = uniform(mix(o.seed) ^ (i * stride + k));
 
         if (o.panel_group > 0)
             gpr::linalg::canonical::choleskyPanelGroup().store(o.panel_group);
@@ -374,35 +384,19 @@ int main(int argc, char** argv)
         const double tolerance = n * u * kappa_bound;
 
         Reference ref;
-        for (const std::string& mode_name: o.modes) {
-            const auto mode =
-                *gpr::linalg::parseDistributedFactorization(mode_name);
-            gpr::linalg::configureDistributedFactorization(mode);
-            gpr::linalg::configureLinalgThreads(o.threads);
-            gpr::linalg::configureTileThreads(o.threads);
-            // The tile kernels inlined into this binary read the pool
-            // setting through its own copy of the inline accessor.
-            gpr::linalg::setTileThreads(
-                gpr::linalg::distributedFactorization() ==
-                        gpr::linalg::DistributedFactorization::Reproducible
-                    ? o.threads
-                    : 1);
+        for (const int threads: o.workers) {
+            gpr::linalg::configureLinalgThreads(threads);
+            gpr::linalg::configureTileThreads(threads);
+            // Inlined kernels read the tile budget of this executable.
+            gpr::linalg::setTileThreads(threads);
             st.invalidate_L();
             st.invalidate_inv();
             MPI_Comm comm = st.world_comm();
 
             int desc[9];
             std::vector<double> covariance;
-            // Assembly runs on every thread in either mode; the library
-            // mode otherwise keeps the tile pool on the calling thread.
-            gpr::linalg::setTileThreads(o.threads);
             const double t_assemble = timed(
                 comm, [&] { covariance = assemble(st, o, points, desc); });
-            gpr::linalg::setTileThreads(
-                gpr::linalg::distributedFactorization() ==
-                        gpr::linalg::DistributedFactorization::Reproducible
-                    ? o.threads
-                    : 1);
 
             bool finite_covariance = false;
             const std::uint64_t hash_covariance =
@@ -418,8 +412,7 @@ int main(int argc, char** argv)
                 ok = gpr::linalg::cholesky_distributed(std::move(covariance),
                                                        desc, o.n, L, st);
             });
-            if (!ok)
-                throw std::runtime_error("Cholesky failed in " + mode_name);
+            if (!ok) throw std::runtime_error("Cholesky failed");
             bool finite_factor = false;
             const std::uint64_t hash_l =
                 entryHash(st, st.cached_L(), st.cached_L_desc()[8], o.n, o.n,
@@ -430,10 +423,9 @@ int main(int argc, char** argv)
                 logdet = gpr::linalg::log_det_cholesky(gpr::EigenMatrix(), st);
             });
 
-            // The reproducible back substitution reads the transposed factor,
-            // built once per factorization; timed on its own.
+            // Time the one-time transpose used by the back substitution.
             double t_transpose = 0.0;
-            if (st.reproducible() && (o.rhs > 0 || o.trace_cols > 0))
+            if (o.rhs > 0 || o.trace_cols > 0)
                 t_transpose = timed(comm, [&] {
                     st.cache_U(gpr::linalg::canonical::transposeFactor(
                         st, st.cached_L(), st.cached_L_desc(), o.n));
@@ -502,14 +494,16 @@ int main(int argc, char** argv)
                         gpr::EigenMatrix(), nullptr, o.n, st);
                 });
 
-            // Relative difference from the reference mode on the same grid.
+            // Compare against the first worker count on this grid.
             double diff_solution = std::numeric_limits<double>::quiet_NaN();
             double diff_logdet = diff_solution, diff_trace = diff_solution;
             double diff_trace_inverse = diff_solution;
-            const bool reference_mode = !ref.set;
-            if (reference_mode) {
+            const bool first = !ref.set;
+            if (first) {
                 ref.set = true;
-                ref.mode = mode_name;
+                ref.threads = threads;
+                ref.factor_hash = hash_l;
+                ref.solution_hash = hash_x;
                 ref.solution = work;
                 ref.logdet = logdet;
                 ref.trace = trace;
@@ -547,8 +541,14 @@ int main(int argc, char** argv)
                 o.trace_cols != o.n ||
                 (std::isfinite(trace_identity_difference) &&
                  trace_identity_difference <= tolerance);
+            const bool bits_match =
+                hash_l == ref.factor_hash && hash_x == ref.solution_hash &&
+                bitsOf(logdet) == bitsOf(ref.logdet) &&
+                (o.trace_cols == 0 ||
+                 (bitsOf(trace) == bitsOf(ref.trace) &&
+                  bitsOf(trace_inverse) == bitsOf(ref.trace_inverse)));
             const bool comparison_ok =
-                reference_mode ||
+                first ||
                 (std::isfinite(diff_logdet) && diff_logdet <= tolerance &&
                  (o.rhs == 0 || (std::isfinite(diff_solution) &&
                                  diff_solution <= tolerance)) &&
@@ -556,8 +556,8 @@ int main(int argc, char** argv)
                   (std::isfinite(diff_trace) && diff_trace <= tolerance &&
                    std::isfinite(diff_trace_inverse) &&
                    diff_trace_inverse <= tolerance)));
-            const bool numerical_ok =
-                finite_results && trace_identity_ok && comparison_ok;
+            const bool numerical_ok = finite_results && trace_identity_ok &&
+                                      comparison_ok && bits_match;
             if (!numerical_ok) status = 2;
 
             // Peak resident memory over ranks, in units of this rank's
@@ -569,63 +569,79 @@ int main(int argc, char** argv)
             const double flop_solve = 2.0 * n * n * o.rhs;
             const double flop_trace = 2.0 * n * n * o.trace_cols;
             if (world_rank == 0) {
-                std::ostringstream line;
-                line << "{\"label\":\"" << o.label << "\",\"host\":\"" << host
-                     << "\",\"n\":" << o.n << ",\"dim\":" << o.dim
-                     << ",\"nb\":" << st.block_size()
-                     << ",\"nprocs\":" << st.nprocs() << ",\"nodes\":" << nodes
-                     << ",\"nprow\":" << st.nprow()
-                     << ",\"npcol\":" << st.npcol()
-                     << ",\"threads\":" << o.threads << ",\"panel_group\":"
-                     << gpr::linalg::canonical::choleskyPanelGroup().load()
-                     << ",\"mode\":\"" << mode_name << "\",\"product\":\""
-                     << o.product << "\",\"rhs\":" << o.rhs
-                     << ",\"trace_cols\":" << o.trace_cols
-                     << ",\"t_assemble\":" << number(t_assemble)
-                     << ",\"t_cholesky\":" << number(t_cholesky)
-                     << ",\"t_logdet\":" << number(t_logdet)
-                     << ",\"t_transpose\":" << number(t_transpose)
-                     << ",\"t_solve_first\":" << number(t_solve_first)
-                     << ",\"t_solve\":" << number(t_solve)
-                     << ",\"t_trace\":" << number(t_trace)
-                     << ",\"t_trace_inverse\":" << number(t_trace_inverse)
-                     << ",\"trace_inverse\":" << number(trace_inverse)
-                     << ",\"gflops_cholesky_per_node\":"
-                     << number(flop_cholesky / t_cholesky / 1e9 / nodes)
-                     << ",\"gflops_solve_per_node\":"
-                     << number(flop_solve / t_solve / 1e9 / nodes)
-                     << ",\"gflops_trace_per_node\":"
-                     << number(o.trace_cols > 0
-                                   ? flop_trace / t_trace / 1e9 / nodes
-                                   : std::numeric_limits<double>::quiet_NaN())
-                     << ",\"peak_rss_bytes\":" << number(peak_rss)
-                     << ",\"peak_rss_per_share\":" << number(peak_rss / share)
-                     << ",\"logdet\":" << number(logdet)
-                     << ",\"logdet_bits\":\"" << hex(bitsOf(logdet))
-                     << "\",\"trace\":" << number(trace) << ",\"trace_bits\":\""
-                     << hex(bitsOf(trace)) << "\",\"hash_L\":\"" << hex(hash_l)
-                     << "\",\"hash_X\":\"" << hex(hash_x)
-                     << "\",\"hash_covariance\":\"" << hex(hash_covariance)
-                     << "\",\"hash_rhs\":\"" << hex(hash_rhs)
-                     << "\",\"reference_mode\":\"" << ref.mode
-                     << "\",\"rel_diff_solution\":" << number(diff_solution)
-                     << ",\"rel_diff_logdet\":" << number(diff_logdet)
-                     << ",\"rel_diff_trace\":" << number(diff_trace)
-                     << ",\"tolerance\":" << number(tolerance)
-                     << ",\"finite_results\":"
-                     << (finite_results ? "true" : "false")
-                     << ",\"rel_diff_trace_inverse\":"
-                     << number(diff_trace_inverse)
-                     << ",\"trace_identity_relative_difference\":"
-                     << number(trace_identity_difference)
-                     << ",\"within_tolerance\":"
-                     << (!numerical_ok ? "false"
-                                       : (reference_mode ? "null" : "true"))
-                     << "}";
-                std::cout << line.str() << std::endl;
+                gpr::track::JsonRecord row;
+                row.add("label", o.label)
+                    .add("host", host)
+                    .add("n", o.n)
+                    .add("dim", o.dim)
+                    .add("seed_hex", hex(o.seed))
+                    .add("lengthscale", o.lengthscale)
+                    .add("signal", o.signal)
+                    .add("noise", o.noise)
+                    .add("reps", o.reps)
+                    .add("nb", st.block_size())
+                    .add("nprocs", st.nprocs())
+                    .add("nodes", nodes)
+                    .add("nprow", st.nprow())
+                    .add("npcol", st.npcol())
+                    .add("threads", threads)
+                    .add("panel_group",
+                         gpr::linalg::canonical::choleskyPanelGroup().load())
+                    .add("arithmetic", "rgsafemath")
+                    .add("product", o.product)
+                    .add("rhs", o.rhs)
+                    .add("trace_cols", o.trace_cols)
+                    .add("t_assemble", t_assemble)
+                    .add("t_cholesky", t_cholesky)
+                    .add("t_logdet", t_logdet)
+                    .add("t_transpose", t_transpose)
+                    .add("t_solve_first", t_solve_first)
+                    .add("t_solve", t_solve)
+                    .add("t_trace", t_trace)
+                    .add("t_trace_inverse", t_trace_inverse)
+                    .add("trace_inverse", trace_inverse)
+                    .add("trace_inverse_bits", hex(bitsOf(trace_inverse)))
+                    .add("gflops_cholesky_per_node",
+                         flop_cholesky / t_cholesky / 1e9 / nodes)
+                    .add("gflops_solve_per_node",
+                         flop_solve / t_solve / 1e9 / nodes)
+                    .add("gflops_trace_per_node",
+                         o.trace_cols > 0
+                             ? flop_trace / t_trace / 1e9 / nodes
+                             : std::numeric_limits<double>::quiet_NaN())
+                    .add("peak_rss_bytes", peak_rss)
+                    .add("peak_rss_per_share", peak_rss / share)
+                    .add("logdet", logdet)
+                    .add("logdet_bits", hex(bitsOf(logdet)))
+                    .add("trace", trace)
+                    .add("trace_bits", hex(bitsOf(trace)))
+                    .add("hash_L", hex(hash_l))
+                    .add("hash_X", hex(hash_x))
+                    .add("hash_covariance", hex(hash_covariance))
+                    .add("hash_rhs", hex(hash_rhs))
+                    .add("reference_threads", ref.threads)
+                    .add("bits_match", bits_match)
+                    .add("rel_diff_solution", diff_solution)
+                    .add("rel_diff_logdet", diff_logdet)
+                    .add("rel_diff_trace", diff_trace)
+                    .add("tolerance", tolerance)
+                    .add("finite_results", finite_results)
+                    .add("rel_diff_trace_inverse", diff_trace_inverse)
+                    .add("trace_identity_relative_difference",
+                         trace_identity_difference);
+                if (first && numerical_ok)
+                    row.addRaw("within_tolerance", "null");
+                else
+                    row.add("within_tolerance", numerical_ok);
+                const auto line = row.str();
+                std::cout << line << std::endl;
                 if (!o.json.empty()) {
                     std::ofstream out(o.json, std::ios::app);
-                    out << line.str() << "\n";
+                    out << line << "\n";
+                    out.close();
+                    if (!out)
+                        throw std::runtime_error("cannot write measurements to " +
+                                                 o.json);
                 }
             }
         }

@@ -133,15 +133,16 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
     // The physical posterior cap still leaves the helped-mode curvature
-    // unset. With rgmin 3b9dc2ad the true-PES handback returns after 33
-    // oracle calls; the stored curvature stays NaN.
+    // unset. With shared host factor operations and rgsafemath trace
+    // reductions, the eigen build returns after 77 oracle calls and the
+    // stored curvature stays NaN.
 #if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_GT(state.calls, 0);
     EXPECT_LE(state.calls, 96);
     EXPECT_TRUE(std::isnan(curvature) || (curvature < 0.0 && curvature > -6.5));
 #else
-    EXPECT_EQ(state.calls, 33);
+    EXPECT_EQ(state.calls, 77);
     EXPECT_TRUE(std::isnan(curvature));
 #endif
 

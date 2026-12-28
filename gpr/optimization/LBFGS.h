@@ -14,8 +14,12 @@
 #define GPR_LBFGS_H
 
 #include <Eigen/Core>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
+#include <span>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -23,8 +27,8 @@
 namespace gpr {
 namespace optim {
 
-/// Remove a block's nonpositive secant contribution. Positive curvature is
-/// retained, including the reflected unstable direction at an index-one
+/// @brief Remove a block's nonpositive secant contribution. Positive curvature
+/// is retained, including the reflected unstable direction at an index-one
 /// saddle. Invalid blocks and nonfinite curvature leave the pair unchanged
 /// for the caller's full-pair validity check.
 void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
@@ -45,11 +49,9 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
 /**
  * @brief Nocedal two-loop recursion (the LBFGS kernel).
  *
- * Computes z = H^{-1} (-force) where H is the inverse-Hessian
- * approximation reconstructed from m curvature pairs (s_k, y_k) and
- * their reciprocal dot products rho_k = 1 / (y_k . s_k). The caller
- * applies the step as x <- x - z (force-convention: z points
- * downhill when force is the negative gradient).
+ * Computes z = -H force, with H the inverse-Hessian approximation
+ * reconstructed from the curvature pairs and their reciprocal dot
+ * products. With force = -grad(f), the descent step is x <- x - z.
  *
  * H0 is the initial-iter inverse-Hessian diagonal scaling. The scalar
  * BB2 seed is gamma = s_{m-1}^T y_{m-1} / y_{m-1}^T y_{m-1}; on empty
@@ -64,6 +66,21 @@ void excludeNonPositiveCurvatureBlock(Eigen::VectorXd& s, Eigen::VectorXd& y,
     const std::deque<Eigen::VectorXd>& y_hist,
     const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
     double H0);
+
+/// @brief Sample a chronological subset, leaving the stream untouched when
+/// the full history is requested. An empty selection means all pairs.
+[[nodiscard]] std::vector<std::size_t> fillSketchIndices(std::size_t count,
+                                                         int keep,
+                                                         std::uint64_t seed,
+                                                         std::uint64_t& state);
+
+/// @brief Apply a scalar-seeded two-loop to selected pairs in place.
+/// Nonempty indices must be strictly increasing and in range.
+[[nodiscard]] Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force, double H0,
+    std::span<const std::size_t> indices);
 
 /**
  * @brief Two-loop recursion with a caller-supplied H0 application.

@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "CholeskyReductions.h"
 #include "ExactSchur.h"
 #include "TeamFactor.h"
 
@@ -77,6 +78,10 @@ public:
     using DnDpotrf_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                             cublasFillMode_t, int, double*, int,
                                             double*, int, int*);
+    using DnDpotrs_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                            cublasFillMode_t, int, int,
+                                            const double*, int, double*, int,
+                                            int*);
     using DnDpotri_bufferSize_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                                        cublasFillMode_t, int,
                                                        double*, int, int*);
@@ -87,6 +92,7 @@ public:
     DnCreate_t cusolverDnCreate = nullptr;
     DnDpotrf_bufferSize_t cusolverDnDpotrf_bufferSize = nullptr;
     DnDpotrf_t cusolverDnDpotrf = nullptr;
+    DnDpotrs_t cusolverDnDpotrs = nullptr;
     DnDpotri_bufferSize_t cusolverDnDpotri_bufferSize = nullptr;
     DnDpotri_t cusolverDnDpotri = nullptr;
 
@@ -126,12 +132,13 @@ private:
         cusolverDnDpotrf_bufferSize = (DnDpotrf_bufferSize_t)dlsym(
             handle_, "cusolverDnDpotrf_bufferSize");
         cusolverDnDpotrf = (DnDpotrf_t)dlsym(handle_, "cusolverDnDpotrf");
+        cusolverDnDpotrs = (DnDpotrs_t)dlsym(handle_, "cusolverDnDpotrs");
         cusolverDnDpotri_bufferSize = (DnDpotri_bufferSize_t)dlsym(
             handle_, "cusolverDnDpotri_bufferSize");
         cusolverDnDpotri = (DnDpotri_t)dlsym(handle_, "cusolverDnDpotri");
         if (!cusolverDnCreate || !cusolverDnDpotrf_bufferSize ||
-            !cusolverDnDpotrf || !cusolverDnDpotri_bufferSize ||
-            !cusolverDnDpotri)
+            !cusolverDnDpotrf || !cusolverDnDpotrs ||
+            !cusolverDnDpotri_bufferSize || !cusolverDnDpotri)
             throw std::runtime_error("Failed to load libcusolver.so");
     }
 };
@@ -555,7 +562,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B)
 {
     const EigenMatrix X = forward_solve_mat(L, B);
-    return X.colwise().squaredNorm().transpose();
+    return columnSquaredNormsExact(X);
 }
 
 inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
@@ -627,13 +634,11 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
-    double sum = 0.0;
     for (int i = 0; i < n; ++i) {
         if (!(L(i, i) > 0.0))
             throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
-        sum += std::log(L(i, i));
     }
-    return sum;
+    return sumLogDiagonal(L);
 }
 
 }  // namespace linalg

@@ -2501,13 +2501,17 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     ASSERT_EQ(approx_obs.G.rows(), 2);
     ASSERT_EQ(approx_obs.G.cols(), 6);
     ASSERT_EQ(approx_obs.E.cols(), 2);
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
+    // Central second differences of the fitted inverse-distance mean,
+    // evaluated with 110 decimal digits at steps 1e-12, 1e-20 and 1e-30,
+    // all round to this curvature for the cached force weights.
+    constexpr double reference = -0x1.c9b0a1fc5e42ep+3;
+#ifdef GPR_LINALG_SCALAPACK
     for (int i = 0; i < 6; ++i) {
         EXPECT_NEAR(orient(0, i), orient_expected[i], 1e-8);
         EXPECT_NEAR(approx_obs.G(1, i), gradient_expected[i], 1e-8);
     }
     EXPECT_NEAR(approx_obs.E(0, 1), 0.16281284121865841, 1e-8);
-    EXPECT_NEAR(curvature, -14.302811615614132, 1e-7);
+    EXPECT_NEAR(curvature, reference, 1e-7);
 #else
     for (int i = 0; i < 6; ++i) {
         EXPECT_EQ(std::bit_cast<std::uint64_t>(orient(0, i)),
@@ -2517,8 +2521,9 @@ TEST_F(AtomicDimerTest, SuccessfulFiniteDifferenceRotationKeepsTheAngle)
     }
     EXPECT_EQ(std::bit_cast<std::uint64_t>(approx_obs.E(0, 1)),
               std::bit_cast<std::uint64_t>(0.16281284121865841));
+    EXPECT_NEAR(curvature, reference, 0x1p-44);
     EXPECT_EQ(std::bit_cast<std::uint64_t>(curvature),
-              std::bit_cast<std::uint64_t>(-14.302811615614132));
+              std::bit_cast<std::uint64_t>(-0x1.c9b0a1fc5e41cp+3));
 #endif
 }
 
@@ -16143,6 +16148,54 @@ void AtomicDimerTest::verifySuccessfulSurrogateEscapeConditionsEndpoint(
     EXPECT_TRUE(dimer.hasOptimizedCurrentObservedData());
     EXPECT_EQ(model->getSexpAtCovarianceFunction().combineParameters(),
               fitted_theta);
+}
+
+void AtomicDimerTest::verifyEscapeGeometryChecks()
+{
+    initializeRecoveryCommunicator();
+    const auto reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    std::size_t calls = 0;
+    auto oracle = surface.oracle(calls);
+    const auto fits = dimer.gp_optimize_calls_;
+    gpr::Observation midpoint, recovery;
+    midpoint.R = reference.leftCols(8);
+    EXPECT_FALSE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    midpoint.R = reference;
+    midpoint.R(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(
+        dimer.escapeByOrderOneSaddleSession(midpoint, oracle, recovery));
+    EXPECT_EQ(fits, dimer.gp_optimize_calls_);
+    EXPECT_EQ(calls, 0u);
+    EXPECT_EQ(recovery.R.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, MalformedEscapeLeavesModelAndOracleUntouched)
+{
+    verifyEscapeGeometryChecks();
+}
+
+void AtomicDimerTest::verifyDuplicateThreshold()
+{
+    const double floor = std::sqrt(std::numeric_limits<double>::epsilon());
+    gpr::Coord query(1, 3);
+    query << 3e200, 4e200, 0.0;
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor * 5e200);
+    const double largest = std::numeric_limits<double>::max();
+    query << largest, largest, 0;
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query),
+                     std::sqrt(2.0) * (floor * largest));
+    query(0, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor);
+    query.setZero();
+    EXPECT_DOUBLE_EQ(dimer.exactEmdDuplicateThreshold(query), floor);
+}
+
+TEST_F(AtomicDimerTest, DuplicateThresholdScalesLargeCoordinatesBeforeOverflow)
+{
+    verifyDuplicateThreshold();
 }
 
 TEST_F(AtomicDimerTest, SuccessfulSurrogateEscapeConditionsEndpoint)

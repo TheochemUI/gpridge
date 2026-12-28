@@ -15,6 +15,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "RestoreLinalgThreads.h"
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/linalg/CholeskyUpdate.h"
 #include "gpr/linalg/KokkosBackend.h"
@@ -521,9 +522,10 @@ TEST(KokkosResidentOperation, HssvdBasisMakesNoKokkosCopy)
         EXPECT_EQ(audit.device_to_device.calls, 0u) << op;
         EXPECT_EQ(audit.host_to_host.calls, 0u) << op;
     };
-    const std::string mode = gpr_linalg_mode();
-    for (const char* selected: {"reproducible", "library"}) {
-        ASSERT_EQ(gpr_set_linalg_mode(selected), 0);
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    for (int workers: {1, 4}) {
+        const char* selected = workers == 1 ? "one worker" : "four workers";
+        ASSERT_EQ(gpr_set_linalg_threads(workers), GPR_SUCCESS);
         resetKokkosTransferAuditStats();
         gpr::StableBasisND basis;
         ASSERT_TRUE(basis.factorizeKernelLapackRrr(kernel, 1e-12, 0.0, 0.0));
@@ -549,7 +551,6 @@ TEST(KokkosResidentOperation, HssvdBasisMakesNoKokkosCopy)
         EXPECT_GT(updated.rank(), 0);
         expectNoCopy(selected);
     }
-    ASSERT_EQ(gpr_set_linalg_mode(mode.c_str()), 0);
 }
 
 // The production Hessian-vector product is prepareMeanHessian, reached

@@ -553,7 +553,7 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     });
     // One rank contributes to each row. Preserve the compensation through
     // communication, then combine rows in their common geometry order.
-    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+    linalg::replicate_owned_values(contributions.data(), contributions.size(),
                               context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
@@ -700,7 +700,7 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
                 sum[0].correction, sum[1].sum, sum[1].correction;
         }
     });
-    linalg::ordered_sum_bcast(contributions.data(), contributions.size(),
+    linalg::replicate_owned_values(contributions.data(), contributions.size(),
                               context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {

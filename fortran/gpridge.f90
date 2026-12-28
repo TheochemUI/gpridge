@@ -29,8 +29,8 @@ module gpridge
   integer(c_int), parameter, public :: GPR_ERR_INTERNAL     = -99
 
   !> C ABI version this module was written against (gpridge_c.h).
-  integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 1
-  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 29
+  integer(c_int), parameter, public :: GPR_C_ABI_MAJOR = 2
+  integer(c_int), parameter, public :: GPR_C_ABI_MINOR = 0
 
   ! Why a dimer search stopped (gpr_dimer_stop_t)
   integer(c_int), parameter, public :: GPR_DIMER_STOP_UNSPECIFIED            = 0
@@ -293,6 +293,9 @@ module gpridge
   public :: c_gpr_sgp_get_hyperparameters_checked
   public :: c_gpr_sgp_observe_checked, c_gpr_sgp_fit_checked
   public :: c_gpr_sgp_predict_checked, c_gpr_sgp_noise_reduction_checked
+  public :: c_gpr_hgp_create, c_gpr_hgp_destroy, c_gpr_hgp_n_observations
+  public :: c_gpr_hgp_get_hyperparameters_checked, c_gpr_hgp_observe_checked
+  public :: c_gpr_hgp_fit_checked, c_gpr_hgp_predict_checked
   public :: c_gpr_psearch_create, c_gpr_psearch_destroy
   public :: c_gpr_psearch_set_allowed_values_checked
   public :: c_gpr_psearch_observe_checked, c_gpr_psearch_propose_checked
@@ -1079,6 +1082,70 @@ module gpridge
       real(c_double) :: gains_out(*)
     end function
 
+    ! Molecular surrogate trained on Hessians (ABI 1.30). Arrays are one
+    ! geometry after another; H and the optional outputs are c_ptr so that
+    ! c_null_ptr with length 0 can be passed.
+    type(c_ptr) function c_gpr_hgp_create(atom_types, atom_types_len) &
+        bind(C, name='gpr_hgp_create')
+      import :: c_ptr, c_int, c_size_t
+      integer(c_int), intent(in) :: atom_types(*)
+      integer(c_size_t), value :: atom_types_len
+    end function
+
+    subroutine c_gpr_hgp_destroy(hgp) bind(C, name='gpr_hgp_destroy')
+      import :: c_ptr
+      type(c_ptr), value :: hgp
+    end subroutine
+
+    integer(c_int) function c_gpr_hgp_n_observations(hgp) &
+        bind(C, name='gpr_hgp_n_observations')
+      import :: c_ptr, c_int
+      type(c_ptr), value :: hgp
+    end function
+
+    integer(c_int) function c_gpr_hgp_get_hyperparameters_checked(hgp, &
+        length_scales, length_scales_len, n_length_scales, signal_variance) &
+        bind(C, name='gpr_hgp_get_hyperparameters_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      type(c_ptr), value :: length_scales
+      integer(c_size_t), value :: length_scales_len
+      integer(c_int), intent(out) :: n_length_scales
+      real(c_double), intent(out) :: signal_variance
+    end function
+
+    integer(c_int) function c_gpr_hgp_observe_checked(hgp, X, X_len, E, &
+        E_len, G, G_len, H, H_len, n_obs, n_coords, noise_energy, &
+        noise_gradient, noise_hessian) bind(C, name='gpr_hgp_observe_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      real(c_double), intent(in) :: X(*), E(*), G(*)
+      type(c_ptr), value :: H
+      integer(c_size_t), value :: X_len, E_len, G_len, H_len
+      integer(c_int), value :: n_obs, n_coords
+      real(c_double), value :: noise_energy, noise_gradient, noise_hessian
+    end function
+
+    integer(c_int) function c_gpr_hgp_fit_checked(hgp, optimize, &
+        log_marginal_likelihood) bind(C, name='gpr_hgp_fit_checked')
+      import :: c_ptr, c_int, c_double
+      type(c_ptr), value :: hgp
+      integer(c_int), value :: optimize
+      real(c_double), intent(out) :: log_marginal_likelihood
+    end function
+
+    integer(c_int) function c_gpr_hgp_predict_checked(hgp, X, X_len, &
+        n_points, n_coords, E, E_len, G, G_len, H, H_len, E_std, E_std_len) &
+        bind(C, name='gpr_hgp_predict_checked')
+      import :: c_ptr, c_int, c_double, c_size_t
+      type(c_ptr), value :: hgp
+      real(c_double), intent(in) :: X(*)
+      integer(c_int), value :: n_points, n_coords
+      real(c_double) :: E(*)
+      type(c_ptr), value :: G, H, E_std
+      integer(c_size_t), value :: X_len, E_len, G_len, H_len, E_std_len
+    end function
+
     type(c_ptr) function c_gpr_psearch_create(lower, lower_len, upper, &
         upper_len, axis_kind, axis_kind_len, dimension, kernel, noisy) &
         bind(C, name='gpr_psearch_create')
@@ -1727,16 +1794,6 @@ module gpridge
       import :: c_int
     end function
 
-    integer(c_int) function c_gpr_set_linalg_mode(mode) &
-        bind(C, name='gpr_set_linalg_mode')
-      import :: c_int, c_char
-      character(kind=c_char), intent(in) :: mode(*)
-    end function
-
-    type(c_ptr) function c_gpr_linalg_mode() bind(C, name='gpr_linalg_mode')
-      import :: c_ptr
-    end function
-
     integer(c_int) function c_gpr_set_linalg_threads(n) &
         bind(C, name='gpr_set_linalg_threads')
       import :: c_int
@@ -2211,12 +2268,6 @@ module gpridge
       type(c_ptr), value :: objective_s, condition_s, cache_s, curvature_s
       type(c_ptr), value :: energy_s, schedule_s
     end subroutine
-
-    integer(c_int) function c_gpr_set_library_serial(enabled) &
-        bind(C, name='gpr_set_library_serial')
-      import :: c_int
-      integer(c_int), value :: enabled
-    end function
 
     integer(c_int) function c_gpr_model_predict_hessian(model, R_q, H_out, &
         n_coords) bind(C, name='gpr_model_predict_hessian')
@@ -2982,8 +3033,7 @@ module gpridge
   public :: gpr_omp_max_threads
 
   ! Runtime configuration and train-phase timers
-  public :: gpr_set_linalg_mode, gpr_linalg_mode
-  public :: gpr_set_linalg_threads, gpr_set_library_serial
+  public :: gpr_set_linalg_threads
   public :: gpr_set_training_product, gpr_training_product_configured
   public :: gpr_check_model_package
   public :: gpr_train_phase_reset, gpr_train_phase_read
@@ -4486,37 +4536,13 @@ contains
   ! Runtime configuration
   ! ===================================================================
 
-  !> "reproducible" (the default) or "library"; see gpr_set_linalg_mode in
-  !> gpridge_c.h.
-  subroutine gpr_set_linalg_mode(mode, stat, errmsg)
-    character(len=*), intent(in) :: mode
-    integer, intent(out), optional :: stat
-    character(len=*), intent(inout), optional :: errmsg
-    call report_status(c_gpr_set_linalg_mode(to_c_string(mode)), stat, errmsg)
-  end subroutine
-
-  function gpr_linalg_mode() result(mode)
-    character(len=:), allocatable :: mode
-    mode = from_c_string(c_gpr_linalg_mode())
-  end function
-
+  !> Set the number of tile and panel workers per rank.
   subroutine gpr_set_linalg_threads(threads, stat, errmsg)
     integer, intent(in) :: threads
     integer, intent(out), optional :: stat
     character(len=*), intent(inout), optional :: errmsg
     call report_status(c_gpr_set_linalg_threads(int(threads, c_int)), &
         stat, errmsg)
-  end subroutine
-
-  !> Select Eigen's serial factor/solve (true) or OpenMP panel kernels (false).
-  subroutine gpr_set_library_serial(enabled, stat, errmsg)
-    logical, intent(in) :: enabled
-    integer, intent(out), optional :: stat
-    character(len=*), intent(inout), optional :: errmsg
-    integer(c_int) :: flag
-    flag = 0_c_int
-    if (enabled) flag = 1_c_int
-    call report_status(c_gpr_set_library_serial(flag), stat, errmsg)
   end subroutine
 
   !> Zero the train-phase wall-time accumulators.

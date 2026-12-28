@@ -2,9 +2,8 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-// ScaLAPACK backend -- MPI-distributed dense linear algebra.
-// Implements the 7 gpr::linalg functions using pdpotrf/pdtrsm/pdpotri
-// over a 2D block-cyclic BLACS process grid.
+// MPI-distributed dense linear algebra on a block-cyclic BLACS grid.
+// All grids apply the same tile products and exact scalar reductions.
 
 #ifndef GPR_LINALG_SCALAPACKBACKEND_H_
 #define GPR_LINALG_SCALAPACKBACKEND_H_
@@ -20,7 +19,7 @@
 
 #include "../numerics/PortableMath.h"
 #include "CanonicalTriangular.h"
-#include "CompensatedSum.h"
+#include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
 #include "DistributedState.h"
 #include "ExactSchur.h"
@@ -33,11 +32,7 @@
 #include "SlateKernels.h"
 #endif
 #include "TrainingCholesky.h"
-// pdpotrf_/pdtrsm_/pdpotri_/pdgemv_/pdsyrk_/pdtran_ and the BLACS symbols are
-// runtime-loaded forwarders from ScalapackLib.h (pulled in via
-// DistributedState.h above); the incremental-Cholesky append path uses pdsyrk
-// (Schur complement D - Y^T Y, uplo='L', trans='T') and pdtran (transpose Y
-// into the appended L_new bottom-left block).
+// BLACS descriptors define data ownership. Tile order defines arithmetic.
 
 namespace gpr {
 namespace linalg {
@@ -111,7 +106,8 @@ inline void ordered_sum_bcast(
     ordered_sum_bcast(data, count, st.communication()->view());
 }
 
-inline void exact_sum_bcast(ExactSum* sums, int count,
+template <int Factors, std::integral Count>
+inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
                             DistributedState& st = DistributedState::instance())
 {
     if (count <= 0 || st.nprocs() == 1) return;
@@ -473,47 +469,20 @@ inline int lp64Iworkspace(int query, long long least, const char* routine,
     return static_cast<int>(size);
 }
 
-inline void cached_trsm_left_lower(
-    int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
-    const char* fn, DistributedState& st = DistributedState::instance())
+/// @brief Keep BLAS calls serial inside distributed tile workers.
+inline void prepareDistributedTiles([[maybe_unused]] const DistributedState& st)
 {
 #ifdef GPR_LINALG_SLATE
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        // Substitution follows the fixed tile order of the factorization.
-        canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
-                                         transpose);
-        return;
-    }
-    if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
-                                       b_buf, desc_b, ncols, transpose, st)) {
-        return;
-    }
-    if (st.is_root()) {
-        std::fprintf(stderr,
-                     "[gpr::linalg::%s] SLATE triangular solve failed\n", fn);
-    }
-    std::abort();
-#else
-    (void)fn;
-    if (st.reproducible() ||
-        st.tile_kernels(st.cached_L_desc(), "pdtrsm", desc_b)) {
-        // Tile-ordered substitution: the result does not depend on the grid.
-        ScopedTileKernelThreads tile_threads(st);
-        canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols,
-                                         transpose);
-        return;
-    }
-    // ScaLAPACK uses the rank's idle cores for BLAS. SLATE manages its own
-    // task team and requires a single BLAS thread inside each task.
-    ScopedSolveThreads solve_threads;
-    KernelWall wall(KernelWall::Kind::Solve);
-    int one = 1;
-    double alpha = 1.0;
-    const char* trans = transpose ? "T" : "N";
-    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf, &one, &one, desc_b);
+    slate_kernels::configure_nested_blas_threading(st);
 #endif
+}
+
+inline void cached_trsm_left_lower(
+    int m, int ncols, double* b_buf, const int* desc_b, bool transpose,
+    const char*, DistributedState& st = DistributedState::instance())
+{
+    prepareDistributedTiles(st);
+    canonical::trsmCachedLowerFactor(st, b_buf, desc_b, m, ncols, transpose);
 }
 
 // Only the diagonal is replicated. Matrix entries and the physical factor
@@ -573,9 +542,37 @@ inline bool equilibrateDistributedLower(std::vector<double>& buffer,
             st.local_index_for_global(gj, desc[4], row_coord, st.nprow());
         diagonal(gj) = buffer[static_cast<std::size_t>(j) * desc[8] + i];
     }
-    ordered_sum_bcast(diagonal.data(), n, st);
+    replicate_owned_values(diagonal.data(), n, st.communication()->view());
     if (!scaling.compute(diagonal)) return false;
     transformDistributedLower(buffer, desc, n, scaling, false, st);
+    return true;
+}
+
+/// @brief Factor an unscaled or already equilibrated distributed triangle.
+inline bool factorDistributedLower(DistributedState& st, double* data,
+                                   const int* desc, int n)
+{
+    if (trainingCholeskyDistributedSelected(n))
+        return trainingCholeskyDistributed(data, desc, n, st);
+    prepareDistributedTiles(st);
+    return canonical::potrfLower(st, data, desc, n);
+}
+
+/// @brief Equilibrate, factor and restore the physical factor in its original layout.
+inline bool cholesky_distributed(
+    std::vector<double> buffer, const int* desc, int n, EigenMatrix& L,
+    DistributedState& st = DistributedState::instance())
+{
+    st.initialize();
+    int local_desc[9];
+    std::copy_n(desc, 9, local_desc);
+    CovarianceEquilibration scaling;
+    if (!equilibrateDistributedLower(buffer, local_desc, n, scaling, st) ||
+        !factorDistributedLower(st, buffer.data(), local_desc, n))
+        return false;
+    transformDistributedLower(buffer, local_desc, n, scaling, true, st);
+    st.cache_L(std::move(buffer), local_desc, n);
+    L.resize(0, 0);
     return true;
 }
 
@@ -586,91 +583,10 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L,
         C.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
         return false;
     st.initialize();
-
     const int n = static_cast<int>(C.rows());
-
-    int desc_std[9];
-    std::vector<double> buf_std = st.scatter(C, n, n, desc_std);
-    CovarianceEquilibration scaling;
-    if (!equilibrateDistributedLower(buf_std, desc_std, n, scaling, st))
-        return false;
-
-    if (trainingCholeskyDistributedSelected(n)) {
-        if (!trainingCholeskyDistributed(buf_std.data(), desc_std, n, st))
-            return false;
-    } else {
-#ifdef GPR_LINALG_SLATE
-        // Reproducible arithmetic uses the same tile order on every grid.
-        if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading(st);
-            if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
-                return false;
-        } else if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n, st))
-            return false;
-#else
-        if (st.reproducible() || st.tile_kernels(desc_std, "pdpotrf")) {
-            ScopedTileKernelThreads tile_threads(st);
-            if (!canonical::potrfLower(st, buf_std.data(), desc_std, n))
-                return false;
-        } else {
-            KernelWall wall(KernelWall::Kind::Factor);
-            int info = 0, one = 1;
-            pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
-            if (info != 0) return false;
-        }
-#endif
-    }
-
-    transformDistributedLower(buf_std, desc_std, n, scaling, true, st);
-    st.cache_L(std::move(buf_std), desc_std, n);
-    L.resize(0, 0);
-    return true;
-}
-
-inline bool cholesky_distributed(
-    std::vector<double> C_dist, const int* desc, int n, EigenMatrix& L,
-    DistributedState& st = DistributedState::instance())
-{
-    st.initialize();
-
-    int local_desc[9];
-    std::copy_n(desc, 9, local_desc);
-    CovarianceEquilibration scaling;
-    if (!equilibrateDistributedLower(C_dist, local_desc, n, scaling, st))
-        return false;
-
-    if (trainingCholeskyDistributedSelected(n)) {
-        if (!trainingCholeskyDistributed(C_dist.data(), local_desc, n, st))
-            return false;
-    } else {
-#ifdef GPR_LINALG_SLATE
-        // Reproducible arithmetic uses the same tile order on every grid.
-        if (st.reproducible()) {
-            slate_kernels::configure_nested_blas_threading(st);
-            if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
-                return false;
-        } else if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n,
-                                               st))
-            return false;
-#else
-        if (st.reproducible() || st.tile_kernels(local_desc, "pdpotrf")) {
-            ScopedTileKernelThreads tile_threads(st);
-            if (!canonical::potrfLower(st, C_dist.data(), local_desc, n))
-                return false;
-        } else {
-            KernelWall wall(KernelWall::Kind::Factor);
-            int info = 0;
-            int one = 1;
-            pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
-            if (info != 0) return false;
-        }
-#endif
-    }
-
-    transformDistributedLower(C_dist, local_desc, n, scaling, true, st);
-    st.cache_L(std::move(C_dist), local_desc, n);
-    L.resize(0, 0);
-    return true;
+    int desc[9];
+    auto buffer = st.scatter(C, n, n, desc);
+    return cholesky_distributed(std::move(buffer), desc, n, L, st);
 }
 
 inline EigenMatrix forward_solve_mat(
@@ -857,14 +773,12 @@ inline bool distributed_symmetric_eigen(
 
     const char* selected_driver = nullptr;
 #ifdef GPR_LINALG_SLATE
-    if (!unconstrainedLibraryReductions()) {
-        Aloc = Aloc_input;
-        if (collective_ok(
-                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                          descZ, Wvec, st),
-                st))
-            selected_driver = "slate_heev_canonical";
-    }
+    Aloc = Aloc_input;
+    if (collective_ok(
+            slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
+                                      descZ, Wvec, st),
+            st))
+        selected_driver = "slate_heev_canonical";
 #endif
     // Netlib ScaLAPACK's PDSYEVD can report INFO=0 after PDORMTR rejected its
     // internally chosen workspace (notably on narrow process grids), leaving
@@ -1216,77 +1130,58 @@ inline EigenMatrix back_solve_mat(
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
-/// Column-wise sums of squares of a block-cyclic matrix whose tiles are
-/// owned whole by one rank. Each tile column contributes a partial sum
-/// accumulated in a fixed order inside the tile; the partials enter an exact
-/// accumulator, so the replicated result is independent of the grid.
+/// @brief Replicate squared column norms or the diagonal of a Schur complement.
+/// The descriptor determines the process grid, tile origins and local stride.
+/// A replicated prior enters each merged sum exactly once.
+inline Eigen::VectorXd reduceColumnSquares(const std::vector<double>& buf,
+                                           const int* desc, int m, int ncols,
+                                           const Eigen::VectorXd* prior,
+                                           DistributedState& st)
+{
+    if (prior && prior->size() != ncols)
+        throw std::invalid_argument(
+            "bordered Cholesky prior and cross covariance disagree");
+    int nprow, npcol, row, col;
+    Cblacs_gridinfo(desc[1], &nprow, &npcol, &row, &col);
+    const int rows = callNumroc(m, desc[4], row, desc[6], nprow);
+    const int cols = callNumroc(ncols, desc[5], col, desc[7], npcol);
+    const int coord = (col - desc[7] + npcol) % npcol;
+    std::vector<ExactAccumulator<2>> total(static_cast<std::size_t>(ncols));
+    if (rows > 0) {
+        parallelFor(cols, [&](long j) {
+            const int global = st.global_index_for_local(static_cast<int>(j),
+                                                         desc[5], coord, npcol);
+            const Eigen::Map<const Eigen::VectorXd> column(
+                buf.data() + static_cast<std::size_t>(j) * desc[8], rows);
+            addColumnSquares(total[static_cast<std::size_t>(global)], column,
+                             prior != nullptr);
+        });
+    }
+    exact_sum_bcast(total.data(), ncols, st);
+    Eigen::VectorXd result(ncols);
+    parallelFor(ncols, [&](long j) {
+        auto& sum = total[static_cast<std::size_t>(j)];
+        if (prior) sum.add((*prior)(j));
+        result(j) = sum.value();
+    });
+    return result;
+}
+
+/// @brief Squared norms of the distributed columns, rounded after reduction.
 inline Eigen::VectorXd columnSquaredNormsExact(const std::vector<double>& buf,
                                                const int* desc, int m,
                                                int ncols, DistributedState& st)
 {
-    const int nb = desc[4];
-    const int lld = desc[8];
-    const int local_cols = st.local_cols(ncols);
-    std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    parallelFor(static_cast<long>(local_cols), [&](long lj) {
-        const int local_j = static_cast<int>(lj);
-        const int global_j =
-            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) return;
-        const double* column =
-            buf.data() + static_cast<std::size_t>(local_j) * lld;
-        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
-        for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
-            const int begin = (tile / st.nprow()) * nb;
-            const int rows = std::min(nb, m - tile * nb);
-            CompensatedSum partial;
-            for (int r = 0; r < rows; ++r)
-                partial.addProduct(column[begin + r], column[begin + r]);
-            accum.add(partial.sum);
-            accum.add(partial.corr);
-        }
-    });
-    exact_sum_bcast(total.data(), ncols, st);
-    Eigen::VectorXd result(ncols);
-    for (int j = 0; j < ncols; ++j)
-        result(j) = total[static_cast<std::size_t>(j)].value();
-    return result;
+    return reduceColumnSquares(buf, desc, m, ncols, nullptr, st);
 }
 
+/// @brief Subtract the distributed squares before rounding each posterior
+/// variance.
 inline Eigen::VectorXd columnSchurComplementsExact(
     const std::vector<double>& buf, const int* desc, int m, int ncols,
     const Eigen::VectorXd& prior, DistributedState& st)
 {
-    if (prior.size() != ncols)
-        throw std::invalid_argument(
-            "bordered Cholesky prior and cross covariance disagree");
-    const int nb = desc[4];
-    const int lld = desc[8];
-    const int local_cols = st.local_cols(ncols);
-    std::vector<ExactSum> total(static_cast<std::size_t>(ncols));
-    parallelFor(static_cast<long>(local_cols), [&](long lj) {
-        const int local_j = static_cast<int>(lj);
-        const int global_j =
-            st.global_index_for_local(local_j, desc[5], st.mycol(), st.npcol());
-        if (global_j >= ncols) return;
-        const double* column =
-            buf.data() + static_cast<std::size_t>(local_j) * lld;
-        ExactSum& accum = total[static_cast<std::size_t>(global_j)];
-        for (int tile = st.myrow(); tile * nb < m; tile += st.nprow()) {
-            const int begin = (tile / st.nprow()) * nb;
-            const int rows = std::min(nb, m - tile * nb);
-            for (int row = 0; row < rows; ++row)
-                accum.addSquare(column[begin + row], /*negative=*/true);
-        }
-    });
-    exact_sum_bcast(total.data(), ncols, st);
-    Eigen::VectorXd result(ncols);
-    parallelFor(static_cast<long>(ncols), [&](long col) {
-        const int column = static_cast<int>(col);
-        total[static_cast<std::size_t>(column)].add(prior(column));
-        result(column) = total[static_cast<std::size_t>(column)].value();
-    });
-    return result;
+    return reduceColumnSquares(buf, desc, m, ncols, &prior, st);
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
@@ -1333,7 +1228,7 @@ inline double cachedFactorSchurRelativeError(
     const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
     const int cols = numroc_(&m, &desc[5], &mycol, &desc[7], &npcol);
     const std::size_t lld = static_cast<std::size_t>(desc[8]);
-    std::vector<ExactSum> square(1);
+    ExactAccumulator<2> square;
     for (int j = 0; j < cols; ++j) {
         const int gj = st.global_index_for_local(j, desc[5], col_coord, npcol);
         for (int i = 0; i < rows; ++i) {
@@ -1342,11 +1237,11 @@ inline double cachedFactorSchurRelativeError(
             if (gi < gj) continue;
             const double value = factor[static_cast<std::size_t>(i) +
                                         static_cast<std::size_t>(j) * lld];
-            square[0].addProduct(value, value);
+            square.addSquare(value);
         }
     }
-    exact_sum_bcast(square.data(), 1, st);
-    const double frobenius = std::sqrt(square[0].value());
+    exact_sum_bcast(&square, 1, st);
+    const double frobenius = std::sqrt(square.value());
 
     const EigenMatrix identity = EigenMatrix::Identity(m, m);
     int descriptor[9];
@@ -1366,7 +1261,8 @@ inline double cachedFactorSchurRelativeError(
         // exact_sum_bcast sums those integers with MPI_Allreduce. The sum is
         // exact only because integer addition is associative, so value()
         // rounds once to the same bits on every rank and every rank count.
-        std::vector<ExactSum> column_sum(static_cast<std::size_t>(m));
+        std::vector<ExactAccumulator<1>> column_sum(
+            static_cast<std::size_t>(m));
         for (int j = 0; j < cols; ++j) {
             const int gj =
                 st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1389,7 +1285,8 @@ inline double cachedFactorSchurRelativeError(
         for (int row0 = 0; row0 < m; row0 += kRowChunk) {
             const int nchunk = std::min(kRowChunk, m - row0);
             const int count = nchunk * m;
-            std::vector<ExactSum> partial(static_cast<std::size_t>(count));
+            std::vector<ExactAccumulator<2>> partial(
+                static_cast<std::size_t>(count));
             for (int j = 0; j < cols; ++j) {
                 const int gj =
                     st.global_index_for_local(j, desc[5], col_coord, npcol);
@@ -1401,7 +1298,7 @@ inline double cachedFactorSchurRelativeError(
                         factor[static_cast<std::size_t>(i) +
                                static_cast<std::size_t>(j) * lld];
                     if (value == 0.0) continue;
-                    ExactSum* const row =
+                    ExactAccumulator<2>* const row =
                         partial.data() + static_cast<std::size_t>(gi - row0) *
                                              static_cast<std::size_t>(m);
                     for (int k = 0; k < m; ++k)
@@ -1534,44 +1431,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
                                              st);
     }
 
-#ifdef GPR_LINALG_SLATE
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        const EigenMatrix solved =
-            st.gather(b_buf.data(), local_desc_b, m, ncols);
-        return canonical::gramTiles(solved, local_desc_b[4]);
-    }
-    int desc_product[9];
-    st.make_desc(ncols, ncols, desc_product);
-    std::vector<double> product(
-        static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
-    if (!slate_kernels::gram_lower(b_buf.data(), local_desc_b, m, ncols,
-                                   product.data(), desc_product, st))
-        throw std::runtime_error("SLATE posterior covariance product failed");
-    const EigenMatrix gathered =
-        st.gather(product.data(), desc_product, ncols, ncols);
-    return gathered.selfadjointView<Eigen::Lower>();
-#else
-    int desc_product[9];
-    st.make_desc(ncols, ncols, desc_product);
-    if (st.reproducible() ||
-        st.tile_kernels(local_desc_b, "pdsyrk", desc_product)) {
-        // The solved block is replicated and multiplied in a fixed tile
-        // order, so the covariance carries the same bits on every grid.
-        const EigenMatrix solved =
-            st.gather(b_buf.data(), local_desc_b, m, ncols);
-        return canonical::gramTiles(solved, local_desc_b[4]);
-    }
-    std::vector<double> product(
-        static_cast<std::size_t>(desc_product[8]) * st.local_cols(ncols), 0.0);
-    const int one = 1;
-    const double alpha = 1.0, beta = 0.0;
-    pdsyrk_("L", "T", &ncols, &m, &alpha, b_buf.data(), &one, &one,
-            local_desc_b, &beta, product.data(), &one, &one, desc_product);
-    const EigenMatrix gathered =
-        st.gather(product.data(), desc_product, ncols, ncols);
-    return gathered.selfadjointView<Eigen::Lower>();
-#endif
+    const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);
+    return canonical::gramTiles(solved, local_desc_b[4]);
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
@@ -1629,7 +1490,7 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
 }
 
 /// Diagonal of (L L^T)^-1 from distributed columns of L^-1.
-/// Triangular inversion avoids solving for the known zero upper triangle.
+/// Solve against the distributed identity and sum each column exactly.
 /// The owned factor is immutable; only the resulting diagonal is replicated.
 inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
     const EigenMatrix& L, int order,
@@ -1643,86 +1504,28 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         std::vector<double> local_factor = st.scatter(L, order, order, desc);
         st.cache_L(std::move(local_factor), desc, order);
     }
-    if (st.reproducible() || st.tile_kernels(st.cached_L_desc(), "pdtrtri")) {
-        // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
-        // solve and the exact column sums give the same bits on every grid.
-        ScopedTileKernelThreads tile_threads(st);
-        const int* descriptor = st.cached_L_desc();
-        const std::size_t count =
-            static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
-        std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
-        {
-            const canonical::TileGeometry g =
-                canonical::geometryOf(st, descriptor);
-            for (int k = 0; k < g.tiles(order); ++k) {
-                if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol)
-                    continue;
-                const int bk = g.span(k, order);
-                canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
-                    .setIdentity();
-            }
-        }
-        canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(),
-                        descriptor, work.data(), descriptor, order, order,
-                        true);
-        return columnSquaredNormsExact(work, descriptor, order, order, st);
-    }
-#ifndef GPR_LINALG_SLATE
-    ScopedSolveThreads solve_threads;
+    // Column j of L^{-1} has squared norm (K^{-1})_{jj}. The tile-ordered
+    // solve and the exact column sums give the same bits on every grid.
+    prepareDistributedTiles(st);
     const int* descriptor = st.cached_L_desc();
-    const int stride = descriptor[8];
-    const int rows = st.local_rows(order), columns = st.local_cols(order);
-    const std::size_t count = static_cast<std::size_t>(stride) * columns;
+    const std::size_t count =
+        static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
     std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
-    if (rows > 0 && columns > 0) std::copy_n(st.cached_L(), count, work.data());
-    const int one = 1;
-    int info = 0;
-    ScalapackLib::instance().pdtrtri("L", "N", &order, work.data(), &one, &one,
-                                     descriptor, &info);
-    if (info != 0) return Eigen::VectorXd{};
-    std::vector<ExactSum> exact_diagonal(static_cast<std::size_t>(order));
-    for (int column = 0; column < columns; ++column) {
-        const int global_column = st.global_index_for_local(
-            column, st.block_size(), st.mycol(), st.npcol());
-        if (global_column >= order) continue;
-        for (int row = 0; row < rows; ++row) {
-            const int global_row = st.global_index_for_local(
-                row, st.block_size(), st.myrow(), st.nprow());
-            if (global_row < global_column || global_row >= order) continue;
-            const double value =
-                work[row + static_cast<std::size_t>(column) * stride];
-            exact_diagonal[static_cast<std::size_t>(global_column)].addProduct(
-                value, value);
+    {
+        const canonical::TileGeometry g =
+            canonical::geometryOf(st, descriptor);
+        for (int k = 0; k < g.tiles(order); ++k) {
+            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol)
+                continue;
+            const int bk = g.span(k, order);
+            canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
+                .setIdentity();
         }
     }
-    if (st.nprocs() > 1)
-        exact_sum_bcast(exact_diagonal.data(), order,
-                        st.communication()->view());
-    Eigen::VectorXd diagonal(order);
-    for (int i = 0; i < order; ++i)
-        diagonal(i) = exact_diagonal[static_cast<std::size_t>(i)].value();
-    return diagonal;
-#else
-    int desc_identity[9];
-    std::vector<double> identity = st.alloc_local(order, order, desc_identity);
-    if (identity.empty()) identity.resize(1, 0.0);
-    const int local_rows = st.local_rows(order);
-    const int local_cols = st.local_cols(order);
-    for (int local_j = 0; local_j < local_cols; ++local_j) {
-        const int global_j = st.global_index_for_local(local_j, st.block_size(),
-                                                       st.mycol(), st.npcol());
-        if (global_j >= order ||
-            (global_j / st.block_size()) % st.nprow() != st.myrow())
-            continue;
-        const int local_i = st.local_index_for_global(global_j, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        if (local_i >= 0 && local_i < local_rows) {
-            identity[static_cast<size_t>(local_j) * local_rows + local_i] = 1.0;
-        }
-    }
-    return forward_solve_mat_colwise_squared_norm_distributed(
-        L, std::move(identity), desc_identity, order, order, st);
-#endif
+    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(),
+                    descriptor, work.data(), descriptor, order, order,
+                    true);
+    return columnSquaredNormsExact(work, descriptor, order, order, st);
 }
 
 inline Eigen::VectorXd forward_solve(
@@ -1794,7 +1597,7 @@ inline double trace_cholesky_solve_scalapack(
     const int local_rows = st.local_rows(m);
     // The diagonal entries are deterministic doubles; an exact accumulator
     // makes the trace independent of how the diagonal is distributed.
-    ExactSum local_trace;
+    ExactAccumulator<1> local_trace;
     for (int i = 0; i < diag_n; ++i) {
         const int owner_row = (i / st.block_size()) % st.nprow();
         const int owner_col = (i / st.block_size()) % st.npcol();
@@ -1875,11 +1678,9 @@ inline double trace_cholesky_solve_scalapack_distributed(
 
 /**
  * Lower triangle of C^{-1}, in the layout of the cached factor of order n
- * (L, when not empty, replaces the cache first). The reproducible
- * factorization forms it with the tile-ordered inverse, whose bits do not
- * depend on the grid; the library factorization uses pdpotri. The inverse
- * costs about 2n^3/3, against 2n^3 for substitutions on n columns. It is
- * returned, not cached. Returns false when the library inverse fails.
+ * (L, when not empty, replaces the cache first). The tile-ordered inverse
+ * costs about 2n^3/3 operations. Reuse the cached transposed factor across
+ * inversions and back substitutions.
  */
 inline bool factor_inverse_lower(const EigenMatrix& L, int n,
                                  std::vector<double>& inverse, int* desc,
@@ -1892,39 +1693,12 @@ inline bool factor_inverse_lower(const EigenMatrix& L, int n,
         st.cache_L(std::move(Lbuf), factor_desc, n);
     }
     std::copy_n(st.cached_L_desc(), 9, desc);
-    const auto copyFactor = [&] {
-        inverse.assign(st.cached_L(),
-                       st.cached_L() + static_cast<size_t>(st.local_rows(n)) *
-                                           st.local_cols(n));
-    };
-#ifdef GPR_LINALG_SLATE
-    if (st.reproducible()) {
-        slate_kernels::configure_nested_blas_threading(st);
-        if (!st.has_cached_U())
-            st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
-        canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
-                                        st.cached_U());
-        return true;
-    }
-    copyFactor();
-    return slate_kernels::potri_lower(inverse.data(), desc, n, st);
-#else
-    if (st.reproducible() || st.tile_kernels(desc, "pdpotri")) {
-        // The transposed factor serves the back substitutions too; keep it
-        // with the factor rather than build a second one here.
-        ScopedTileKernelThreads tile_threads(st);
-        if (!st.has_cached_U())
-            st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
-        canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
-                                        st.cached_U());
-        return true;
-    }
-    copyFactor();
-    ScopedSolveThreads solve_threads;
-    int info = 0, one = 1;
-    pdpotri_("L", &n, inverse.data(), &one, &one, desc, &info);
-    return info == 0;
-#endif
+    prepareDistributedTiles(st);
+    if (!st.has_cached_U())
+        st.cache_U(canonical::transposeFactor(st, st.cached_L(), desc, n));
+    canonical::choleskyInverseLower(st, st.cached_L(), desc, n, inverse,
+                                    st.cached_U());
+    return true;
 }
 
 /**
@@ -2211,28 +1985,11 @@ inline EigenMatrix cholesky_inverse_root(
     std::vector<double> work;
     int desc[9];
     if (L.size() == 0 && st.has_cached_L() && st.cached_n() == n) {
-        int lr = st.local_rows(n), lc = st.local_cols(n);
-        work.assign(st.cached_L(),
-                    st.cached_L() + static_cast<size_t>(lr) * lc);
-        std::copy_n(st.cached_L_desc(), 9, desc);
+        factor_inverse_lower(L, n, work, desc, st);
     } else {
-        work = st.scatter(L, n, n, desc);
-    }
-
-    if (st.reproducible() || st.tile_kernels(desc, "pdpotri")) {
-        ScopedTileKernelThreads tile_threads(st);
-        std::vector<double> inverse;
-        canonical::choleskyInverseLower(st, work.data(), desc, n, inverse);
-        work = std::move(inverse);
-    } else {
-        int info = 0, one = 1;
-        pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
-        if (info != 0) {
-            // pdpotri failed; mirror the empty-return shape used by the
-            // other cholesky_inverse variants above so the caller's
-            // invC.size() == 0 sentinel triggers the same fall-back.
-            return EigenMatrix{};
-        }
+        prepareDistributedTiles(st);
+        auto factor = st.scatter(L, n, n, desc);
+        canonical::choleskyInverseLower(st, factor.data(), desc, n, work);
     }
     EigenMatrix invC = st.gather(work.data(), desc, n, n, false);
     if (invC.size() != 0) {
@@ -2263,48 +2020,36 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
     return result;
 }
 
+/// @brief Sum the logarithms of the owned diagonal without gathering the
+/// factor.
+inline double distributedLogDiagonal(const double* data, const int* desc, int n,
+                                     DistributedState& st)
+{
+    int nprow, npcol, row, col;
+    Cblacs_gridinfo(desc[1], &nprow, &npcol, &row, &col);
+    const int row_coord = (row - desc[6] + nprow) % nprow;
+    const int col_coord = (col - desc[7] + npcol) % npcol;
+    const int cols = callNumroc(n, desc[5], col, desc[7], npcol);
+    ExactAccumulator<1> sum;
+    for (int j = 0; j < cols; ++j) {
+        const int k = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        if ((k / desc[4]) % nprow != row_coord) continue;
+        const int i = st.local_index_for_global(k, desc[4], row_coord, nprow);
+        sum.add(numerics::log(data[static_cast<std::size_t>(j) * desc[8] + i]));
+    }
+    exact_sum_bcast(&sum, 1, st);
+    return sum.value();
+}
+
 inline double log_det_cholesky(
     const EigenMatrix& L, DistributedState& st = DistributedState::instance())
 {
     st.initialize();
-
-    // Prefer the L the caller actually passed in: cholesky() now populates
-    // the dense L on every rank, so the right-by-construction sum-of-logs
-    // is the local diagonal traversal -- it also tolerates callers that
-    // build L outside of cholesky() (the EigenBackend parity tests assemble
-    // a hand-crafted diagonal L). Only fall back to the cached distributed
-    // L if no dense L was provided (e.g. legacy SVGD oracle paths that
-    // touch the cache directly).
-    if (L.rows() > 0 && L.cols() > 0) {
-        const int n = static_cast<int>(L.rows());
-        ExactSum sum;
-        for (int i = 0; i < n; ++i)
-            sum.add(numerics::log(L(i, i)));
-        return sum.value();
-    }
+    // An explicit factor takes precedence over the cached distributed one.
+    if (L.size()) return sumLogDiagonal(L);
     if (!st.has_cached_L()) return 0.0;
-
-    const int n = st.cached_n();
-    const int local_rows = st.local_rows(n);
-    // The logarithms are deterministic doubles; accumulating them exactly
-    // makes the reduced sum independent of how the diagonal is distributed.
-    ExactSum local_sum;
-    for (int i = 0; i < n; ++i) {
-        const int owner_row = (i / st.block_size()) % st.nprow();
-        const int owner_col = (i / st.block_size()) % st.npcol();
-        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
-
-        const int local_i = st.local_index_for_global(i, st.block_size(),
-                                                      st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(i, st.block_size(),
-                                                      st.mycol(), st.npcol());
-        local_sum.add(numerics::log(
-            st.cached_L()[static_cast<size_t>(local_i) +
-                          static_cast<size_t>(local_j) * local_rows]));
-    }
-
-    exact_sum_bcast(&local_sum, 1, st);
-    return local_sum.value();
+    return distributedLogDiagonal(st.cached_L(), st.cached_L_desc(),
+                                  st.cached_n(), st);
 }
 
 }  // namespace linalg

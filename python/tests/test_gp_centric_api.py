@@ -509,6 +509,36 @@ def test_gp_observe_accepts_caller_supplied_energy_and_forces():
     np.testing.assert_allclose(obs.G, [[-0.5, 0.25, -0.75]])
 
 
+def test_invalid_measurement_preserves_rows_and_template():
+    from ase import Atoms
+    from gpridge.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    with pytest.raises(ValueError, match="forces must have shape"):
+        gp.observe(Atoms("He"), energy=1.0, forces=np.zeros((2, 3)))
+    assert gp.n_observations == 0
+    assert gp.to_observation().R.shape == (0, 0)
+
+    pair = Atoms("H2", positions=[[0, 0, 0], [1.5, 0, 0]])
+    forces = np.array([[1, 0, 0], [-1, 0, 0]])
+    gp.observe(pair, energy=0.25, forces=forces)
+    with pytest.raises(ValueError, match="forces must have shape"):
+        gp.observe(pair, energy=1.0, forces=np.ones((3, 2)))
+    with pytest.raises(ValueError, match="finite"):
+        gp.observe(pair, energy=np.nan, forces=forces)
+    with pytest.raises(ValueError, match="finite"):
+        gp.observe(pair, energy=1.0, forces=np.full((2, 3), np.inf))
+    pair.positions[0, 0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        gp.observe(pair, energy=1.0, forces=forces)
+    obs = gp.to_observation()
+    assert gp.n_observations == 1
+    np.testing.assert_array_equal(obs.R, [[0, 0, 0, 1.5, 0, 0]])
+    np.testing.assert_array_equal(obs.E, [[0.25]])
+    np.testing.assert_array_equal(obs.G, -forces.reshape(1, 6))
+    np.testing.assert_array_equal(gp.training_set.forces, forces[None])
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_add_evaluated_observation_does_not_query_calculator():
     from ase import Atoms

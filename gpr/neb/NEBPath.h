@@ -30,6 +30,8 @@
 namespace gpr {
 namespace neb {
 
+struct PathSeed;
+
 /** Maximum atomic force for Cartesian systems, Euclidean norm for toy PESs. */
 double saddleForceMagnitude(const Eigen::VectorXd& gradient);
 
@@ -299,9 +301,7 @@ public:
 
     ConvergenceNormType convergenceForceNorm(Eigen::Index dof) const
     {
-        return convergence_force_norm_.value_or(
-            dof % 3 == 0 ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                         : ConvergenceNormType::L2_NORM);
+        return convergence_force_norm_.value_or(gpr::defaultForceNorm(dof));
     }
 
     /** Physical and prediction-error forces use the same stopping norm. */
@@ -313,8 +313,9 @@ public:
     /** The automatic whole-band measure is the Euclidean image norm. */
     double nebForceMagnitude(int i) const
     {
-        if (!convergence_force_norm_) return neb_forces_[i].norm();
-        return gpr::forceNorm(neb_forces_[i], *convergence_force_norm_);
+        return gpr::forceNorm(
+            neb_forces_[i],
+            convergence_force_norm_.value_or(ConvergenceNormType::L2_NORM));
     }
 
     /**
@@ -402,8 +403,33 @@ public:
      */
     EigenMatrix intermediatePositions() const;
 
+    /// @brief All image positions in path order, including both endpoints.
+    EigenMatrix positionsMatrix() const;
+
+    /// @brief Pack the complete band in row-major order for GP kernels.
+    Coord coordinates() const;
+
+    /// @brief Copy consecutive images into a preallocated matrix or map.
+    /// A mismatched range or width leaves the destination untouched.
+    template <typename Derived>
+    [[nodiscard]] bool copyPositions(Eigen::MatrixBase<Derived>& out,
+                                     int first = 0) const
+    {
+        if (first < 0 || first > numImages() ||
+            out.rows() > numImages() - first)
+            return false;
+        for (Eigen::Index i = 0; i < out.rows(); ++i)
+            if (images_[first + i].positions.size() != out.cols()) return false;
+        for (Eigen::Index i = 0; i < out.rows(); ++i)
+            out.row(i) = images_[first + i].positions.transpose();
+        return true;
+    }
+
     /**
      * @brief Set energies and gradients for images from an Observation.
+     *
+     * Accepts scalar energies stored as one row or one column. Checks the
+     * entire batch before updating any images.
      */
     void setFromObservation(const Observation& obs, int start_image = 1);
 
@@ -414,8 +440,9 @@ public:
      * Mirrors the eOn ~WeightedSpring~ parameters
      * (~neb_options.spring.weighting.k_min~ and ~.k_max~). Springs in
      * the saddle region (E_pair near E_max) approach ~k_max~; springs
-     * in the basins (E_pair near or below E_ref) drop to ~k_min~. See
-     * ~computeNEBForces~ for the alpha-blend formula.
+     * in the basins (E_pair near or below E_ref) drop to ~k_min~. The
+     * rgsaddle taper measures from the lower endpoint to the highest
+     * image, including the endpoints.
      *
      * Default ~k_min~ derived from the constructor's spring_constant
      * as ~0.1 * spring_constant~ for backwards compatibility; the
@@ -720,10 +747,10 @@ private:
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
     double spring_constant_;  // k_max for the energy-weighted spring
-    enum class RuntimeSeed { Idpp, Collective, Sidpp, SidppInverseDistance };
-    // True when the runtime wrote the interior images.
-    bool seedFromRuntime(RuntimeSeed kind, int n_atoms,
-                         const std::vector<char>& moving_atoms, double alpha);
+    template <typename Matrix>
+    Matrix imagePositions(int first, int count) const;
+    void seedFromRuntime(int n_atoms, const std::vector<char>& moving_atoms,
+                         const PathSeed& seed);
     std::vector<double> spring_rest_lengths_;  // per segment; empty = zero
     double spring_constant_min_ = -1.0;        // k_min; if < 0, falls back
                                                // to 0.1 * spring_constant_
@@ -742,9 +769,10 @@ private:
 
     void removeNetTranslation(Eigen::VectorXd& delta) const;
     [[nodiscard]] bool allAtomsFree() const;
-    double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
-    double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
-                                          int anchor_index);
+    std::vector<double> segmentLengths(
+        const std::vector<Eigen::MatrixXd>* metric) const;
+    double redistribute(int anchor, const std::vector<Eigen::MatrixXd>* metric);
+    void clearInteriorForces();
     // The resampled point is not the point the surrogate state describes.
     void invalidateResampledImage(int index);
 

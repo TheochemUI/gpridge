@@ -23,7 +23,7 @@ sources = [
 
 script = raw"""
 cd ${WORKSPACE}/srcdir/gpridge
-# rgmin is required. The build environment needs Rust 1.89 or newer
+# rgmin is required. The build environment needs Rust 1.91.1 or newer
 # and libclang, with LIBCLANG_PATH set to the directory of libclang.so.
 meson setup build \
     --prefix=${prefix} \

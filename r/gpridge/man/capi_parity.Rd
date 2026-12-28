@@ -1,8 +1,8 @@
 \name{capi_parity}
 \alias{capi_parity}
-\title{Additional C API ABI 1.29 wrappers}
+\title{Additional C API ABI 2.0 wrappers}
 \description{
-Wrappers exposing the full C API (ABI 1.29) of libgpridge, including
+Wrappers exposing the full C API (ABI 2.0) of libgpridge, including
 mean Hessian-vector products, kernel support queries, RFF selection,
 potential handles with uncertainty, runtime configuration, minimizer,
 GP-accelerated NEB, and enum constants.
@@ -87,8 +87,6 @@ that finish a stalled SCG fit.
 \code{\link{potential_force_with_uncertainty}}
 \code{\link{potential_from_force}}
 \code{\link{potential_from_force_with_uncertainty}}
-\code{\link{set_library_serial}}
-\code{\link{set_linalg_mode}}
 \code{\link{set_linalg_threads}}
 \code{\link{set_training_product}}
 \code{\link{train_phase_read}}

@@ -27,6 +27,7 @@ class Corpus { };
 #include "linalg/CanonicalEigen.h"
 #include "linalg/SafeMath.h"
 #include "neb/OracleStencil.h"
+#include "neb/RgsaddleSurface.h"
 #include "neb/VibrationalIndexGate.h"
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAVE_MPI)
 #include <mpi.h>
@@ -64,6 +65,7 @@ class Corpus { };
 #include "ml/ObservationAcquisition.h"
 #include "ml/PhaseTimers.h"
 #include "ml/TrustRadius.h"
+#include "optimization/CartesianMasses.h"
 #include "optimization/ConsistentForceModel.h"
 #include "optimization/MeasuredCubicStencil.h"
 #include "optimization/MeasuredCurvatureMetric.h"
@@ -1775,7 +1777,11 @@ bool AtomicDimer::recordMeasuredModeCertificate(
     measured.rotateForce(gradients, orientation, rotational_force);
     const double angle = measured.estimateRotationalAngle(
         orientation, gradients, rotational_force);
-    if (std::isfinite(angle)) final_rotation_omega_ = angle;
+    if (!std::isfinite(angle)) {
+        latest_mode_curvature_ = std::numeric_limits<double>::quiet_NaN();
+        return false;
+    }
+    final_rotation_omega_ = angle;
     // The measured eigen-residual of the mode in force units: the gradient
     // difference across the dimer with its axial part removed, |(g1 - g0)
     // - v (v . (g1 - g0))| = |H v - c v| h at separation h. The rotation
@@ -2847,44 +2853,40 @@ rgsaddle_status_t AtomicDimer::orderOneSurface(
     auto* dimer = static_cast<AtomicDimer*>(user);
     if (dimer == nullptr || request == nullptr || request->n_images != 1)
         return RGSADDLE_NULL_SESSION;
-    const Eigen::Index dof = 3 * request->n_atoms;
-    gpr::Observation point;
-    point.R.resize(1, dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        point.R(0, k) = request->positions[k];
-    dimer->calculateApproximatePotential(point);
-    if (point.E.size() == 0 || point.G.cols() != dof || !point.G.allFinite())
-        return RGSADDLE_NULL_SESSION;
-    request->energies[0] = point.E(0, 0);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        request->gradients[k] = point.G(0, k);
-    return RGSADDLE_OK;
+    return gpr::neb::detail::evaluateSurface(
+        request, [&](const auto& positions, gpr::Observation& point) {
+            point.R = positions;
+            dimer->calculateApproximatePotential(point);
+            return RGSADDLE_OK;
+        });
+}
+
+gpr::neb::RgsaddleClient& AtomicDimer::saddleClient()
+{
+    if (!kappa_dimer_client_)
+        kappa_dimer_client_ = std::make_unique<gpr::neb::RgsaddleClient>();
+    return *kappa_dimer_client_;
 }
 
 bool AtomicDimer::escapeByOrderOneSaddleSession(
     const gpr::Observation& midpoint, pot::PotentialWrapper& potential,
     gpr::Observation& recovery)
 {
-    if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->load()) return false;
-        kappa_dimer_client_ = std::move(client);
-    }
-    auto& client = *kappa_dimer_client_;
-    if (!client.hasSellaSaddle() || midpoint.R.rows() != 1 ||
-        gpr_model == nullptr)
+    const Eigen::Index dof = midpoint.R.cols();
+    if (midpoint.R.rows() != 1 || dof < 3 || dof % 3 != 0 ||
+        !midpoint.R.allFinite() || !gpr_model)
         return false;
+    auto& client = saddleClient();
+    if (!client.hasSellaSaddle()) return false;
+    const auto n_atoms = dof / 3;
+    const Eigen::VectorXd masses =
+        gpr::optim::movingAtomicMasses(atoms_config, n_atoms);
     // The surrogate carries the measured pair once it is refit on those
     // rows; the order-one search then runs on the surrogate, and only the
     // point it returns is measured.
     curvature_requires_full_refit_ = true;
     refitGPRModel(false, midpoint, gpr::Coord(), false);
-    const Eigen::Index dof = midpoint.R.cols();
-    const int64_t n_atoms = static_cast<int64_t>(dof / 3);
-    Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
-    if (atoms_config.atomic_masses.size() == n_atoms)
-        masses = atoms_config.atomic_masses;
-    const Eigen::VectorXd start = midpoint.R.row(0).transpose();
+    const Eigen::Map<const Eigen::VectorXd> start(midpoint.R.data(), dof);
     // The restricted-step partitioned RFO starts from the measured
     // Hessian and updates it by Bofill from the surrogate gradients.
     // Without that session or that Hessian the older order-one session,
@@ -2893,40 +2895,44 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
         client.hasIndex1() && escape_hessian_.rows() == dof &&
         escape_hessian_.cols() == dof && escape_hessian_.allFinite();
     gpr::neb::RgSellaSaddle fallback;
-    gpr::neb::RgsaddleClient::Index1 index1 = nullptr;
+    std::unique_ptr<RgsaddleIndex1, decltype(&rgsaddle_index1_free)> index1(
+        nullptr, &rgsaddle_index1_free);
     if (measured_hessian) {
-        Eigen::VectorXd coordinate_masses(dof);
-        for (Eigen::Index k = 0; k < dof; ++k)
-            coordinate_masses(k) = masses(k / 3);
+        const Eigen::VectorXd coordinate_masses =
+            gpr::optim::cartesianMasses(masses);
         // Row-major, as the C entry point reads it.
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
             hessian = 0.5 * (escape_hessian_ + escape_hessian_.transpose());
         gpr_rgsaddle_index1_config_t config{};
         config.version.major = GPR_RGSADDLE_ABI_MAJOR;
-        config.update = 1;
-        config.mode = 1;
+        config.update = RGSADDLE_HESS_BOFILL;
+        config.mode = RGSADDLE_NICHOLS_INDEX1;
         config.trust_radius = std::isfinite(transition_param.max_step_length) &&
                                       transition_param.max_step_length > 0.0
                                   ? transition_param.max_step_length
                                   : 0.1;
         config.force_tol = stop_citeria_dimer.force;
         config.fd_dr = std::max(dimer_sep, 1.0e-3);
-        index1 = client.index1Create(&config, n_atoms, start.data(),
-                                     hessian.data(), coordinate_masses.data());
+        index1.reset(client.index1Create(&config, n_atoms, start.data(),
+                                         hessian.data(),
+                                         coordinate_masses.data()));
     }
     if (index1 == nullptr &&
         !fallback.bind(client, n_atoms, start.data(), masses.data(),
-                       stop_citeria_dimer.force, /*force_gate=*/2,
+                       stop_citeria_dimer.force,
+                       gpr::neb::rgsaddleForceGate(convergence_force_norm),
                        /*order=*/1))
         return false;
     const auto session_step = [&](gpr_rgsaddle_report_t& out) {
         if (index1 != nullptr)
-            return client.index1Step(index1, &AtomicDimer::orderOneSurface,
-                                     this, &out) == 0;
+            return client.index1Step(index1.get(),
+                                     &AtomicDimer::orderOneSurface, this,
+                                     &out) == 0;
         return fallback.step(&AtomicDimer::orderOneSurface, this, out);
     };
     const auto session_position = [&](double* out) {
-        if (index1 != nullptr) return client.index1Position(index1, out) == 0;
+        if (index1 != nullptr)
+            return client.index1Position(index1.get(), out) == 0;
         return fallback.position(out);
     };
     gpr_rgsaddle_report_t report{};
@@ -2935,21 +2941,19 @@ bool AtomicDimer::escapeByOrderOneSaddleSession(
     // test every surrogate translation of the dimer passes; the search
     // stops at the last iterate inside it, and that point is measured.
     // The number of physical directions bounds the iteration.
-    Eigen::VectorXd position(dof);
+    gpr::Coord candidate(1, dof);
     Eigen::VectorXd accepted = start;
     for (Eigen::Index step = 0; step < dof; ++step) {
-        if (!session_step(report) || !session_position(position.data()) ||
-            !position.allFinite())
+        if (!session_step(report) || !session_position(candidate.data()) ||
+            !candidate.allFinite())
             break;
-        gpr::Coord candidate(1, dof);
-        candidate.row(0) = position.transpose();
         gpr::Index_t outside = 0;
         if (isInterAtomicDistanceTooBig(candidate, all_obs.R, outside)) break;
-        accepted = position;
-        if (report.status == 1 || report.max_force <= stop_citeria_dimer.force)
+        accepted = candidate.row(0).transpose();
+        if (report.status == RGSADDLE_STATUS_CONVERGED ||
+            report.max_force <= stop_citeria_dimer.force)
             break;
     }
-    if (index1 != nullptr) client.index1Free(index1);
     escape_hessian_.resize(0, 0);
     recovery.R.resize(1, dof);
     recovery.R.row(0) = accepted.transpose();
@@ -3114,13 +3118,8 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         return false;
     const Eigen::VectorXd masses =
         gpr::optim::movingAtomicMasses(atoms_config, dof / 3);
-    Eigen::VectorXd root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        root(k) = std::sqrt(masses(k / 3));
-    const Eigen::MatrixXd inverse_mass_weight =
-        root.cwiseInverse() * root.cwiseInverse().transpose();
-    const Eigen::MatrixXd cartesian_model =
-        0.5 * (cartesian_hessian + cartesian_hessian.transpose());
+    const Eigen::VectorXd root = gpr::optim::cartesianMassRoots(masses);
+    const Eigen::VectorXd inverse_root = root.cwiseInverse();
     const auto vibrational = [&](const Eigen::VectorXd& positions) {
         gpr::Coord geometry(1, positions.size());
         geometry.row(0) = positions.transpose();
@@ -3131,8 +3130,12 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
     // projects it onto the vibrational complement of rigid motion at the
     // current geometry, so the rotation a long walk accumulates against a
     // basis fixed at the start does not appear as a flat mode.
-    Eigen::MatrixXd model = cartesian_model.cwiseProduct(inverse_mass_weight);
+    Eigen::MatrixXd model =
+        (0.5 * (cartesian_hessian + cartesian_hessian.transpose()))
+            .cwiseProduct(inverse_root * inverse_root.transpose());
     if (secant_config_.seed_curvature) {
+        const Eigen::MatrixXd inverse_mass_weight =
+            inverse_root * inverse_root.transpose();
         const gpr::optim::SecantSeedStatus seeded =
             gpr::optim::seedHessianFromSecant(
                 model, secant_hessian_, inverse_mass_weight,
@@ -3370,8 +3373,7 @@ bool AtomicDimer::refineSaddleFromMeasuredHessian(
         auto start = std::chrono::steady_clock::now();
         calculateApproximatePotential(guess);
         walk_mean_seconds += seconds_since(start);
-        if (guess.E.size() != 1 || !guess.E.allFinite() ||
-            guess.G.rows() != 1 || guess.G.cols() != dof ||
+        if (!guess.hasSurfaceShape(1, dof) || !guess.E.allFinite() ||
             !guess.G.allFinite())
             return false;
         variance_probe_scratch_.R = guess.R;
@@ -4883,12 +4885,8 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    const Eigen::Map<const Eigen::VectorXd> v(orient.data(), orient.size());
-    const Eigen::Map<const Eigen::VectorXd> v_old(orient_old.data(),
-                                                  orient_old.size());
-    // Dimer axis is unsigned; use Kahan §12 acute angle so tiny rotations
-    // retain full 53-bit precision without acos(|u.v|) catastrophic loss.
-    const double angle = gpr::safemath::kahanAcuteAxisAngle(v, v_old);
+    // A dimer and its sign flip describe the same axis.
+    const double angle = gpr::safemath::kahanAcuteAxisAngle(orient, orient_old);
     return std::isfinite(angle) && angle < stop_criteria;
 }
 
@@ -4901,10 +4899,15 @@ bool AtomicDimer::isRotationCurvatureInformative(
 double AtomicDimer::exactEmdDuplicateThreshold(
     const gpr::Coord& query) const noexcept
 {
-    if (query.size() == 0 || !query.allFinite())
-        return std::sqrt(std::numeric_limits<double>::epsilon());
-    return std::sqrt(std::numeric_limits<double>::epsilon()) *
-           std::max(1.0, query.norm());
+    const double floor = std::sqrt(std::numeric_limits<double>::epsilon());
+    const double norm = gpr::safemath::blueNorm2(query);
+    if (std::isfinite(norm)) return floor * std::max(1.0, norm);
+    if (!query.allFinite()) return floor;
+    // The norm itself can overflow while the scaled threshold still fits.
+    double scaled = 0.0;
+    for (Eigen::Index i = 0; i < query.size(); ++i)
+        scaled = std::hypot(scaled, floor * query.data()[i]);
+    return scaled;
 }
 
 void AtomicDimer::setKappaDimer(double beta)
@@ -4917,14 +4920,11 @@ void AtomicDimer::setKappaDimer(double beta)
         kappa_dimer_client_.reset();
         return;
     }
-    if (!kappa_dimer_client_) {
-        auto client = std::make_unique<gpr::neb::RgsaddleClient>();
-        if (!client->load() || !client->hasKappaDimer())
-            throw std::runtime_error(
-                "kappa dimer requires the linked rgsaddle kappa force ABI: " +
-                client->lastMessage());
-        kappa_dimer_client_ = std::move(client);
-    }
+    const auto& client = saddleClient();
+    if (!client.hasKappaDimer())
+        throw std::runtime_error(
+            "kappa dimer requires the linked rgsaddle kappa force ABI: " +
+            client.lastMessage());
     kappa_dimer_beta_ = beta;
     if (rgmin_trans_) rgmin_trans_->forget();
 }
@@ -5016,10 +5016,9 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
             return -1;
         }
     };
-    // The linked client is ABI minor 71 or later. Pass its minor.
-    const std::uint32_t kappa_abi_minor =
-        std::max(kappa_dimer_client_->abiMinor(),
-                 gpr::neb::RgsaddleClient::kMinimumAbiMinor);
+    // Pass the minor from the linked library.
+    auto& client = saddleClient();
+    const std::uint32_t kappa_abi_minor = client.abiMinor();
     gpr_rgsaddle_kappa_config_t config{
         {GPR_RGSADDLE_ABI_MAJOR, kappa_abi_minor},
         kappa_dimer_beta_,
@@ -5029,7 +5028,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
         14};
     gpr_rgsaddle_kappa_report_t report{};
     gpr::Coord force(1, dof);
-    const int status = kappa_dimer_client_->kappaDimerForce(
+    const int status = client.kappaDimerForce(
         &config, dof, gradient.data(), orient.data(), excluded.cols(),
         excluded.data(), callback, &action, force.data(), &report);
     if (status != 0) {
@@ -7104,71 +7103,6 @@ void AtomicDimer::callGeneralPotentialFromEON(
     }
 }
 
-namespace {
-
-struct CertifiedNegativeMode {
-    Eigen::VectorXd direction;
-    double curvature = std::numeric_limits<double>::quiet_NaN();
-};
-
-// Lowest mode of the stencil columns already in hand. No oracle call.
-CertifiedNegativeMode certifiedNegativeMode(const Eigen::MatrixXd& columns,
-                                            const Eigen::VectorXd& positions,
-                                            const Eigen::VectorXd& masses,
-                                            bool anchored,
-                                            const Eigen::MatrixXd& directions)
-{
-    CertifiedNegativeMode out;
-    const Eigen::Index dof = positions.size();
-    if (dof == 0 || columns.rows() != dof || columns.cols() != dof ||
-        masses.size() * 3 != dof || !columns.allFinite() ||
-        !positions.allFinite() || !masses.allFinite())
-        return out;
-    Eigen::VectorXd direction(dof);
-    if (anchored) {
-        Eigen::VectorXd inv_root(dof);
-        for (Eigen::Index coord = 0; coord < dof; ++coord)
-            inv_root(coord) = 1.0 / std::sqrt(masses(coord / 3));
-        Eigen::MatrixXd symmetric(dof, dof);
-        for (Eigen::Index row = 0; row < dof; ++row) {
-            for (Eigen::Index col = 0; col < dof; ++col) {
-                symmetric(row, col) = 0.5 *
-                                      (columns(row, col) + columns(col, row)) *
-                                      inv_root(row) * inv_root(col);
-            }
-        }
-        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
-            symmetric);
-        if (spectrum.info() != Eigen::Success ||
-            spectrum.eigenvalues().size() == 0 ||
-            !(spectrum.eigenvalues()(0) < 0.0))
-            return out;
-        for (Eigen::Index coord = 0; coord < dof; ++coord)
-            direction(coord) =
-                spectrum.eigenvectors()(coord, 0) * inv_root(coord);
-    } else {
-        const gpr::optim::StencilIndex index = gpr::optim::analyzeStencilIndex(
-            columns, positions, masses, &directions);
-        if (!index.valid || index.curvatures.size() == 0 ||
-            index.modes.cols() == 0 || index.modes.rows() != dof ||
-            !(index.curvatures(0) < 0.0))
-            return out;
-        for (Eigen::Index coord = 0; coord < dof; ++coord)
-            direction(coord) =
-                index.modes(coord, 0) / std::sqrt(masses(coord / 3));
-    }
-    const double norm = direction.norm();
-    if (!(norm > 0.0) || !direction.allFinite()) return out;
-    direction /= norm;
-    const double curvature = direction.dot(columns * direction);
-    if (!std::isfinite(curvature) || !(curvature < 0.0)) return out;
-    out.direction = direction;
-    out.curvature = curvature;
-    return out;
-}
-
-}  // namespace
-
 bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                                       double step, int& calls)
 {
@@ -7245,15 +7179,20 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                        "formed\n";
             return measured;
         }
-        latest = gpr::neb::indexFromCartesianColumns(columns, center, masses,
-                                                     step, nullptr, nullptr,
-                                                     anchored, &directions);
+        const auto index = gpr::optim::analyzeStencilIndex(
+            columns, center, masses, &directions, anchored);
+        latest = gpr::neb::detail::measurementFromIndex(index, masses, step,
+                                                        nullptr);
         if (latest.pass) {
-            const CertifiedNegativeMode mode = certifiedNegativeMode(
-                columns, center, masses, anchored, directions);
-            if (mode.direction.size() == dof) {
-                certified_axis = mode.direction;
-                certified_curvature = mode.curvature;
+            // The gate and the reported axis must use the same measured mode.
+            const Eigen::MatrixXd mode =
+                gpr::optim::forceStopLowestModes(index, masses, 1);
+            if (mode.cols() == 1) {
+                const double curvature = mode.col(0).dot(columns * mode.col(0));
+                if (std::isfinite(curvature) && curvature < 0.0) {
+                    certified_axis = mode.col(0);
+                    certified_curvature = curvature;
+                }
             }
         }
         log_man << "Force-stop certificate: " << latest.negative
@@ -7351,33 +7290,30 @@ void AtomicDimer::certifyExecuteForceStop(pot::PotentialWrapper& potential)
         return;
     const auto before = getNumEvaluations();
     int calls = 0;
-    bool certified = false;
+    const auto stopCertificate = [&](DimerRelaxationTerminationReason reason,
+                                     const char* message) {
+        force_stop_certificate_calls_ =
+            static_cast<int>(getNumEvaluations() - before);
+        final_converged_ = false;
+        relaxation_termination_reason_ = reason;
+        log_man << "Force-stop certificate not completed: " << message
+                << "; not converged.\n";
+    };
     try {
-        certified =
+        force_stop_certified_ =
             certifyStoppedForce(potential, force_stop_certificate_step_, calls);
     } catch (const gpr::WallClockLimitReached&) {
-        force_stop_certificate_calls_ =
-            static_cast<int>(getNumEvaluations() - before);
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::WallClockLimit;
-        log_man << "Force-stop certificate not completed: wall-clock limit "
-                   "reached; not converged.\n";
+        stopCertificate(DimerRelaxationTerminationReason::WallClockLimit,
+                        "wall-clock limit reached");
         return;
     } catch (const OracleBudgetExhausted& stop) {
-        force_stop_certificate_calls_ =
-            static_cast<int>(getNumEvaluations() - before);
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::OracleBudget;
-        log_man << "Force-stop certificate not completed: " << stop.what()
-                << "; not converged.\n";
+        stopCertificate(DimerRelaxationTerminationReason::OracleBudget,
+                        stop.what());
         return;
     }
     force_stop_certificate_calls_ =
         static_cast<int>(getNumEvaluations() - before);
-    force_stop_certified_ = certified;
-    if (certified) {
+    if (force_stop_certified_) {
         log_man << "Force-stop certificate: one negative mode at the "
                    "returned midpoint ("
                 << calls << " oracle calls).\n";
@@ -9698,9 +9634,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     gpr::Observation middle_point;
 
-    gpr::FieldMatrixd E_gp;
     gpr::Coord orient;
-    gpr::Coord orient_old;
     std::chrono::duration<double> elp_time;
     auto start = std::chrono::steady_clock::now();
     std::pair<double, gpr::Coord> eigen_data;
@@ -9760,6 +9694,23 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             flag = false;
         }
     } budget_unwinds(oracle_budget_unwinds_);
+    const auto restoreMeasuredState =
+        [&](DimerRelaxationTerminationReason reason) {
+            // The relaxation keeps its best measured midpoint and axis
+            // together. A stop before the first oracle call has no energy or
+            // gradient.
+            const bool measured = budget_stop_midpoint_.R.size() > 0;
+            if (measured) middle_point = budget_stop_midpoint_;
+            final_converged_ = false;
+            relaxation_termination_reason_ = reason;
+            eigen_data.first = latest_mode_curvature_;
+            eigen_data.second = measured ? budget_stop_orientation_ : orient;
+            if (!middle_point.hasSurfaceShape(1, middle_point.R.cols())) {
+                const double missing = std::numeric_limits<double>::quiet_NaN();
+                middle_point.E.setConstant(1, 1, missing);
+                middle_point.G.setConstant(1, middle_point.R.cols(), missing);
+            }
+        };
     try {
         // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
         evaluateAccurateEnergyAndForceAtMidPoint(middle_point,
@@ -9808,51 +9759,13 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
                 performGPRIterations(middle_point, orient, general_potential);
         }
     } catch (const gpr::WallClockLimitReached&) {
-        // Every completed accurate measurement updates this witness. A
-        // deadline inside surrogate work or immediately before the next
-        // oracle therefore returns measured state, never a partial trial.
-        if (budget_stop_midpoint_.R.size() > 0) {
-            middle_point = budget_stop_midpoint_;
-            orient = budget_stop_orientation_;
-        }
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::WallClockLimit;
+        restoreMeasuredState(DimerRelaxationTerminationReason::WallClockLimit);
         log_man << "wall-clock limit reached; returning the best measured "
                    "state; not converged.\n";
-        eigen_data.first = latest_mode_curvature_;
-        eigen_data.second = orient;
-        if (middle_point.E.size() != 1 ||
-            middle_point.G.cols() != middle_point.R.cols()) {
-            middle_point.E = gpr::FieldMatrixd::Constant(
-                1, 1, std::numeric_limits<double>::quiet_NaN());
-            middle_point.G =
-                gpr::Coord::Constant(1, middle_point.R.cols(),
-                                     std::numeric_limits<double>::quiet_NaN());
-        }
     } catch (const OracleBudgetExhausted& stop) {
-        // Report the best measured midpoint of the relaxation; before it
-        // starts, the midpoint is still the measured start.
-        if (budget_stop_midpoint_.R.size() > 0) {
-            middle_point = budget_stop_midpoint_;
-            orient = budget_stop_orientation_;
-        }
-        final_converged_ = false;
-        relaxation_termination_reason_ =
-            DimerRelaxationTerminationReason::OracleBudget;
+        restoreMeasuredState(DimerRelaxationTerminationReason::OracleBudget);
         log_man << "Stopped the search: " << stop.what()
                 << "; not converged.\n";
-        eigen_data.first = latest_mode_curvature_;
-        eigen_data.second = orient;
-        if (middle_point.E.size() != 1 ||
-            middle_point.G.cols() != middle_point.R.cols()) {
-            // No measurement at all: report none rather than a stale value.
-            middle_point.E = gpr::FieldMatrixd::Constant(
-                1, 1, std::numeric_limits<double>::quiet_NaN());
-            middle_point.G =
-                gpr::Coord::Constant(1, middle_point.R.cols(),
-                                     std::numeric_limits<double>::quiet_NaN());
-        }
     }
 
     assignFinalResults(middle_point, eigen_data);

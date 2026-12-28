@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "CapnProtoManager.h"
+#include "ForceNormCodec.h"
 #include "UnifiedConfigMessage.h"
 #include "gpr/ml/gp/RigidNullDeflation.h"
 #include "gpr/neb/AcquisitionStrategy.h"
@@ -172,9 +173,18 @@ void applyVarianceArm(gpr::schema::VarianceArm arm,
     config.use_delta_method = (arm == S::DELTA_METHOD);
 }
 
+void validateArithmetic(gpr::schema::InputParameters::Reader params)
+{
+    if (params.getLinearAlgebra().getMode() !=
+        gpr::schema::LinalgMode::REPRODUCIBLE)
+        throw std::invalid_argument(
+            "linearAlgebra.mode is reserved and must be zero");
+}
+
 gpr::schema::NebParams::Reader requireNeb(
     gpr::schema::InputParameters::Reader params, const char* caller)
 {
+    validateArithmetic(params);
     auto method = params.getMethod();
     if (!method.hasNeb()) {
         throw std::runtime_error(
@@ -196,23 +206,10 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     config.acquisition = mapAcquisition(neb.getAcquisition());
     config.conv_tol = neb.getConvergedForce();
     config.convergence_force_norm.reset();
-    if (neb.getForceNorm().isSelected()) {
-        switch (neb.getForceNorm().getSelected()) {
-            case gpr::schema::ConvergenceForceNorm::L2_NORM:
-                config.convergence_force_norm = ConvergenceNormType::L2_NORM;
-                break;
-            case gpr::schema::ConvergenceForceNorm::LINF_NORM:
-                config.convergence_force_norm = ConvergenceNormType::LINF_NORM;
-                break;
-            case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-                config.convergence_force_norm =
-                    ConvergenceNormType::MAX_FORCE_ON_ATOM;
-                break;
-            default:
-                throw std::invalid_argument(
-                    "Unknown NEB convergence force norm");
-        }
-    }
+    if (neb.getForceNorm().isSelected())
+        config.convergence_force_norm =
+            decodeForceNorm(neb.getForceNorm().getSelected(),
+                            "Unknown NEB convergence force norm");
     config.max_outer_iter = neb.getMaxIterations();
     config.max_inner_iter_gp = neb.getMaxInnerIter();
     config.spring_constant = neb.getSpringConstant();
@@ -359,6 +356,7 @@ GpInitializationOverrides readGpInitializationOverrides(
 void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                gpr::InputParameters& parameters)
 {
+    validateArithmetic(params);
     if (!params.getMethod().isDimer())
         throw std::runtime_error(
             "Unified configuration does not select method.dimer");
@@ -400,20 +398,9 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.divisor_T_dimer_gp.value = dimer.getDivisorTdimerGP();
     parameters.disp_max.value = dimer.getMidpointMaxDisp();
     parameters.ratio_at_limit.value = dimer.getRatioAtLimit();
-    switch (dimer.getConvergenceForceNorm()) {
-        case gpr::schema::ConvergenceForceNorm::L2_NORM:
-            parameters.convergence_force_norm.value = 0;
-            break;
-        case gpr::schema::ConvergenceForceNorm::LINF_NORM:
-            parameters.convergence_force_norm.value = 1;
-            break;
-        case gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM:
-            parameters.convergence_force_norm.value = 2;
-            break;
-        default:
-            throw std::invalid_argument(
-                "Unknown convergence force norm in configuration");
-    }
+    parameters.convergence_force_norm.value = static_cast<int>(
+        decodeForceNorm(dimer.getConvergenceForceNorm(),
+                        "Unknown convergence force norm in configuration"));
 
     const auto run = params.getRunSelector();
     parameters.i_dist.value = run.getIDist();
@@ -586,10 +573,6 @@ void applyNebConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     auto linalg = params.getLinearAlgebra();
     config.scalapack_block_size = linalg.getScalapackBlockSize();
     config.scalapack_nprow = linalg.getScalapackNprow();
-    config.linalg_mode =
-        linalg.getMode() == gpr::schema::LinalgMode::LIBRARY
-            ? gpr::linalg::DistributedFactorization::Library
-            : gpr::linalg::DistributedFactorization::Reproducible;
 
     // --- Trace ---------------------------------------------------------
     auto trace = params.getTrace();
@@ -614,6 +597,7 @@ void applyOciConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                    MetatomicConfigFields& metatomic)
 {
+    validateArithmetic(params);
     metatomic.model_path = params.getModel().cStr();
     metatomic.device = params.getDevice().cStr();
     auto meta = params.getMetatomic();
@@ -626,6 +610,7 @@ void applyMetatomicConfigFromCapnp(gpr::schema::InputParameters::Reader params,
 void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
                                 NebDriverConfig& driver)
 {
+    validateArithmetic(params);
     if (params.getReactant().size() > 0)
         driver.reactant = params.getReactant().cStr();
     if (params.getProduct().size() > 0)

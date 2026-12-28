@@ -3,7 +3,14 @@
 
 #include "BackendContext.h"
 
+#include <limits>
 #include <stdexcept>
+
+#include "TeamFactor.h"
+#include "TrainingCholesky.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "CanonicalTriangular.h"
+#endif
 
 namespace gpr::linalg {
 
@@ -17,14 +24,51 @@ BackendContext::BackendContext(
 
 MpiContext BackendContext::mpi() const
 {
-    if (communication_) return communication_->view();
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    int initialized = 0, finalized = 0;
-    MPI_Initialized(&initialized);
-    MPI_Finalized(&finalized);
-    if (initialized && !finalized) return MpiContext::world();
+    return communication_ ? communication_->view() : MpiContext::activeWorld();
+}
+
+bool BackendContext::factorReplicatedLower(EigenMatrix& lower,
+                                           bool collective) const
+{
+    if (lower.rows() != lower.cols() ||
+        lower.rows() > std::numeric_limits<int>::max())
+        return false;
+    if (lower.rows() == 0) return true;
+#ifdef GPR_LINALG_SCALAPACK
+    const int n = static_cast<int>(lower.rows());
+    if (collective) {
+        auto& st = distributed();
+        st.initialize();
+        int desc[9];
+        auto tiles = st.scatter(lower, n, n, desc);
+        // The model still owns the training factor. This short-lived
+        // covariance must not replace it or its cached transpose.
+        if (!factorDistributedLower(st, tiles.data(), desc, n)) return false;
+        lower.resize(0, 0);
+        lower = st.gather(tiles.data(), desc, n, n);
+        return true;
+    }
+    if (trainingCholeskyDistributedSelected(n))
+        return trainingCholeskyLower(lower);
+    // Match the collective path's tile-ordered arithmetic without entering MPI.
+    int nb = DistributedState::recommended_block_size(64, 1);
+    if (distributed_) {
+        if (distributed_->grid_generation() > 0) {
+            nb = distributed_->block_size();
+        } else if (const int configured =
+                       distributed_->effective_configured_block_size();
+                   configured > 0) {
+            nb = DistributedState::recommended_block_size(configured, 1);
+        }
+    }
+    return canonical::potrfLowerLocal(
+        lower.data(), static_cast<int>(lower.outerStride()), n, nb);
+#else
+    (void)collective;
+    return trainingCholeskySelected(lower.rows())
+               ? trainingCholeskyLower(lower)
+               : teamCholeskyLower(lower);
 #endif
-    return MpiContext::local();
 }
 
 int BackendContext::memorySharingRanks() const

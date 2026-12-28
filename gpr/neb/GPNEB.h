@@ -787,10 +787,6 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
-    // Distributed factorization; applied process-wide before the first
-    // factorization (see gpr::linalg::configureDistributedFactorization).
-    gpr::linalg::DistributedFactorization linalg_mode =
-        gpr::linalg::DistributedFactorization::Reproducible;
     // Cancellation-free posterior variance reductions; applied process-wide
     // (see gpr::linalg::configureStablePosteriorVariance).
     bool stable_posterior_variance = false;
@@ -3134,6 +3130,10 @@ void emitMaxMoveTrustRegionWarning(double max_move, bool& warned);
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
                                    Eigen::Index image_dof);
 
+/// @brief Cap each Cartesian atom independently for a native band trial.
+/// Return true if any triple changed.
+[[nodiscard]] bool clipAtomicMoves(Eigen::VectorXd& trial, double max_move);
+
 /// Unweighted per-atom Cartesian cap. @p max_move is a length in
 /// Angstrom: the largest atom's Euclidean norm is scaled to at most
 /// that length, and every other component of @p step takes the same
@@ -3388,9 +3388,8 @@ public:
     // call until the next rebuild.
     //
     // The HvP functor must compute H * v at the current band geometry
-    // (e.g. via FD on the band-force functor) and may be MPI-aware
-    // (the sketch's internal column distribution participates in
-    // MPI_COMM_WORLD when GPR_HAVE_MPI is on).
+    // (e.g. via FD on the band-force functor). Since the band force can
+    // be collective, every rank evaluates every probe in the same order.
     void rebuildSketchedH0(
         const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
         int n_dof);
@@ -3463,8 +3462,7 @@ private:
     // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
     // is 0 (default = scalar H0). Lazily constructed on first step()
     // once n_dof is known from the objective; rebuilt every outer iter
-    // from k Hessian-vector products (column-distributed across MPI
-    // ranks). See gpr/optimization/SketchedHessianH0.h.
+    // from k band Hessian products. See gpr/optimization/SketchedHessianH0.h.
     std::unique_ptr<gpr::optim::SketchedHessianH0> sketched_h0_;
 };
 

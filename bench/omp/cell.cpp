@@ -1,4 +1,5 @@
-// One training cell. A fresh process runs one (N, T, library) measurement.
+// Copyright (c) gpridge developers
+// One training cell. A fresh process runs one (N, T) measurement.
 #include "gpr/capi/gpridge_c.h"
 #include "gpr/linalg/TeamFactor.h"
 
@@ -108,7 +109,6 @@ int main(int argc, char** argv)
 {
     const int n = argInt(argc, argv, "--n", 32);
     const int threads = argInt(argc, argv, "--threads", 1);
-    const int library = argInt(argc, argv, "--library", 0);
     const int seed = argInt(argc, argv, "--seed", 2183);
     const int steps = argInt(argc, argv, "--steps", -1);
     const bool converged =
@@ -116,14 +116,12 @@ int main(int argc, char** argv)
     const int coords = 6;
     const auto op0 = std::chrono::steady_clock::now();
 
-    if (gpr_set_linalg_mode("reproducible") != 0 ||
-        gpr_set_library_serial(library) != 0 ||
-        gpr_set_linalg_threads(threads) != 0) {
+    if (gpr_set_linalg_threads(threads) != 0) {
         std::printf("status 1 fail setup\n");
         return 1;
     }
     const int blas_now = openblas_get_num_threads();
-    std::fprintf(stderr, "blas_set requested %d measured %d\n", threads,
+    std::fprintf(stderr, "workers %d blas %d\n", threads,
                  blas_now);
     if (blas_now != threads) {
         std::printf("status 1 fail blas\n");
@@ -196,14 +194,14 @@ int main(int argc, char** argv)
                                      std::chrono::steady_clock::now() - op0)
                                      .count();
         std::printf(
-            "status %d n %d threads %d library %d converged %d "
+            "status %d n %d threads %d converged %d "
             "operation %.9f init %.9f train %.9f predict %.9f "
             "solve %.9f factor %.9f eigen %.9f kernel %.9f gradient %.9f "
             "curvature %.9f energy_s %.9f schedule %.9f "
             "setup %.9f cache %.9f descriptor %.9f posterior %.9f subset %.9f "
             "coverage %.9f "
             "iters %d reason %s blas %d affinity %d pred_e %.17g g",
-            status, n, threads, library, converged ? 1 : 0, operation, init,
+            status, n, threads, converged ? 1 : 0, operation, init,
             train, predict, solve, factor, eigen, kernel, gradient, curvature,
             energy_s, schedule, setup, cache, descriptor, posterior, subset,
             coverage, iters, reason != nullptr ? reason : "unset",
@@ -216,13 +214,13 @@ int main(int argc, char** argv)
         std::printf(" force_err %.9e mhz %.3f\n", ferr, meanCpuMhz());
     } else {
         std::printf(
-            "status 1 n %d threads %d library %d converged %d train %.9f "
+            "status 1 n %d threads %d converged %d train %.9f "
             "fail train\n",
-            n, threads, library, converged ? 1 : 0, train);
+            n, threads, converged ? 1 : 0, train);
     }
     gpr_model_destroy(model);
     gpr_atoms_destroy(atoms);
-    if (library == 0 && threads == 1)
+    if (threads == 1)
         std::fprintf(stderr, "panel_bits %d\n",
                      gpr::linalg::teamPanelBitsIndependent() ? 1 : 0);
     return trained == 0 && predict_ok == 0 ? 0 : 1;

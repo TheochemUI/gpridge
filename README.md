@@ -18,7 +18,7 @@ The nudged elastic band (NEB) and dimer method share observations between the pa
 
 ## C++ library and command-line tools
 
-On Linux x86-64, install Pixi, Rust 1.89 or newer, and libclang.
+On Linux x86-64, install Pixi, Rust 1.91.1 or newer, and libclang.
 Build `gprn` for path searches and `gprd` for saddle refinement.
 
 ```bash :eval no :why clones and builds the full project in the native CI job
@@ -82,7 +82,8 @@ and a [gprn band on a pentamer](docs/orgmode/tutorials/gprn_lj_pentamer.org).
 -   **Pullback kernels and certified numerics**.
     `SpectralMaternPullbackKernel` builds a descriptor pullback kernel with cached L-BFGS NLML, leave-one-out, and whole-geometry fold cross-validation scores.
     `RgdescPullbackChart` wraps a differentiable `rgdesc::Plan` as a pullback coordinate chart.
-    `gpr::safemath` calls the `rgsafemath` v0.10.0 certified binary64 primitives.
+    Sparse SOAP derivatives from `rgdesc` retain frozen centers and use the moving atoms' coordinates.
+    With `rgsafemath` enabled, `gpr::safemath` uses its scaled binary64 norms for stopping tests and dimer rotations.
 
 
 # Documentation

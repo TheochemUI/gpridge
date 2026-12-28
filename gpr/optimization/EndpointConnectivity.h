@@ -21,16 +21,15 @@
 #include <utility>
 #include <vector>
 
-#ifdef GPR_HAVE_OPENBLAS
-extern "C" void openblas_set_num_threads(int);
-#endif
-
 #include <rgmin.h>
 
+#include "../auxiliary/CorderoRadii.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
+#include "../linalg/LinalgThreads.h"
 #include "../ml/RgminAbi.h"
+#include "CartesianMasses.h"
 #include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
 
@@ -179,11 +178,17 @@ struct RelaxedEndpointCache {
     Eigen::VectorXd deposited_reactant;
     Eigen::VectorXd deposited_product;
     std::vector<int> atomic_numbers;
+    Eigen::VectorXd masses;
     double tolerance = std::numeric_limits<double>::quiet_NaN();
+    double hessian_step = std::numeric_limits<double>::quiet_NaN();
     Eigen::VectorXd relaxed_reactant;
     Eigen::VectorXd relaxed_product;
     double lambda_reactant = std::numeric_limits<double>::quiet_NaN();
     double lambda_product = std::numeric_limits<double>::quiet_NaN();
+    double lowest_reactant = std::numeric_limits<double>::quiet_NaN();
+    double lowest_product = std::numeric_limits<double>::quiet_NaN();
+    double resolution_reactant = std::numeric_limits<double>::quiet_NaN();
+    double resolution_product = std::numeric_limits<double>::quiet_NaN();
     bool ready = false;
 };
 
@@ -199,104 +204,10 @@ inline const char* endpointConnectivityLabel(
     return report.connected ? "connected" : "not connected";
 }
 
-/// Standard atomic weight (amu) for the elements in the Baker and
-/// Birkholz sets. An unlisted element keeps unit mass; the caller can
-/// pass masses it already trusts instead.
+/// @brief Standard atomic mass in amu. Unknown labels carry unit mass.
 inline double atomicMassAmu(int atomic_number) noexcept
 {
-    switch (atomic_number) {
-        case 1:
-            return 1.008;
-        case 6:
-            return 12.011;
-        case 7:
-            return 14.007;
-        case 8:
-            return 15.999;
-        case 9:
-            return 18.998;
-        case 12:
-            return 24.305;
-        case 14:
-            return 28.085;
-        case 15:
-            return 30.974;
-        case 16:
-            return 32.06;
-        case 17:
-            return 35.45;
-        case 35:
-            return 79.904;
-        default:
-            return 1.0;
-    }
-}
-
-/// Cordero et al., Dalton Trans. 2008, angstrom. An unlisted element
-/// contributes no edges.
-inline double corderoRadius(int atomic_number) noexcept
-{
-    switch (atomic_number) {
-        case 1:
-            return 0.31;
-        case 6:
-            return 0.76;
-        case 7:
-            return 0.71;
-        case 8:
-            return 0.66;
-        case 9:
-            return 0.57;
-        case 14:
-            return 1.11;
-        case 15:
-            return 1.07;
-        case 16:
-            return 1.05;
-        case 17:
-            return 1.02;
-        case 35:
-            return 1.20;
-        default:
-            return 0.0;
-    }
-}
-
-/// Bonds as sorted index pairs. The cutoff is 1.2 times the sum of the
-/// Cordero radii. Atom order is the file order, which the walk keeps.
-inline std::string bondGraph(const Eigen::VectorXd& positions,
-                             const std::vector<int>& atomic_numbers)
-{
-    std::vector<std::string> edges;
-    if (positions.size() <= 0 || positions.size() % 3 != 0 ||
-        static_cast<std::size_t>(positions.size() / 3) != atomic_numbers.size())
-        return {};
-    const Eigen::Index n = positions.size() / 3;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double ri =
-            corderoRadius(atomic_numbers[static_cast<std::size_t>(i)]);
-        if (!(ri > 0.0)) continue;
-        for (Eigen::Index j = i + 1; j < n; ++j) {
-            const double rj =
-                corderoRadius(atomic_numbers[static_cast<std::size_t>(j)]);
-            if (!(rj > 0.0)) continue;
-            const double cutoff = 1.2 * (ri + rj);
-            const double dx = positions(3 * i) - positions(3 * j);
-            const double dy = positions(3 * i + 1) - positions(3 * j + 1);
-            const double dz = positions(3 * i + 2) - positions(3 * j + 2);
-            if (dx * dx + dy * dy + dz * dz <= cutoff * cutoff)
-                edges.push_back(std::to_string(static_cast<long long>(i)) +
-                                "-" +
-                                std::to_string(static_cast<long long>(j)));
-        }
-    }
-    std::sort(edges.begin(), edges.end());
-    std::ostringstream out;
-    for (std::size_t i = 0; i < edges.size(); ++i) {
-        if (i != 0) out << ",";
-        out << edges[i];
-    }
-    return out.str();
+    return geometry::atomicMassOr(atomic_number, 1.0);
 }
 
 inline Eigen::VectorXd massesFromAtomicNumbers(const std::vector<int>& numbers)
@@ -684,9 +595,8 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
         (masses.array() <= 0.0).any())
         return out;
     const Eigen::Index dof = positions.size();
-    Eigen::VectorXd inv_root(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        inv_root(k) = 1.0 / std::sqrt(masses(k / 3));
+    const Eigen::VectorXd inv_root =
+        cartesianMasses(masses.cwiseSqrt().cwiseInverse());
     const Eigen::MatrixXd weighted =
         hessian.cwiseProduct(inv_root * inv_root.transpose());
     const Eigen::MatrixXd vibrational =
@@ -698,9 +608,7 @@ inline EndpointSpectrum spectrumOfColumns(const Eigen::MatrixXd& hessian,
     if (solver.info() != Eigen::Success) return out;
     const Eigen::VectorXd mass_weighted =
         vibrational * solver.eigenvectors().col(0);
-    out.cartesian.resize(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        out.cartesian(k) = mass_weighted(k) * inv_root(k);
+    out.cartesian = mass_weighted.cwiseProduct(inv_root);
     out.curvature = solver.eigenvalues()(0);
     if (!(out.cartesian.norm() > 0.0) || !out.cartesian.allFinite() ||
         !std::isfinite(out.curvature))
@@ -1098,55 +1006,13 @@ inline EndpointSpectrum spectrumOfModelHessian(const Eigen::MatrixXd& raw,
                              positions, masses, stiff_floor);
 }
 
-/// Match ball around a relaxed minimum.
-///
-/// A residual max-atom force `tolerance` moves a quadratic minimum by
-/// at most `tolerance / λ_min` in RMSD. The Cartesian gradient then
-/// has L2 norm at most `tolerance * sqrt(N)`, the displacement has L2
-/// norm at most that over λ_min, and dividing by `sqrt(N)` cancels the
-/// atom count. Rigid motions are absent from λ_min and from the Kabsch
-/// RMSD, so they do not belong in the ball. Each of the walk and the
-/// relaxed endpoint can sit one residual from the true minimum, so the
-/// RMSD between them is at most twice that. The ball is also not larger
-/// than half the RMSD between the two relaxed minima.
-inline double endpointMatchBall(double tolerance, double lambda_min,
-                                double half_separation) noexcept
-{
-    double ball = std::numeric_limits<double>::infinity();
-    if (lambda_min > 0.0 && std::isfinite(lambda_min) && tolerance > 0.0)
-        ball = 2.0 * tolerance / lambda_min;
-    if (half_separation > 0.0 && std::isfinite(half_separation))
-        ball = std::min(ball, half_separation);
-    return ball;
-}
-
-/// The harmonic radius is the largest distance the force tolerance
-/// still counts as one minimum. The endpoints are two centres when
-/// the labelled separation exceeds both radii. A smaller separation
-/// is one minimum counted twice: the field is ball=na, and the
-/// radius used for a resolved pair is unchanged.
-inline bool labelledEndpointsResolve(double separation,
-                                     double harmonic_reactant,
-                                     double harmonic_product) noexcept
-{
-    if (!(separation > 0.0) || !std::isfinite(separation)) return false;
-    const auto outside = [&](double harmonic) {
-        if (!std::isfinite(harmonic)) return false;
-        if (!(harmonic > 0.0)) return true;
-        return separation > harmonic;
-    };
-    return outside(harmonic_reactant) && outside(harmonic_product);
-}
-
-inline bool insideEndpointBall(double to_this, double to_other,
-                               double ball) noexcept
-{
-    return std::isfinite(to_this) && std::isfinite(to_other) &&
-           std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
-           to_this < ball;
-}
-
 namespace endpoint_detail {
+
+/// @brief Assign relaxed IRC ends in rgsaddle and record the geometry evidence.
+bool matchEndpoints(EndpointConnectivityReport& report,
+                    const Eigen::VectorXd& reactant,
+                    const Eigen::VectorXd& product,
+                    const std::vector<int>& atomic_numbers);
 
 struct MinimizerState {
     std::function<bool(const Eigen::VectorXd&, double&, Eigen::VectorXd&)>
@@ -1269,10 +1135,70 @@ struct RelaxedPoint {
     bool negative_remains = false;
     /// The IRC budget expired before this end was finished.
     bool stopped = false;
-    /// Steepest-descent accepts plus L-BFGS iterations.
+    /// Descent, negative-mode and L-BFGS steps accepted on this branch.
     int steps = 0;
     double energy = std::numeric_limits<double>::quiet_NaN();
 };
+
+// Match the per-atom displacement cap in rgmin's endpoint polish.
+inline constexpr double endpointAtomLimit = 0.2;
+
+// A negative curvature can be small enough that force / |curvature|
+// lies several bonds away. Probe both signs within the local reach.
+// A quiet point whose neighbours all rise stays unresolved.
+inline double descendMode(MinimizerState& state, RelaxedPoint& point,
+                          const Eigen::VectorXd& direction, double curvature,
+                          double tolerance, double reach, int max_steps)
+{
+    const auto norm = [](const Eigen::VectorXd& v) {
+        return gpr::forceNorm(v, ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    };
+    const double atom = norm(direction);
+    if (!(atom > 0.0) || !(curvature < 0.0) || !(reach > 0.0)) return 0.0;
+    const Eigen::VectorXd origin = point.position;
+    const auto probe = [&](double distance, RelaxedPoint& candidate) {
+        candidate.position = origin + distance * direction;
+        Eigen::VectorXd gradient(state.n);
+        if (!state.oracle(candidate.position, candidate.energy, gradient)) {
+            point.stopped = state.stopped;
+            if (!point.stopped) state.failed = true;
+            return false;
+        }
+        candidate.max_force = norm(gradient);
+        return true;
+    };
+    double step = std::min({tolerance / -curvature, reach,
+                            endpointAtomLimit / atom});
+    double sign = 1.0;
+    const double floor = std::sqrt(std::numeric_limits<double>::epsilon()) *
+                         std::max(1.0, origin.cwiseAbs().maxCoeff());
+    for (;;) {
+        if (!(step > 0.0)) return 0.0;
+        RelaxedPoint plus, minus;
+        if (!probe(step, plus) || !probe(-step, minus)) return 0.0;
+        const bool positive = plus.energy < minus.energy;
+        auto& best = positive ? plus : minus;
+        if (best.energy < point.energy) {
+            sign = positive ? 1.0 : -1.0;
+            best.steps = point.steps + 1;
+            point = std::move(best);
+            break;
+        }
+        if (step <= floor) return 0.0;
+        step *= 0.5;
+    }
+    // Stay on this ray while the force test would stop L-BFGS at once.
+    for (int i = 1; i < max_steps && point.max_force < tolerance; ++i) {
+        const double distance = (i + 1.0) * step;
+        if (distance > reach) break;
+        RelaxedPoint trial;
+        if (!probe(sign * distance, trial) || !(trial.energy < point.energy))
+            break;
+        trial.steps = point.steps + 1;
+        point = std::move(trial);
+    }
+    return step;
+}
 
 inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
                                    double tolerance, int max_steps,
@@ -1293,7 +1219,15 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
     rgmin_solver_t* solver = rgmin_solver_create(
         RGMIN_LBFGS, &control, static_cast<std::size_t>(state.n));
     if (solver == nullptr) return out;
-    rgmin_solver_set_atom_maxmove(solver, 0.0);
+    // The endpoint walk delegates the whole step to rgmin. Bound each
+    // atom by the eOn limit (angstrom) and by the local reach.
+    const double cap = max_move > 0.0
+                           ? std::min(max_move, endpointAtomLimit)
+                           : endpointAtomLimit;
+    if (rgmin_solver_set_lbfgs_capped(solver, cap) != 0) {
+        rgmin_solver_free(solver);
+        return out;
+    }
     DLManagedTensorVersioned* tensor = rgmin_tensor_borrow_cpu_f64(
         x.data(), static_cast<std::size_t>(state.n));
     if (tensor == nullptr) {
@@ -1349,11 +1283,20 @@ inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
 
 }  // namespace endpoint_detail
 
+/// @brief Terminal geometries of an independently measured two-way IRC.
+/// Order and units are those of the saddle, with three coordinates per atom.
+struct TracedIrcEnds {
+    Eigen::VectorXd forward;
+    Eigen::VectorXd reverse;
+};
+
 /// Relax the deposited endpoints once, walk downhill both ways from the
 /// saddle with the same L-BFGS and the same force tolerance, and decide
 /// whether those walks are the two relaxed minima. `held_directions` are
 /// the directions of a stencil the search measured at the saddle, whose
 /// rows `known` carries; the saddle Hessian is measured along them.
+/// With `traced`, the caller supplies both directions and validates the
+/// saddle independently. Only endpoint relaxation and matching run here.
 template <typename Oracle>
 EndpointConnectivityReport reportEndpointConnectivity(
     const Eigen::VectorXd& saddle, const Eigen::VectorXd& masses,
@@ -1365,7 +1308,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const std::vector<KnownOracleRow>* known = nullptr,
     const Eigen::MatrixXd* model_hessian = nullptr,
     const Eigen::MatrixXd* held_directions = nullptr,
-    VibrationalStencil stencil = VibrationalStencil::Full)
+    VibrationalStencil stencil = VibrationalStencil::Full,
+    const TracedIrcEnds* traced = nullptr)
 {
     EndpointConnectivityReport report;
     const Eigen::Index dof = saddle.size();
@@ -1379,17 +1323,14 @@ EndpointConnectivityReport reportEndpointConnectivity(
         !std::isfinite(force_tolerance) || !(hessian_step > 0.0) ||
         !std::isfinite(hessian_step))
         return report;
+    if (traced != nullptr &&
+        (traced->forward.size() != dof || traced->reverse.size() != dof ||
+         !traced->forward.allFinite() || !traced->reverse.allFinite()))
+        return report;
 
-    // A replay from the saved saddle must not inherit the search's
-    // BLAS thread count. A threaded GEMM changes the Hessian's
-    // summation order, the imaginary mode moves by a few ulps, and
-    // L-BFGS ends in the same basin at a different point. The mode
-    // sign is fixed below, so the two directions do not swap. L-BFGS
-    // is a new solver on each walk; it does not keep the search's pairs.
-    Eigen::setNbThreads(1);
-#ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
-#endif
+    // A replay uses one fixed product order, even when an embedding
+    // application has configured a wider team for its own products.
+    const gpr::linalg::ScopedSerialProducts products;
 
     endpoint_detail::MinimizerState state;
     state.n = dof;
@@ -1491,9 +1432,61 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const int max_steps = std::max(
         window, reached > 0 ? reached : std::numeric_limits<int>::max());
 
+    // An independent IRC needs a stationary endpoint for the frequency
+    // stencil. Use the rgsaddle relaxation tolerance, or a stricter one
+    // requested by the caller. Matching retains the search tolerance.
+    const double polish_tolerance =
+        traced == nullptr ? force_tolerance : std::min(force_tolerance, 1e-3);
+
+    // A force-quiet deposit or branch end can still have a negative
+    // vibrational mode. Relax all four points with the same criterion.
+    const auto settle = [&](const Eigen::VectorXd& start, int& relaxation,
+                            int& check, double initial_step) {
+        const auto relax = [&](const Eigen::VectorXd& x, double step) {
+            call_bucket = &relaxation;
+            return endpoint_detail::relaxWithLbfgs(
+                state, x, polish_tolerance, max_steps, step,
+                std::max(reach, step), vibrational, stop);
+        };
+        auto point = relax(start, initial_step);
+        EndpointSpectrum spec;
+        for (int pass = 0; point.converged && !state.failed && !point.stopped;
+             ++pass) {
+            if (stop != nullptr && (*stop)()) {
+                point.stopped = true;
+                break;
+            }
+            call_bucket = &check;
+            spec = minimum_at(point.position);
+            if (state.stopped) point.stopped = true;
+            if (!spec.ok || !(spec.lowest < -spec.resolution) ||
+                pass == vibrational)
+                break;
+            Eigen::VectorXd direction = projectOutRigidMotions(
+                point.position, spec.cartesian_lowest);
+            if (!(direction.norm() > 0.0)) break;
+            direction.normalize();
+            call_bucket = &relaxation;
+            const double step = endpoint_detail::descendMode(
+                state, point, direction, spec.lowest, polish_tolerance,
+                std::max(reach, hessian_step), max_steps);
+            if (!(step > 0.0) || point.stopped || state.failed) break;
+            const int descended = point.steps;
+            point = relax(point.position, step);
+            point.steps += descended;
+            spec = EndpointSpectrum{};
+        }
+        point.negative_remains =
+            !point.converged || !spec.ok || !std::isfinite(spec.lowest) ||
+            !std::isfinite(spec.resolution) || spec.lowest < -spec.resolution;
+        return std::pair{std::move(point), std::move(spec)};
+    };
+
     const bool cache_hit =
         cache != nullptr && cache->ready &&
-        cache->tolerance == force_tolerance &&
+        cache->tolerance == polish_tolerance &&
+        cache->hessian_step == hessian_step && cache->masses.size() == n_atoms &&
+        cache->masses == masses &&
         cache->atomic_numbers == atomic_numbers &&
         cache->deposited_reactant.size() == dof &&
         cache->deposited_product.size() == dof &&
@@ -1513,101 +1506,17 @@ EndpointConnectivityReport reportEndpointConnectivity(
         relaxed_product = cache->relaxed_product;
         report.lambda_reactant = cache->lambda_reactant;
         report.lambda_product = cache->lambda_product;
+        report.lowest_reactant = cache->lowest_reactant;
+        report.lowest_product = cache->lowest_product;
+        report.resolution_reactant = cache->resolution_reactant;
+        report.resolution_product = cache->resolution_product;
     } else {
-        // A deposited endpoint can already be under the force tolerance
-        // and still have a negative mode (CH3O's reactant). The same
-        // L-BFGS then stops on the force and never enters the basin the
-        // saddle walk finds. Leave each resolved negative mode before
-        // the match.
-        const auto settle = [&](const Eigen::VectorXd& start) {
-            endpoint_detail::RelaxedPoint point =
-                endpoint_detail::relaxWithLbfgs(
-                    state, start, force_tolerance, max_steps, hessian_step,
-                    std::max(reach, hessian_step), vibrational, stop);
-            EndpointSpectrum spec;
-            for (int pass = 0;
-                 pass < vibrational && point.converged && !state.failed;
-                 ++pass) {
-                call_bucket = &report.calls_endpoint_check;
-                spec = minimum_at(point.position);
-                call_bucket = &report.calls_deposit;
-                if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
-                Eigen::VectorXd direction = projectOutRigidMotions(
-                    point.position, spec.cartesian_lowest);
-                if (!(direction.norm() > 0.0)) break;
-                direction.normalize();
-                const double alpha =
-                    force_tolerance /
-                    std::max(std::abs(spec.lowest), spec.resolution);
-                const Eigen::VectorXd kick = alpha * direction;
-                if (!kick.allFinite() || !(kick.norm() > 0.0)) {
-                    state.failed = true;
-                    break;
-                }
-                double energy_plus = 0.0;
-                double energy_minus = 0.0;
-                Eigen::VectorXd gradient(dof);
-                const Eigen::VectorXd plus = point.position + kick;
-                const Eigen::VectorXd minus = point.position - kick;
-                if (!state.oracle(plus, energy_plus, gradient) ||
-                    !state.oracle(minus, energy_minus, gradient)) {
-                    if (state.stopped)
-                        point.stopped = true;
-                    else
-                        state.failed = true;
-                    break;
-                }
-                const double sign = energy_plus < energy_minus ? 1.0 : -1.0;
-                Eigen::VectorXd walked = point.position + sign * kick;
-                double energy =
-                    energy_plus < energy_minus ? energy_plus : energy_minus;
-                const int push_cap =
-                    finite_steps(std::max(reach, kick.norm()),
-                                 std::max(kick.norm(), hessian_step));
-                if (push_cap <= 0) {
-                    state.failed = true;
-                    break;
-                }
-                for (int pushed = 1; pushed < push_cap && !state.failed;
-                     ++pushed) {
-                    const Eigen::VectorXd trial = walked + sign * kick;
-                    double trial_energy = 0.0;
-                    if (!state.oracle(trial, trial_energy, gradient)) {
-                        if (state.stopped)
-                            point.stopped = true;
-                        else
-                            state.failed = true;
-                        break;
-                    }
-                    if (!(trial_energy < energy)) break;
-                    const double travelled = permutationAwareRmsd(
-                        point.position, trial, atomic_numbers);
-                    walked = trial;
-                    energy = trial_energy;
-                    if (std::isfinite(travelled) && reach > 0.0 &&
-                        travelled > reach)
-                        break;
-                    if (gpr::forceNorm(gradient,
-                                       ConvergenceNormType::MAX_FORCE_ON_ATOM) >
-                        force_tolerance)
-                        break;
-                }
-                point = endpoint_detail::relaxWithLbfgs(
-                    state, walked, force_tolerance, max_steps,
-                    kick.norm() > 0.0 ? kick.norm() : hessian_step,
-                    std::max(reach, kick.norm()), vibrational, stop);
-                if (point.stopped) break;
-                spec = EndpointSpectrum{};
-            }
-            if (point.converged && !state.failed && !spec.ok) {
-                call_bucket = &report.calls_endpoint_check;
-                spec = minimum_at(point.position);
-                call_bucket = &report.calls_deposit;
-            }
-            return std::pair{point, spec};
-        };
-        const auto reactant_settled = settle(reactant);
-        const auto product_settled = settle(product);
+        const auto reactant_settled = settle(
+            reactant, report.calls_deposit, report.calls_endpoint_check,
+            hessian_step);
+        const auto product_settled = settle(
+            product, report.calls_deposit, report.calls_endpoint_check,
+            hessian_step);
         const auto& reactant_min = reactant_settled.first;
         const auto& product_min = product_settled.first;
         const auto& reactant_spectrum = reactant_settled.second;
@@ -1651,7 +1560,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
             cache->deposited_reactant = reactant;
             cache->deposited_product = product;
             cache->atomic_numbers = atomic_numbers;
-            cache->tolerance = force_tolerance;
+            cache->tolerance = polish_tolerance;
+            cache->hessian_step = hessian_step;
+            cache->masses = masses;
+            cache->lowest_reactant = report.lowest_reactant;
+            cache->lowest_product = report.lowest_product;
+            cache->resolution_reactant = report.resolution_reactant;
+            cache->resolution_product = report.resolution_product;
             cache->relaxed_reactant = relaxed_reactant;
             cache->relaxed_product = relaxed_product;
             cache->lambda_reactant = report.lambda_reactant;
@@ -1660,25 +1575,84 @@ EndpointConnectivityReport reportEndpointConnectivity(
         }
     }
 
-    report.separation =
-        labelledRmsd(relaxed_reactant, relaxed_product, atomic_numbers);
-    const double half_separation =
-        report.separation > 0.0 ? 0.5 * report.separation : 0.0;
-    const double harmonic_reactant =
-        endpointMatchBall(force_tolerance, report.lambda_reactant,
-                          std::numeric_limits<double>::infinity());
-    const double harmonic_product =
-        endpointMatchBall(force_tolerance, report.lambda_product,
-                          std::numeric_limits<double>::infinity());
-    report.ball_applicable =
-        std::isfinite(harmonic_reactant) && harmonic_reactant > 0.0 &&
-        std::isfinite(harmonic_product) && harmonic_product > 0.0 &&
-        labelledEndpointsResolve(report.separation, harmonic_reactant,
-                                 harmonic_product);
-    report.reactant_ball = endpointMatchBall(
-        force_tolerance, report.lambda_reactant, half_separation);
-    report.product_ball = endpointMatchBall(
-        force_tolerance, report.lambda_product, half_separation);
+    const auto finish = [&](const endpoint_detail::RelaxedPoint& forward,
+                            const endpoint_detail::RelaxedPoint& reverse) {
+        report.calls = state.calls;
+        report.unresolved = forward.stopped || reverse.stopped || state.stopped;
+        if (state.failed || !forward.position.allFinite() ||
+            !reverse.position.allFinite() || forward.position.size() != dof ||
+            reverse.position.size() != dof) {
+            if (report.unresolved) report.reported = true;
+            return report;
+        }
+
+        report.forward_force = forward.max_force;
+        report.reverse_force = reverse.max_force;
+        report.forward_steps = forward.steps;
+        report.reverse_steps = reverse.steps;
+        report.forward_position = forward.position;
+        report.reverse_position = reverse.position;
+        report.forward_energy = forward.energy;
+        report.reverse_energy = reverse.energy;
+        const auto match_started = std::chrono::steady_clock::now();
+        report.deposited_forward_reactant =
+            permutationAwareRmsd(reactant, forward.position, atomic_numbers);
+        report.deposited_forward_product =
+            permutationAwareRmsd(product, forward.position, atomic_numbers);
+        report.deposited_reverse_reactant =
+            permutationAwareRmsd(reactant, reverse.position, atomic_numbers);
+        report.deposited_reverse_product =
+            permutationAwareRmsd(product, reverse.position, atomic_numbers);
+        report.walk_separation = permutationAwareRmsd(
+            forward.position, reverse.position, atomic_numbers);
+        report.comparison_tolerance = force_tolerance;
+        report.ambiguous = forward.negative_remains || reverse.negative_remains;
+        report.reported = endpoint_detail::matchEndpoints(
+            report, relaxed_reactant, relaxed_product, atomic_numbers);
+        report.match_seconds = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - match_started)
+                                   .count();
+        if (!report.reported) return report;
+        call_bucket = &report.calls_energy;
+        const auto energy_of = [&](const Eigen::VectorXd& position) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient(dof);
+            if (!state.oracle(position, energy, gradient))
+                return std::numeric_limits<double>::quiet_NaN();
+            return energy;
+        };
+        // Fill only energies the walk did not already take at that
+        // geometry. A later oracle call can be refused by the wall, and
+        // must not wipe an energy the accepted step recorded.
+        if (!std::isfinite(report.reactant_energy))
+            report.reactant_energy = energy_of(relaxed_reactant);
+        if (!std::isfinite(report.product_energy))
+            report.product_energy = energy_of(relaxed_product);
+        if (!std::isfinite(report.forward_energy))
+            report.forward_energy = energy_of(forward.position);
+        if (!std::isfinite(report.reverse_energy))
+            report.reverse_energy = energy_of(reverse.position);
+        report.calls = state.calls;
+        return report;
+    };
+
+    if (traced != nullptr) {
+        // The caller holds the saddle stencil. Certify both ends on the
+        // same surface as the deposits, including a step off a residual
+        // negative mode when a low force has stopped the path on a ridge.
+        report.saddle_index_measured = false;
+        const auto polish = [&](const Eigen::VectorXd& start, int& calls) {
+            const int before = state.calls;
+            auto point = settle(start, report.calls_polish,
+                                report.calls_end_check, hessian_step)
+                             .first;
+            calls = state.calls - before;
+            return point;
+        };
+        const auto forward = polish(traced->forward, report.forward_calls);
+        const auto reverse = polish(traced->reverse, report.reverse_calls);
+        return finish(forward, reverse);
+    }
 
     // A mode is stiff when it is stiffer than the imaginary mode and a
     // stencil step along it already exceeds the force tolerance. The
@@ -1868,6 +1842,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
     report.saddle_positions = saddle;
     report.mode = mode;
     double alpha = force_tolerance / std::abs(saddle_spectrum.curvature);
+    const double half_separation =
+        0.5 * labelledRmsd(relaxed_reactant, relaxed_product, atomic_numbers);
     if (half_separation > 0.0) {
         const double kick_rmsd =
             (alpha * mode).norm() / std::sqrt(static_cast<double>(n_atoms));
@@ -2003,61 +1979,13 @@ EndpointConnectivityReport reportEndpointConnectivity(
         // The descent has slowed. Finish on the true surface with
         // rgmin's L-BFGS, then leave a negative mode the force test
         // would have kept.
-        if (!out.stopped) {
-            const int descended = out.steps;
-            if (!std::isfinite(carried_step)) carried_step = hessian_step;
-            call_bucket = &report.calls_polish;
-            out = endpoint_detail::relaxWithLbfgs(
-                state, out.position, force_tolerance, max_steps, carried_step,
-                std::max(reach, carried_step), vibrational, stop);
-            out.steps += descended;
-            if (stop != nullptr && (*stop)()) out.stopped = true;
-        }
-        call_bucket = &report.calls_end_check;
-        // The L-BFGS geometry is the end. A negative mode is stepped off
-        // and relaxed again. Ambiguous means that mode is still there.
-        EndpointSpectrum spec;
-        for (int pass = 0; pass < vibrational && !state.failed && !out.stopped;
-             ++pass) {
-            if (stop != nullptr && (*stop)()) {
-                out.stopped = true;
-                break;
-            }
-            spec = minimum_at(out.position);
-            if (!spec.ok || !(spec.lowest < -spec.resolution)) break;
-            Eigen::VectorXd direction =
-                projectOutRigidMotions(out.position, spec.cartesian_lowest);
-            if (!(direction.norm() > 0.0)) break;
-            direction.normalize();
-            const double leave =
-                force_tolerance /
-                std::max(std::abs(spec.lowest), spec.resolution);
-            double energy_plus = 0.0;
-            double energy_minus = 0.0;
-            Eigen::VectorXd probe(dof);
-            if (!state.oracle(out.position + leave * direction, energy_plus,
-                              probe) ||
-                !state.oracle(out.position - leave * direction, energy_minus,
-                              probe)) {
-                if (state.stopped)
-                    out.stopped = true;
-                else
-                    state.failed = true;
-                break;
-            }
-            const double side = energy_plus < energy_minus ? 1.0 : -1.0;
-            const int before_leave = out.steps;
-            out = endpoint_detail::relaxWithLbfgs(
-                state, out.position + side * leave * direction, force_tolerance,
-                max_steps, leave, std::max(reach, leave), vibrational, stop);
-            out.steps += before_leave;
-            if (out.stopped) break;
-            spec = EndpointSpectrum{};
-        }
-        if (!spec.ok && !state.failed) spec = minimum_at(out.position);
-        out.negative_remains = !spec.ok || !std::isfinite(spec.lowest) ||
-                               !std::isfinite(spec.resolution) ||
-                               spec.lowest < -spec.resolution;
+        if (out.stopped || state.failed) return out;
+        const int descended = out.steps;
+        if (!std::isfinite(carried_step)) carried_step = hessian_step;
+        out = settle(out.position, report.calls_polish, report.calls_end_check,
+                     carried_step)
+                  .first;
+        out.steps += descended;
         return out;
     };
 
@@ -2067,128 +1995,23 @@ EndpointConnectivityReport reportEndpointConnectivity(
     const int reverse_before = state.calls;
     const auto reverse = irc(-1.0);
     report.reverse_calls = state.calls - reverse_before;
-    report.calls = state.calls;
-    report.unresolved = forward.stopped || reverse.stopped || state.stopped;
-    if (state.failed || !forward.position.allFinite() ||
-        !reverse.position.allFinite() || forward.position.size() != dof ||
-        reverse.position.size() != dof) {
-        if (report.unresolved) report.reported = true;
-        return report;
-    }
+    return finish(forward, reverse);
+}
 
-    report.forward_force = forward.max_force;
-    report.reverse_force = reverse.max_force;
-    report.forward_steps = forward.steps;
-    report.reverse_steps = reverse.steps;
-    report.forward_position = forward.position;
-    report.reverse_position = reverse.position;
-    report.forward_energy = forward.energy;
-    report.reverse_energy = reverse.energy;
-    const auto match_started = std::chrono::steady_clock::now();
-    report.forward_reactant =
-        labelledRmsd(relaxed_reactant, forward.position, atomic_numbers);
-    report.forward_product =
-        labelledRmsd(relaxed_product, forward.position, atomic_numbers);
-    report.reverse_reactant =
-        labelledRmsd(relaxed_reactant, reverse.position, atomic_numbers);
-    report.reverse_product =
-        labelledRmsd(relaxed_product, reverse.position, atomic_numbers);
-    report.deposited_forward_reactant =
-        permutationAwareRmsd(reactant, forward.position, atomic_numbers);
-    report.deposited_forward_product =
-        permutationAwareRmsd(product, forward.position, atomic_numbers);
-    report.deposited_reverse_reactant =
-        permutationAwareRmsd(reactant, reverse.position, atomic_numbers);
-    report.deposited_reverse_product =
-        permutationAwareRmsd(product, reverse.position, atomic_numbers);
-    report.walk_separation = permutationAwareRmsd(
-        forward.position, reverse.position, atomic_numbers);
-    report.comparison_tolerance = force_tolerance;
-    report.reported = true;
-    report.ambiguous = forward.negative_remains || reverse.negative_remains;
-    report.reactant_bonds = bondGraph(relaxed_reactant, atomic_numbers);
-    report.product_bonds = bondGraph(relaxed_product, atomic_numbers);
-    report.forward_bonds = bondGraph(forward.position, atomic_numbers);
-    report.reverse_bonds = bondGraph(reverse.position, atomic_numbers);
-    report.match_seconds = std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - match_started)
-                               .count();
-    const bool forward_reactant_graph =
-        report.forward_bonds == report.reactant_bonds &&
-        report.forward_bonds != report.product_bonds;
-    const bool forward_product_graph =
-        report.forward_bonds == report.product_bonds &&
-        report.forward_bonds != report.reactant_bonds;
-    const bool reverse_reactant_graph =
-        report.reverse_bonds == report.reactant_bonds &&
-        report.reverse_bonds != report.product_bonds;
-    const bool reverse_product_graph =
-        report.reverse_bonds == report.product_bonds &&
-        report.reverse_bonds != report.reactant_bonds;
-    if (report.reactant_bonds == report.product_bonds) {
-        report.graph_applicable = false;
-    } else {
-        report.graph_connected =
-            !report.unresolved &&
-            forward_reactant_graph != forward_product_graph &&
-            reverse_reactant_graph != reverse_product_graph &&
-            forward_reactant_graph != reverse_reactant_graph;
-    }
-    const auto matched = [&](const EndpointConnectivityReport& current) {
-        const bool forward_reactant =
-            insideEndpointBall(current.forward_reactant,
-                               current.forward_product, current.reactant_ball);
-        const bool forward_product =
-            insideEndpointBall(current.forward_product,
-                               current.forward_reactant, current.product_ball);
-        const bool reverse_reactant =
-            insideEndpointBall(current.reverse_reactant,
-                               current.reverse_product, current.reactant_ball);
-        const bool reverse_product =
-            insideEndpointBall(current.reverse_product,
-                               current.reverse_reactant, current.product_ball);
-        const bool forward_one = forward_reactant != forward_product;
-        const bool reverse_one = reverse_reactant != reverse_product;
-        return forward_one && reverse_one &&
-               forward_reactant != reverse_reactant;
-    };
-    report.ball_matched =
-        !report.unresolved && report.ball_applicable && matched(report);
-    // A conformer is another minimum of the same bond graph. The
-    // half-separation ball rejects it. When the graphs differ, the
-    // end is the endpoint's if it is a minimum and carries that graph.
-    // Energy and the fixed-label distances above stay diagnostics.
-    // Identical graphs cannot be assigned that way, so the balls decide.
-    const bool minima = report.forward_force < force_tolerance &&
-                        report.reverse_force < force_tolerance;
-    if (!report.graph_applicable) {
-        report.connected = !report.unresolved && !report.ambiguous &&
-                           report.ball_matched && minima;
-    } else {
-        report.connected = !report.unresolved && !report.ambiguous && minima &&
-                           report.graph_connected;
-    }
-    call_bucket = &report.calls_energy;
-    const auto energy_of = [&](const Eigen::VectorXd& position) {
-        double energy = 0.0;
-        Eigen::VectorXd gradient(dof);
-        if (!state.oracle(position, energy, gradient))
-            return std::numeric_limits<double>::quiet_NaN();
-        return energy;
-    };
-    // Fill only energies the walk did not already take at that
-    // geometry. A later oracle call can be refused by the wall, and
-    // must not wipe an energy the accepted step recorded.
-    if (!std::isfinite(report.reactant_energy))
-        report.reactant_energy = energy_of(relaxed_reactant);
-    if (!std::isfinite(report.product_energy))
-        report.product_energy = energy_of(relaxed_product);
-    if (!std::isfinite(report.forward_energy))
-        report.forward_energy = energy_of(forward.position);
-    if (!std::isfinite(report.reverse_energy))
-        report.reverse_energy = energy_of(reverse.position);
-    report.calls = state.calls;
-    return report;
+/// @brief Relax two measured path ends and compare them with the deposited
+/// reactant and product. The caller supplies an independently checked saddle.
+template <typename Oracle>
+EndpointConnectivityReport assessTracedIrc(
+    const Eigen::VectorXd& saddle, const Eigen::VectorXd& masses,
+    double force_tolerance, const Eigen::VectorXd& reactant,
+    const Eigen::VectorXd& product, const std::vector<int>& atomic_numbers,
+    const TracedIrcEnds& ends, Oracle oracle, RelaxedEndpointCache& deposits,
+    double hessian_step = defaultStencilStep())
+{
+    return reportEndpointConnectivity(
+        saddle, masses, force_tolerance, reactant, product, atomic_numbers,
+        std::move(oracle), &deposits, hessian_step, nullptr, nullptr, nullptr,
+        nullptr, VibrationalStencil::Full, &ends);
 }
 
 /// Exact record of the saddle, the mode, and both walk ends. Hex

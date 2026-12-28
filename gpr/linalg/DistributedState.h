@@ -76,9 +76,9 @@ public:
         std::vector<double> values;
         std::array<int, 9> descriptor{};
         int order = 0;
-        // Generations this factor was computed under. restore_cached_L
-        // rejects a snapshot whose generations differ from this state.
-        std::uint64_t factorization_generation = 0;
+        // Two communicators can have the same grid shape and generation.
+        // Keep the state identity with the BLACS descriptor.
+        std::uint64_t state_id = 0;
         std::uint64_t grid_generation = 0;
 
         [[nodiscard]] bool valid() const noexcept
@@ -93,7 +93,7 @@ public:
             values.clear();
             descriptor.fill(0);
             order = 0;
-            factorization_generation = 0;
+            state_id = 0;
             grid_generation = 0;
         }
     };
@@ -138,16 +138,10 @@ public:
         return grid_generation_;
     }
 
-    /// Distributed factorization the solves of this state use. The
-    /// selection is process-wide; see configureDistributedFactorization.
-    [[nodiscard]] DistributedFactorization factorization() const noexcept
+    /// @brief A process-local identity for the lifetime of this state.
+    [[nodiscard]] std::uint64_t state_id() const noexcept
     {
-        return distributedFactorization();
-    }
-
-    [[nodiscard]] bool reproducible() const noexcept
-    {
-        return factorization() == DistributedFactorization::Reproducible;
+        return state_id_;
     }
 
     /// True when an LP64 ScaLAPACK routine cannot index the local arrays of
@@ -158,36 +152,6 @@ public:
         int rows = 0, cols = 0;
         descriptor_grid(desc, rows, cols);
         return exceedsLp64(desc, rows, cols);
-    }
-
-    /// True when a factorization, substitution or inverse on desc (and on
-    /// the second operand other, when given) runs on the tile kernels:
-    /// always under the reproducible selection, and under the library
-    /// selection when the LP64 ScaLAPACK routine would overflow its element
-    /// offsets on either operand. The tile kernels index in 64 bits. The
-    /// first rerouted call of a process prints one line on the root rank.
-    [[nodiscard]] bool tile_kernels(const int* desc, const char* routine,
-                                    const int* other = nullptr) const
-    {
-        if (reproducible()) return true;
-        if (other != nullptr && !exceeds_lp64(desc) && exceeds_lp64(other))
-            desc = other;
-        if (!exceeds_lp64(desc)) return false;
-        static std::atomic<bool> reported{false};
-        if (is_root() && !reported.exchange(true)) {
-            int rows = 0, cols = 0;
-            descriptor_grid(desc, rows, cols);
-            std::fprintf(
-                stderr,
-                "[gpr::linalg] library factorization: %s on order %d needs "
-                "%lld local entries on a %d x %d grid, past the %lld an "
-                "LP64 ScaLAPACK indexes; operations on this order run on "
-                "the tile kernels\n",
-                routine, desc[2],
-                static_cast<long long>(largestLocalEntries(desc, rows, cols)),
-                rows, cols, static_cast<long long>(lp64IndexLimit()));
-        }
-        return true;
     }
 
     /// Throws std::length_error, on every process alike, when routine has no
@@ -204,24 +168,6 @@ public:
             std::to_string(largestLocalEntries(desc, rows, cols)) +
             " local entries, past the " + std::to_string(lp64IndexLimit()) +
             " an LP64 ScaLAPACK indexes; run on more processes");
-    }
-
-    /// Select the factorization and drop every cached factor, transpose,
-    /// replica and inverse. Caches of other states compare the generation
-    /// they were computed under and read as absent after the change.
-    void set_factorization(DistributedFactorization mode)
-    {
-        if (mode == factorization()) return;
-        configureDistributedFactorization(mode);
-        invalidate_L();
-        invalidate_inv();
-    }
-
-    /// Generation of the factorization selection; a factor held outside
-    /// this state records it and is not reused under another selection.
-    [[nodiscard]] static std::uint64_t factorization_generation() noexcept
-    {
-        return distributedFactorizationGeneration();
     }
 
     static constexpr DistributedBackendKind compiled_backend() noexcept
@@ -260,12 +206,7 @@ public:
     /// Fix the grid that initialize builds. A positive block_size or nprow
     /// overrides what callers request. With computation_tile, a
     /// non-positive block_size selects the automatic computation tile
-    /// (recommended_block_size) wherever the block also sets the
-    /// arithmetic: in SLATE builds and under the reproducible
-    /// factorization. Block sizes callers pass to initialize then describe
-    /// a data layout, such as an observation stride, and do not choose the
-    /// tile. The choice follows the factorization selected when initialize
-    /// runs.
+    /// (recommended_block_size) independently of the observation stride.
     void configure(int block_size, int nprow,
                    bool computation_tile = false) noexcept
     {
@@ -284,10 +225,7 @@ public:
     [[nodiscard]] int effective_configured_block_size() const noexcept
     {
         if (configured_block_size_ > 0) return configured_block_size_;
-        const bool tile_sets_arithmetic =
-            compiled_backend() == DistributedBackendKind::Slate ||
-            reproducible();
-        if (computation_tile_ && tile_sets_arithmetic)
+        if (computation_tile_)
             return recommended_block_size(0, nprocs_);
         return 0;
     }
@@ -624,29 +562,12 @@ public:
         return local;
     }
 
-    // Gather a (m x 1) result on the linear grid back to a replicated
-    // VectorXd on every rank. With (nprocs x 1) layout, ranks own disjoint
-    // row slices; sum-reduce over disjoint one-hot contributions
-    // reconstitutes the full vector. The FP sum is bit-trivial because at
-    // each index exactly one rank holds a non-zero value -- reduction
-    // order does not matter.
+    // The linear grid uses the same descriptor-aware column gather.
     Eigen::VectorXd gather_lin_colvector_root(const double* local,
                                               const int* desc, int m) const
     {
-        (void)desc;
-        Eigen::VectorXd result = Eigen::VectorXd::Zero(m);
-        for (int i = 0; i < m; ++i) {
-            const int owner_row = (i / mb_) % nprocs_;
-            if (owner_row != lin_myrow_) continue;
-            const int local_i =
-                local_index_for_global(i, mb_, lin_myrow_, nprocs_);
-            result(i) = local[static_cast<size_t>(local_i)];
-        }
-        if (nprocs_ > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE, MPI_SUM,
-                          gpr_comm_);
-        }
-        return result;
+        if (m == 0) return {};
+        return gather_block(local, desc, 0, 0, m, 1, true).col(0);
     }
 
     // Fill a 9-element ScaLAPACK descriptor for an (m x n) distributed matrix.
@@ -1028,15 +949,12 @@ public:
         return global;
     }
 
-    // Gather a distributed (m x 1) ScaLAPACK vector back to root using a
-    // scalar reduction on the replicated global vector. This is cheaper than
-    // a general matrix redistribution for the frequent training RHS solves.
+    // Preserve each owner's exact bits, including a negative zero.
     // The local buffer may be null on ranks that own no vector entries.
     Eigen::VectorXd gather_colvector_root(const double* local, const int* desc,
                                           int m,
                                           bool broadcast_result = true) const
     {
-        (void)desc;
         if (m < 0)
             throw std::invalid_argument(
                 "distributed column-vector gather requires a nonnegative size");
@@ -1053,7 +971,8 @@ public:
         }
 
         const bool owns_entries =
-            mycol_ == 0 && local_cols(1) > 0 && local_rows(m) > 0;
+            mycol_ == desc[7] &&
+            numroc_(&m, &desc[4], &myrow_, &desc[6], &nprow_) > 0;
         int missing_source = owns_entries && !local ? 1 : 0;
         int any_missing_source = 0;
         MPI_Allreduce(&missing_source, &any_missing_source, 1, MPI_INT, MPI_MAX,
@@ -1063,33 +982,10 @@ public:
                 "distributed column-vector gather requires source buffers on "
                 "ranks that own vector entries");
 
-        Eigen::VectorXd local_full = Eigen::VectorXd::Zero(m);
-        if (mycol_ == 0 && local_cols(1) > 0) {
-            for (int i = 0; i < m; ++i) {
-                const int owner_row = (i / mb_) % nprow_;
-                if (owner_row != myrow_) continue;
-                const int local_i =
-                    local_index_for_global(i, mb_, myrow_, nprow_);
-                local_full(i) = local[static_cast<size_t>(local_i)];
-            }
-        }
-
-        // Every entry has one owner; all other contributions are positive
-        // zero. The reduction preserves each finite value independently of
-        // its tree and needs no root buffer proportional to the rank count.
-        if (broadcast_result) {
-            MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
-                          MPI_SUM, gpr_comm_);
-            return local_full;
-        }
-        if (is_root()) {
-            MPI_Reduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE, MPI_SUM,
-                       0, gpr_comm_);
-            return local_full;
-        }
-        MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
-                   gpr_comm_);
-        return Eigen::VectorXd();
+        const auto result = gather_block(local, desc, 0, 0, m, 1,
+                                         broadcast_result);
+        if (result.size() == 0) return {};
+        return result.col(0);
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.
@@ -1099,7 +995,7 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
-        L_generation_ = factorization_generation();
+        L_generation_ = grid_generation_;
         L_owner_ = nullptr;
         has_inv_ = false;
         has_L_lin_ = false;
@@ -1128,8 +1024,8 @@ public:
         snapshot.values = std::move(L_cache_);
         std::copy_n(L_desc_, 9, snapshot.descriptor.begin());
         snapshot.order = L_n_;
-        snapshot.factorization_generation = L_generation_;
-        snapshot.grid_generation = grid_generation_;
+        snapshot.state_id = state_id_;
+        snapshot.grid_generation = L_generation_;
         has_L_ = false;
         L_owner_ = nullptr;
         L_n_ = 0;
@@ -1139,12 +1035,18 @@ public:
         return snapshot;
     }
 
+    /// @brief Check a parked factor before transferring its storage.
+    [[nodiscard]] bool can_restore_cached_L(
+        const CholeskyFactorSnapshot& snapshot) const noexcept
+    {
+        return initialized_ && snapshot.valid() &&
+               snapshot.state_id == state_id_ &&
+               snapshot.grid_generation == grid_generation_;
+    }
+
     bool restore_cached_L(CholeskyFactorSnapshot snapshot, const void* owner)
     {
-        if (!snapshot.valid() || owner == nullptr) return false;
-        if (snapshot.factorization_generation != factorization_generation() ||
-            snapshot.grid_generation != grid_generation_)
-            return false;
+        if (!owner || !can_restore_cached_L(snapshot)) return false;
         cache_L(std::move(snapshot.values), snapshot.descriptor.data(),
                 snapshot.order);
         L_owner_ = owner;
@@ -1211,12 +1113,12 @@ public:
         std::copy_n(desc, 9, L_lin_desc_);
         L_lin_n_ = n;
         has_L_lin_ = true;
-        L_lin_generation_ = factorization_generation();
+        L_lin_generation_ = grid_generation_;
     }
 
     bool has_cached_L_lin() const
     {
-        return has_L_lin_ && L_lin_generation_ == factorization_generation();
+        return has_L_lin_ && L_lin_generation_ == grid_generation_;
     }
     const double* cached_L_lin() const
     {
@@ -1242,7 +1144,7 @@ public:
         std::copy_n(desc, 9, Inv_desc_);
         Inv_n_ = n;
         has_inv_ = true;
-        Inv_generation_ = factorization_generation();
+        Inv_generation_ = grid_generation_;
     }
 
     [[nodiscard]] std::size_t inverse_builds() const noexcept
@@ -1252,7 +1154,7 @@ public:
 
     bool has_cached_inv() const
     {
-        return has_inv_ && Inv_generation_ == factorization_generation();
+        return has_inv_ && Inv_generation_ == grid_generation_;
     }
     const double* cached_inv() const
     {
@@ -1471,7 +1373,7 @@ private:
 
     [[nodiscard]] bool L_current() const noexcept
     {
-        return has_L_ && L_generation_ == factorization_generation();
+        return has_L_ && L_generation_ == grid_generation_;
     }
 
     void release_grids() noexcept
@@ -1510,6 +1412,9 @@ private:
     std::shared_ptr<const MpiCommunicator> communication_;
     std::unique_ptr<MpiCommunicator> blacs_communication_;
     int system_handle_ = -1;
+    inline static std::atomic<std::uint64_t> next_state_id_{1};
+    const std::uint64_t state_id_ =
+        next_state_id_.fetch_add(1, std::memory_order_relaxed);
     std::uint64_t grid_generation_ = 0;
 
     // Linear (nprocs x 1) sub-context for row-distributed factorisations.
@@ -1572,39 +1477,6 @@ private:
     };
     mutable std::vector<DescCacheEntry> desc_cache_;
     mutable std::mutex desc_cache_mutex_;
-};
-
-/**
- * Thread split for a library-mode call that DistributedState::tile_kernels
- * sends to the tile kernels. The library selection runs tiles on the
- * calling thread and threads inside BLAS; for the duration of the scope the
- * configured threads go to independent tiles and each product runs on one
- * thread, the split of the reproducible selection. The tile pool count is
- * the inline copy of the translation unit that runs the kernels, so the
- * scope lives in a header. No effect under the reproducible selection.
- */
-class ScopedTileKernelThreads {
-public:
-    explicit ScopedTileKernelThreads(const DistributedState& st)
-        : active_(!st.reproducible() && configuredLinalgThreads() > 1),
-          previous_(tileThreadCount().load())
-    {
-        if (!active_) return;
-        configureProductThreads(1);
-        setTileThreads(configuredLinalgThreads());
-    }
-    ~ScopedTileKernelThreads()
-    {
-        if (!active_) return;
-        setTileThreads(previous_);
-        configureProductThreads(1);
-    }
-    ScopedTileKernelThreads(const ScopedTileKernelThreads&) = delete;
-    ScopedTileKernelThreads& operator=(const ScopedTileKernelThreads&) = delete;
-
-private:
-    bool active_;
-    int previous_;
 };
 
 }  // namespace linalg

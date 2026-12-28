@@ -723,9 +723,7 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
     const linalg::MpiContext& context = linalg::MpiContext::local())
 {
     auto prepared = detail::prepareSmoothedCurvature(prior, columns, previous);
-    double failed = prepared.valid ? 0.0 : 1.0;
-    linalg::ordered_sum_bcast(&failed, 1, context);
-    if (failed != 0.0) return {};
+    if (linalg::any_rank(!prepared.valid, context)) return {};
     auto out = std::move(prepared.spectrum);
     const Eigen::Index d = prior.rows();
     const Eigen::Index entries = prepared.precision.size();

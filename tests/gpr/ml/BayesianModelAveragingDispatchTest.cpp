@@ -1063,8 +1063,8 @@ TEST_F(BMADispatchTest, NoiseGridIsCentredOnTrainingUnitLikelihood)
 // square, and the physical variance divided by that square overflows.
 // Centring on the unscaled 1e-6 value, which was the previous fallback,
 // makes the gap 9.0282063569394663e-08. The grid is centred on
-// getSigma2(), still 1e-4, the centre develop uses. That gap is
-// 2.8802141328486924e-05. y_scale 1e160 squares to +inf. The output-scale
+// getSigma2(), still 1e-4. With the exact spectral sums the gap is
+// 2.8802141328487013e-05. y_scale 1e160 squares to +inf. The output-scale
 // conversion substitutes 1, the quotient stays 1e-4, and that grid is
 // unchanged.
 TEST_F(BMADispatchTest, NonFiniteTrainingQuotientUsesLikelihoodNoise)
@@ -1135,7 +1135,7 @@ TEST_F(BMADispatchTest, NonFiniteTrainingQuotientUsesLikelihoodNoise)
             }
         }
         const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
-        EXPECT_DOUBLE_EQ(gap0, 2.8802141328486924e-05);
+        EXPECT_DOUBLE_EQ(gap0, 2.8802141328487013e-05);
 
         data.model.setUncertaintyMode(UncertaintyMode::BMA);
         const Coord at = training.R.topRows(1);
@@ -1202,8 +1202,8 @@ TEST_F(BMADispatchTest, FiniteQuotientWithNonFiniteGridUsesLikelihoodNoise)
         posteriorMeanGridNoise(data.model, data.y, 1.0e-6);
     ASSERT_GT(centre_mean, 0.0);
     const double gap0 = predictive.E(0, 0) - latent.E(0, 0);
-    EXPECT_EQ(doubleBits(gap0), 0x3fda89dd187ce70cULL);
-    EXPECT_DOUBLE_EQ(gap0, 0.41466452971836598);
+    EXPECT_EQ(doubleBits(gap0), 0x3fda89dd187ce702ULL);
+    EXPECT_DOUBLE_EQ(gap0, 0.41466452971836543);
     EXPECT_NEAR(gap0, centre_mean, 1.0e-6 * centre_mean);
     EXPECT_GT(std::abs(gap0 - discarded_mean),
               0.25 * std::max(discarded_mean, centre_mean));
@@ -1730,9 +1730,9 @@ TEST_F(BMADispatchTest, ZeroPhysicalVarianceRestoreMatchesRebuild)
     EXPECT_DOUBLE_EQ(dispatched_energy(rebuilt.model, training),
                      0.00010935537475918722);
     EXPECT_DOUBLE_EQ(firstBmaEnergy(restored.model, training),
-                     -8.9685486534521887e-07);
+                     -8.9685486534522004e-07);
     EXPECT_DOUBLE_EQ(firstBmaEnergy(rebuilt.model, training),
-                     -8.9685486534521887e-07);
+                     -8.9685486534522004e-07);
 }
 
 // sqrt(DBL_MIN) squares to DBL_MIN, so the scale converts units. Physical

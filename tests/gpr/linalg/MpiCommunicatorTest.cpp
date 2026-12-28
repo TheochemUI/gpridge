@@ -3,12 +3,15 @@
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +25,8 @@
 #include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/optimization/SketchedHessianH0.h"
 #include "../../../managers/MpiLifetime.h"
 #include "../../support/MappedFiles.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -205,12 +210,69 @@ TEST(MpiStartTest, TheChoiceOfTheCallerStays)
     EXPECT_EQ(environment("OMPI_MCA_btl"), "self,tcp");
 }
 
+TEST(MpiStartTest, AnExclusionListStillHidesUnneededTransports)
+{
+    {
+        const Launch launch({{"OMPI_MCA_btl", "^uct,ofi"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi,sm");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct,ofi");
+    }
+    {
+        const Launch step({{"OMPI_MCA_btl", "^uct"},
+                           {"PMIX_RANK", "0"},
+                           {"SLURM_STEP_NUM_NODES", "1"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct");
+    }
+    {
+        const Launch step({{"OMPI_MCA_btl", "^uct,ofi"},
+                           {"PMIX_RANK", "0"},
+                           {"SLURM_STEP_NUM_NODES", "1"}});
+        EXPECT_EQ(transportsDuringStart(), "^uct,ofi");
+        EXPECT_EQ(environment("OMPI_MCA_btl"), "^uct,ofi");
+    }
+}
+
+TEST(SketchedHessianTest, FailedRebuildInvalidatesTheFactors)
+{
+    gpr::optim::SketchedHessianH0 sketch(6, 3, 42);
+    const Eigen::VectorXd q = Eigen::VectorXd::LinSpaced(6, 1.0, 6.0);
+    auto identity = [](const Eigen::VectorXd& v) { return v; };
+    sketch.rebuild(identity);
+    ASSERT_TRUE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd&) -> Eigen::VectorXd {
+        throw std::runtime_error("invalid Hessian action");
+    }),
+                 std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 0.5).isApprox(0.5 * q));
+    sketch.rebuild(identity);
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
+        return Eigen::VectorXd::Constant(
+            v.size(), std::numeric_limits<double>::quiet_NaN());
+    }),
+                 std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    EXPECT_THROW(sketch.rebuild([](const Eigen::VectorXd& v) {
+        return Eigen::VectorXd::Zero(v.size() - 1);
+    }),
+                 std::invalid_argument);
+    EXPECT_FALSE(sketch.ready());
+    sketch.rebuild(identity);
+    EXPECT_TRUE(sketch.ready());
+    EXPECT_TRUE(sketch.apply(q, 1.0).isApprox(q));
+}
+
 TEST(MpiCommunicatorTest, LocalViewHasNoCollectives)
 {
     const auto view = gpr::linalg::MpiContext::local();
     EXPECT_EQ(view.rank, 0);
     EXPECT_EQ(view.nprocs, 1);
     EXPECT_FALSE(view.is_distributed());
+    EXPECT_EQ(gpr::linalg::rank_flags(0x15u, view), 0x15u);
+    EXPECT_FALSE(gpr::linalg::any_rank(false, view));
+    EXPECT_TRUE(gpr::linalg::any_rank(true, view));
 }
 
 #ifdef GPR_HAVE_MPI
@@ -222,6 +284,40 @@ TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
     const std::optional<bool> mapped = gpr_test::mapsFile("sm_segment");
     if (!mapped) GTEST_SKIP() << "this system has no /proc/self/maps";
     EXPECT_FALSE(*mapped);
+}
+
+TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
+{
+    initializeMpi();
+    using namespace gpr::linalg;
+    const auto world = MpiContext::world();
+    EXPECT_FALSE(any_rank(false, world));
+    EXPECT_TRUE(any_rank(true, world));
+    for (int owner = 0; owner < world.nprocs; ++owner) {
+        EXPECT_TRUE(any_rank(world.rank == owner, world));
+        const unsigned mine = (world.rank == owner ? 1u : 0u) |
+                              (world.rank == 0 ? 4u : 0u);
+        EXPECT_EQ(rank_flags(mine, world), 5u);
+        EXPECT_EQ(rank_flags(mine, MpiContext::local()), mine);
+    }
+    EXPECT_EQ(rank_flags(0u, world), 0u);
+}
+
+TEST(MpiCommunicatorTest, OwnerBitsSurviveTheFinalPartialPanel)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const auto bits = [](std::size_t i) -> std::uint64_t {
+        if (i % 7 == 0) return 0x8000000000000000ULL;
+        if (i % 7 == 1) return 0x7ff8000000000000ULL | i;
+        return std::bit_cast<std::uint64_t>(-0.75 * static_cast<double>(i));
+    };
+    std::vector<double> data(131072 + 11, 0.0);
+    for (std::size_t i = world.rank; i < data.size(); i += world.nprocs)
+        data[i] = std::bit_cast<double>(bits(i));
+    gpr::linalg::replicate_owned_values(data.data(), data.size(), world);
+    for (std::size_t i = 0; i < data.size(); ++i)
+        ASSERT_EQ(std::bit_cast<std::uint64_t>(data[i]), bits(i)) << i;
 }
 
 TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
@@ -247,6 +343,97 @@ TEST(MpiCommunicatorTest, CompensatedReductionPreservesCrossRankRoundingError)
             }
         }
     }
+}
+
+TEST(MpiCommunicatorTest, ExactReductionsCarryValuesAndExceptionsTogether)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double big = std::numeric_limits<double>::max();
+    const double inf = std::numeric_limits<double>::infinity();
+    for (int owner = 0; owner < world.nprocs; ++owner) {
+        gpr::linalg::ExactSum sums[6];
+        if (world.rank == owner) {
+            sums[0].addSquare(big);
+            sums[0].addProduct(tiny, 0.5);
+            sums[1].add(inf);
+            sums[2].add(-inf);
+            sums[3].add(inf);
+            sums[4].addProduct(0.0, inf);
+            sums[5].add(-0x1p800);
+        }
+        if (world.rank == (owner + 1) % world.nprocs) {
+            sums[0].addSquare(big, true);
+            sums[0].addProduct(tiny, 0.5);
+            sums[3].add(-inf);
+            sums[5].add(0x1p800);
+        }
+        sums[5].add(-tiny);
+        gpr::linalg::exact_sum_bcast(sums, 6, world);
+        EXPECT_EQ(sums[0].value(), tiny);
+        EXPECT_EQ(sums[1].value(), inf);
+        EXPECT_EQ(sums[2].value(), -inf);
+        EXPECT_TRUE(std::isnan(sums[3].value()));
+        EXPECT_TRUE(std::isnan(sums[4].value()));
+        EXPECT_EQ(sums[5].value(), -world.nprocs * tiny);
+
+        // The replicated sum can participate in another reduction.
+        sums[0].add(tiny);
+        gpr::linalg::exact_sum_bcast(sums, 1, world);
+        EXPECT_EQ(sums[0].value(), 2 * world.nprocs * tiny);
+    }
+}
+
+TEST(MpiCommunicatorTest, ExactSumWidthsPreserveTheSmallestContributions)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const double tiny = std::numeric_limits<double>::denorm_min();
+    const double big = std::numeric_limits<double>::max();
+    gpr::linalg::ExactAccumulator<1> terms[2];
+    gpr::linalg::ExactAccumulator<2> dot;
+    gpr::linalg::ExactSum triple;
+    if (world.rank == 0) {
+        terms[0].add(big);
+        terms[1].add(-big);
+        dot.addSquare(big);
+        dot.addProduct(tiny, 0.5);
+        triple.add(1.0);
+        triple.add(0x1p-53);
+        triple.addTripleProduct(tiny, tiny, 2.0 * tiny);
+    }
+    terms[0].add(tiny);
+    terms[1].add(-tiny);
+    if (world.rank == world.nprocs - 1) {
+        terms[0].add(-big);
+        terms[1].add(big);
+        dot.addSquare(big, true);
+        dot.addProduct(tiny, tiny);
+        triple.addTripleProduct(-tiny, tiny, tiny);
+    }
+    gpr::linalg::exact_sum_bcast(terms, 2, world);
+    gpr::linalg::exact_sum_bcast(&dot, 1, world);
+    gpr::linalg::exact_sum_bcast(&triple, 1, world);
+    EXPECT_EQ(terms[0].value(), world.nprocs * tiny);
+    EXPECT_EQ(terms[1].value(), -world.nprocs * tiny);
+    EXPECT_EQ(dot.value(), tiny);
+    EXPECT_EQ(triple.value(), 0x1.0000000000001p0);
+}
+
+TEST(MpiCommunicatorTest, AShortFinalPanelUsesOnlyItsOwnReductionWords)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    std::vector<gpr::linalg::ExactAccumulator<1>> sums(4097);
+    sums.front().add(std::numeric_limits<double>::infinity());
+    for (std::size_t i = 1; i < sums.size(); ++i)
+        sums[i].add(static_cast<double>(i) + world.rank);
+    gpr::linalg::exact_sum_bcast(sums.data(), sums.size(), world);
+    EXPECT_EQ(sums.front().value(), std::numeric_limits<double>::infinity());
+    const double ranks = world.nprocs;
+    for (std::size_t i = 1; i < sums.size(); ++i)
+        EXPECT_EQ(sums[i].value(), ranks * (i + (ranks - 1) * 0.5));
 }
 
 TEST(MpiCommunicatorTest, TrainingCovariancePreservesCollectiveAndLocalModes)
@@ -366,6 +553,73 @@ TEST(MpiCommunicatorTest, DuplicateUsesIndependentCommunicationSpace)
                                &comparison),
               MPI_SUCCESS);
     EXPECT_EQ(comparison, MPI_CONGRUENT);
+}
+
+TEST(MpiCommunicatorTest, BandSketchEntersEveryCollectiveProbeInOrder)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.sketch_h0_rank = 3;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+    std::vector<Eigen::VectorXd> probes;
+    optimizer.rebuildSketchedH0(
+        [&](const Eigen::VectorXd& v) {
+            probes.push_back(v);
+            if (probes.size() == 1) optimizer.reset();
+            return v;
+        },
+        7);
+    int least = static_cast<int>(probes.size());
+    MPI_Allreduce(MPI_IN_PLACE, &least, 1, MPI_INT, MPI_MIN, world.comm);
+    ASSERT_EQ(least, options.sketch_h0_rank);
+    EXPECT_EQ(probes.size(), 3u);
+    for (int i = 0; i < least; ++i) {
+        Eigen::VectorXd root = probes[i];
+        MPI_Bcast(root.data(), 7, MPI_DOUBLE, 0, world.comm);
+        EXPECT_TRUE((root.array() == probes[i].array()).all());
+    }
+}
+
+TEST(MpiCommunicatorTest, SketchSharesProductsAndErrorsWithinTheFittingGroup)
+{
+    initializeMpi();
+    const auto world = gpr::linalg::MpiContext::world();
+    const int color = world.rank % 2;
+    MPI_Comm split = MPI_COMM_NULL;
+    ASSERT_EQ(MPI_Comm_split(world.comm, color, -world.rank, &split),
+              MPI_SUCCESS);
+    const gpr::linalg::MpiCommunicator group(split);
+    ASSERT_EQ(MPI_Comm_free(&split), MPI_SUCCESS);
+    const auto view = group.view();
+    // Unequal ranks of the two sketches expose a collective on world.
+    const int width = color == 0 ? 1 : 3;
+    gpr::optim::SketchedHessianH0 sketch(7, width, 3);
+    const auto reference = [](const Eigen::VectorXd& v) {
+        return (2.0 * v).eval();
+    };
+    int calls = 0;
+    sketch.rebuild(
+        [&](const Eigen::VectorXd& v) {
+            ++calls;
+            return reference(v);
+        },
+        view);
+    EXPECT_EQ(calls, (width + view.nprocs - 1 - view.rank) / view.nprocs);
+    const Eigen::VectorXd q = Eigen::VectorXd::LinSpaced(7, 0.5, 3.0);
+    const auto actual = sketch.apply(q, 0.25);
+    sketch.rebuild(reference, gpr::linalg::MpiContext::local());
+    EXPECT_TRUE((actual.array() == sketch.apply(q, 0.25).array()).all());
+
+    const auto asymmetric = [&](const Eigen::VectorXd& v) {
+        if (view.rank == 0) throw std::runtime_error("failed product");
+        return reference(v);
+    };
+    EXPECT_THROW(sketch.rebuild(asymmetric, view), std::runtime_error);
+    EXPECT_FALSE(sketch.ready());
+    sketch.rebuild(reference, view);
+    EXPECT_TRUE(sketch.ready());
+    EXPECT_TRUE((actual.array() == sketch.apply(q, 0.25).array()).all());
 }
 
 TEST(MpiCommunicatorTest, SharedOwnershipKeepsSplitProbeGroupsIndependent)

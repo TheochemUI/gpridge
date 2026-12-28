@@ -15,9 +15,13 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "../../../data_types/EigenHelpers.h"
 #include "../../../gpr/ParameterDefaults.h"
+#ifdef GPR_HAVE_MPI
+#include "../../../gpr/linalg/DistributedState.h"
+#endif
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/VibrationalIndexGate.h"
@@ -330,6 +334,59 @@ TEST(VibrationalIndexPath, HandoffSeedsTheModeAndKeepsTheRows)
     EXPECT_FALSE(
         gpr::neb::readForceStopHandoff(dir.string(), moved).has_value());
     std::filesystem::remove_all(dir);
+}
+
+TEST(VibrationalIndexPath, EveryForceStopProbeHasOneOwner)
+{
+#ifdef GPR_HAVE_MPI
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+    const Surface surface;
+    const auto atoms = atomsFor(surface.reference);
+    for (bool batched: {false, true}) {
+        SCOPED_TRACE(batched);
+        gpr::neb::resetForceStopStencilCache();
+        auto config = bandConfig(surface);
+        gpr::neb::GPNEBResult result;
+        result.converged = true;
+        result.max_energy_image = 1;
+        result.path = std::make_unique<gpr::neb::NEBPath>(config.initial_path);
+        for (int i = 0; i < 3; ++i) {
+            auto& image = result.path->image(i);
+            std::tie(image.energy, image.gradient) =
+                surface.evaluate(image.positions);
+            image.evaluated = true;
+        }
+
+        int single_rows = 0, batch_rows = 0;
+        gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+            ++single_rows;
+            return surface.evaluate(x);
+        };
+        if (batched) {
+            config.oracle_batch_chunk = 2;
+            config.batch_oracle = [&](const std::vector<Eigen::VectorXd>& xs) {
+                std::vector<std::pair<double, Eigen::VectorXd>> rows;
+                for (const auto& x: xs) {
+                    ++batch_rows;
+                    rows.push_back(surface.evaluate(x));
+                }
+                return rows;
+            };
+        }
+        gpr::neb::certifyForceStoppedNeb(result, oracle, config, &atoms);
+        const int singles = gpr::neb::reduceOracleProviderCalls(single_rows);
+        const int batches = gpr::neb::reduceOracleProviderCalls(batch_rows);
+        EXPECT_GT(result.force_stop_certificate_calls,
+                  2 * surface.reference.size());
+        EXPECT_GT((result.path->image(1).positions - surface.reference).norm(),
+                  config.ci_stencil_step);
+        EXPECT_EQ(singles + batches, result.force_stop_certificate_calls);
+        EXPECT_EQ(singles + batches, result.oracle_calls_validation);
+        EXPECT_EQ(singles + batches, result.oracle_calls);
+        EXPECT_EQ(batched ? singles : batches, 0);
+    }
+    gpr::neb::resetForceStopStencilCache();
 }
 
 TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)

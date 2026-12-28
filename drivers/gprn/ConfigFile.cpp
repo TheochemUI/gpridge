@@ -139,7 +139,6 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_rigid_null_deflation = neb_cfg.use_rigid_null_deflation;
     a.scalapack_block_size = neb_cfg.scalapack_block_size;
     a.scalapack_nprow = neb_cfg.scalapack_nprow;
-    a.linalg_mode = neb_cfg.linalg_mode;
     if (driver_cfg.linalg_threads > 0)
         a.linalg_threads = driver_cfg.linalg_threads;
     if (!driver_cfg.training_product_library.empty())

@@ -233,6 +233,8 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
         )
     if name == "easybuild/test_generate_easyconfig.py":
         return f'("CapnProto", "{version}")' in line
+    if name == "tests/integration/test_build_sbom.py":
+        return f'{{"nanobind": {{"version": "{version}",' in line
     return False
 
 

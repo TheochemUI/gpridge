@@ -197,6 +197,7 @@ def doctree_to_markdown(doctree: nodes.document, title: str, url: str) -> str:
 def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
     summary = collapse_ws(cff["abstract"])
     repo = cff["repository-code"]
+    rust = Path(__file__).with_name("rust-version").read_text(encoding="utf-8").strip()
     install_code = readme_org_section_code("Install")
     quickstart_code = readme_org_section_code("A first search")
     citation_line = format_preferred_citation(cff)
@@ -209,7 +210,7 @@ def build_header_blocks(base_url: str, version: str, cff: dict) -> list[str]:
             f"Full documentation text: {base_url}llms-full.txt"
         ),
         (
-            "**Install** (Linux x86-64 from source with pixi, Meson, and Rust >= 1.89):\n\n"
+            f"**Install** (Linux x86-64 from source with pixi, Meson, and Rust >= {rust}):\n\n"
             f"```bash\n{install_code}\n```"
         ),
         (
@@ -274,7 +275,7 @@ def generate_from_sphinx(app) -> tuple[Path, Path]:
         "autoapi/index": "Generated Python API reference for gpridge.",
     }
 
-    llms_lines: list[str] = ["\n\n".join(header_blocks), ""]
+    index_lines: list[str] = ["\n\n".join(header_blocks), ""]
     full_parts: list[str] = ["\n\n".join(header_blocks)]
 
     # Include the root overview page first in llms-full.txt.
@@ -311,18 +312,18 @@ def generate_from_sphinx(app) -> tuple[Path, Path]:
                 full_parts.append(doctree_to_markdown(doctree, title, uri))
 
         if items:
-            llms_lines.append(f"## {section_name}\n\n" + "\n".join(items) + "\n")
+            index_lines.append(f"## {section_name}\n\n" + "\n".join(items) + "\n")
 
-    llms_path = outdir / "llms.txt"
-    llms_full_path = outdir / "llms-full.txt"
-    llms_path.write_text("\n".join(llms_lines).rstrip() + "\n", encoding="utf-8")
-    llms_full_path.write_text(
+    index_path = outdir / "llms.txt"
+    full_path = outdir / "llms-full.txt"
+    index_path.write_text("\n".join(index_lines).rstrip() + "\n", encoding="utf-8")
+    full_path.write_text(
         "\n\n---\n\n".join(full_parts).rstrip() + "\n", encoding="utf-8"
     )
     errors = validate_outputs(outdir, base_url)
     if errors:
         raise RuntimeError("llms.txt validation failed:\n" + "\n".join(errors))
-    return llms_path, llms_full_path
+    return index_path, full_path
 
 
 def validate_outputs(
@@ -330,15 +331,15 @@ def validate_outputs(
 ) -> list[str]:
     errors: list[str] = []
     base_url = base_url.rstrip("/") + "/"
-    llms_path = outdir / "llms.txt"
+    index_path = outdir / "llms.txt"
     full_path = outdir / "llms-full.txt"
 
-    if not llms_path.is_file():
-        return [f"missing {llms_path}"]
+    if not index_path.is_file():
+        return [f"missing {index_path}"]
     if not full_path.is_file():
         return [f"missing {full_path}"]
 
-    text = llms_path.read_text(encoding="utf-8")
+    text = index_path.read_text(encoding="utf-8")
     lines = text.splitlines()
     if not lines or not lines[0].startswith("# "):
         errors.append("llms.txt must start with an H1 heading ('# ...')")

@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/auxiliary/ForceNorm.h"
 #include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/neb/ClimbingBarrier.h"
 #include "../../../gpr/neb/GPNEB.h"
@@ -91,6 +92,50 @@ TEST(NEBPathTest, SaddleForceSupportsToySurfacesAndRejectsInvalidGradients)
               std::numeric_limits<double>::infinity());
     EXPECT_EQ(gpr::neb::saddleForceMagnitude(Eigen::VectorXd()),
               std::numeric_limits<double>::infinity());
+}
+
+TEST(NEBPathTest, StoppingNormPreservesFiniteForcesAcrossExponents)
+{
+    using Norm = ConvergenceNormType;
+    for (const double scale: {0x1p-600, 0x1p600}) {
+        SCOPED_TRACE(scale);
+        Eigen::VectorXd force(6);
+        force << 3, 4, 0, 0, -12, 0;
+        force *= scale;
+        EXPECT_DOUBLE_EQ(gpr::neb::saddleForceMagnitude(force), 12 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::L2_NORM), 13 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::L2_NORM), 13 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM),
+                         17 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::LINF_NORM), 12 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::LINF_NORM),
+                         19 * scale);
+        Eigen::MatrixXd rows = Eigen::MatrixXd::Ones(2, 6);
+        rows.row(1) = force.transpose();
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(rows.row(1), Norm::MAX_FORCE_ON_ATOM),
+                         12 * scale);
+        EXPECT_DOUBLE_EQ(
+            gpr::forceDualNorm(-rows.row(1), Norm::MAX_FORCE_ON_ATOM),
+            17 * scale);
+        EXPECT_DOUBLE_EQ(gpr::forceNorm(-rows.row(1), Norm::L2_NORM),
+                         13 * scale);
+    }
+}
+
+TEST(NEBPathTest, AtomicNormIncludesTheLastPartialBatch)
+{
+    using Norm = ConvergenceNormType;
+    Eigen::VectorXd force = Eigen::VectorXd::Zero(3 * 129);
+    force.head<3>() << 3, -4, 0;
+    force.tail<3>() << 0, 5, 12;
+    EXPECT_DOUBLE_EQ(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM), 13);
+    EXPECT_DOUBLE_EQ(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM), 18);
+    force(3) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(std::isinf(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    EXPECT_TRUE(std::isinf(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    force.setZero(5);
+    EXPECT_TRUE(std::isinf(gpr::forceNorm(force, Norm::MAX_FORCE_ON_ATOM)));
+    EXPECT_TRUE(std::isinf(gpr::forceDualNorm(force, Norm::MAX_FORCE_ON_ATOM)));
 }
 
 TEST(NEBPathTest, LinearInterpolation)
@@ -1488,6 +1533,56 @@ TEST(NEBPathTest, ImageDisplacementTakesTheMinimumImage)
     expectDisplacement(0, 1, -0.4, 0.0);
     expectDisplacement(1, 0, 0.4, 0.0);
     expectDisplacement(1, 2, 0.0, 0.3);
+}
+
+TEST(NEBPathTest, WeightedSpringsIncludeTheHighestEndpoint)
+{
+    gpr::EigenMatrix positions(4, 1);
+    positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(positions, 2.0);
+    const std::array<double, 4> energies{0.0, 1.0, 2.0, 4.0};
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = energies[i];
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = true;
+    }
+    // The segment energies are 1/4, 1/2 and 1 of the full span.
+    path.setSpringBounds(2.0, 0.25);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 1.5625);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 3.75);
+
+    // A zero floor really removes the spring at the reference energy.
+    path.setSpringBounds(2.0, 0.0);
+    path.image(1).energy = 0.0;
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 2.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 4.0);
+    path.setSpringBounds(0.0, 0.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(0), 0.0);
+    EXPECT_DOUBLE_EQ(path.nebForce(2)(0), 0.0);
+}
+
+TEST(NEBPathTest, FiniteChordsSurviveAnUnrepresentableSquare)
+{
+    const double length = std::ldexp(1.0, 530);
+    gpr::EigenMatrix positions(3, 2);
+    positions << 0.0, 0.0, 0.0, 0.5 * length, 0.0, 1.5 * length;
+    gpr::neb::NEBPath path(positions, 1.0 / length);
+    path.setEnergyWeightedSprings(false);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = i;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    EXPECT_DOUBLE_EQ(path.tangentAt(1)(1), 1.0);
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(1), 0.5);
+
+    // The metric doubles the chord and its dual force component.
+    path.setSpringCoordinates({1}, {4.0});
+    path.computeNEBForces();
+    EXPECT_DOUBLE_EQ(path.nebForce(1)(1), 2.0);
 }
 
 TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)
@@ -3155,6 +3250,61 @@ void stampRisingProfile(gpr::neb::NEBPath& path)
             Eigen::VectorXd::Zero(path.image(0).positions.size());
         path.image(i).evaluated = false;
     }
+}
+
+TEST(NEBPathTest, AnchorNormalizesRestLengthsOnEachSide)
+{
+    using gpr::neb::NEBPath;
+    gpr::EigenMatrix rows = gpr::EigenMatrix::Zero(5, 3);
+    rows.col(0) << 0.0, 0.25, 3.0, 5.0, 7.0;
+    const double large = std::numeric_limits<double>::max();
+    const std::vector<double> rest{large, large / 2, 1e-240, 3e-240};
+    const std::vector<Eigen::MatrixXd> metric(4, Eigen::Matrix3d::Identity());
+    for (const bool pullback: {false, true}) {
+        NEBPath path(rows, 0.1);
+        stampSurrogateState(path, 0.25);
+        path.setSpringRestLengths(rest);
+        const double deviation =
+            pullback
+                ? path.reparametrizeByMetricArcLengthKeepingImage(metric, 2)
+                : path.reparametrizeByArcLengthKeepingImage(2);
+        EXPECT_NEAR(deviation, 1.75, 1e-14);
+        EXPECT_NEAR(path.image(1).positions(0), 2.0, 1e-14);
+        EXPECT_NEAR(path.image(3).positions(0), 4.0, 1e-14);
+        EXPECT_DOUBLE_EQ(path.image(2).positions(0), 3.0);
+        EXPECT_TRUE(path.image(2).evaluated);
+        expectClearedSurrogateState(path, 1);
+        expectClearedSurrogateState(path, 3);
+    }
+
+    auto q = uniformInverseDistanceBand();
+    q.setSpringRestLengths(rest);
+    const double start = bondInverseDistance(q, 0);
+    const double anchor = bondInverseDistance(q, 2);
+    const double end = bondInverseDistance(q, 4);
+    EXPECT_GT(
+        q.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(2, {}, 2),
+        0.0);
+    EXPECT_NEAR(bondInverseDistance(q, 1), std::lerp(start, anchor, 2.0 / 3),
+                1e-12);
+    EXPECT_NEAR(bondInverseDistance(q, 3), std::lerp(anchor, end, 0.25), 1e-12);
+}
+
+TEST(NEBPathTest, CartesianResamplingPreservesPinnedAndCoincidentImages)
+{
+    gpr::EigenMatrix rows = gpr::EigenMatrix::Zero(6, 3);
+    rows.col(0) << 0.0, 0.0, 0.0, 1.0, 1.0, 6.0;
+    gpr::neb::NEBPath path(rows, 0.1);
+    stampSurrogateState(path, 0.25);
+    EXPECT_NEAR(path.reparametrizeByArcLengthKeepingImage(2), 1.5, 1e-14);
+    for (int i: {0, 1, 2, 5}) {
+        EXPECT_DOUBLE_EQ(path.image(i).positions(0), rows(i, 0));
+        EXPECT_TRUE(path.image(i).evaluated);
+    }
+    EXPECT_NEAR(path.image(3).positions(0), 2.0, 1e-14);
+    EXPECT_NEAR(path.image(4).positions(0), 4.0, 1e-14);
+    expectClearedSurrogateState(path, 3);
+    expectClearedSurrogateState(path, 4);
 }
 
 TEST(NEBPathTest, ArcLengthReparametrizationUsesSpringCoordinates)

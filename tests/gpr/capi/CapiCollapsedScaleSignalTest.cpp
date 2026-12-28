@@ -123,7 +123,7 @@ std::uint64_t bits_of(double value)
 
 void expect_bits(const char* name, double value, std::uint64_t bits)
 {
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
+#ifdef GPR_LINALG_SCALAPACK
     double expected = 0.0;
     std::memcpy(&expected, &bits, sizeof(expected));
     const double tol = 1e-6 * std::max(1.0, std::abs(expected));
@@ -168,7 +168,7 @@ void expect_identity(double energy_gap, double force, int iterations,
     ASSERT_EQ(out.predict, GPR_SUCCESS);
     ASSERT_EQ(out.factors, GPR_SUCCESS);
     EXPECT_EQ(out.stop, "library");
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
+#ifdef GPR_LINALG_SCALAPACK
     EXPECT_NEAR(out.iterations, iterations, 3);
     EXPECT_EQ(out.restarts, 0);
     expect_bits("G0", out.gradient[0], g0);
@@ -193,7 +193,7 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
 {
     const Outcome out = train_bond(energy_gap, force);
     expect_force(out, force);
-#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_HAS_RGSAFEMATH)
+#ifdef GPR_LINALG_SCALAPACK
     EXPECT_NEAR(out.iterations, 28, 3);
 #else
     EXPECT_EQ(out.iterations, 28);
@@ -233,19 +233,19 @@ private:
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
 {
-    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d5986c4a4d29ull);
-    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e6ull, 0x3f95d5a5315361a0ull);
+    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598c62eef97ull);
+    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e4ull, 0x3f95d5a5200f82c2ull);
 }
 
 TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
 {
-    expect_identity(1e-12, 1.0, 13, 0x3feffff3a18158e6ull,
-                    0x43c3cf56f772a66dull, 0x3d68e10d3a69204bull);
-    expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e1ull,
-                    0x44873ae974581533ull, 0x3d68e10d3a69204bull);
-    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c33ull, 0x3fd960d0b86820a4ull,
+    expect_identity(1e-12, 1.0, 13, 0x3feffff3a18158ecull,
+                    0x43c3cf56f75a73f5ull, 0x3d68e10d3a69204bull);
+    expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e4ull,
+                    0x44873ae98771812aull, 0x3d68e10d3a69204bull);
+    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c04ull, 0x3fd960d0b8682098ull,
                     0x3fe6a09e667f3bcdull);
-    expect_identity(0.0, 1e8, 41, 0x4197d783ffffffe9ull, 0x4116680fdc57bbf0ull,
+    expect_identity(0.0, 1e8, 41, 0x4197d783ffffffeaull, 0x4128721710c11232ull,
                     0x3ff0000000000000ull);
 }
 

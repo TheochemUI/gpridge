@@ -15,8 +15,10 @@
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
+#include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/ObservationArchive.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
+#include "../../../gpr/neb/VibrationalIndexGate.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -56,6 +58,61 @@ int mpiRank()
 }
 
 }  // namespace
+
+TEST(OieOracleConsensusTest, AdaptiveCertificateEvaluatesEachGeometryOnce)
+{
+    initializeMpiIfAvailable();
+    gpr::neb::resetForceStopStencilCache();
+    // Two moving atoms and a frozen anchor. An antisymmetric gradient
+    // component makes the second negative mode require extra probes.
+    gpr::AtomsConfiguration atoms;
+    atoms.atomic_masses = Eigen::VectorXd::Ones(3);
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    Eigen::VectorXd center(6), step(6), stiffness(6);
+    center << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    step << 0.3, 0.0, 0.0, 0.0, 0.0, 0.0;
+    stiffness << -1.0, -0.004, 1.0, 2.0, 3.0, 4.0;
+    int calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        const Eigen::VectorXd d = x - center;
+        Eigen::VectorXd g = stiffness.cwiseProduct(d);
+        const double energy = 0.5 * d.dot(g);
+        g(4) += 0.01 * d(5);
+        g(5) -= 0.01 * d(4);
+        return std::pair<double, Eigen::VectorXd>{energy, g};
+    };
+
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(center - step, center + step, 1);
+    auto& image = result.path->image(1);
+    image.positions = center;
+    image.energy = 0.0;
+    image.gradient = Eigen::VectorXd::Zero(center.size());
+    image.evaluated = true;
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = 1.0e-4;
+    config.lbfgs_max_move = 0.2;
+    gpr::neb::certifyForceStoppedNeb(result, oracle, config, &atoms);
+    const int total = gpr::neb::reduceOracleProviderCalls(calls);
+    EXPECT_EQ(result.index_negative, 1);
+    EXPECT_EQ(result.index_unresolved, 1);
+    EXPECT_TRUE(result.force_stop_refinement_higher_order);
+    EXPECT_TRUE(result.index_continue);
+    EXPECT_FALSE(result.converged);
+    EXPECT_EQ(result.force_stop_refinement_positions.rows(), 4);
+    EXPECT_EQ(total, 2 * center.size() + 4 + 1);
+    EXPECT_EQ(result.force_stop_certificate_calls, total);
+    EXPECT_EQ(result.oracle_calls_validation, total);
+    EXPECT_EQ(result.oracle_calls, total);
+    gpr::neb::resetForceStopStencilCache();
+}
 
 TEST(OieOracleConsensusTest, MeasuresRootSelectedPositionOnce)
 {

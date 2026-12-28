@@ -10,6 +10,7 @@
 //   mpirun -np 1 ./test_scalapack_scaling
 //   mpirun -np 4 ./test_scalapack_scaling
 
+#include "linalg/RestoreLinalgThreads.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -2384,16 +2386,8 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     gpr_model.prepareTrainingPermutation(x_ind);
-    // The default computation tile is 64 rows for SLATE and for the
-    // reproducible tile kernels, whatever the observation stride; the
-    // ScaLAPACK library routines use one observation's energy and
-    // Cartesian derivative channels.
-    const int expected_block_size =
-        st.backend_kind() == gpr::linalg::DistributedBackendKind::Slate ||
-                st.reproducible()
-            ? 64
-            : static_cast<int>(x_ind.maxCoeff()) + 1;
-    ASSERT_EQ(st.block_size(), expected_block_size);
+    // The observation stride does not set the computation tile.
+    ASSERT_EQ(st.block_size(), 64);
 
     gpr::EigenMatrix dense_C;
     gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
@@ -2699,7 +2693,7 @@ TEST_F(ScalapackScalingTest, DirectHssvdObjectiveContractionsMatchGeometryPath)
 #endif
 }
 
-TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
+TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesShareOrderedTiles)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -2711,24 +2705,12 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
     if (mpi_size <= 1) {
         GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore_factorization;
+    gpr::test_helpers::RestoreLinalgThreads restore;
 
     buildProblem(6);
 
-    // SLATE's triangular solve serves the library selection. The
-    // reproducible selection routes the same solves to the tile kernels,
-    // whose bits do not depend on the process grid, and reaches the same
-    // solution to roundoff.
-    const auto solve = [&](gpr::linalg::DistributedFactorization mode,
-                           std::size_t& slate_solves) {
-        gpr::linalg::configureDistributedFactorization(mode);
+    const auto solve = [&](int workers, std::size_t& slate_solves) {
+        gpr::linalg::configureLinalgThreads(workers);
         ExposedGaussianProcessRegression gpr_model;
         auto& st = gpr_model.backend().distributed();
         ResetScalapackConfig reset_config{st};
@@ -2783,22 +2765,18 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
         return Eigen::VectorXd(gpr_model.meanSolveVectorForTesting());
     };
 
-    std::size_t library_solves = 0;
-    const Eigen::VectorXd library =
-        solve(gpr::linalg::DistributedFactorization::Library, library_solves);
-    EXPECT_GE(library_solves, std::size_t{2});
+    std::size_t single_solves = 0, team_solves = 0;
+    const Eigen::VectorXd single = solve(1, single_solves);
+    EXPECT_EQ(single_solves, std::size_t{0});
+    const Eigen::VectorXd team = solve(4, team_solves);
+    EXPECT_EQ(team_solves, std::size_t{0});
 
-    std::size_t reproducible_solves = 0;
-    const Eigen::VectorXd reproducible =
-        solve(gpr::linalg::DistributedFactorization::Reproducible,
-              reproducible_solves);
-    EXPECT_EQ(reproducible_solves, std::size_t{0});
-
-    ASSERT_EQ(library.size(), reproducible.size());
-    ASSERT_GT(library.size(), 0);
-    EXPECT_LE((library - reproducible).norm(), 1e-8 * library.norm())
-        << "max |library - reproducible| = "
-        << (library - reproducible).cwiseAbs().maxCoeff();
+    ASSERT_EQ(single.size(), team.size());
+    ASSERT_GT(single.size(), 0);
+    EXPECT_EQ(std::memcmp(single.data(), team.data(),
+                          single.size() * sizeof(double)), 0);
+    EXPECT_LE((single - team).norm(), 1e-8 * single.norm())
+        << "max |single - team| = " << (single - team).cwiseAbs().maxCoeff();
 #endif
 }
 
