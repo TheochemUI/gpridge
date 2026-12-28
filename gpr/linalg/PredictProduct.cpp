@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -14,9 +15,9 @@
 #include <string>
 
 #include "gpr/linalg/CompensatedSum.h"
+#include "gpr/linalg/LocalExecutor.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
-#include "gpr/linalg/LocalExecutor.h"
 
 namespace gpr::linalg {
 namespace {
@@ -265,7 +266,15 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
             contract(col);
         return;
     }
-    LocalExecutor().forEach(static_cast<std::size_t>(cols), contract);
+    // Count scalar products, not columns alone. A tall block of seven
+    // columns can occupy seven workers while a short wide block stays local.
+    constexpr std::int64_t productsPerWorker = 2048;
+    const auto work = static_cast<std::int64_t>(rows) * cols;
+    const auto workers = std::min<std::int64_t>(
+        {LocalExecutor().concurrency(), cols, work / productsPerWorker});
+    LocalExecutor(static_cast<int>(std::max<std::int64_t>(workers, 1)))
+        .forEach(static_cast<std::size_t>(cols), contract,
+                 LocalExecutor::Grain::Coarse);
 }
 
 double evaluateStoredProduct(const double* left, const double* right,
