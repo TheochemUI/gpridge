@@ -4,6 +4,9 @@
 #ifndef GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
+#include <limits>
+#include <stdexcept>
+
 #include "../../backend/Macros.h"
 #include "CholeskyReductions.h"
 #include "DenseFactorTrace.h"
@@ -12,27 +15,57 @@
 
 namespace gpr::linalg {
 
-// Solve in physical units with the same kernels for every worker budget.
+namespace detail {
+
+inline void checkDenseFactor(const EigenMatrix& lower)
+{
+    if (lower.rows() != lower.cols())
+        throw std::invalid_argument("expected a square triangular factor");
+}
+
+template <class Rhs>
+inline Rhs denseSolve(const EigenMatrix& lower, bool forward, const Rhs& rhs)
+{
+    checkDenseFactor(lower);
+    if (rhs.rows() != lower.rows())
+        throw std::invalid_argument("right-hand side does not match factor");
+    if (rhs.size() == 0) return rhs;
+#ifdef GPR_LINALG_CUSOLVER
+    if (DenseDeviceDispatch::solve(lower.rows(), rhs.cols())) {
+        if (lower.rows() > std::numeric_limits<int>::max() ||
+            rhs.cols() > std::numeric_limits<int>::max())
+            throw std::overflow_error("triangular solve exceeds CUDA dimensions");
+        return deviceTriangularSolve(lower, forward, rhs);
+    }
+#endif
+    if constexpr (Rhs::IsVectorAtCompileTime)
+        return hostSolveVector(lower, forward, rhs);
+    else
+        return hostSolveMatrix(lower, forward, rhs);
+}
+
+}  // namespace detail
+
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
-    return hostSolveVector(L, true, b);
+    return detail::denseSolve(L, true, b);
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                                   const Eigen::VectorXd& b)
 {
-    return hostSolveVector(L, false, b);
+    return detail::denseSolve(L, false, b);
 }
 
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
-    return hostSolveMatrix(L, true, B);
+    return detail::denseSolve(L, true, B);
 }
 
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
-    return hostSolveMatrix(L, false, B);
+    return detail::denseSolve(L, false, B);
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
@@ -51,6 +84,14 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
+    detail::checkDenseFactor(L);
+#ifdef GPR_LINALG_CUSOLVER
+    if (DenseDeviceDispatch::factor(L.rows())) {
+        if (L.rows() > std::numeric_limits<int>::max())
+            throw std::overflow_error("inverse exceeds CUDA dimensions");
+        return detail::deviceInverse(L);
+    }
+#endif
     return hostCholeskyInverse(L);
 }
 
@@ -61,6 +102,10 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
+    detail::checkDenseFactor(L);
+    for (Eigen::Index i = 0; i < L.rows(); ++i)
+        if (!(L(i, i) > 0.0))
+            throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
     return sumLogDiagonal(L);
 }
 

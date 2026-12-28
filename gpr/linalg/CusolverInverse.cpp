@@ -39,6 +39,12 @@ bool CusolverInverse::factorise(const EigenMatrix& K)
     if (!factor->original.allFinite()) return false;
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     if (!factor->local.factorise(factor->original)) return false;
+#elif defined(GPR_LINALG_CUSOLVER)
+    // A requested device inverse keeps its POTRF/POTRS pair on the device.
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(factor->original.diagonal()) ||
+        !detail::deviceCholesky(factor->original, factor->lower, scaling))
+        return false;
 #else
     if (!cholesky(factor->original, factor->lower)) return false;
 #endif

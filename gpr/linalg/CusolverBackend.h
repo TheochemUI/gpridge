@@ -30,12 +30,12 @@
 #include <cmath>
 #include <cstddef>
 #include <gpulite/gpulite.hpp>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 
-#include "CholeskyReductions.h"
-#include "ExactSchur.h"
+#include "CusolverEigh.h"
 #include "TeamFactor.h"
 
 // CUDA type aliases (avoid including CUDA headers)
@@ -338,7 +338,7 @@ struct DeviceState {
     {
         auto& rt = cuda_runtime();
         if (rt.cudaSetDevice) {
-            (void)rt.cudaSetDevice(0);
+            check_cuda(rt.cudaSetDevice(0), "cudaSetDevice");
         }
     }
 
@@ -381,35 +381,31 @@ private:
     }
 };
 
-}  // namespace detail
-
-inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+inline bool deviceCholesky(const EigenMatrix& C, EigenMatrix& L,
+                           const CovarianceEquilibration& scaling)
 {
-    if (C.rows() != C.cols()) return false;
     KernelWall wall(KernelWall::Kind::Factor);
-    CovarianceEquilibration scaling;
-    if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
-    auto& state = detail::DeviceState::instance();
+    auto& state = DeviceState::instance();
     std::lock_guard<std::mutex> lock(state.mu);
     state.ensureDevice();
     state.ensureCapacity(n);
     state.ensureInfo();
-    auto& csol = detail::CusolverLib::instance();
+    auto& csol = CusolverLib::instance();
 
     EigenMatrix scaled = C;
     scaling.scaleLower(scaled);
-    detail::h2d(state.d_L, scaled.data(), static_cast<size_t>(n) * n);
+    h2d(state.d_L, scaled.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
-    detail::check_cusolver(csol.cusolverDnDpotrf_bufferSize(
-                               detail::cusolver_handle(),
+    check_cusolver(csol.cusolverDnDpotrf_bufferSize(
+                               cusolver_handle(),
                                CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
                            "potrf_bufferSize");
     state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
-    detail::check_cusolver(
-        csol.cusolverDnDpotrf(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
+    check_cusolver(
+        csol.cusolverDnDpotrf(cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
                               n, state.d_L, n, state.d_work, lwork,
                               state.d_info),
         "potrf");
@@ -417,169 +413,70 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     int info = state.d_info.get();
     if (info != 0) return false;
 
-    L.resize(n, n);
-    detail::d2h(L.data(), state.d_L, static_cast<size_t>(n) * n);
-    scaling.restoreFactor(L);
-    for (int j = 1; j < n; ++j)
-        for (int i = 0; i < j; ++i)
-            L(i, j) = 0.0;
+    EigenMatrix factor(n, n);
+    d2h(factor.data(), state.d_L, static_cast<size_t>(n) * n);
+    scaling.restoreFactor(factor);
+    factor.triangularView<Eigen::StrictlyUpper>().setZero();
+    if (!factor.allFinite()) return false;
+    L.swap(factor);
     return true;
 }
 
-inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b)
+template <class Rhs>
+inline Rhs deviceTriangularSolve(const EigenMatrix& L, bool forward,
+                                 const Rhs& rhs)
 {
     KernelWall wall(KernelWall::Kind::Solve);
-    const int n = static_cast<int>(L.rows());
-    auto& state = detail::DeviceState::instance();
+    const auto n = static_cast<int>(L.rows());
+    const auto count = static_cast<size_t>(rhs.size());
+    const auto op = forward ? CUBLAS_OP_N : CUBLAS_OP_T;
+    auto& state = DeviceState::instance();
     std::lock_guard<std::mutex> lock(state.mu);
     state.ensureDevice();
-    auto& cblas = detail::CublasLib::instance();
-
     state.ensureCapacity(n);
-    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
-    double* d_L_ptr = state.d_L;
-
-    state.ensureX(static_cast<size_t>(n));
-    detail::h2d(state.d_x, b.data(), static_cast<size_t>(n));
-
-    detail::check_cublas(
-        cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
-                          state.d_x, 1),
-        "dtrsv fwd");
-
-    Eigen::VectorXd x(n);
-    detail::d2h(x.data(), state.d_x, static_cast<size_t>(n));
-    return x;
+    state.ensureX(count);
+    h2d(state.d_L, L.data(), static_cast<size_t>(L.size()));
+    h2d(state.d_x, rhs.data(), count);
+    auto& blas = CublasLib::instance();
+    if constexpr (Rhs::IsVectorAtCompileTime) {
+        check_cublas(blas.cublasDtrsv(cublas_handle(), CUBLAS_FILL_MODE_LOWER,
+                                     op, CUBLAS_DIAG_NON_UNIT, n, state.d_L, n,
+                                     state.d_x, 1), "dtrsv");
+    } else {
+        const double one = 1.0;
+        check_cublas(blas.cublasDtrsm(cublas_handle(), CUBLAS_SIDE_LEFT,
+                                     CUBLAS_FILL_MODE_LOWER, op,
+                                     CUBLAS_DIAG_NON_UNIT, n,
+                                     static_cast<int>(rhs.cols()), &one,
+                                     state.d_L, n, state.d_x, n), "dtrsm");
+    }
+    Rhs result(rhs.rows(), rhs.cols());
+    d2h(result.data(), state.d_x, count);
+    return result;
 }
 
-inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
+inline EigenMatrix deviceInverse(const EigenMatrix& L)
 {
     KernelWall wall(KernelWall::Kind::Solve);
     const int n = static_cast<int>(L.rows());
-    auto& state = detail::DeviceState::instance();
+    auto& state = DeviceState::instance();
     std::lock_guard<std::mutex> lock(state.mu);
     state.ensureDevice();
-    auto& cblas = detail::CublasLib::instance();
-
-    state.ensureCapacity(n);
-    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
-    double* d_L_ptr = state.d_L;
-
-    state.ensureX(static_cast<size_t>(n));
-    detail::h2d(state.d_x, b.data(), static_cast<size_t>(n));
-
-    detail::check_cublas(
-        cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
-                          state.d_x, 1),
-        "dtrsv back");
-
-    Eigen::VectorXd x(n);
-    detail::d2h(x.data(), state.d_x, static_cast<size_t>(n));
-    return x;
-}
-
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    KernelWall wall(KernelWall::Kind::Solve);
-    const int m = static_cast<int>(L.rows());
-    const int n = static_cast<int>(B.cols());
-    auto& state = detail::DeviceState::instance();
-    std::lock_guard<std::mutex> lock(state.mu);
-    state.ensureDevice();
-    auto& cblas = detail::CublasLib::instance();
-
-    state.ensureCapacity(m);
-    detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
-    double* d_L_ptr = state.d_L;
-
-    const size_t mn = static_cast<size_t>(m) * static_cast<size_t>(n);
-    state.ensureX(mn);
-    detail::h2d(state.d_x, B.data(), mn);
-
-    const double alpha = 1.0;
-    detail::check_cublas(
-        cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
-                          CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N,
-                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m,
-                          state.d_x, m),
-        "dtrsm");
-
-    EigenMatrix X(m, n);
-    detail::d2h(X.data(), state.d_x, mn);
-    return X;
-}
-
-inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    KernelWall wall(KernelWall::Kind::Solve);
-    const int m = static_cast<int>(L.rows());
-    const int n = static_cast<int>(B.cols());
-    auto& state = detail::DeviceState::instance();
-    std::lock_guard<std::mutex> lock(state.mu);
-    state.ensureDevice();
-    auto& cblas = detail::CublasLib::instance();
-
-    state.ensureCapacity(m);
-    detail::h2d(state.d_L, L.data(), static_cast<size_t>(m) * m);
-    double* d_L_ptr = state.d_L;
-
-    const size_t mn = static_cast<size_t>(m) * static_cast<size_t>(n);
-    state.ensureX(mn);
-    detail::h2d(state.d_x, B.data(), mn);
-
-    const double alpha = 1.0;
-    detail::check_cublas(
-        cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
-                          CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
-                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m,
-                          state.d_x, m),
-        "dtrsm_t");
-
-    EigenMatrix X(m, n);
-    detail::d2h(X.data(), state.d_x, mn);
-    return X;
-}
-
-inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
-    const EigenMatrix& L, const EigenMatrix& B)
-{
-    const EigenMatrix X = forward_solve_mat(L, B);
-    return columnSquaredNormsExact(X);
-}
-
-inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
-                                                  const EigenMatrix& B,
-                                                  const Eigen::VectorXd& prior)
-{
-    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
-}
-
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
-{
-    KernelWall wall(KernelWall::Kind::Solve);
-    const int n = static_cast<int>(L.rows());
-    auto& state = detail::DeviceState::instance();
-    std::lock_guard<std::mutex> lock(state.mu);
-    state.ensureDevice();
-    auto& csol = detail::CusolverLib::instance();
+    auto& csol = CusolverLib::instance();
 
     state.ensureCapacity(n);
     state.ensureInfo();
-    detail::h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
+    h2d(state.d_L, L.data(), static_cast<size_t>(n) * n);
 
     int lwork = 0;
-    detail::check_cusolver(csol.cusolverDnDpotri_bufferSize(
-                               detail::cusolver_handle(),
+    check_cusolver(csol.cusolverDnDpotri_bufferSize(
+                               cusolver_handle(),
                                CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
                            "potri_bufferSize");
     state.ensureWork(static_cast<size_t>(lwork > 0 ? lwork : 1));
 
-    detail::check_cusolver(
-        csol.cusolverDnDpotri(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
+    check_cusolver(
+        csol.cusolverDnDpotri(cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
                               n, state.d_L, n, state.d_work, lwork,
                               state.d_info),
         "potri");
@@ -588,30 +485,29 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
         throw std::runtime_error("potri: triangular factor is singular");
 
     EigenMatrix invC(n, n);
-    detail::d2h(invC.data(), state.d_L, static_cast<size_t>(n) * n);
+    d2h(invC.data(), state.d_L, static_cast<size_t>(n) * n);
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < j; ++i)
             invC(i, j) = invC(j, i);
     return invC;
 }
 
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
-{
-    // Both operands are on the host. Avoid two device copies per scalar.
-    return hostTraceProduct(A, B);
-}
+}  // namespace detail
 
-inline double log_det_cholesky(const EigenMatrix& L)
+inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
-    const int n = static_cast<int>(L.rows());
-    for (int i = 0; i < n; ++i) {
-        if (!(L(i, i) > 0.0))
-            throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
-    }
-    return sumLogDiagonal(L);
+    if (C.rows() != C.cols() || C.rows() > std::numeric_limits<int>::max())
+        return false;
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(C.diagonal())) return false;
+    if (DenseDeviceDispatch::factor(C.rows()))
+        return detail::deviceCholesky(C, L, scaling);
+    return hostCholesky(C, scaling, L);
 }
 
 }  // namespace linalg
 }  // namespace gpr
+
+#include "DenseFactorOperations.h"
 
 #endif  // GPR_LINALG_CUSOLVERBACKEND_H_
