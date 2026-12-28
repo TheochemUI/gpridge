@@ -243,11 +243,20 @@ def central_difference_stencil(
             actions[:, k] = (f_plus - f_minus) / (2.0 * h)
     gradient = -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
     H = hessian_columns_from_directions(pos0.ravel(), gradient, directions, actions)
+    return _weight_columns(atoms, H, directions)
+
+
+def _weight_columns(atoms, H, directions=None):
+    """Mass-weight the raw columns before measuring their antisymmetry."""
+    n = len(atoms)
+    H = np.asarray(H, dtype=float)
+    if H.shape != (3 * n, 3 * n) or not np.all(np.isfinite(H)):
+        raise ValueError("expected finite Cartesian Hessian columns of shape (3N, 3N)")
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
     weight = np.outer(M_inv_sqrt, M_inv_sqrt)
     antisymmetric = 0.5 * (H - H.T) * weight
-    if directions.shape[0] < 3 * n:
+    if directions is not None and directions.shape[0] < 3 * n:
         block = measured_basis(atoms, directions)
         antisymmetric = block.T @ antisymmetric @ block
     resolution = float(np.linalg.norm(antisymmetric, 2)) if H.size else 0.0
@@ -661,20 +670,28 @@ def measure_saddle(
     frequency_tolerance: float = 50.0,
     refinement_evaluator=None,
     directions=None,
+    *,
+    cartesian_columns=None,
 ) -> SaddleMeasurement:
     """Measure the force and the spectrum used to certify the saddle index.
 
     `directions` are the orthonormal rows of a stored stencil; None measures
-    along the Cartesian axes.
+    along the Cartesian axes. For a measured endpoint, `cartesian_columns`
+    holds the unsymmetrized Cartesian gradient differences at these positions
+    divided by twice the displacement, in eV/angstrom squared. The centre
+    and any additional mode probes still come from the calculator.
     """
+    if cartesian_columns is not None and directions is not None:
+        raise ValueError("a full Cartesian stencil cannot also specify directions")
     saddle_energy = float(atoms.get_potential_energy())
     forces = atoms.get_forces()
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))
     force_l2 = float(np.linalg.norm(forces))
 
-    Hmw, stencil_resolution = central_difference_stencil(
-        atoms, displacement, directions
-    )
+    if cartesian_columns is None:
+        Hmw, stencil_resolution = central_difference_stencil(atoms, displacement, directions)
+    else:
+        Hmw, stencil_resolution = _weight_columns(atoms, cartesian_columns)
     basis = vibrational_basis(atoms)
     if directions is not None and directions.shape[0] < 3 * len(atoms):
         # A periodic stencil also measures the rotations; the spectrum

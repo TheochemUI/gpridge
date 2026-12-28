@@ -429,3 +429,33 @@ def test_minimum_distinguishes_coupling_to_stiff_and_soft_modes(coupling):
     bound = report["minimum_lower_bound"]
     assert bound <= np.linalg.eigvalsh(hessian)[0]
     assert (bound > 0) == (coupling == 0.1)
+
+
+def test_retained_cartesian_columns_preserve_asymmetry_and_refinement():
+    from validate_saddle import measure_saddle
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.01)
+    center = atoms.positions.ravel()
+    step = 0.01
+
+    def measure(points):
+        return np.array([atoms.calc.energy_gradient(p)[1] for p in points])
+
+    delta = np.eye(center.size) * step
+    columns = ((measure(center + delta) - measure(center - delta)) / (2 * step)).T
+    assert not np.array_equal(columns, columns.T)
+    reference = measure_saddle(atoms, refinement_evaluator=measure)
+    assert reference.report["index_refinement"]["measurements"] > 0
+    assert atoms.calc.oracle_calls == 1 + 6 * len(atoms)
+    atoms.calc.reset()
+    replay = measure_saddle(atoms, cartesian_columns=columns, refinement_evaluator=measure)
+    assert atoms.calc.oracle_calls == 2 + 6 * len(atoms)
+    assert replay.report == reference.report
+    np.testing.assert_array_equal(replay.mass_weighted_modes, reference.mass_weighted_modes)
+    with pytest.raises(ValueError, match="cannot also specify directions"):
+        measure_saddle(atoms, directions=np.eye(center.size), cartesian_columns=columns)
+    for invalid in (columns[:, :-1], np.full_like(columns, np.nan)):
+        with pytest.raises(ValueError, match="finite Cartesian"):
+            measure_saddle(atoms, cartesian_columns=invalid)
+
