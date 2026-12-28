@@ -76,6 +76,7 @@ import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from ase import Atoms
@@ -639,16 +640,29 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
     return report
 
 
-def analyze_saddle(
+class SaddleMeasurement(NamedTuple):
+    """The index report and its underlying force and vibrational spectrum."""
+
+    report: dict
+    forces: np.ndarray
+    curvatures: np.ndarray
+    basis: np.ndarray
+    rotation: np.ndarray
+
+    @property
+    def mass_weighted_modes(self) -> np.ndarray:
+        """One orthonormal row per curvature in the measured vibrational space."""
+        return (self.basis @ self.rotation).T
+
+
+def measure_saddle(
     atoms: Atoms,
     displacement: float = 0.01,
     frequency_tolerance: float = 50.0,
-    irc_step: float = 0.0,
-    irc_force: float = 0.005,
     refinement_evaluator=None,
     directions=None,
-) -> dict:
-    """Evaluate force, projected Cartesian frequencies, and optional basin descents.
+) -> SaddleMeasurement:
+    """Measure the force and the spectrum used to certify the saddle index.
 
     `directions` are the orthonormal rows of a stored stencil; None measures
     along the Cartesian axes.
@@ -778,10 +792,30 @@ def analyze_saddle(
     if refinement is not None:
         report["index_refinement"] = refinement
 
-    if irc_step > 0.0 and first_order:
+    return SaddleMeasurement(report, forces, eigvals, basis, eigvecs)
+
+
+def analyze_saddle(
+    atoms: Atoms,
+    displacement: float = 0.01,
+    frequency_tolerance: float = 50.0,
+    irc_step: float = 0.0,
+    irc_force: float = 0.005,
+    refinement_evaluator=None,
+    directions=None,
+) -> dict:
+    """Evaluate force, projected Cartesian frequencies, and optional basin descents.
+
+    `directions` are the orthonormal rows of a stored stencil; None measures
+    along the Cartesian axes.
+    """
+    report = measure_saddle(
+        atoms, displacement, frequency_tolerance, refinement_evaluator, directions
+    ).report
+    if irc_step > 0.0 and report["is_first_order_saddle"]:
         from ase.optimize import LBFGS
 
-        ts_mode = modes[:, 0].reshape(-1, 3)
+        ts_mode = np.asarray(report["imaginary_modes_cartesian"][0])
         with _restore_geometry(atoms) as ts_pos:
             for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
                 atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
@@ -790,7 +824,7 @@ def analyze_saddle(
                 e = float(atoms.get_potential_energy())
                 report.setdefault("irc", {})[label] = {
                     "energy_eV": e,
-                    "delta_eV": e - saddle_energy,
+                    "delta_eV": e - report["energy_eV"],
                     "max_force_eV_per_A": float(
                         np.max(np.linalg.norm(atoms.get_forces(), axis=1))
                     ),

@@ -175,6 +175,36 @@ def test_oracle_failure_restores_the_callers_geometry(monkeypatch, stage):
     np.testing.assert_array_equal(atoms.positions, origin)
 
 
+def test_launch_measurement_includes_the_refined_spectrum_without_replaying():
+    from validate_saddle import EV_PER_ANG2_AMU_TO_INV_CM, measure_saddle
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.01)
+    probes = []
+
+    def measure(points):
+        probes.extend(points)
+        return np.array([atoms.calc.energy_gradient(p)[1] for p in points])
+
+    measured = measure_saddle(atoms, refinement_evaluator=measure)
+    report = measured.report
+    assert report["is_first_order_saddle"]
+    assert len(probes) == report["index_refinement"]["measurements"] > 0
+    np.testing.assert_array_equal(measured.forces, np.zeros((3, 3)))
+    np.testing.assert_array_equal(
+        measured.curvatures, report["index_refinement"]["refined_curvatures"]
+    )
+    modes = measured.mass_weighted_modes
+    np.testing.assert_allclose(modes @ modes.T, np.eye(3), rtol=0, atol=1e-14)
+    direction = np.asarray(report["imaginary_modes_cartesian"][0])
+    q = direction.ravel() * np.sqrt(np.repeat(atoms.get_masses(), 3))
+    assert abs(modes[0] @ (q / np.linalg.norm(q))) == pytest.approx(1.0, abs=1e-14)
+    assert report["imaginary_frequencies_cm_inv"][0] == (
+        -np.sqrt(-measured.curvatures[0]) * EV_PER_ANG2_AMU_TO_INV_CM
+    )
+    assert atoms.calc.oracle_calls == 1 + 6 * len(atoms)
+
+
 @pytest.mark.parametrize("species", ["H3", "HCO"])
 @pytest.mark.parametrize("weak", [-0.01, 0.0, 0.01])
 def test_refinement_resolves_only_the_complete_positive_restriction(species, weak):
