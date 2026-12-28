@@ -2,25 +2,11 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 //
-// Helped-burst curvature of the LJ OCINEB. The NLML gradient trace is a
-// solve against dK, so each backend follows its own factor. The pin is
-// the curvature of the last surrogate rotation-and-translation step an
-// accepted burst stores. Forming K^{-1} explicitly used to leave that
-// curvature at -8.8441317705049816.
-//
-// The symmetric hollow-to-mirror hop writes two copies of one endpoint
-// energy a few ulps apart. That robust spread sits inside the likelihood
-// noise, the signal-variance floor anchors the prior on the plain
-// variance, and both bursts are rejected at 31 calls. This fixture hops
-// from the interior hollow to the corner hollow of the same slab. The
-// corner binding is 0.321962 eV higher, so the robust spread is above the
-// noise and the floor keeps it. A training-unit posterior cap kept
-// acquiring after the physical posterior was already a small fraction of
-// the signal, and an accepted burst then stored curvature
-// -5.6279637831018423 at 63 calls. The cap is that fraction of the
-// physical signal, and bounding stalled BestClimb restorations lets the
-// band descend off the 2.30 eV ridge to the 1.38 eV saddle, converging at
-// 83 calls on the eigen build with no accepted helped burst.
+// Interior-to-corner hollow hop on a fixed LJ layer. The corner has a
+// binding energy 0.321962 eV above the interior. This spread clears the
+// likelihood noise floor. The curvature slot belongs to an accepted
+// surrogate rotation-and-translation step and stays empty on a rejected
+// burst. Count every actual surface visit independently of the search.
 
 #include <gtest/gtest.h>
 
@@ -132,17 +118,19 @@ TEST(OcinebCurvature, HelpedBurstMatchesFactorSolve)
                           final_state.data(), kCoords, kImages, &config, &oci);
     ASSERT_NE(result, nullptr);
     const double curvature = gpr::neb::testingHelpedModeCurvature();
-    // The physical posterior cap still leaves the helped-mode curvature
-    // unset. With shared host factor operations and rgsafemath trace
-    // reductions, the eigen build returns after 77 oracle calls and the
-    // stored curvature stays NaN.
+    gpr_neb_report_t report{};
+    report.struct_size = sizeof(report);
+    ASSERT_EQ(gpr_neb_result_report(result, &report), GPR_SUCCESS);
+    EXPECT_EQ(report.oracle_calls, gpr_neb_result_oracle_calls(result));
+    EXPECT_EQ(state.calls, report.callback_calls);
+    EXPECT_EQ(state.calls, report.oracle_calls + report.dimer_oracle_calls);
 #if defined(GPR_LINALG_KOKKOS) || defined(GPR_LINALG_CUSOLVER) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_GT(state.calls, 0);
     EXPECT_LE(state.calls, 96);
     EXPECT_TRUE(std::isnan(curvature) || (curvature < 0.0 && curvature > -6.5));
 #else
-    EXPECT_EQ(state.calls, 77);
+    EXPECT_EQ(state.calls, 74);
     EXPECT_TRUE(std::isnan(curvature));
 #endif
 

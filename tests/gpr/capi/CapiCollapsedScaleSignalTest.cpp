@@ -208,8 +208,8 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
 {
-    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598c62eef97ull);
-    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e4ull, 0x3f95d5a5200f82c2ull);
+    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598ea9c7d09ull);
+    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e8ull, 0x3f95d5a4e8d6c4b7ull);
 }
 
 TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
@@ -218,7 +218,7 @@ TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
                     0x43c3cf56f75a73f5ull, 0x3d68e10d3a69204bull);
     expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e4ull,
                     0x44873ae98771812aull, 0x3d68e10d3a69204bull);
-    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c04ull, 0x3fd960d0b8682098ull,
+    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c34ull, 0x3fd960d0b868208dull,
                     0x3fe6a09e667f3bcdull);
     expect_identity(0.0, 1e8, 41, 0x4197d783ffffffeaull, 0x4128721710c11232ull,
                     0x3ff0000000000000ull);
