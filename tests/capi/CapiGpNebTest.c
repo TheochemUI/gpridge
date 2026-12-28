@@ -21,8 +21,7 @@
 
 static int failures = 0;
 
-/* Oracle calls of the GP-OIE and OCINEB bands, pinned for each linalg
- * backend by gp_neb_pins in tests/meson.build. */
+/* All backends use the same oracle counts from tests/meson.build. */
 #if !defined(GPR_TEST_GP_OIE_CALLS) || !defined(GPR_TEST_OCINEB_CALLS)
 #error "GPR_TEST_GP_OIE_CALLS and GPR_TEST_OCINEB_CALLS come from the build"
 #endif
