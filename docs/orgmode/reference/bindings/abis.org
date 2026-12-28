@@ -22,10 +22,10 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 68 or later, and readcon-db C ABI
+GPRidge accepts rgmin C ABI major 1, minor 77 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
-CON string extension). The in-tree rgmin wrap declares ABI 1.79 with layout
-revision 7, including =rgmin_bfgs_hessian_update= and
+CON string extension). The in-tree rgmin wrap declares ABI 1.83 with layout
+revision 8, including =rgmin_bfgs_hessian_update= and
 =rgmin_sr1_hessian_update=.
 Curvature-floor refusals and the Hessian skip status are on [[file:../native_library_abi.org][Native library ABI checks]].
 A build with the pinned rgmin, readcon-core and readcon-db wraps and without
@@ -33,13 +33,13 @@ the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.79/7"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.83/8"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.79/7 loaded=1.79/7 status=verified
+[startup] abi library=rgmin header=1.83/8 loaded=1.83/8 status=verified
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
@@ -70,7 +70,7 @@ gpridge.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 68 or later at compile time; header and loaded stamps at start |
+| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 77 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |

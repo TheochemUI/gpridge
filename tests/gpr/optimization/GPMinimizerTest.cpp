@@ -915,19 +915,8 @@ TEST(SecantHessianTest, BfgsFollowsRgminAbsoluteCurvature)
     EXPECT_EQ(scaled.pairs(), 3u);
 }
 
-#if defined(USE_RGMIN) && \
-    (defined(GPR_RGMIN_BFGS_HESSIAN) || defined(GPR_RGMIN_SR1_HESSIAN))
 #include <rgmin.h>
 
-// The header's ABI determines the status for a curvature-floor refusal.
-#if RGMIN_ABI_VERSION_MINOR >= 77
-constexpr auto kRgminCurvatureRefused = RGMIN_HESSIAN_CURVATURE_REFUSED;
-#else
-constexpr auto kRgminCurvatureRefused = RGMIN_HESSIAN_UPDATE_SKIPPED;
-#endif
-#endif
-
-#if defined(USE_RGMIN) && defined(GPR_RGMIN_BFGS_HESSIAN)
 // Length-16 identity. ndarray's dot of this pair is just above 1e-12 and
 // vecops::dot, the dot bfgs_hessian_update uses, is just below it.
 // |sᵀ B s| on the identity is far above the floor. A wrapper that trusts
@@ -968,7 +957,7 @@ TEST(SecantHessianTest, BfgsStraddleRefusesCurvatureAndDoesNotWrite)
     const std::vector<double> before = hessian;
     EXPECT_EQ(rgmin_bfgs_hessian_update(16, hessian.data(), step.data(),
                                         gradient_change.data()),
-              kRgminCurvatureRefused);
+              RGMIN_HESSIAN_CURVATURE_REFUSED);
     EXPECT_EQ(hessian, before);
 
     Eigen::MatrixXd matrix = Eigen::MatrixXd::Identity(16, 16);
@@ -990,7 +979,6 @@ TEST(SecantHessianTest, BfgsSkippedPairDoesNotAdvanceTheReference)
     EXPECT_EQ(secant.pairs(), 0u);
     EXPECT_TRUE(secant.referencePosition().isApprox(origin, 0.0));
 }
-#endif
 
 // The local SR1 check on 807abdcc accepts a parallel pair whose |δᵀs| is
 // 5e-13, because that product clears sqrt(eps) ‖δ‖ ‖s‖. rgmin skips it:
@@ -1029,7 +1017,6 @@ TEST(SecantHessianTest, Sr1FollowsRgminSkip)
     EXPECT_TRUE(orthogonal.isZero(0.0));
 }
 
-#if defined(USE_RGMIN) && defined(GPR_RGMIN_SR1_HESSIAN)
 TEST(SecantHessianTest, Sr1AbsoluteFloorRefusesCurvatureAndDoesNotWrite)
 {
     std::vector<double> hessian(4, 0.0);
@@ -1039,10 +1026,9 @@ TEST(SecantHessianTest, Sr1AbsoluteFloorRefusesCurvatureAndDoesNotWrite)
     const double gradient[2] = {1.0 + 5.0e-13, 0.0};
     const std::vector<double> before = hessian;
     EXPECT_EQ(rgmin_sr1_hessian_update(2, hessian.data(), step, gradient),
-              kRgminCurvatureRefused);
+              RGMIN_HESSIAN_CURVATURE_REFUSED);
     EXPECT_EQ(hessian, before);
 }
-#endif
 
 TEST(SecantHessianTest, DecisionsAndEstimateDoNotDependOnTheUnits)
 {

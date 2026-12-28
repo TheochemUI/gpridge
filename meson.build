@@ -1898,18 +1898,32 @@ if not rgmin_dep.found()
 endif
 rgmin_link_dep = []
 if rgmin_dep.found()
-    # The C ABI gpridge calls: major 1, minor 68 or newer (66 adds
-    # rgmin_minimize_hvp_precond, 68 the value noise of
-    # rgmin_control_t). Keep in step with GPR_RGMIN_ABI_* in
-    # gpr/ml/RgminAbi.h.
-    # The header is read through the dependency: its own include
-    # directories for the subproject, the dependency for an installed
-    # rgmin. gpr/ml/RgminAbi.h repeats the test at compile time for any
-    # other provider.
+    # Check the same header guard for an installed or a bundled dependency.
+    # Only the installed HiGHS probe needs a linkable archive.
     rgmin_cpp = meson.get_compiler('cpp')
-    rgmin_abi_prefix = '#include <rgmin.h>'
-    rgmin_abi_major = ''
-    rgmin_abi_minor = ''
+    rgmin_headers = rgmin_dep.partial_dependency(includes: true, compile_args: true)
+    rgmin_probe_args = ['-I' + meson.project_source_root()]
+    rgmin_api = '''
+#include "gpr/ml/RgminAbi.h"
+#include <rgmin/optimize.hpp>
+int main() {
+    rgmin::TensorHandle tensor;
+    (void)&rgmin_bfgs_hessian_update;
+    (void)&rgmin_sr1_hessian_update;
+    static_assert(RGMIN_HESSIAN_CURVATURE_REFUSED != RGMIN_HESSIAN_UPDATE_SKIPPED);
+    return tensor ? 1 : 0;
+}
+'''
+    if not rgmin_cpp.compiles(
+        rgmin_api,
+        args: rgmin_probe_args,
+        dependencies: rgmin_headers,
+        name: 'rgmin tensor ownership and secant updates',
+    )
+        error(
+            'GPRidge requires the rgmin C ABI checked by gpr/ml/RgminAbi.h, distinct curvature refusals and rgmin::TensorHandle. Update rgmin or use --force-fallback-for=rgmin.',
+        )
+    endif
     if rgmin_dep.type_name() == 'internal'
         rgmin_sub = subproject('rgmin', required: false)
         if rgmin_sub.found()
@@ -1920,39 +1934,11 @@ if rgmin_dep.found()
                     'gpridge needs rgmin with HiGHS, which keeps the hyperparameters of an L-BFGS fit inside their bounds: without it every such fit fails. Leave -Drgmin:rgmin_features at capi,highs and set LIBCLANG_PATH to the directory that contains libclang.so.',
                 )
             endif
-            rgmin_incdir = rgmin_sub.get_variable('_incdir', [])
-            rgmin_abi_major = rgmin_cpp.get_define(
-                'RGMIN_ABI_VERSION_MAJOR',
-                prefix: rgmin_abi_prefix,
-                include_directories: rgmin_incdir,
-            )
-            rgmin_abi_minor = rgmin_cpp.get_define(
-                'RGMIN_ABI_VERSION_MINOR',
-                prefix: rgmin_abi_prefix,
-                include_directories: rgmin_incdir,
-            )
-        else
-            message(
-                'rgmin is provided by a parent project; its ABI is checked by static_assert at compile time',
-            )
-            rgmin_abi_major = '1'
-            rgmin_abi_minor = '68'
         endif
     else
-        rgmin_abi_major = rgmin_cpp.get_define(
-            'RGMIN_ABI_VERSION_MAJOR',
-            prefix: rgmin_abi_prefix,
-            dependencies: rgmin_dep,
-        )
-        rgmin_abi_minor = rgmin_cpp.get_define(
-            'RGMIN_ABI_VERSION_MINOR',
-            prefix: rgmin_abi_prefix,
-            dependencies: rgmin_dep,
-        )
         # Only the library itself knows. When the probe cannot build or
         # start, the run-time check in gpr/ml/RgminAbi.h is left.
         if meson.can_run_host_binaries()
-            rgmin_probe_args = ['-I' + meson.project_source_root()]
             rgmin_libdir = rgmin_dep.get_variable(
                 pkgconfig: 'libdir',
                 default_value: '',
@@ -1974,14 +1960,6 @@ int main() { return gpr::rgmin_abi::missingHighs().empty() ? 0 : 3; }''',
             endif
         endif
     endif
-    if rgmin_abi_major != '1' or rgmin_abi_minor == '' or rgmin_abi_minor.to_int() < 68
-        error(
-            'rgmin C ABI 1.68 or a newer minor of major 1 is required; the rgmin found declares @0@.@1@ (or its rgmin.h was not found)'.format(
-                rgmin_abi_major,
-                rgmin_abi_minor,
-            ),
-        )
-    endif
     gpridge_args += ['-DUSE_RGMIN']
     # Headers and -DUSE_RGMIN stay on every target. The static
     # archive is linked into libgpridge, which exports rgmin_*.
@@ -1992,59 +1970,8 @@ int main() { return gpr::rgmin_abi::missingHighs().empty() ? 0 : 3; }''',
     else
         rgmin_link_dep = [rgmin_dep]
     endif
-    gpridge_deps += rgmin_dep.partial_dependency(
-        includes: true,
-        compile_args: true,
-    )
+    gpridge_deps += rgmin_headers
     gpridge_deps += dependency('threads')
-    # bfgs_hessian_update is not in the pinned C header. The guard
-    # turns the call on only after a pin exports it. An internal
-    # dependency cannot be passed to has_header_symbol.
-    has_bfgs_export = false
-    if rgmin_dep.type_name() == 'internal'
-        if is_variable('rgmin_incdir')
-            has_bfgs_export = cpp_compiler.has_header_symbol(
-                'rgmin.h',
-                'rgmin_bfgs_hessian_update',
-                prefix: '#include <stdint.h>',
-                include_directories: rgmin_incdir,
-            )
-        endif
-    else
-        has_bfgs_export = cpp_compiler.has_header_symbol(
-            'rgmin.h',
-            'rgmin_bfgs_hessian_update',
-            prefix: '#include <stdint.h>',
-            dependencies: rgmin_dep,
-        )
-    endif
-    if has_bfgs_export
-        gpridge_args += ['-DGPR_RGMIN_BFGS_HESSIAN']
-    endif
-    # sr1_hessian_update is pub(crate) on the pin. The same patch
-    # exports it. The guard turns the call on only after the header
-    # declares the symbol.
-    has_sr1_export = false
-    if rgmin_dep.type_name() == 'internal'
-        if is_variable('rgmin_incdir')
-            has_sr1_export = cpp_compiler.has_header_symbol(
-                'rgmin.h',
-                'rgmin_sr1_hessian_update',
-                prefix: '#include <stdint.h>',
-                include_directories: rgmin_incdir,
-            )
-        endif
-    else
-        has_sr1_export = cpp_compiler.has_header_symbol(
-            'rgmin.h',
-            'rgmin_sr1_hessian_update',
-            prefix: '#include <stdint.h>',
-            dependencies: rgmin_dep,
-        )
-    endif
-    if has_sr1_export
-        gpridge_args += ['-DGPR_RGMIN_SR1_HESSIAN']
-    endif
 endif
 
 # Installed files no test links. The install consumer runs
