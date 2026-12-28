@@ -1,1 +1,0 @@
-A static gpridge that is to be installed (`-Ddefault_library=static` without `-Ddo_install=false`) stops at configure with the reason and the two ways out. It had stopped with a message of Meson about link_whole.

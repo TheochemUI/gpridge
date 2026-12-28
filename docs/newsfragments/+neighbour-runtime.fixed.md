@@ -1,1 +1,0 @@
-Linux builds stage the shared linkcell and minimage libraries selected by Meson next to rgpot. Both C headers must match rgpot's pins. An offline build no longer needs a second linkcell checkout or Cargo build.

@@ -1,1 +1,0 @@
-Added a molecular surrogate that learns energies, gradients, and Hessians: `gpr_hgp_t` in the C API (C ABI 1.30), `gpr::HessianSurrogate` in C++, `gpridge.HessianSurrogate` in Python, and the Fortran, Rust, R, and Julia bindings. Its predicted Hessian interpolates between calculated second derivatives; `gpr_model_t` trains on energies and gradients alone.

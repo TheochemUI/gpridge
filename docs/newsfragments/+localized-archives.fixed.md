@@ -1,1 +1,0 @@
-Anneal and rgsafemath preserve the static archive on an unchanged rebuild. The build inventory generates the Anneal header, records the linked librgsaddle and omits optional crates that only appear in the lock file.

@@ -1,1 +1,0 @@
-C ABI 2 removes `gpr_set_linalg_mode`, `gpr_linalg_mode` and `gpr_set_library_serial`. Rebuild native callers against the new library. Set `gpr_set_linalg_threads` before the first fit to share work across tiles and panels.

@@ -1,1 +1,0 @@
-The optional `bench_featomic` executable runs the same water geometries as `bench_rgdesc`. Both support `--values` for exact comparisons of a given backend across builds, including frozen atoms, missing pairs and slab periodicity.

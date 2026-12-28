@@ -1,1 +1,0 @@
-Factorized Gaussian and Student-t likelihoods sum projected targets and weighted modes reproducibly. The shared arithmetic keeps small Student-t corrections and finite weighted squares at extreme exponents.

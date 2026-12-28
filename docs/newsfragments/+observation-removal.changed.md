@@ -1,1 +1,0 @@
-Band influence and training-set pruning share the same factor checks and row scores. Independent geometries are distributed over ranks and workers. Batch removal stores only the selected columns of the precision matrix and the diagonal blocks needed to score the remaining rows.
