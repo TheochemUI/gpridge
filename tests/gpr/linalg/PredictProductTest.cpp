@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "../../../gpr/linalg/CertifiedProduct.h"
+#include <rgsafemath_exact.hpp>
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/ExactSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
@@ -370,7 +370,7 @@ TEST(PredictProduct, RoundingCertificateAcceptsAnInteriorResult)
     const double a[] = {0x1.0000000000001p0, 1.0};
     const double b[] = {0x1.ffffffffffffep-1, 1.0};
     double result = -123.0;
-    ASSERT_TRUE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    ASSERT_TRUE(rgsafemath::portable::try_certified_dot(a, b, 2, result));
     EXPECT_EQ(result, 2.0);
 }
 
@@ -379,7 +379,7 @@ TEST(PredictProduct, RoundingCertificateLeavesMidpointsToExactReconstruction)
     const double a[] = {0x1.0000000000001p0, 1.5};
     const double b[] = {0x1.0000000000001p0, 2.0};
     double result = -123.0;
-    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    EXPECT_FALSE(rgsafemath::portable::try_certified_dot(a, b, 2, result));
     EXPECT_EQ(result, -123.0);
     for (auto mode: {gpr::linalg::ProductMode::SchemeI,
                      gpr::linalg::ProductMode::SchemeII})
@@ -392,7 +392,7 @@ TEST(PredictProduct, RoundingCertificateRejectsWideExponents)
     const double a[] = {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537};
     const double b[] = {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538};
     double result = -123.0;
-    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 4, result));
+    EXPECT_FALSE(rgsafemath::portable::try_certified_dot(a, b, 4, result));
     EXPECT_EQ(result, -123.0);
     for (auto mode: {gpr::linalg::ProductMode::SchemeI,
                      gpr::linalg::ProductMode::SchemeII})

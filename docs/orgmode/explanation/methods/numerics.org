@@ -193,13 +193,18 @@ mean^2) gives z 1.29/1.01" and later "descriptor-blind = develop (no gain)"
 
 * Mixed precision and exact sums
 
-*On develop, default.* The predict product is the compensated sum
-(=CompensatedSum.h=). The classic Sexpat energy and force prefactor use the
-exact Kulisch accumulator when the pair cutoff is 0 (=ExactSum.h=,
-=8c77198a8=). =tryCertifiedProduct= accepts a rounded dot product only when
-it lies within one binary64 rounding cell (=227cd7caa=). Certified binary64
-numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=,
-installed as =include/gpridge/SafeMath.h=). Every backend uses rgsafemath.
+For an exact stored product, GPRidge passes both vectors to
+=rgsafemath::portable::repro_dot=. The routine bounds the error in the
+product and compares the resulting interval with the two rounding
+midpoints. If the interval touches a midpoint, an exact accumulator
+settles the rounding. A zero result after cancellation and a product
+outside the certificate's exponent range also take this path.
+
+The two Ozaki schemes use the same =try_certified_dot= check before
+reconstructing a product. For work split across ranks, a local scalar dot
+would discard low bits. GPRidge merges the accumulator words before the
+final rounding. The installed =gpridge/SafeMath.h= exposes the other
+binary64 operations in =gpr::safemath=.
 
 | Primitive family | Functions in =gpr::safemath= | Primary GPRidge consumers |
 |------------------+------------------------------+---------------------------|

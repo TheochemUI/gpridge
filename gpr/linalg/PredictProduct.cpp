@@ -14,9 +14,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "gpr/linalg/CertifiedProduct.h"
+#include <rgsafemath_exact.hpp>
+
 #include "gpr/linalg/CompensatedSum.h"
-#include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
 #include "gpr/linalg/TeamFactor.h"
@@ -314,7 +314,8 @@ double evaluateStoredProduct(const double* left, const double* right,
     }
     if (mode == ProductMode::SchemeI || mode == ProductMode::SchemeII) {
         double certified;
-        if (tryCertifiedProduct(left, right, length, certified))
+        if (rgsafemath::portable::try_certified_dot(
+                left, right, static_cast<std::size_t>(length), certified))
             return certified;
         const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
         const bool on_device =
@@ -334,14 +335,8 @@ double evaluateStoredProduct(const double* left, const double* right,
     }
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
-    // Eigen KK'*a and cutoff Sexpat energy. ExactSum stores the
-    // TwoProductFMA split and value() rounds once. CompensatedSum::addProduct
-    // sums that split with Neumaier, which returns 0 for the Ozaki window
-    // residual 2^-300 and moves the alternating-pi dots off the cell.
-    ExactSum sum;
-    for (int i = 0; i < length; ++i)
-        sum.addProduct(left[i], right[i]);
-    return sum.value();
+    return rgsafemath::portable::repro_dot(left, right,
+                                          static_cast<std::size_t>(length));
 }
 
 }  // namespace gpr::linalg
