@@ -216,6 +216,15 @@ Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower)
     return gram;
 }
 
+double hostTrace(const Eigen::MatrixXd& matrix)
+{
+    if (matrix.rows() != matrix.cols())
+        throw std::invalid_argument("trace needs a square matrix");
+    rgsafemath::ExactAccumulator<1> trace;
+    for (Eigen::Index i = 0; i < matrix.rows(); ++i) trace.add(matrix(i, i));
+    return trace.value();
+}
+
 double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)
 {
     if (a.rows() != b.rows() || a.cols() != b.cols())

@@ -5,11 +5,33 @@
 #define GPR_ML_GP_NLMLHESSIANVECTOR_H_
 
 #include <Eigen/Core>
+#include <array>
 #include <limits>
+
+#include "../../linalg/SafeMath.h"
+#include "../../linalg/TeamFactor.h"
 
 namespace gpr::detail {
 
-/// One coordinate of H v for the negative log marginal likelihood.
+/// @brief Contract the two traces and two quadratic forms of a mixed derivative.
+///
+/// A directional curvature uses the same direction for both derivatives.
+/// Apply the weights in one dot product so a small term survives cancellation
+/// between the two traces or between a trace and a quadratic form.
+inline double nlmlDataCurvature(double trace_kernel, double trace_second,
+                                const Eigen::VectorXd& first_alpha,
+                                const Eigen::VectorXd& beta,
+                                const Eigen::MatrixXd& mixed,
+                                const Eigen::VectorXd& alpha)
+{
+    constexpr std::array weights{-0.5, 0.5, 1.0, -0.5};
+    const std::array terms{trace_kernel, trace_second,
+                           safemath::reproDot(first_alpha, beta),
+                           safemath::reproDot(alpha, mixed * alpha)};
+    return safemath::reproDot(terms.data(), weights.data(), terms.size());
+}
+
+/// @brief One coordinate of H v for the negative log marginal likelihood.
 ///
 /// A = K^{-1}, alpha = A y, beta = A (D alpha), metric = A D A,
 /// kernel_derivative = dK/d theta_i, mixed_second = sum_j v_j d^2K/(d theta_i d
@@ -34,12 +56,10 @@ inline double nlmlHessianVectorComponent(
         mixed_second.rows() != n || mixed_second.cols() != n) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const double trace_kernel = metric.cwiseProduct(kernel_derivative).sum();
-    const double trace_second = inverse.cwiseProduct(mixed_second).sum();
-    const double quadratic = (kernel_derivative * alpha).dot(beta);
-    const double second_quadratic = alpha.dot(mixed_second * alpha);
-    return -0.5 * trace_kernel + 0.5 * trace_second + quadratic -
-           0.5 * second_quadratic;
+    return nlmlDataCurvature(linalg::hostTraceProduct(metric, kernel_derivative),
+                             linalg::hostTraceProduct(inverse, mixed_second),
+                             kernel_derivative * alpha, beta, mixed_second,
+                             alpha);
 }
 
 }  // namespace gpr::detail

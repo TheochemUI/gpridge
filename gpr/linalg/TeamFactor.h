@@ -22,6 +22,9 @@ Eigen::MatrixXd hostSolveMatrix(const Eigen::MatrixXd& lower, bool forward,
 /// @brief Form the symmetric inverse from a physical lower factor.
 Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower);
 
+/// @brief Sum the diagonal of a square matrix exactly and round once.
+double hostTrace(const Eigen::MatrixXd& matrix);
+
 /// @brief Round the Frobenius product once with rgsafemath.
 double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b);
 

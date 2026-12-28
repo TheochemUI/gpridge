@@ -11,6 +11,7 @@
 
 #include "Backend.h"
 #include "DenseLLTInverse.h"
+#include "TeamFactor.h"
 
 namespace gpr::linalg {
 
@@ -127,9 +128,7 @@ double CusolverInverse::trace_inv_times(const EigenMatrix& A) const
     if (A.rows() != A.cols())
         throw std::invalid_argument("CusolverInverse: trace needs a square RHS");
     const EigenMatrix X = solve_mat(A);
-    rgsafemath::ExactAccumulator<1> trace;
-    for (Eigen::Index i = 0; i < X.rows(); ++i) trace.add(X(i, i));
-    return trace.value();
+    return hostTrace(X);
 }
 
 }  // namespace gpr::linalg
