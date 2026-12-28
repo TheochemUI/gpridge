@@ -1854,6 +1854,14 @@ test_array = [  #
         files('gpr/potentials/EngineLoaderAbiTest.cpp'),
     ],
 ]
+if linalg_backend in ['eigen', 'cholmod', 'cusolver', 'stdpar']
+    test_array += [
+        [
+            'test_dense_factor_operations',
+            files('gpr/linalg/DenseFactorOperationsTest.cpp'),
+        ],
+    ]
+endif
 if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
