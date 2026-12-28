@@ -5,7 +5,7 @@ A package that gives two outputs for one input makes every gprn search
 on it irreproducible, whatever the search argv. The archived packages
 repeat bit for bit. A package exported with ``OMP_NUM_THREADS`` above 1
 by an exporter without the deterministic AOTI export does not. That
-export is ``ef558571`` in the pinned rgpot ``69cc22c3``.
+export is ``45701c94`` in the pinned rgpot ``e8abb31c``.
 
 usage: check_package.py PACKAGE.pt2 GEOMETRY.con [repeats]
 Exit 0 when every repeat hashes the same, 1 otherwise.
