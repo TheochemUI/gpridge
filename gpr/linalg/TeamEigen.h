@@ -6,18 +6,13 @@
 
 namespace gpr::linalg {
 
-/// Ascending eigenpairs of a symmetric matrix.
+/// @brief Ascending covariance eigenpairs from the symmetric lower triangle.
 ///
-/// Eigen's blocked Householder tridiagonalization, compiled without a BLAS
-/// kernel. The pairs do not follow the OpenBLAS microkernel or the thread
-/// count. Returns false when the order is not square or the solver fails.
-bool teamDivideConquerEigen(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                            Eigen::MatrixXd& evecs);
-
-/// Covariance eigensolve used by the stable basis. Eigen's symmetric
-/// eigensolver, range all, lower triangle. The pairs do not follow the
-/// OpenBLAS microkernel.
-bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                      Eigen::MatrixXd& evecs);
+/// The solver uses Eigen without BLAS and canonicalizes signs and ties before
+/// returning the columns to a GP update. A nonsquare or failed solve returns
+/// false and leaves both outputs unchanged.
+bool covarianceEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                          Eigen::MatrixXd& evecs);
 
 }  // namespace gpr::linalg
+

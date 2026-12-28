@@ -74,7 +74,7 @@ std::uint64_t digest()
     const Eigen::MatrixXd kernel = covariance.selfadjointView<Eigen::Lower>();
     Eigen::VectorXd evals;
     Eigen::MatrixXd evecs;
-    if (!gpr::linalg::covarianceDsyevr(kernel, evals, evecs)) return 0;
+    if (!gpr::linalg::covarianceEigenpairs(kernel, evals, evecs)) return 0;
     gpr::StableBasisND dual;
     if (!dual.factorizeKernelLapackRrr(kernel, /*sv_rtol=*/1.0e-13)) return 0;
 

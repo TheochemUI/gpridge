@@ -432,19 +432,6 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
                           std::numeric_limits<double>::infinity());
 }
 
-// Host eigenpairs of the dual kernel: Eigen's tridiagonalization and
-// implicit QR, compiled without EIGEN_USE_BLAS. LAPACK dsyevr reduces and
-// back-transforms on the OpenBLAS kernel the CPU selects at load, so its
-// eigenvectors, and the GP-NEB trajectory that follows them, moved with
-// OPENBLAS_CORETYPE. Canonical sign and tie order as for every driver.
-bool hostSymmetricEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                             Eigen::MatrixXd& evecs)
-{
-    if (!gpr::linalg::teamDivideConquerEigen(sym, evals, evecs)) return false;
-    if (evals.size() > 0) gpr::linalg::canonicalizeEigenpairs(evals, evecs);
-    return true;
-}
-
 // A replicated solve has one GPU client, even on a multi-rank grid.
 // Per-rank subproblems use the host when several ranks could claim a device.
 linalg::CusolverEighLib* availableGpuEigensolver(
@@ -504,7 +491,7 @@ bool fastAllEigenpairs(const linalg::MpiContext& process_group,
         if (driver_name != nullptr) *driver_name = "cusolver_syevd";
         return true;
     }
-    const bool valid = hostSymmetricEigenpairs(sym, evals, evecs);
+    const bool valid = linalg::covarianceEigenpairs(sym, evals, evecs);
     if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
     return valid;
 }
@@ -546,14 +533,6 @@ bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
 }
 
 }  // namespace
-
-namespace linalg {
-bool covarianceDsyevr(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                      Eigen::MatrixXd& evecs)
-{
-    return hostSymmetricEigenpairs(sym, evals, evecs);
-}
-}  // namespace linalg
 
 bool detail::gpuFullKernelEigensolverAvailable() noexcept
 {
