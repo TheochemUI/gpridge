@@ -25,6 +25,7 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -42,6 +43,7 @@
 #include "gpr/linalg/DistributedState.h"
 #include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/ScalapackBackend.h"
 #include "gpr/linalg/TileParallel.h"
 #include "gpr/linalg/TrainingProduct.h"
@@ -76,9 +78,20 @@ struct Options {
         "\nusage: bench_distributed_gp --n N [--dim D] [--nb NB] [--nprow R]"
         " [--threads T[,T...]]"
         " [--training-product LIB] [--rhs K] [--trace-cols M|-1]"
-        " [--reps R] [--panel-group G] [--lengthscale L] [--noise S2] [--seed "
-        "S]"
+        " [--reps R] [--panel-group G] [--lengthscale L] [--signal S]"
+        " [--noise S2] [--seed N]"
         " [--json FILE] [--label TEXT]");
+}
+
+template<class T>
+T number(const std::string& key, const std::string& text)
+{
+    T value{};
+    const auto* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, value);
+    if (result.ec != std::errc{} || result.ptr != end)
+        usage("invalid value for " + key + ": " + text);
+    return value;
 }
 
 std::vector<int> workerCounts(const std::string& text)
@@ -88,10 +101,7 @@ std::vector<int> workerCounts(const std::string& text)
     std::stringstream stream(text);
     std::string item;
     while (std::getline(stream, item, ',')) {
-        if (item.empty() ||
-            item.find_first_not_of("0123456789") != std::string::npos)
-            usage("invalid worker count");
-        const int count = std::stoi(item);
+        const int count = number<int>("--threads", item);
         if (count < 1) usage("worker count must be positive");
         out.push_back(count);
     }
@@ -106,33 +116,34 @@ Options parse(int argc, char** argv)
         if (a + 1 >= argc) usage("missing value for " + key);
         const std::string value = argv[++a];
         if (key == "--n")
-            o.n = std::stoi(value);
+            o.n = number<int>(key, value);
         else if (key == "--dim")
-            o.dim = std::stoi(value);
+            o.dim = number<int>(key, value);
         else if (key == "--nb")
-            o.nb = std::stoi(value);
+            o.nb = number<int>(key, value);
         else if (key == "--nprow")
-            o.nprow = std::stoi(value);
+            o.nprow = number<int>(key, value);
         else if (key == "--threads")
             o.workers = workerCounts(value);
         else if (key == "--training-product")
             o.product = value;
         else if (key == "--rhs")
-            o.rhs = std::stoi(value);
+            o.rhs = number<int>(key, value);
         else if (key == "--trace-cols")
-            o.trace_cols = std::stol(value);
-        else if (key == "--panel-group")
-            o.panel_group = std::stoi(value);
-        else if (key == "--reps")
-            o.reps = std::stoi(value);
+            o.trace_cols = number<long>(key, value);
+        else if (key == "--panel-group") {
+            o.panel_group = number<int>(key, value);
+            if (o.panel_group < 1) usage("--panel-group must be positive");
+        } else if (key == "--reps")
+            o.reps = number<int>(key, value);
         else if (key == "--lengthscale")
-            o.lengthscale = std::stod(value);
+            o.lengthscale = number<double>(key, value);
         else if (key == "--signal")
-            o.signal = std::stod(value);
+            o.signal = number<double>(key, value);
         else if (key == "--noise")
-            o.noise = std::stod(value);
+            o.noise = number<double>(key, value);
         else if (key == "--seed")
-            o.seed = std::stoull(value);
+            o.seed = number<std::uint64_t>(key, value);
         else if (key == "--json")
             o.json = value;
         else if (key == "--label")
@@ -141,11 +152,12 @@ Options parse(int argc, char** argv)
             usage("unknown option " + key);
     }
     if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.rhs < 0 || o.reps < 1 ||
+        o.nprow < 0 || o.trace_cols < -1 ||
         !(o.noise > 0.0) || !(o.lengthscale > 0.0) ||
         !std::isfinite(o.lengthscale) || !std::isfinite(o.noise) ||
         !std::isfinite(o.signal) || o.signal < 0.0)
         usage("invalid option value");
-    if (o.trace_cols < 0) o.trace_cols = o.n;
+    if (o.trace_cols == -1) o.trace_cols = o.n;
     o.trace_cols = std::min<long>(o.trace_cols, o.n);
     return o;
 }
@@ -289,8 +301,8 @@ std::vector<double> assemble(DistributedState& st, const Options& o,
                 const int i = globalIndex(il, nb, st.myrow(), st.nprow());
                 if (i < j) continue;
                 const double r2 = (points.col(i) - xj).squaredNorm();
-                column[il] =
-                    o.signal * std::exp(scale * r2) + (i == j ? o.noise : 0.0);
+                column[il] = o.signal * gpr::safemath::expCertified(scale * r2) +
+                             (i == j ? o.noise : 0.0);
             }
         }
     });
@@ -345,16 +357,19 @@ int main(int argc, char** argv)
         st.configure(o.nb, o.nprow);
         st.initialize(o.nb, o.nprow);
         MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
+        if (o.nprow > 0 && o.nprow != st.nprow())
+            usage("--nprow must divide the number of ranks");
         const int nodes = countNodes(MPI_COMM_WORLD);
         char host[256] = {0};
         gethostname(host, sizeof host - 1);
 
         // Points are replicated: n x d doubles, a function of the seed only.
         Eigen::MatrixXd points(o.dim, o.n);
+        // Keep each point's counter range disjoint beyond 64 dimensions.
+        const std::uint64_t stride = std::max(64, o.dim);
         for (int i = 0; i < o.n; ++i)
             for (int k = 0; k < o.dim; ++k)
-                points(k, i) = uniform(
-                    mix(o.seed) ^ (static_cast<std::uint64_t>(i) * 64 + k));
+                points(k, i) = uniform(mix(o.seed) ^ (i * stride + k));
 
         if (o.panel_group > 0)
             gpr::linalg::canonical::choleskyPanelGroup().store(o.panel_group);
@@ -559,6 +574,11 @@ int main(int argc, char** argv)
                     .add("host", host)
                     .add("n", o.n)
                     .add("dim", o.dim)
+                    .add("seed_hex", hex(o.seed))
+                    .add("lengthscale", o.lengthscale)
+                    .add("signal", o.signal)
+                    .add("noise", o.noise)
+                    .add("reps", o.reps)
                     .add("nb", st.block_size())
                     .add("nprocs", st.nprocs())
                     .add("nodes", nodes)
