@@ -346,7 +346,9 @@ TEST(CusolverInverseTest, ParallelRowsRoundEveryRightHandSide)
     for (int i = 0; i < n; i += 2) {
         K.block<2, 2>(i, i) << 4, 1, 1, 3;
         for (int j = 0; j < columns; ++j) {
-            const double u = i + 1, v = j + 1;
+            // Keep 3*u - v >= 4 and 4*v - u odd so every exact entry stays a
+            // normal rational rather than exact zero alongside non-dyadic rows.
+            const double u = i + 3, v = j + 1;
             B(i, j) = u;
             B(i + 1, j) = v;
             expected(i, j) = (3 * u - v) / 11;
