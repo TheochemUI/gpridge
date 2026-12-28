@@ -121,24 +121,17 @@ int runGprn(int argc, char** argv)
         cli.hssvd_dual_lapack_rrr = false;
     }
 
+    const int log_rank = gpr::MpiLifetime::worldRank();
     if (cli.dump_cli_args) {
-        dumpCliArgs(cli);
+        if (log_rank == 0) dumpCliArgs(cli);
         mpi_lifetime.finalize();
         return 0;
     }
 
     gpr::abi::requireAllOrExit();
-    {
-        int abi_rank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-        int abi_mpi_up = 0;
-        MPI_Initialized(&abi_mpi_up);
-        if (abi_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &abi_rank);
-#endif
-        if (abi_rank == 0)
-            for (const auto& line: gpr::abi::reportLines())
-                std::cout << line << "\n";
-    }
+    if (log_rank == 0)
+        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
+                               cli.linalg_threads);
 
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);
@@ -153,14 +146,6 @@ int runGprn(int argc, char** argv)
         return 1;
     }
 
-    int log_rank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
-    }
-#endif
     auto tracking_run = startTrackingRun(cli, log_rank);
 
     // Endpoint pre-assignment (default ON): an IRA shape match maps the
@@ -1235,13 +1220,12 @@ int runGprn(int argc, char** argv)
                   << session_owner->symmetryRowsRejected() << " refused, "
                   << session_owner->training_obs.R.rows() << " training rows\n";
 
-    int writer_rank = 0;
+    const int writer_rank = log_rank;
     [[maybe_unused]] bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     mpi_active = (mpi_up != 0);
-    if (mpi_active) MPI_Comm_rank(MPI_COMM_WORLD, &writer_rank);
 #endif
 
     // Algorithmic cost-to-convergence: endpoints + initial design +

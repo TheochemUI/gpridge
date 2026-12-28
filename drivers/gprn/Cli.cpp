@@ -1195,10 +1195,7 @@ void dumpCliArgs(const CliArgs& a)
 {
     for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
-    for (const auto& line: gpr::abi::reportLines())
-        std::cout << line << "\n";
-    std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
-    std::cout << gpr::startup::linalgLine(a.linalg_threads) << "\n";
+    gpr::abi::writeStartup(std::cout, a.gp_anneal_stage, a.linalg_threads);
 }
 
 }  // namespace gprn::driver
