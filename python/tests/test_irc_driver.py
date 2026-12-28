@@ -53,3 +53,60 @@ def test_the_driver_follows_the_analytic_well():
     version = driver.stated_version(library)
     assert (version.major, version.minor) == (2, 74)
     assert driver.self_test(library) == 0
+
+def _trace_well(evaluate, *, from_surface=False, max_steps=40):
+    import numpy as np
+
+    driver = load_driver()
+    library = driver.load_lib(Path(driver.default_rgsaddle_library()))
+    config = driver.IrcConfig(
+        version=driver.stated_version(library),
+        dx=0.15,
+        force_tol=0.05,
+        force_gate=2,
+        max_inner=10,
+        kind=driver.RGSADDLE_IRC_GS2,
+    )
+    return driver.roll(
+        library,
+        config,
+        evaluate,
+        2,
+        np.zeros(6),
+        np.ones(2),
+        np.array([1.0, 0, 0, 0, 0, 0]),
+        driver.RGSADDLE_IRC_FORWARD,
+        max_steps,
+        from_surface=from_surface,
+    )
+
+
+def test_driver_keeps_the_accepted_sample_without_replaying_the_oracle():
+    driver = load_driver()
+    calls = []
+
+    def measured(position):
+        calls.append(position.copy())
+        return driver.analytic_well(position)
+
+    point = _trace_well(measured, max_steps=1)
+    assert point["calls"] == len(calls)
+    assert point["outer_steps"] == 1
+    assert not point["at_minimum"]
+    assert len(calls) == point["inner_steps"] + 1
+    expected = driver.analytic_well(point["positions"].ravel())
+    assert point["energy"] == expected[0]
+    assert point["fmax"] == abs(expected[1][0])
+
+
+@pytest.mark.parametrize("from_surface", [False, True])
+def test_driver_propagates_the_surface_exception(from_surface):
+    error = ValueError("failed gradient")
+
+    def broken(_position):
+        raise error
+
+    with pytest.raises(ValueError, match="failed gradient") as result:
+        _trace_well(broken, from_surface=from_surface)
+    assert result.value is error
+
