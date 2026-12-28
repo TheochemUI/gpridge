@@ -1,3 +1,4 @@
-Endpoint checks and parallel local kernels restore the caller's Eigen
-and BLAS thread counts on return and on exceptions. Overlapping calls
-keep products single-threaded until the last call finishes.
+The thread guard restores the caller's Eigen and BLAS thread counts across
+endpoint checks and parallel local kernels on normal return and exceptions.
+Each overlapping scope keeps products single-threaded until the last active
+call finishes.
