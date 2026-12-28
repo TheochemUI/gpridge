@@ -1,6 +1,6 @@
 #!/bin/bash
 # OpenBLAS, libomp, zstd, capnp, gfortran, and libclang for macOS wheels, plus
-# rustc 1.89 and cbindgen 0.29.4.
+# the pinned Rust toolchain and cbindgen 0.29.4.
 #
 # Both arm64 (macos-15, Homebrew bottles) and x86_64 (macos-15-intel,
 # conda-forge binaries via micromamba to avoid multi-hour Homebrew source
@@ -476,10 +476,11 @@ main() {
   prepare_macos_deps
   prepare_macos_libclang
 
-  local attempt rustup_ok=0
+  local attempt rustup_ok=0 rust_version
+  rust_version=$(<"$(dirname "${BASH_SOURCE[0]}")/rust-version")
   for attempt in 1 2 3 4; do
     if curl --proto '=https' --tlsv1.2 --retry 5 --retry-delay 5 -sSf https://sh.rustup.rs \
-        | sh -s -- -y --default-toolchain 1.89.0 --profile minimal; then
+        | sh -s -- -y --default-toolchain "$rust_version" --profile minimal; then
       rustup_ok=1
       break
     fi

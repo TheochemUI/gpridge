@@ -19,7 +19,7 @@ marked as not run. The "Checked" notes say what was run and where.
 
 The consumers need the library, its header, the pkg-config file and the CMake
 package. They do not need the drivers, HDF5, Cap'n Proto or anneal. The library
-links rgmin, so the build needs Rust 1.89 or newer and libclang
+links rgmin, so the build needs Rust 1.91.1 or newer and libclang
 (=LIBCLANG_PATH=). The =c-cpp= job of =.github/workflows/native-registries.yml=
 configures a build that way and installs it into a staging root with
 =tests/cinstall/smoke.sh=:

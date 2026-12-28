@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 
+#include "ForceNormCodec.h"
 #include "TomlConfigLoader.h"
 #include "gpr/ParameterDefaults.h"
 
@@ -128,19 +129,9 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     dimer.setDivisorTdimerGP(defaults.divisor_T_dimer_gp.value);
     dimer.setMidpointMaxDisp(defaults.disp_max.value);
     dimer.setRatioAtLimit(defaults.ratio_at_limit.value);
-    switch (defaults.convergence_force_norm.value) {
-        case 1:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::LINF_NORM);
-            break;
-        case 2:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::MAX_FORCE_ON_ATOM);
-            break;
-        default:
-            dimer.setConvergenceForceNorm(
-                gpr::schema::ConvergenceForceNorm::L2_NORM);
-    }
+    dimer.setConvergenceForceNorm(
+        encodeForceNorm(static_cast<ConvergenceNormType>(
+            defaults.convergence_force_norm.value)));
 }
 
 }  // namespace
@@ -170,12 +161,13 @@ struct UnifiedConfigMessage::BinaryStorage {
 };
 
 UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
-                                           UnifiedConfigMethod toml_method)
+                                           UnifiedConfigMethod method)
 {
-    if (isTomlConfigPath(path)) {
+    const bool legacy_only = method == UnifiedConfigMethod::LegacyDimerBinary;
+    if (!legacy_only && isTomlConfigPath(path)) {
         toml_message_ = std::make_unique<capnp::MallocMessageBuilder>();
         loadInputParametersFromToml(path, *toml_message_);
-        if (toml_method == UnifiedConfigMethod::Dimer) {
+        if (method == UnifiedConfigMethod::Dimer) {
             auto root = toml_message_->getRoot<gpr::schema::InputParameters>();
             const auto stencil =
                 root.getMethod().getNeb().getVibrationalStencil();
@@ -189,13 +181,18 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
     // parsing throws before this object's constructor returns.
     binary_ = std::make_unique<BinaryStorage>();
     auto& storage = *binary_;
-    storage.fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    // A pipe can block in open before fstat has a chance to reject it.
+    storage.fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (storage.fd < 0) {
         throw std::runtime_error("Could not open configuration: " + path);
     }
     struct stat file_stats;
     if (fstat(storage.fd, &file_stats) < 0) {
         throw std::runtime_error("Could not stat configuration: " + path);
+    }
+    if (!S_ISREG(file_stats.st_mode)) {
+        throw std::runtime_error("Configuration is not a regular file: " +
+                                 path);
     }
     if (file_stats.st_size <= 0 ||
         static_cast<std::uintmax_t>(file_stats.st_size) >
@@ -223,6 +220,9 @@ UnifiedConfigMessage::UnifiedConfigMessage(const std::string& path,
         root.setSchemaVersion(gpr::schema::CURRENT_SCHEMA_VERSION);
         binary_.reset();
         return;
+    }
+    if (legacy_only) {
+        throw std::runtime_error("Expected a gprd_params binary: " + path);
     }
     const auto version =
         storage.message->getRoot<gpr::schema::InputParameters>()

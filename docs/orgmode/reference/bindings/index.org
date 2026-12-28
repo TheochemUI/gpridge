@@ -6,6 +6,10 @@ Bindings and external interfaces
 ================================
 #+end_export
 
+The [[file:../../explanation/observations.org][worked coordinate example]] follows a two-atom system across the
+interfaces. It shows how to order the position and force columns, where
+the force changes sign and when a parameter trial supplies one scalar loss.
+
 gpridge is a C++ library with a C API. The pages below describe the interfaces
 to it: the C and Fortran APIs, the Python package, the Rust sys crate, the R
 and Julia packages, the Cap'n Proto configuration schema and the native ABIs.
@@ -35,7 +39,6 @@ belong to a class are written =Class.name=.
 
 | Capability                         | C API                         | Fortran                    | Python                          | TOML / capnp                 |
 |------------------------------------+-------------------------------+----------------------------+---------------------------------+------------------------------|
-| =--linalg-mode=                    | =gpr_set_linalg_mode=         | =gpr_set_linalg_mode=      | =set_linalg_mode=, =GPNEBConfig.linalg_mode= | =[linalg] mode=   |
 | =--linalg-threads=                 | =gpr_set_linalg_threads=      | =gpr_set_linalg_threads=   | =set_linalg_threads=            | =[linalg] threads=           |
 | =--kernel-threads=                 | driver only (=gprn=, =gprd=)  | driver only                | driver only                     | not a key                    |
 | =--gp-atomic-environments=         | driver only (=gprn=, =gprd=)  | driver only                | driver only                     | not a key, no capnp field    |

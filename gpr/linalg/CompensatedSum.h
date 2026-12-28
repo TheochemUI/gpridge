@@ -136,20 +136,16 @@ struct CompensatedSum {
     }
 };
 
-// Compensated mode sums the TwoProductFMA expansion (rounded product and
-// FMA residual, the same split as CompensatedSum::addProduct) in ExactSum
-// and rounds once. A Neumaier sum of that expansion keeps -2^-104 and drops
-// a residual that sits far below the running correction; it also moves the
-// alternating-pi dots off the certified cell. Other modes retain the
-// operands until value(). The mode is fixed for the accumulator's lifetime;
-// no environment lookup occurs inside the sum.
+// Compensated prediction retains all product bits and rounds once.
+// Other modes retain the operands until value(). The accumulator selects
+// the mode once, outside the product loop.
 class PredictProduct {
     struct StoredTerms {
         std::vector<double> left;
         std::vector<double> right;
     };
     ProductMode mode_;
-    ExactSum exact_;
+    ExactAccumulator<2> exact_;
     std::unique_ptr<StoredTerms> terms_;
 
 public:

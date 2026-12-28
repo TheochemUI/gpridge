@@ -56,26 +56,26 @@ def generated_text(path: Path, pattern: str, replacement: str) -> str:
 PROSE = (
     (
         ROOT / "r" / "gpridge" / "R" / "gpridge.R",
-        r"cover C ABI 1\.\d+",
-        "cover C ABI 1.{minor}",
+        r"cover C ABI \d+\.\d+",
+        "cover C ABI {major}.{minor}",
     ),
     (
         ROOT / "r" / "gpridge" / "man" / "gpridge-package.Rd",
-        r"cover C ABI 1\.\d+",
-        "cover C ABI 1.{minor}",
+        r"cover C ABI \d+\.\d+",
+        "cover C ABI {major}.{minor}",
     ),
     (
         ROOT / "r" / "gpridge" / "man" / "capi_parity.Rd",
-        r"ABI 1\.\d+",
-        "ABI 1.{minor}",
+        r"ABI \d+\.\d+",
+        "ABI {major}.{minor}",
     ),
 )
 
 
 def generated_prose(path: Path, pattern: str, replacement: str) -> str:
-    _major, minor = header_abi()
+    major, minor = header_abi()
     text = path.read_text(encoding="utf-8")
-    updated, count = re.subn(pattern, replacement.format(minor=minor), text)
+    updated, count = re.subn(pattern, replacement.format(major=major, minor=minor), text)
     if count < 1:
         raise RuntimeError(f"could not locate ABI prose in {path.relative_to(ROOT)}")
     return updated

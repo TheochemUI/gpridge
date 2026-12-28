@@ -157,12 +157,7 @@ program gp_neb_test
   ! Version, ABI, status and introspection.
   call gpr_check_abi()
 
-  ! The pins hold for the reproducible mode. Select it instead of relying
-  ! on the default. Selecting a mode reapplies the configured thread count,
-  ! so the count of OMP_NUM_THREADS is configured after it.
-  call gpr_set_linalg_mode('reproducible', stat, message)
-  if (stat /= GPR_SUCCESS) error stop 'reproducible mode'
-  if (gpr_linalg_mode() /= 'reproducible') error stop 'linalg mode name'
+  ! All worker budgets use the same numerical pins.
   call gpr_set_linalg_threads(omp_threads(), stat, message)
   if (stat /= GPR_SUCCESS) error stop 'linalg threads'
   if (gpr_backend_name() /= expected_backend_name) error stop 'backend selection'

@@ -103,6 +103,87 @@ std::string loadError(const std::string& path)
 
 constexpr const char* kNoRevision = "matches no InputParameters revision";
 
+TEST(TomlConfigLoader, ResolveBandNormAliasesBeforeEncoding)
+{
+    using Norm = gpr::schema::ConvergenceForceNorm;
+    const struct {
+        const char* name;
+        Norm expected;
+    } cases[] = {{"l2Euclidean", Norm::L2_NORM},
+                 {"maxComponentLinf", Norm::LINF_NORM},
+                 {"maxAtomL2", Norm::MAX_FORCE_ON_ATOM},
+                 {"norm", Norm::L2_NORM},
+                 {"max_component", Norm::LINF_NORM},
+                 {"fmax", Norm::MAX_FORCE_ON_ATOM}};
+    for (const auto& test: cases) {
+        SCOPED_TRACE(test.name);
+        const auto path =
+            writeTempToml(std::string("[band]\nconvergence_force_norm = \"") +
+                          test.name + "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        auto words = capnp::messageToFlatArray(message);
+        capnp::FlatArrayMessageReader reader(words.asPtr());
+        const auto field = reader.getRoot<gpr::schema::InputParameters>()
+                               .getMethod()
+                               .getNeb()
+                               .getForceNorm();
+        ASSERT_TRUE(field.isSelected());
+        EXPECT_EQ(field.getSelected(), test.expected);
+    }
+}
+
+TEST(TomlConfigLoader, ResolveCommandLineNormThroughTheBandCatalog)
+{
+    using Norm = ConvergenceNormType;
+    using gpr::io::parseForceNormOption;
+    for (const auto* name: {"l2", "l2Norm", "l2Euclidean", "norm", "NORM"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::L2_NORM) << name;
+    for (const auto* name: {"linf", "linf_norm", "maxComponentLinf",
+                            "max_component", "MAX_COMPONENT"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::LINF_NORM) << name;
+    for (const auto* name: {"max_force_on_atom", "maxForceOnAtom", "maxAtomL2",
+                            "fmax", "MAX_ATOM"})
+        EXPECT_EQ(parseForceNormOption(name), Norm::MAX_FORCE_ON_ATOM) << name;
+    for (const auto* name: {"", "auto", "Auto", "AUTO"})
+        EXPECT_EQ(parseForceNormOption(name), std::nullopt) << name;
+    for (const auto* name: {"rmsAtom", "rmsComponent", "unknown", "--help"})
+        EXPECT_THROW(parseForceNormOption(name), std::invalid_argument) << name;
+    EXPECT_THROW(parseForceNormOption(std::string("l2\0linf", 7)),
+                 std::invalid_argument);
+}
+
+TEST(TomlConfigLoader, AutomaticNormDoesNotImportAResolverDefault)
+{
+    for (const std::string name: {"", "auto", "AUTO"}) {
+        SCOPED_TRACE(name);
+        const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
+                                        name + "\"\n");
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto neb = message.getRoot<gpr::schema::InputParameters>()
+                             .asReader()
+                             .getMethod()
+                             .getNeb();
+        EXPECT_TRUE(neb.getForceNorm().isAutomatic());
+    }
+}
+
+TEST(TomlConfigLoader, RejectResolvedNormWithoutAWireRepresentation)
+{
+    for (const std::string name: {"rmsAtom", "rmsComponent"}) {
+        SCOPED_TRACE(name);
+        const auto path = writeTempToml("[band]\nconvergence_force_norm = \"" +
+                                        name + "\"\n");
+        capnp::MallocMessageBuilder message;
+        EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                     std::invalid_argument);
+        std::remove(path.c_str());
+    }
+}
+
 TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
 {
     for (const std::string norm: {"auto", "l2", "linf", "max_force_on_atom"}) {
@@ -124,6 +205,82 @@ TEST(TomlConfigLoader, ExplicitBandForceNormSurvivesBinaryRoundTrip)
     EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
                  std::invalid_argument);
     std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, ResolvesCatalogEnumsByNameBeforeWritingTheWire)
+{
+    for (const char* text:
+         {"[band]\nmode = 'gpAie'\n"
+          "[gp]\nhyperparameter_mode = 'mapLbfgs'\n"
+          "[uncertainty]\nmode = 'laplaceSlice'\nvariance_arm = 'psisRandom'\n"
+          "[acquisition]\nkind = 'expectedImprovement'\n"
+          "[trust]\nmetric = 'max1DLog'\n",
+          "[band]\nmode = 'gp_aie'\n"
+          "[gp]\nhyperparameter_mode = 'bb'\n"
+          "[uncertainty]\nmode = 'laplace-slice'\nvariance_arm = 'psis'\n"
+          "[acquisition]\nkind = 'ei'\n"
+          "[trust]\nmetric = 'max_1d_log'\n"}) {
+        SCOPED_TRACE(text);
+        const auto path = writeTempToml(text);
+        capnp::MallocMessageBuilder message;
+        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        std::remove(path.c_str());
+        const auto params =
+            message.getRoot<gpr::schema::InputParameters>().asReader();
+        const auto band = params.getMethod().getNeb();
+        EXPECT_EQ(band.getMode(), gpr::schema::NebMode::GP_AIE);
+        EXPECT_EQ(band.getAcquisition(),
+                  gpr::schema::AcquisitionType::EXPECTED_IMPROVEMENT);
+        EXPECT_EQ(band.getTrust().getMetric(),
+                  gpr::schema::DistanceMetric::MAX1_D_LOG);
+        EXPECT_TRUE(params.getOptimizer().getWorkflowModeExplicit());
+        EXPECT_EQ(params.getOptimizer().getWorkflowMode(),
+                  gpr::schema::HyperparameterWorkflowMode::MAP_LBFGS);
+        EXPECT_EQ(params.getUncertainty().getMode(),
+                  gpr::schema::UncertaintyMode::LAPLACE_SLICE);
+        EXPECT_EQ(params.getUncertainty().getVarianceArm(),
+                  gpr::schema::VarianceArm::PSIS_RANDOM);
+    }
+    // The catalog knows gpLocal, which has no NebMode on this wire.
+    const auto path = writeTempToml("[band]\nmode = 'gpLocal'\n");
+    capnp::MallocMessageBuilder message;
+    EXPECT_THROW(gpr::io::loadInputParametersFromToml(path, message),
+                 std::invalid_argument);
+    std::remove(path.c_str());
+}
+
+TEST(TomlConfigLoader, DocumentedEnumAliasesGiveTheSameBinaryMessage)
+{
+    std::ifstream input("tests/data/config_enum_aliases.tsv");
+    ASSERT_TRUE(input.good());
+    std::string key, canonical, alias;
+    std::size_t rows = 0;
+    while (input >> key >> canonical >> alias) {
+        SCOPED_TRACE(key + " = " + alias);
+        const auto dot = key.rfind('.');
+        ASSERT_NE(dot, std::string::npos);
+        const auto prefix =
+            "[" + key.substr(0, dot) + "]\n" + key.substr(dot + 1) + " = '";
+        auto encode = [&](const std::string& token) {
+            const auto path = writeTempToml(prefix + token + "'\n");
+            capnp::MallocMessageBuilder message;
+            try {
+                gpr::io::loadInputParametersFromToml(path, message);
+            } catch (...) {
+                std::remove(path.c_str());
+                throw;
+            }
+            std::remove(path.c_str());
+            const auto words = capnp::messageToFlatArray(message);
+            const auto bytes = words.asBytes();
+            return std::string(reinterpret_cast<const char*>(bytes.begin()),
+                               bytes.size());
+        };
+        EXPECT_EQ(encode(alias), encode(canonical));
+        ++rows;
+    }
+    EXPECT_TRUE(input.eof());
+    EXPECT_GT(rows, 0u);
 }
 
 TEST(TomlConfigLoader, RoundTripRepresentativeFields)
@@ -810,12 +967,11 @@ TEST(TomlConfigLoader, MalformedBinaryReleasesDescriptorsAndMappings)
 }
 #endif
 
-// [linalg] carries gprn --linalg-mode, --linalg-threads and
-// --training-product-library through the binary message.
+// The binary message carries the worker count and training product.
 TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
 {
     const auto path = writeTempToml(
-        "[linalg]\nmode = 'library'\nthreads = 4\n"
+        "[linalg]\nthreads = 4\n"
         "training_product = 'scheme2:int8:moduli=14'\n");
     capnp::MallocMessageBuilder message;
     gpr::io::loadInputParametersFromToml(path, message);
@@ -826,14 +982,15 @@ TEST(TomlConfigLoader, LinalgTableReachesTheNebAndDriverConfigs)
     EXPECT_EQ(reader.getSchemaVersion(), gpr::schema::CURRENT_SCHEMA_VERSION);
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(reader, neb);
-    EXPECT_EQ(neb.linalg_mode, gpr::linalg::DistributedFactorization::Library);
+    EXPECT_EQ(reader.getLinearAlgebra().getMode(),
+              gpr::schema::LinalgMode::REPRODUCIBLE);
     gpr::io::NebDriverConfig driver;
     gpr::io::applyDriverConfigFromCapnp(reader, driver);
     EXPECT_EQ(driver.linalg_threads, 4);
     EXPECT_EQ(driver.training_product_library, "scheme2:int8:moduli=14");
 }
 
-TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
+TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheWireDefault)
 {
     const auto path = writeTempToml("[band]\nnimages = 5\n");
     capnp::MallocMessageBuilder message;
@@ -843,18 +1000,37 @@ TEST(TomlConfigLoader, OmittedLinalgTableKeepsTheReproducibleDefault)
         message.getRoot<gpr::schema::InputParameters>().asReader();
     gpr::neb::GPNEBConfig neb;
     gpr::io::applyNebConfigFromCapnp(reader, neb);
-    EXPECT_EQ(neb.linalg_mode,
-              gpr::linalg::DistributedFactorization::Reproducible);
+    EXPECT_EQ(reader.getLinearAlgebra().getMode(),
+              gpr::schema::LinalgMode::REPRODUCIBLE);
     gpr::io::NebDriverConfig driver;
     gpr::io::applyDriverConfigFromCapnp(reader, driver);
     EXPECT_EQ(driver.linalg_threads, 0);
     EXPECT_TRUE(driver.training_product_library.empty());
 }
 
-TEST(TomlConfigLoader, RejectsUnknownLinalgModeAndNonPositiveThreads)
+TEST(TomlConfigLoader, RejectsReservedWireModeBeforeApplyingSettings)
+{
+    capnp::MallocMessageBuilder message;
+    auto input = message.initRoot<gpr::schema::InputParameters>();
+    input.initMethod().initNeb().setNImages(19);
+    input.initLinearAlgebra().setMode(gpr::schema::LinalgMode::LIBRARY);
+    gpr::neb::GPNEBConfig neb;
+    gpr::io::NebDriverConfig driver;
+    driver.n_images = 7;
+    driver.potential = "untouched";
+    EXPECT_THROW(gpr::io::applyNebConfigFromCapnp(input.asReader(), neb),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::io::applyDriverConfigFromCapnp(input.asReader(), driver),
+                 std::invalid_argument);
+    EXPECT_EQ(driver.n_images, 7);
+    EXPECT_EQ(driver.potential, "untouched");
+}
+
+TEST(TomlConfigLoader, RejectsLinalgModeAndNonPositiveThreads)
 {
     for (const char* text:
-         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nthreads = 0\n"}) {
+         {"[linalg]\nmode = 'fastest'\n", "[linalg]\nmode = 'library'\n",
+          "[linalg]\nmode = 'reproducible'\n", "[linalg]\nthreads = 0\n"}) {
         SCOPED_TRACE(text);
         const auto path = writeTempToml(text);
         capnp::MallocMessageBuilder message;

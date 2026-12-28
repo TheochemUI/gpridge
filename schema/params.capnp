@@ -312,15 +312,15 @@ struct LinearAlgebra {
   scalapackNprow @1 :Int32 = 0;         # --scalapack-nprow
   cutlassPluginPath @2 :Text = "";      # CUTLASS GEMM plugin .so path
   # Schema version 2:
-  mode @3 :LinalgMode = reproducible;   # --linalg-mode
+  mode @3 :LinalgMode = reproducible;   # reserved, must be zero
   threads @4 :Int32 = 0;                # --linalg-threads; 0 keeps the default
   trainingProductLibrary @5 :Text = ""; # --training-product-library
 }
 
-# Distributed factorization (gpr::linalg::DistributedFactorization).
+# Reserved wire values. The reader rejects any nonzero value.
 enum LinalgMode {
-  reproducible @0;  # tile-ordered kernels, the same bits at every rank count
-  library @1;       # ScaLAPACK / SLATE routines with threaded BLAS
+  reproducible @0;
+  library @1;
 }
 
 # Length-scale prior selection. The GP uses ls-prior if set, else PC if

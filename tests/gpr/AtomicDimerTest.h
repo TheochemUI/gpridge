@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 #include "../../gpr/AtomicDimer.h"
@@ -111,6 +112,8 @@ public:
     performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
         const gpr::Coord& R, gpr::Coord& orient);
     void setGPRRotationToleranceForTest(double angle);
+    void verifyEscapeGeometryChecks();
+    void verifyDuplicateThreshold();
     bool checkRotationalConvergenceForTest(const gpr::Coord& orient,
                                            const gpr::Coord& orient_old,
                                            double stop_criteria);
@@ -211,6 +214,8 @@ public:
     void verifySoftSecondModeRefinement(bool missing_measurement = false,
                                         double max_step = 0.01,
                                         double quartic = 0.5);
+    void verifySoftSecondModeRefinementTurnsTorsions(bool coupled,
+                                                     std::uint64_t most_calls);
     void verifyIdenticalMidpointRetainsFittedModel(bool supplied);
     void verifyConsistentForcesAvoidCorrectionFit();
     void verifyRejectedConsistentForceTrialRefits();

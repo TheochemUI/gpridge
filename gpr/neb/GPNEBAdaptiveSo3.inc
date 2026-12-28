@@ -4,34 +4,6 @@
 
 namespace {
 
-double adaptiveSo3CovalentRadius(int atomic_number)
-{
-    switch (atomic_number) {
-        case 1:
-            return 0.31;
-        case 5:
-            return 0.84;
-        case 6:
-            return 0.76;
-        case 7:
-            return 0.71;
-        case 8:
-            return 0.66;
-        case 9:
-            return 0.57;
-        case 14:
-            return 1.11;
-        case 15:
-            return 1.07;
-        case 16:
-            return 1.05;
-        case 17:
-            return 1.02;
-        default:
-            return 0.75;
-    }
-}
-
 Eigen::Vector3d adaptiveSo3PositionAt(const Eigen::VectorXd& positions,
                                       int atom_index)
 {
@@ -43,8 +15,8 @@ bool adaptiveSo3Bonded(const Eigen::VectorXd& positions,
 {
     const double cutoff =
         1.28 *
-        (adaptiveSo3CovalentRadius(atomic_numbers[static_cast<size_t>(i)]) +
-         adaptiveSo3CovalentRadius(atomic_numbers[static_cast<size_t>(j)]));
+        (geometry::covalentRadiusOr(atomic_numbers[static_cast<size_t>(i)], 0.75) +
+         geometry::covalentRadiusOr(atomic_numbers[static_cast<size_t>(j)], 0.75));
     return (adaptiveSo3PositionAt(positions, i) -
             adaptiveSo3PositionAt(positions, j))
                .norm() <= cutoff;

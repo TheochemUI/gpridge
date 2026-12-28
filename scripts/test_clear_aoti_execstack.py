@@ -130,8 +130,11 @@ def main() -> int:
         "2fb6bcdbebe31d6a1be5504aa67cfe26ea167aef",
         "aedccdbdda37173a7bb7dc34c6c27e602acf7e41",
         "236783a0a3d8487c9dd057b1ed60cc0ea2d63d1e",
-        # The same tree as 236783a0, on main and develop.
-        "e8abb31c0b3a690fb63d345a684f9db2cc309fb1",
+        # The shared exponential pin keeps the PT_GNU_STACK check in aoti_unpack.hpp.
+        "cc3358c563e3512f4e1b0444b0b9ca9110469d19",
+        # The neighbour pins match the shared libraries used by the drivers.
+        "f080daa33ca07d9df7381e99eb14420aea6550df",
+        "90c0717e2b1551972abc6c22e9658992d946fbd0",
     )
     if not any(f"revision = {rev}" in text for rev in verified):
         print(

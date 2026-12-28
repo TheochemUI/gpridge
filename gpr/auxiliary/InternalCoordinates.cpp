@@ -509,16 +509,19 @@ Real primitiveValueFromLegs(
     throw std::logic_error("unknown internal coordinate primitive");
 }
 
-/// Directional derivative of a primitive's Cartesian gradient along
-/// direction, by forward mode over forward mode: the outer derivative is the
-/// gradient in the primitive's own atom coordinates, the inner one the
-/// direction.
-void primitiveDirectionalGradient(const PrimitiveInternal& primitive,
-                                  const Eigen::VectorXd& x,
-                                  const Eigen::VectorXd& direction,
-                                  const PairBox& box, Eigen::VectorXd& out)
+/// Derivatives of a primitive's Cartesian gradient along the columns of
+/// directions, by forward mode over forward mode: the outer derivative is
+/// the gradient in the primitive's own atom coordinates, the inner one runs
+/// over the directions. Rows follow the atom slots of the primitive, three
+/// per slot; the rows of a slot beyond its arity are zero. The identity
+/// returns the primitive's Hessian in those coordinates.
+template <int Directions>
+Eigen::Matrix<double, 12, Directions> primitiveGradientDerivatives(
+    const PrimitiveInternal& primitive, const Eigen::VectorXd& x,
+    const Eigen::Matrix<double, 12, Directions>& directions, const PairBox& box)
 {
-    using Inner = Eigen::AutoDiffScalar<Eigen::Matrix<double, 1, 1>>;
+    using Tangent = Eigen::Matrix<double, Directions, 1>;
+    using Inner = Eigen::AutoDiffScalar<Tangent>;
     using Outer = Eigen::AutoDiffScalar<Eigen::Matrix<Inner, 12, 1>>;
     const int arity = primitive.arity();
     std::array<Eigen::Vector3d, 4> atoms;
@@ -529,12 +532,12 @@ void primitiveDirectionalGradient(const PrimitiveInternal& primitive,
         for (int dim = 0; dim < 3; ++dim) {
             Eigen::Matrix<Inner, 12, 1> seed;
             for (int j = 0; j < 12; ++j)
-                seed(j) = Inner(j == 3 * k + dim ? 1.0 : 0.0,
-                                Eigen::Matrix<double, 1, 1>::Zero());
-            local[static_cast<std::size_t>(k)](dim) = Outer(
-                Inner(x(3 * atom + dim), Eigen::Matrix<double, 1, 1>::Constant(
-                                             direction(3 * atom + dim))),
-                seed);
+                seed(j) =
+                    Inner(j == 3 * k + dim ? 1.0 : 0.0, Tangent::Zero().eval());
+            local[static_cast<std::size_t>(k)](dim) =
+                Outer(Inner(x(3 * atom + dim),
+                            Tangent(directions.row(3 * k + dim).transpose())),
+                      seed);
         }
     }
     // The minimum image is locally constant, so each leg is the plain
@@ -566,10 +569,47 @@ void primitiveDirectionalGradient(const PrimitiveInternal& primitive,
             break;
     }
     const Outer value = primitiveValueFromLegs(primitive, legs);
-    for (int k = 0; k < arity; ++k)
-        for (int dim = 0; dim < 3; ++dim)
-            out(3 * primitive.atoms[static_cast<std::size_t>(k)] + dim) +=
-                value.derivatives()(3 * k + dim).derivatives()(0);
+    Eigen::Matrix<double, 12, Directions> out =
+        Eigen::Matrix<double, 12, Directions>::Zero();
+    for (int row = 0; row < 3 * arity; ++row)
+        out.row(row) = value.derivatives()(row).derivatives().transpose();
+    return out;
+}
+
+/// Refuses a primitive whose gradient or curvature is undefined at x: the
+/// geometries its gradient refuses, a valence angle at collinearity and a
+/// dihedral over a collinear bond angle.
+void requirePrimitiveCurvature(const PrimitiveInternal& primitive,
+                               const Eigen::VectorXd& x, const PairBox& box)
+{
+    AtomGradients gradients;
+    gradients.fill(Eigen::Vector3d::Zero());
+    primitiveAtomGradients(primitive, x, box, gradients);
+    if (primitive.kind == PrimitiveKind::Angle) {
+        const Eigen::Vector3d b = atomPosition(x, primitive.atoms[1]);
+        const Eigen::Vector3d u =
+            box.displacement(b, atomPosition(x, primitive.atoms[0]));
+        const Eigen::Vector3d v =
+            box.displacement(b, atomPosition(x, primitive.atoms[2]));
+        const double sine = legSine(u, v);
+        if (!std::isfinite(sine) || angleIsCollinear(sine * sine)) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate angle curvature is undefined at "
+                "collinearity");
+        }
+    } else if (primitive.kind == PrimitiveKind::Dihedral) {
+        const Eigen::Vector3d a = atomPosition(x, primitive.atoms[0]);
+        const Eigen::Vector3d b = atomPosition(x, primitive.atoms[1]);
+        const Eigen::Vector3d c = atomPosition(x, primitive.atoms[2]);
+        const Eigen::Vector3d d = atomPosition(x, primitive.atoms[3]);
+        if (dihedralLegsDegenerate(box.displacement(a, b),
+                                   box.displacement(b, c),
+                                   box.displacement(c, d))) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate dihedral curvature is undefined at "
+                "a collinear bond angle");
+        }
+    }
 }
 
 double wrapAngularResidual(double value)
@@ -1122,52 +1162,61 @@ Eigen::MatrixXd InternalCoordinateSet::directionalJacobian(
     Eigen::MatrixXd out = Eigen::MatrixXd::Zero(
         static_cast<Eigen::Index>(primitives_.size()), positions.size());
     const PairBox box(cell_);
-    Eigen::VectorXd gradient(positions.size()), row_out(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         const auto& primitive = primitives_[static_cast<std::size_t>(row)];
-        // Validates the geometry the same way the Jacobian does.
-        primitiveGradient(primitive, positions, box, gradient);
-        if (primitive.kind == PrimitiveKind::Angle) {
-            const Eigen::Vector3d b =
-                atomPosition(positions, primitive.atoms[1]);
-            const Eigen::Vector3d u = box.displacement(
-                b, atomPosition(positions, primitive.atoms[0]));
-            const Eigen::Vector3d v = box.displacement(
-                b, atomPosition(positions, primitive.atoms[2]));
-            const double sine = legSine(u, v);
-            if (!std::isfinite(sine) || angleIsCollinear(sine * sine)) {
-                throw UndefinedInternalCoordinate(
-                    "internal coordinate angle curvature is undefined at "
-                    "collinearity");
-            }
-        } else if (primitive.kind == PrimitiveKind::Dihedral) {
-            const Eigen::Vector3d a =
-                atomPosition(positions, primitive.atoms[0]);
-            const Eigen::Vector3d bpos =
-                atomPosition(positions, primitive.atoms[1]);
-            const Eigen::Vector3d c =
-                atomPosition(positions, primitive.atoms[2]);
-            const Eigen::Vector3d d =
-                atomPosition(positions, primitive.atoms[3]);
-            if (dihedralLegsDegenerate(box.displacement(a, bpos),
-                                       box.displacement(bpos, c),
-                                       box.displacement(c, d))) {
-                throw UndefinedInternalCoordinate(
-                    "internal coordinate dihedral curvature is undefined at "
-                    "a collinear bond angle");
-            }
-        }
-        row_out.setZero();
-        primitiveDirectionalGradient(primitive, positions, direction, box,
-                                     row_out);
-        if (!row_out.allFinite()) {
+        requirePrimitiveCurvature(primitive, positions, box);
+        Eigen::Matrix<double, 12, 1> local =
+            Eigen::Matrix<double, 12, 1>::Zero();
+        for (int slot = 0; slot < primitive.arity(); ++slot)
+            local.segment<3>(3 * slot) = direction.segment<3>(
+                3 * primitive.atoms[static_cast<std::size_t>(slot)]);
+        const Eigen::Matrix<double, 12, 1> change =
+            primitiveGradientDerivatives<1>(primitive, positions, local, box);
+        if (!change.allFinite()) {
             throw UndefinedInternalCoordinate(
                 "internal coordinate curvature is undefined at this geometry");
         }
-        out.row(row) = row_out.transpose();
+        for (int slot = 0; slot < primitive.arity(); ++slot)
+            out.block<1, 3>(
+                row, 3 * primitive.atoms[static_cast<std::size_t>(slot)]) +=
+                change.segment<3>(3 * slot).transpose();
     }
     return out;
+}
+
+Eigen::MatrixXd InternalCoordinateSet::weightedHessian(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& weights) const
+{
+    validatePositions(positions);
+    if (weights.size() != static_cast<Eigen::Index>(primitives_.size()) ||
+        !weights.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate weights have invalid shape or values");
+    }
+    Eigen::MatrixXd out =
+        Eigen::MatrixXd::Zero(positions.size(), positions.size());
+    const PairBox box(cell_);
+    const Eigen::Matrix<double, 12, 12> identity =
+        Eigen::Matrix<double, 12, 12>::Identity();
+    for (Eigen::Index row = 0; row < weights.size(); ++row) {
+        const auto& primitive = primitives_[static_cast<std::size_t>(row)];
+        requirePrimitiveCurvature(primitive, positions, box);
+        const Eigen::Matrix<double, 12, 12> hessian =
+            primitiveGradientDerivatives<12>(primitive, positions, identity,
+                                             box);
+        if (!hessian.allFinite()) {
+            throw UndefinedInternalCoordinate(
+                "internal coordinate curvature is undefined at this geometry");
+        }
+        for (int a = 0; a < primitive.arity(); ++a)
+            for (int b = 0; b < primitive.arity(); ++b)
+                out.block<3, 3>(
+                    3 * primitive.atoms[static_cast<std::size_t>(a)],
+                    3 * primitive.atoms[static_cast<std::size_t>(b)]) +=
+                    weights(row) * hessian.block<3, 3>(3 * a, 3 * b);
+    }
+    return 0.5 * (out + out.transpose());
 }
 
 Eigen::MatrixXd InternalCoordinateSet::activeJacobian(
@@ -2458,6 +2507,21 @@ Eigen::MatrixXd InternalCoordinateChart::directionalJacobian(
         qt_derivative.col(column) = transformed.head(compact_qr_rows_);
     }
     return inverse_r_left_ * qt_derivative;
+}
+
+Eigen::MatrixXd InternalCoordinateChart::weightedHessian(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& weights) const
+{
+    if (!valid()) return Eigen::MatrixXd{};
+    if (weights.size() != rank() || !weights.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate chart weights have invalid shape or values");
+    }
+    // w . z = w . S^-1 U^T dq, so the primitive weights are U S^-1 w.
+    Eigen::VectorXd compact = Eigen::VectorXd::Zero(anchor_qr_.rows());
+    compact.head(compact_qr_rows_) = inverse_r_left_.transpose() * weights;
+    const Eigen::VectorXd primitive_weights = anchor_qr_.matrixQ() * compact;
+    return internal_coordinates_->weightedHessian(positions, primitive_weights);
 }
 
 Eigen::MatrixXd constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)

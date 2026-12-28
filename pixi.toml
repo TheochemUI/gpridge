@@ -4,7 +4,7 @@ name = "gpridge"
 # from project_version import project_version
 # cog.outl(f'version = "{project_version()}"')
 # ]]]
-version = "1.6.0"
+version = "2.0.1"
 # [[[end]]]
 description = "Gaussian-process reaction-path and first-order saddle search library"
 authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
@@ -222,7 +222,7 @@ ninja = ">=1.13,<2"
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
 gfortran_linux-64 = ">=14"
-rust = ">=1.88"
+rust = ">=1.91.1"
 libclang = ">=20,<22"
 tbb-devel = ">=2023.1.0,<2024"
 numpy = ">=2.4.2,<3"
@@ -434,7 +434,7 @@ cmd = '''bash -c '
     -Duse_capnp=true -Drgpot:with_rpc=true -Dwith_tests=true -Dlinalg_backend=slate \
     -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
     -Duse_rgmin=enabled \
-    -Ddeterministic_reductions=true -Dwith_ira=true
+    -Dwith_ira=true
   ninja -C build-slate-real
 ' '''
 
@@ -479,7 +479,7 @@ cmd = '''bash -c '
     -Duse_capnp=true -Drgpot:with_rpc=true -Dwith_tests=true -Dlinalg_backend=scalapack \
     -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
     -Duse_rgmin=enabled \
-    -Ddeterministic_reductions=true -Dwith_ira=true
+    -Dwith_ira=true
 
   JOBS="${SLURM_CPUS_PER_TASK:-${SLURM_CPUS_ON_NODE:-$(nproc)}}"
   ninja -C build-scalapack-real -j "$JOBS" gprd gprn
@@ -504,7 +504,7 @@ openmpi = ">=5.0,<6"
 zlib = ">=1.3,<2"
 scalapack = ">=2.2,<3"
 ninja = ">=1.13,<2"
-rust = ">=1.88"
+rust = ">=1.91.1"
 # HiGHS generates C bindings through libclang on compute nodes.
 libclang = ">=20,<22"
 xtb = ">=6.7,<7"

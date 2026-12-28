@@ -12,6 +12,9 @@ the underlying potential supplies the observations and the force used for
 acceptance. NEB and the dimer retain Cartesian positions, including for
 linear molecules and systems with frozen atoms.
 
+The [[file:observations.org][two-atom example]] traces one measurement through a 21-entry target
+vector. Select a separation to see which energy and derivative entries it supplies.
+
 *Status:* implemented; this page describes the behaviour of =gprn= and
 =gprd= and the regression tests that fix it. The overall method is in
 [[file:method.org][How GPRidge finds a saddle]].

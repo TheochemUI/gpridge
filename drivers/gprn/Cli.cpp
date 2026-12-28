@@ -7,6 +7,7 @@
 
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
+#include "managers/io/TomlConfigLoader.h"
 
 namespace gprn::driver {
 
@@ -400,23 +401,16 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--convergence-force-norm")
                    .argName("auto|l2|linf|max_force_on_atom")
                    .handler([&](std::string_view value) {
-                       a.convergence_force_norm =
-                           gpr::forceNormName(gpr::parseForceNorm(value));
+                       try {
+                           a.convergence_force_norm = gpr::forceNormName(
+                               gpr::io::parseForceNormOption(value));
+                       } catch (const std::invalid_argument&) {
+                           rejectFlagValue("--convergence-force-norm",
+                                           std::string(value));
+                       }
                    }));
     intOpt("--max-iterations", a.max_iterations);
     intOpt("--linalg-threads", a.linalg_threads);
-    parser.add(Option("--linalg-mode")
-                   .argName("NAME")
-                   .handler([&a, toStr](std::string_view v) {
-                       const auto mode =
-                           gpr::linalg::parseDistributedFactorization(v);
-                       if (!mode)
-                           throw std::invalid_argument(
-                               "--linalg-mode requires reproducible or "
-                               "library, got " +
-                               toStr(v));
-                       a.linalg_mode = *mode;
-                   }));
     longOpt("--oracle-batch-chunk", a.oracle_batch_chunk);
     intOpt("--kernel-threads", a.kernel_threads);
     strOpt("--environment-gpu-library", a.environment_gpu_library);
@@ -1030,8 +1024,6 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("evals_per_iter", std::to_string(a.evals_per_iter));
     add("seed", std::to_string(a.seed));
     add("linalg_threads", std::to_string(a.linalg_threads));
-    add("linalg_mode",
-        gpr::linalg::distributedFactorizationName(a.linalg_mode));
     add("kernel_threads", std::to_string(a.kernel_threads));
     add("environment_gpu_library", a.environment_gpu_library);
     add("training_product_library", a.training_product_library);
@@ -1203,13 +1195,7 @@ void dumpCliArgs(const CliArgs& a)
 {
     for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
-    for (const auto& line: gpr::abi::reportLines())
-        std::cout << line << "\n";
-    std::cout << gpr::startup::annealLine(a.gp_anneal_stage) << "\n";
-    std::cout << gpr::startup::linalgLine(
-                     gpr::linalg::distributedFactorizationName(a.linalg_mode),
-                     a.linalg_threads)
-              << "\n";
+    gpr::abi::writeStartup(std::cout, a.gp_anneal_stage, a.linalg_threads);
 }
 
 }  // namespace gprn::driver

@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/linalg/LocalExecutor.h"
 #include "../../../gpr/linalg/TileParallel.h"
@@ -82,14 +83,11 @@ TEST(LocalExecutorTest, ProductThreadConfigurationHonoursTheRequestedCount)
 
 TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
 {
-    using gpr::linalg::DistributedFactorization;
-    const auto mode = gpr::linalg::distributedFactorization();
-    const int original = gpr::linalg::configuredLinalgThreads();
-    gpr::linalg::configureDistributedFactorization(
-        DistributedFactorization::Library);
+    gpr::test_helpers::RestoreLinalgThreads restore;
     for (const int threads: {1, 3, 1}) {
         gpr::linalg::configureLinalgThreads(threads);
         EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), threads);
+        EXPECT_EQ(gpr::linalg::tileThreadCount().load(), threads);
         EXPECT_EQ(Eigen::nbThreads(), 1);
 #ifdef GPR_HAVE_OPENBLAS
         EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
@@ -98,34 +96,23 @@ TEST(LocalExecutorTest, LinalgBudgetKeepsCanonicalProductsSingleThreaded)
 #endif
     }
     gpr::linalg::configureLinalgThreads(3);
-    gpr::linalg::configureDistributedFactorization(
-        DistributedFactorization::Reproducible);
     EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 3);
+    EXPECT_EQ(gpr::linalg::tileThreadCount().load(), 3);
 #ifdef GPR_HAVE_OPENBLAS
     EXPECT_EQ(gpr::linalg::blasThreadCount(), 1);
 #endif
-    gpr::linalg::configureLinalgThreads(original);
-    gpr::linalg::configureDistributedFactorization(mode);
 }
 
-TEST(LocalExecutorTest, ParsesTheLinalgModeNames)
+TEST(LocalExecutorTest, NormalizesAndReappliesTheWorkerBudget)
 {
-    using gpr::linalg::DistributedFactorization;
-    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("reproducible"),
-              DistributedFactorization::Reproducible);
-    EXPECT_EQ(gpr::linalg::parseDistributedFactorization("library"),
-              DistributedFactorization::Library);
-    EXPECT_FALSE(gpr::linalg::parseDistributedFactorization("scalapack"));
-    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
-                     DistributedFactorization::Reproducible),
-                 "reproducible");
-    EXPECT_STREQ(gpr::linalg::distributedFactorizationName(
-                     DistributedFactorization::Library),
-                 "library");
-    const auto generation = gpr::linalg::distributedFactorizationGeneration();
-    const auto mode = gpr::linalg::distributedFactorization();
-    gpr::linalg::configureDistributedFactorization(mode);
-    EXPECT_EQ(gpr::linalg::distributedFactorizationGeneration(), generation);
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    for (const int requested: {-2, 0, 1, 4, 4, 1}) {
+        gpr::linalg::configureLinalgThreads(requested);
+        const int workers = requested > 0 ? requested : 1;
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), workers);
+        EXPECT_EQ(gpr::linalg::tileThreadCount().load(), workers);
+        EXPECT_EQ(Eigen::nbThreads(), 1);
+    }
 }
 
 TEST(LocalExecutorTest, RejectsInvalidConcurrency)
@@ -200,6 +187,56 @@ TEST(LocalExecutorTest, ReturnsWorkerExceptionsToTheCallingThread)
     }
 }
 
+TEST(LocalExecutorTest, ConcurrentProductScopesRestoreAfterTheLastExit)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    auto first = std::make_unique<gpr::linalg::ScopedSerialProducts>();
+    std::atomic<bool> entered{false}, release{false};
+    std::thread worker([&] {
+        const gpr::linalg::ScopedSerialProducts second;
+        entered.store(true);
+        entered.notify_one();
+        release.wait(false);
+    });
+    entered.wait(false);
+    first.reset();
+    EXPECT_EQ(Eigen::nbThreads(), 1);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+    release.store(true);
+    release.notify_one();
+    worker.join();
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
+}
+
+TEST(LocalExecutorTest, NestedProductsDeferNewLimitsAndRestoreOnThrow)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureProductThreads(3);
+    const int eigen = Eigen::nbThreads();
+    const int blas = gpr::linalg::blasThreadCount();
+    gpr::linalg::configureProductThreads(1);
+    const LocalExecutor executor(LocalExecutor::parallelAvailable() ? 3 : 1);
+    EXPECT_THROW(
+        {
+            const gpr::linalg::ScopedSerialProducts outer;
+            gpr::linalg::configureProductThreads(3);
+            executor.forEach(32, [&](std::size_t index) {
+                if (index == 0) {
+                    EXPECT_EQ(Eigen::nbThreads(), 1);
+                    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+                    throw std::domain_error("worker failure");
+                }
+            });
+        },
+        std::domain_error);
+    EXPECT_EQ(Eigen::nbThreads(), eigen);
+    EXPECT_EQ(gpr::linalg::blasThreadCount(), blas);
+}
+
 TEST(LocalExecutorTest, ExistingExecutorsKeepTheirConfiguredLimit)
 {
     const int original = LocalExecutor{}.concurrency();
@@ -216,20 +253,16 @@ TEST(LocalExecutorTest, DriverDefaultKernelThreadsKeepTheLinalgTeam)
 {
     // gprn and gprd configure --linalg-threads and then --kernel-threads,
     // whose default is one. The default must not shrink the assembly team
-    // the linalg count asked for, in either factorization mode.
-    using gpr::linalg::DistributedFactorization;
-    const auto mode = gpr::linalg::distributedFactorization();
+    // the linalg count asked for.
     const int original_linalg = gpr::linalg::configuredLinalgThreads();
     const int original_kernel = LocalExecutor{}.concurrency();
-    const int team = LocalExecutor::parallelAvailable() ? 2 : 1;
-    for (const auto selection: {DistributedFactorization::Library,
-                                DistributedFactorization::Reproducible}) {
-        gpr::linalg::configureDistributedFactorization(selection);
-        gpr::linalg::configureLinalgThreads(2);
-        gpr::linalg::configureTileThreads(2);
+    for (const int workers: {2, 3}) {
+        gpr::linalg::configureLinalgThreads(workers);
+        gpr::linalg::configureTileThreads(workers);
         gpr::linalg::configureKernelThreads(1);
-        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), 2);
-        EXPECT_EQ(LocalExecutor{}.concurrency(), team);
+        EXPECT_EQ(gpr::linalg::configuredLinalgThreads(), workers);
+        EXPECT_EQ(LocalExecutor{}.concurrency(),
+                  LocalExecutor::parallelAvailable() ? workers : 1);
         EXPECT_EQ(Eigen::nbThreads(), 1);
     }
     gpr::linalg::configureLinalgThreads(1);
@@ -237,7 +270,6 @@ TEST(LocalExecutorTest, DriverDefaultKernelThreadsKeepTheLinalgTeam)
     EXPECT_EQ(LocalExecutor{}.concurrency(), 1);
     gpr::linalg::configureLinalgThreads(original_linalg);
     gpr::linalg::configureKernelThreads(original_kernel);
-    gpr::linalg::configureDistributedFactorization(mode);
 }
 
 TEST(LocalExecutorTest, CoarseGrainRunsOneTaskPerThread)

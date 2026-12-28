@@ -53,11 +53,11 @@ public:
                                                       Eigen::VectorXd& ind);
 
     /**
-     * @brief Combine Energy and gradient into a single Eigen vector.
+     * @brief Pack n energies followed by one block per Cartesian coordinate.
      *
-     * @note Gradient is copied in column-major order via Eigen::Map to match
-     *       the ind_Ddim block structure expected by the covariance matrix
-     *       layout (all dE/dx first, then dE/dy, then dE/dz).
+     * Geometry i contributes E(i) at i and G(i, d) at n * (1 + d) + i.
+     * Each block runs over geometries in sample order. The blocks follow
+     * atom order (x0, y0, z0, x1, ...), matching the covariance rows.
      */
     inline void assembleVectorFromEnergyAndGradient(
         const gpr::Observation& observation, Eigen::VectorXd& vector);

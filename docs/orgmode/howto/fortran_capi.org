@@ -315,9 +315,9 @@ program errors
 
   ! A configuration call that is refused
   message = ""
-  call gpr_set_linalg_mode("fastest", stat, message)
+  call gpr_set_linalg_threads(0, stat, message)
   print '(a,a)', gpr_status_name(stat), ": " // trim(message)
-  if (stat /= GPR_ERR_INVALID_ARG) error stop "an unknown mode must be refused"
+  if (stat /= GPR_ERR_INVALID_ARG) error stop "a non-positive thread count must be refused"
 
   ! A search whose oracle fails on every call
   atoms = AtomsConfig(2)
@@ -334,7 +334,7 @@ end program errors
 
 #+DOC_OUTPUT:
 #+begin_example
-GPR_ERR_INVALID_ARG: linalg mode must be reproducible or library, got fastest
+GPR_ERR_INVALID_ARG: linalg threads must be at least 1
 GPR_ERR_ORACLE: oracle callback failed: non-finite energy or gradient
 #+end_example
 

@@ -31,21 +31,10 @@ int runGprd(int argc, char** argv)
     gpr::linalg::configureStablePosteriorVariance(
         cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
-    if (shouldReportProcessStatus()) {
-        for (const auto& line: gpr::abi::reportLines())
-            std::cout << line << "\n";
-        std::cout << gpr::startup::annealLine(cli.gp_anneal_stage) << "\n";
-    }
-
-    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
-    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (shouldReportProcessStatus())
-        std::cout << gpr::startup::linalgLine(
-                         gpr::linalg::distributedFactorizationName(
-                             cli.linalg_mode),
-                         cli.linalg_threads)
-                  << "\n";
+        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
+                               cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");

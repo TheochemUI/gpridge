@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
+#include <rgsaddle/session.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/dimer/Dimer.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/UncertaintyAwareSaddle.h"
 
 namespace gpr {
@@ -25,10 +28,7 @@ namespace neb {
 
 double saddleForceMagnitude(const Eigen::VectorXd& gradient)
 {
-    const auto norm = gradient.size() % 3 == 0
-                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                          : ConvergenceNormType::L2_NORM;
-    return gpr::forceNorm(gradient, norm);
+    return gpr::forceNorm(gradient, gpr::defaultForceNorm(gradient.size()));
 }
 
 namespace {
@@ -215,160 +215,150 @@ Eigen::VectorXd solveInverseDistanceTarget(const InverseDistanceSystem& system,
     return best;
 }
 
-double spacingDeviationFromCumulativeArc(const std::vector<double>& s,
-                                         int anchor_index)
+struct ArcSample {
+    int segment = -1;
+    double alpha = 0.0;
+};
+
+struct ArcPlan {
+    std::vector<ArcSample> samples;
+    double deviation = 0.0;
+};
+
+// Cartesian, pullback and inverse-distance paths differ in the definition
+// of arc length. They share the same placement rule along that arc.
+ArcPlan planArc(const std::vector<double>& s, const std::vector<double>& rest,
+                int anchor)
 {
-    const int N = static_cast<int>(s.size());
-    if (N < 3) return 0.0;
-    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-    const double L = s[N - 1] - s[0];
-    if (L <= std::numeric_limits<double>::min()) return 0.0;
-    const double h = L / static_cast<double>(N - 1);
-    const double left_length = keep_anchor ? s[anchor_index] - s[0] : 0.0;
-    const double right_length = keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
-    const double left_h =
-        keep_anchor ? left_length / static_cast<double>(anchor_index) : h;
-    const double right_h =
-        keep_anchor ? right_length / static_cast<double>(N - 1 - anchor_index)
-                    : h;
-    double max_dev = 0.0;
-    if (keep_anchor) {
-        if (left_h > std::numeric_limits<double>::min()) {
-            for (int i = 0; i < anchor_index; ++i) {
-                max_dev = std::max(
-                    max_dev, std::abs((s[i + 1] - s[i]) - left_h) / left_h);
+    if (!std::all_of(s.begin(), s.end(),
+                     [](double d) { return std::isfinite(d); }) ||
+        !std::is_sorted(s.begin(), s.end()))
+        throw std::invalid_argument(
+            "NEBPath requires a finite non-decreasing arc");
+    const int last = static_cast<int>(s.size()) - 1;
+    const bool weighted = static_cast<int>(rest.size()) == last;
+    ArcPlan plan{std::vector<ArcSample>(s.size())};
+    const auto place = [&](int first, int end) {
+        const double length = s[end] - s[first];
+        if (length <= std::numeric_limits<double>::min()) return;
+        // Scale and sum independently on each side. A large left length
+        // must neither overflow the total nor erase a small right length.
+        const long double scale =
+            weighted
+                ? *std::max_element(rest.begin() + first, rest.begin() + end)
+                : 1.0;
+        const auto weight = [&](int i) {
+            return weighted ? rest[i] / scale : 1.0L;
+        };
+        long double total = 0.0L;
+        for (int i = first; i < end; ++i)
+            total += weight(i);
+        long double prefix = 0.0L;
+        int k = first;
+        for (int j = first + 1; j <= end; ++j) {
+            const long double w = weight(j - 1);
+            const double target = static_cast<double>(length * (w / total));
+            if (target > std::numeric_limits<double>::min()) {
+                const double error = std::abs((s[j] - s[j - 1]) - target);
+                plan.deviation = std::max(plan.deviation, error / target);
             }
+            if (j == end) break;
+            prefix += w;
+            const double at = std::lerp(s[first], s[end],
+                                        static_cast<double>(prefix / total));
+            // Targets are ordered, so advance the segment cursor only once.
+            while (k < end - 1 && s[k + 1] < at)
+                ++k;
+            const double span = s[k + 1] - s[k];
+            plan.samples[j] = {k, span > std::numeric_limits<double>::min()
+                                      ? (at - s[k]) / span
+                                      : 0.0};
         }
-        if (right_h > std::numeric_limits<double>::min()) {
-            for (int i = anchor_index; i < N - 1; ++i) {
-                max_dev = std::max(
-                    max_dev, std::abs((s[i + 1] - s[i]) - right_h) / right_h);
-            }
-        }
-        return max_dev;
+    };
+    if (anchor > 0 && anchor < last) {
+        place(0, anchor);
+        place(anchor, last);
+    } else {
+        place(0, last);
     }
-    for (int i = 0; i < N - 1; ++i) {
-        max_dev = std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
-    }
-    return max_dev;
+    return plan;
 }
 
-double targetArcForImage(const std::vector<double>& s, int image_idx,
-                         int anchor_index)
+double uniformDeviation(const std::vector<double>& lengths)
 {
-    const int N = static_cast<int>(s.size());
-    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-    const double L = s[N - 1] - s[0];
-    if (!keep_anchor) {
-        return s[0] +
-               static_cast<double>(image_idx) * L / static_cast<double>(N - 1);
-    }
-    if (image_idx < anchor_index) {
-        const double left_length = s[anchor_index] - s[0];
-        return s[0] + static_cast<double>(image_idx) * left_length /
-                          static_cast<double>(anchor_index);
-    }
-    const double right_length = s[N - 1] - s[anchor_index];
-    return s[anchor_index] + static_cast<double>(image_idx - anchor_index) *
-                                 right_length /
-                                 static_cast<double>(N - 1 - anchor_index);
+    if (lengths.size() < 2) return 0.0;
+    const double total = std::accumulate(lengths.begin(), lengths.end(), 0.0);
+    if (!std::isfinite(total)) return std::numeric_limits<double>::quiet_NaN();
+    const double h = total / static_cast<double>(lengths.size());
+    if (h <= std::numeric_limits<double>::min()) return 0.0;
+    double deviation = 0.0;
+    for (double length: lengths)
+        deviation = std::max(deviation, std::abs(length - h) / h);
+    return deviation;
 }
 
-// Cumulative rest-length fractions of this arc, renormalised on each side of
-// an anchor so the anchor stays put. Empty when the lengths cannot be used.
-std::vector<double> restLengthSegmentTargets(
-    const std::vector<double>& s, const std::vector<double>& rest_lengths,
-    int anchor_index)
+// A mixed band keeps its nominal stiffness throughout surrogate relaxation.
+// Fully measured bands and profiles without measurement flags use the same
+// endpoint reference, including an uphill path with no interior peak.
+std::vector<double> weightedSprings(const std::vector<Image>& images,
+                                    double k_min, double k_max)
 {
-    const int N = static_cast<int>(s.size());
-    if (N < 2 || static_cast<int>(rest_lengths.size()) != N - 1) return {};
-    double total = 0.0;
-    for (double rest: rest_lengths)
-        total += rest;
-    if (!(total > 0.0) || !std::isfinite(total)) return {};
+    if (images.size() < 3 || k_min == k_max) return {};
+    const bool measured = images.front().evaluated;
+    if (std::any_of(images.begin(), images.end(), [measured](const Image& im) {
+            return im.evaluated != measured || !std::isfinite(im.energy);
+        }))
+        return {};
 
-    std::vector<double> fraction(static_cast<std::size_t>(N), 0.0);
-    for (int i = 1; i < N; ++i) {
-        fraction[static_cast<std::size_t>(i)] =
-            fraction[static_cast<std::size_t>(i - 1)] +
-            rest_lengths[static_cast<std::size_t>(i - 1)] / total;
-    }
-    fraction[static_cast<std::size_t>(N - 1)] = 1.0;
-
-    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-    const double arc_length = s[static_cast<std::size_t>(N - 1)] - s[0];
-    std::vector<double> target(static_cast<std::size_t>(N - 1), 0.0);
-    if (!keep_anchor) {
-        for (int i = 0; i < N - 1; ++i) {
-            const double piece = fraction[static_cast<std::size_t>(i + 1)] -
-                                 fraction[static_cast<std::size_t>(i)];
-            target[static_cast<std::size_t>(i)] = piece * arc_length;
-        }
-        return target;
-    }
-
-    const double left_length = s[static_cast<std::size_t>(anchor_index)] - s[0];
-    const double right_length = s[static_cast<std::size_t>(N - 1)] -
-                                s[static_cast<std::size_t>(anchor_index)];
-    const double anchor_fraction =
-        fraction[static_cast<std::size_t>(anchor_index)];
-    for (int i = 0; i < N - 1; ++i) {
-        const double piece = fraction[static_cast<std::size_t>(i + 1)] -
-                             fraction[static_cast<std::size_t>(i)];
-        const double current =
-            s[static_cast<std::size_t>(i + 1)] - s[static_cast<std::size_t>(i)];
-        if (i < anchor_index) {
-            target[static_cast<std::size_t>(i)] =
-                (anchor_fraction > 0.0) ? piece / anchor_fraction * left_length
-                                        : current;
-        } else {
-            target[static_cast<std::size_t>(i)] =
-                (anchor_fraction < 1.0)
-                    ? piece / (1.0 - anchor_fraction) * right_length
-                    : current;
-        }
-    }
-    return target;
+    std::vector<double> energies;
+    energies.reserve(images.size());
+    for (const auto& im: images)
+        energies.push_back(im.energy);
+    std::vector<double> stiffness(images.size() - 1);
+    RgsaddleClient::requireCompatible();
+    // The C kernel requires ordered positive bounds. GPRidge also accepts
+    // a zero floor. In that case read the taper on [1, 2] and map it back.
+    const bool direct = k_min > 0.0 && k_min < k_max;
+    const auto status = rgsaddle_energy_weighted_spring_ks(
+        energies.data(), energies.size(), direct ? k_min : 1.0,
+        direct ? k_max : 2.0, RGSADDLE_ENERGY_REFERENCE_LOWER_ENDPOINT,
+        stiffness.data());
+    if (status != RGSADDLE_OK)
+        throw std::runtime_error(std::string("rgsaddle weighted springs: ") +
+                                 rgsaddle_status_name(status));
+    if (!direct)
+        for (double& k: stiffness)
+            k = std::lerp(k_min, k_max, k - 1.0);
+    return stiffness;
 }
 
-double deviationFromSegmentTargets(const std::vector<double>& s,
-                                   const std::vector<double>& target)
+// The order of the Eigen reduction enters the band trajectory, including
+// which image triggers a dimer burst. Keep it for ordinary chords. For at
+// most 2^63 entries, 2^480 bounds the sum of squares by 2^1023. Below
+// 2^-511 even the largest square is subnormal. Scale before squaring at
+// either extreme.
+double chordNorm(const Eigen::VectorXd& chord)
 {
-    double max_dev = 0.0;
-    for (int i = 0; i < static_cast<int>(target.size()); ++i) {
-        const double length_target = target[static_cast<std::size_t>(i)];
-        if (length_target <= std::numeric_limits<double>::min()) continue;
-        const double length =
-            s[static_cast<std::size_t>(i + 1)] - s[static_cast<std::size_t>(i)];
-        max_dev =
-            std::max(max_dev, std::abs(length - length_target) / length_target);
-    }
-    return max_dev;
-}
-
-double cumulativeTargetArc(const std::vector<double>& s,
-                           const std::vector<double>& target, int image_idx)
-{
-    double arc = s[0];
-    for (int i = 0; i < image_idx; ++i)
-        arc += target[static_cast<std::size_t>(i)];
-    return arc;
+    if (chord.size() == 0) return 0.0;
+    const double largest = chord.cwiseAbs().maxCoeff();
+    if (largest >= 0x1p-511 && largest <= 0x1p480) return chord.norm();
+    return safemath::blueNorm2(chord);
 }
 
 // Empty coordinates keep the full chord. A set is the weighted spring
 // length; the caller removes a free crystal's net translation first.
-double springArcLength(const Eigen::VectorXd& delta,
+double springArcLength(Eigen::VectorXd delta,
                        const std::vector<Eigen::Index>& coordinates,
                        const std::vector<double>& weights)
 {
-    if (coordinates.empty()) return delta.norm();
-    double sum = 0.0;
+    if (coordinates.empty()) return chordNorm(delta);
+    // The indices are sorted and distinct. Pack into the spent chord
+    // without overwriting any component that still has to be read.
     for (std::size_t n = 0; n < coordinates.size(); ++n) {
-        const double component = delta(coordinates[n]);
-        const double weight = weights.empty() ? 1.0 : weights[n];
-        sum += weight * component * component;
+        const double scale = weights.empty() ? 1.0 : std::sqrt(weights[n]);
+        delta(n) = scale * delta(coordinates[n]);
     }
-    return std::sqrt(sum);
+    return safemath::blueNorm2(delta.data(), coordinates.size());
 }
 
 // A zero mask entry is not a degree of freedom. An empty mask writes
@@ -405,7 +395,11 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
                  double spring_constant)
     : spring_constant_(spring_constant)
 {
-    int total = n_images + 2;  // including endpoints
+    if (n_images < 0 || n_images > std::numeric_limits<int>::max() - 2 ||
+        initial.size() == 0 || initial.size() != final_state.size())
+        throw std::invalid_argument(
+            "invalid NEBPath image count or endpoint shape");
+    const int total = n_images + 2;  // including endpoints
     images_.resize(total);
     neb_forces_.resize(total);
 
@@ -417,24 +411,17 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
     images_[total - 1].gradient = Eigen::VectorXd::Zero(final_state.size());
     images_[total - 1].is_endpoint = true;
 
-    // Linear interpolation for intermediate images
-    for (int i = 1; i < total - 1; ++i) {
-        double t = static_cast<double>(i) / (total - 1);
-        images_[i].positions = (1.0 - t) * initial + t * final_state;
-        images_[i].gradient.resize(initial.size());
-        images_[i].gradient.setZero();
-    }
-
-    for (auto& f: neb_forces_) {
-        f.resize(initial.size());
-        f.setZero();
-    }
+    for (auto& f: neb_forces_)
+        f.setZero(initial.size());
+    interpolateFromEndpoints();
 }
 
 NEBPath::NEBPath(const EigenMatrix& image_positions, double spring_constant)
     : spring_constant_(spring_constant)
 {
-    if (image_positions.rows() < 2 || image_positions.cols() == 0) {
+    if (image_positions.rows() < 2 || image_positions.cols() == 0 ||
+        image_positions.rows() > std::numeric_limits<int>::max() ||
+        image_positions.cols() > std::numeric_limits<int>::max()) {
         throw std::invalid_argument(
             "NEBPath image_positions must contain at least two non-empty rows");
     }
@@ -644,16 +631,18 @@ void NEBPath::interpolateFromEndpoints()
 {
     const int total = numImages();
     if (total < 2) return;
-    const Eigen::VectorXd initial = images_[0].positions;
-    const Eigen::VectorXd stored_final = images_.back().positions;
+    const auto& initial = images_.front().positions;
+    const auto& stored_final = images_.back().positions;
+    if (initial.size() == 0 || initial.size() != stored_final.size())
+        throw std::invalid_argument("invalid NEBPath endpoint shape");
     // Interior images already follow this chord. A product atom stored on
     // another lattice image is the same geometry with a long Cartesian
     // jump, which the local residual then treats as a large displacement.
     // Keep the stored coordinate when it already is the minimum image, so
     // an endpoint that did not cross the cell stays bit for bit.
-    const Eigen::VectorXd chord = segmentDisplacement(initial, stored_final);
-    if (periodic_ && initial.size() == stored_final.size() &&
-        initial.size() % 3 == 0) {
+    Eigen::VectorXd chord;
+    if (periodic_) chord = segmentDisplacement(initial, stored_final);
+    if (periodic_ && initial.size() % 3 == 0) {
         const Eigen::VectorXd unwrapped = initial + chord;
         Eigen::VectorXd final_state = stored_final;
         bool reimaged = false;
@@ -667,10 +656,8 @@ void NEBPath::interpolateFromEndpoints()
         }
         if (reimaged) {
             images_.back().positions = final_state;
-            images_.back().energy = 0.0;
-            images_.back().evaluated = false;
-            if (images_.back().gradient.size() == final_state.size())
-                images_.back().gradient.setZero();
+            invalidateResampledImage(total - 1);
+            neb_forces_.back().setZero();
         }
     }
     for (int i = 1; i < total - 1; ++i) {
@@ -679,78 +666,26 @@ void NEBPath::interpolateFromEndpoints()
             images_[i].positions = initial + t * chord;
         else
             images_[i].positions = (1.0 - t) * initial + t * stored_final;
-        images_[i].gradient = Eigen::VectorXd::Zero(initial.size());
-        images_[i].energy = 0.0;
-        images_[i].evaluated = false;
         images_[i].is_endpoint = false;
         pinFixedAtoms(images_[i].positions);
+        invalidateResampledImage(i);
     }
+    clearInteriorForces();
 }
 
-bool NEBPath::seedFromRuntime(RuntimeSeed kind, int n_atoms,
+void NEBPath::seedFromRuntime(int n_atoms,
                               const std::vector<char>& moving_atoms,
-                              double alpha)
+                              const PathSeed& seed)
 {
-    RgsaddleClient runtime;
-    if (!runtime.load() || !runtime.hasPathSeeds()) {
-        throw std::runtime_error("rgsaddle path seed: " +
-                                 runtime.lastMessage());
+    if (numIntermediate() <= 0) return;
+    const Coord path = RgsaddleClient{}.seedPath(
+        images_.front().positions, images_.back().positions, numIntermediate(),
+        n_atoms, seed, moving_atoms, periodic_ ? &cell_ : nullptr);
+    for (int i = 1; i < numImages() - 1; ++i) {
+        images_[i].positions = path.row(i).transpose();
+        invalidateResampledImage(i);
     }
-    const int n_int = numIntermediate();
-    const int64_t n_images = n_int + 2;
-    const Eigen::Index dof = 3 * static_cast<Eigen::Index>(n_atoms);
-    if (images_[0].positions.size() != dof ||
-        images_.back().positions.size() != dof) {
-        throw std::invalid_argument(
-            "rgsaddle path seed: endpoint size does not match n_atoms");
-    }
-    // rgsaddle marks the atoms it holds; moving_atoms marks the others.
-    std::vector<uint8_t> mask;
-    if (!moving_atoms.empty()) {
-        if (static_cast<int>(moving_atoms.size()) != n_atoms) {
-            throw std::invalid_argument(
-                "rgsaddle path seed: moving_atoms size does not match n_atoms");
-        }
-        mask.resize(moving_atoms.size());
-        for (size_t i = 0; i < moving_atoms.size(); ++i) {
-            mask[i] = moving_atoms[i] ? 0 : 1;
-        }
-    }
-    const uint8_t* mask_ptr = mask.empty() ? nullptr : mask.data();
-    const double* cell = periodic_ ? cell_.data() : nullptr;
-    std::vector<double> out(static_cast<size_t>(n_images * dof));
-    const double* reactant = images_[0].positions.data();
-    const double* product = images_.back().positions.data();
-    int status = -1;
-    if (kind == RuntimeSeed::Idpp) {
-        // Per-image L-BFGS. The former steepest-descent seed used the
-        // same iteration cap, force tolerance and step.
-        status =
-            runtime.idppFixedPath(n_images, n_atoms, reactant, product, cell,
-                                  mask_ptr, 200, 0.01, 0.1, out.data());
-    } else if (kind == RuntimeSeed::Collective) {
-        // No collective C entry. Alternating S-IDPP with the insertion
-        // stage skipped (short_iterations 0) relaxes the whole chain.
-        status = runtime.sidppAlternatingPath(
-            false, n_images, n_atoms, reactant, product, cell, mask_ptr, 0.33,
-            0, 500, 0.01, 0.05, spring_constant_, out.data());
-    } else {
-        // Unit IDPP spring, not the physical NEB spring. Inverse-distance
-        // is the --sidpp-geodesic blend, not rgsaddle_geodesic_path.
-        status = runtime.sidppAlternatingPath(
-            kind == RuntimeSeed::SidppInverseDistance, n_images, n_atoms,
-            reactant, product, cell, mask_ptr, alpha, 100, 500, 0.01, 0.05, 1.0,
-            out.data());
-    }
-    if (status != 0) {
-        throw std::runtime_error("rgsaddle path seed failed with status " +
-                                 std::to_string(status));
-    }
-    for (int i = 0; i < n_int; ++i) {
-        images_[i + 1].positions = Eigen::Map<const Eigen::VectorXd>(
-            out.data() + static_cast<size_t>(i + 1) * dof, dof);
-    }
-    return true;
+    clearInteriorForces();
 }
 
 void NEBPath::initializeIDPP(int n_atoms, bool collective)
@@ -761,11 +696,9 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
 void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                              bool collective)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-
-    seedFromRuntime(collective ? RuntimeSeed::Collective : RuntimeSeed::Idpp,
-                    n_atoms, moving_atoms, 0.0);
+    seedFromRuntime(
+        n_atoms, moving_atoms,
+        collective ? PathSeed::collective(spring_constant_) : PathSeed::idpp());
 }
 
 void NEBPath::initializeSIDPP(int n_atoms, double alpha)
@@ -777,15 +710,9 @@ void NEBPath::initializeSIDPP(int n_atoms,
                               const std::vector<char>& moving_atoms,
                               double alpha)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-    // The IDPP interpolation relaxes on the image-dependent-pair-potential
-    // surface, whose spring is in normalized pair-distance units -- NOT the
-    // physical NEB spring constant (eV/A). Feeding the NEB k_max (energy-
-    // weighted, up to ~9.72) over-stiffens the IDPP relaxation and produces a
-    // distorted initial path that drops the band into a higher-saddle basin.
-    // Use the standard unit IDPP spring, decoupled from the NEB spring.
-    seedFromRuntime(RuntimeSeed::Sidpp, n_atoms, moving_atoms, alpha);
+    // S-IDPP measures pair distances in normalized units. Both forms
+    // use the unit spring even for a stiff physical NEB spring.
+    seedFromRuntime(n_atoms, moving_atoms, {.alpha = alpha});
 }
 
 void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
@@ -797,14 +724,9 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms,
                                       const std::vector<char>& moving_atoms,
                                       double alpha)
 {
-    int n_int = numIntermediate();
-    if (n_int <= 0 || n_atoms <= 0) return;
-    // Same decoupled unit IDPP spring as initializeSIDPP: the geodesic
-    // inverse-distance relaxation runs on the normalized pair-distance
-    // surface, so feeding the physical NEB k_max (up to ~9.72) over-stiffens
-    // it and distorts the path into a higher-saddle basin.
-    seedFromRuntime(RuntimeSeed::SidppInverseDistance, n_atoms, moving_atoms,
-                    alpha);
+    seedFromRuntime(
+        n_atoms, moving_atoms,
+        {.kind = PathSeed::Kind::SidppInverseDistance, .alpha = alpha});
 }
 
 bool NEBPath::rawTangent(int i, Eigen::VectorXd& tau, Eigen::VectorXd& tau_plus,
@@ -885,7 +807,7 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     // NaN and poisons F_perp downstream.
     // An infinite norm also fails the unit-vector contract: Inf > 1e-10,
     // and dividing by Inf stores NaNs. Treat it like a vanished tangent.
-    double n = tau.norm();
+    const double n = chordNorm(tau);
     if (std::isfinite(n) && n > 1e-10) {
         tau /= n;
         return tau;
@@ -894,7 +816,7 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     if (!fb.allFinite()) {
         return Eigen::VectorXd::Zero(fb.size());
     }
-    double nf = fb.norm();
+    const double nf = chordNorm(fb);
     if (nf > 1e-10) {
         fb /= nf;
     }
@@ -908,7 +830,7 @@ double NEBPath::tangentStiffness(int i) const
     double own_weight = 0.0;
     if (!rawTangent(i, tau, tau_plus, own_weight)) return 0.0;
     const Eigen::VectorXd& gradient = images_[i].gradient;
-    const double length = tau.norm();
+    const double length = chordNorm(tau);
     if (!(length > 1e-10) || gradient.size() != tau.size() ||
         !gradient.allFinite())
         return 0.0;
@@ -945,89 +867,17 @@ bool NEBPath::hasForceVariance(int i) const
 
 void NEBPath::computeNEBForces()
 {
-    // Energy-weighted variable spring constants. The constant-k
-    // formulation lets images bunch together in low-energy basins
-    // (the spring contracts equally everywhere; near the saddle the
-    // chain is stretched by the climb force without compensating
-    // stiffening). With variable k tied to image energy the springs
-    // stiffen where the band needs cohesion (around high-energy
-    // images, i.e. the saddle region) and slacken in the basins.
-    //
-    // Per-spring k between adjacent images j-1 and j:
-    //   E_pair = max(E_j, E_{j-1})
-    //   energy_range = E_max - E_ref
-    //   if energy_range < 1e-10 or E_pair <= E_ref:
-    //     k_pair = k_min
-    //   else:
-    //     alpha   = clamp((E_max - E_pair) / energy_range, 0, 1)
-    //     k_pair  = (1 - alpha) * k_max + alpha * k_min
-    // with k_max = spring_constant_, k_min = 0.1 * k_max,
-    // E_ref = min(reactant.E, product.E), E_max = max over the path
-    // including endpoints. Saddle-adjacent springs get k_max (alpha
-    // = 0); basin-adjacent springs collapse to k_min (alpha = 1).
-    //
-    // Per-image NEB spring force with two distinct adjacent k's:
-    //   F_spring(i) = (k_+ * d_+ - k_- * d_-) * tau
-    // where k_+ is the spring between images i and i+1, k_- between
-    // images i-1 and i.
     const int n = numImages();
     const double k_max = spring_constant_;
     const double k_min =
         (spring_constant_min_ >= 0.0) ? spring_constant_min_ : 0.1 * k_max;
-    // Energy weighting only on a fully measured (or fully legacy) profile.
-    // Enabling it on GP-OIE bands (measured endpoints, predicted interior)
-    // was tried on 2026-09-07 and rejected: eOn's rule weights against the
-    // lower endpoint, so on an exothermic cell (02_hcch, product 2.2 eV
-    // below the reactant) every image crowded onto the reactant plateau,
-    // the descent was left to two images, and the climbing image settled
-    // on a 0.107 eV plateau saddle while the 0.21 eV ridge sat unresolved
-    // between them. The band's resolution is set at refinement time by the
-    // chord-leak equidistribution instead (resamplePathByRestLengths).
-    const bool any_measured =
-        std::any_of(images_.begin(), images_.end(),
-                    [](const Image& image) { return image.evaluated; });
-    const bool complete_measured_profile =
-        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
-            return std::isfinite(image.energy) && image.evaluated;
-        });
-    const bool finite_legacy_profile =
-        !any_measured &&
-        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
-            return std::isfinite(image.energy);
-        });
-    const bool use_energy_weighting =
-        energy_weighted_springs_ &&
-        (complete_measured_profile || finite_legacy_profile);
-
-    // eOn's weighted-spring strategy scales the stiffness over the full
-    // reaction-energy interval, using the lower endpoint as its reference.
-    // Ordered comparisons raise invalid on a quiet NaN, so the reduction
-    // runs only when every image energy is already known finite. That is
-    // also the only case that weights springs; kSpring does not read
-    // these values otherwise.
-    double E_ref = 0.0;
-    double E_max = 0.0;
-    if (use_energy_weighting) {
-        E_ref = std::min(images_[0].energy, images_[n - 1].energy);
-        E_max = E_ref;
-        for (int i = 0; i < n; ++i) {
-            E_max = std::max(E_max, images_[i].energy);
-        }
-    }
-    const double energy_range = E_max - E_ref;
-
-    auto kSpring = [&](int j) -> double {
-        // Spring between images j-1 and j; j is the "upper" image
-        // for index purposes. Valid for j in [1, n-1].
-        if (!use_energy_weighting) return k_max;
-        const double E_pair =
-            std::max(images_[j].energy, images_[j - 1].energy);
-        if (energy_range < 1e-10) return k_min;
-        if (E_pair <= E_ref) return k_min;
-        double alpha = (E_max - E_pair) / energy_range;
-        if (alpha < 0.0) alpha = 0.0;
-        if (alpha > 1.0) alpha = 1.0;
-        return (1.0 - alpha) * k_max + alpha * k_min;
+    const bool has_rest_lengths =
+        static_cast<int>(spring_rest_lengths_.size()) == n - 1;
+    std::vector<double> springs;
+    if (energy_weighted_springs_ && !has_rest_lengths && !use_geometric_spring_)
+        springs = weightedSprings(images_, k_min, k_max);
+    const auto stiffness = [&](int segment) {
+        return springs.empty() ? k_max : springs[segment];
     };
 
     for (int i = 1; i < n - 1; ++i) {
@@ -1084,7 +934,7 @@ void NEBPath::computeNEBForces()
             clearFixedComponents(mode, moving_atoms_);
             removeNetTranslation(mode);
             projectPhysicalVector(images_[i].positions, mode);
-            const double mode_norm = mode.norm();
+            const double mode_norm = chordNorm(mode);
             if (std::isfinite(mode_norm) && mode_norm > 1e-10) {
                 tau = mode / mode_norm;
             }
@@ -1128,22 +978,12 @@ void NEBPath::computeNEBForces()
             const auto spring_weight = [&](std::size_t n) {
                 return spring_weights_.empty() ? 1.0 : spring_weights_[n];
             };
-            const auto spring_length = [&](const Eigen::VectorXd& delta) {
-                double sum = 0.0;
-                for (std::size_t n = 0; n < spring_coordinates_.size(); ++n) {
-                    const double component = delta(spring_coordinates_[n]);
-                    const double weight = spring_weight(n);
-                    sum += weight * component * component;
-                }
-                return std::sqrt(sum);
-            };
-            const double d_plus = restricted_springs ? spring_length(delta_plus)
-                                                     : delta_plus.norm();
-            const double d_minus = restricted_springs
-                                       ? spring_length(delta_minus)
-                                       : delta_minus.norm();
+            const double d_plus = springArcLength(
+                std::move(delta_plus), spring_coordinates_, spring_weights_);
+            const double d_minus = springArcLength(
+                std::move(delta_minus), spring_coordinates_, spring_weights_);
             double F_spring;
-            if (static_cast<int>(spring_rest_lengths_.size()) == n - 1) {
+            if (has_rest_lengths) {
                 // Rest lengths: uniform k_max, each segment pulled toward
                 // its own rest length, so the equilibrium spacing is the
                 // rest length plus a common offset.
@@ -1163,9 +1003,7 @@ void NEBPath::computeNEBForces()
                 F_spring =
                     spring_constant_ * (d_plus * d_plus - d_minus * d_minus);
             } else {
-                const double k_plus = kSpring(i + 1);
-                const double k_minus = kSpring(i);
-                F_spring = k_plus * d_plus - k_minus * d_minus;
+                F_spring = stiffness(i) * d_plus - stiffness(i - 1) * d_minus;
             }
 
             if (restricted_springs) {
@@ -1175,7 +1013,8 @@ void NEBPath::computeNEBForces()
                 // as tangent() keeps a roundoff component from overflowing
                 // F_spring / restricted before it is multiplied back by tau.
                 neb_forces_[i] = F_perp;
-                const double restricted = spring_length(tau);
+                const double restricted =
+                    springArcLength(tau, spring_coordinates_, spring_weights_);
                 if (restricted > 1e-10) {
                     const double scale = F_spring / restricted;
                     for (std::size_t n = 0; n < spring_coordinates_.size();
@@ -1322,183 +1161,115 @@ int NEBPath::highestLocalMaximumImageIndexPreferring(int preferred) const
     return hi;
 }
 
+template <typename Matrix>
+Matrix NEBPath::imagePositions(int first, int count) const
+{
+    Matrix result(count, images_.front().positions.size());
+    if (!copyPositions(result, first))
+        throw std::invalid_argument("inconsistent NEBPath image dimensions");
+    return result;
+}
+
 EigenMatrix NEBPath::intermediatePositions() const
 {
-    int n_int = numIntermediate();
-    int n_coords = static_cast<int>(images_[0].positions.size());
-    EigenMatrix R(n_int, n_coords);
-    for (int i = 0; i < n_int; ++i) {
-        R.row(i) = images_[i + 1].positions.transpose();
-    }
-    return R;
+    return imagePositions<EigenMatrix>(1, numIntermediate());
+}
+
+EigenMatrix NEBPath::positionsMatrix() const
+{
+    return imagePositions<EigenMatrix>(0, numImages());
+}
+
+Coord NEBPath::coordinates() const
+{
+    return imagePositions<Coord>(0, numImages());
 }
 
 void NEBPath::setFromObservation(const Observation& obs, int start_image)
 {
-    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
-        int img_idx = start_image + static_cast<int>(row);
-        if (img_idx >= 0 && img_idx < numImages()) {
-            images_[img_idx].energy = obs.E(row, 0);
-            images_[img_idx].gradient =
-                obs.G.row(row).transpose().cast<double>();
-            images_[img_idx].evaluated = true;
+    const auto rows = obs.R.rows();
+    if (rows == 0) return;
+    const auto dof = images_.front().positions.size();
+    if (obs.R.cols() != dof || !obs.hasSurfaceShape(rows, dof) ||
+        !obs.R.allFinite() || !obs.E.allFinite() || !obs.G.allFinite())
+        throw std::invalid_argument("invalid NEBPath observation batch");
+
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        const auto index = static_cast<std::int64_t>(start_image) + row;
+        if (index < 0) continue;
+        if (index >= numImages()) break;
+        images_[index].energy = obs.E.data()[row];
+        images_[index].gradient = obs.G.row(row).transpose();
+        images_[index].evaluated = true;
+    }
+}
+
+std::vector<double> NEBPath::segmentLengths(
+    const std::vector<Eigen::MatrixXd>* metric) const
+{
+    const int n = numImages();
+    if (n < 3) return {};
+    if (metric && static_cast<int>(metric->size()) != n - 1)
+        throw std::invalid_argument(
+            "NEBPath metric requires one factor per segment");
+    const auto dof = images_.front().positions.size();
+    std::vector<double> lengths(n - 1);
+    for (int i = 0; i < n - 1; ++i) {
+        if (images_[i + 1].positions.size() != dof)
+            throw std::invalid_argument("NEBPath image dimension mismatch");
+        Eigen::VectorXd delta =
+            segmentDisplacement(images_[i].positions, images_[i + 1].positions);
+        clearFixedComponents(delta, moving_atoms_);
+        if (metric) {
+            const auto& B = (*metric)[i];
+            if (B.cols() != dof || B.rows() == 0 || !B.allFinite())
+                throw std::invalid_argument(
+                    "NEBPath metric factor has incompatible shape or "
+                    "non-finite "
+                    "entries");
+            lengths[i] = chordNorm(B * delta);
+        } else {
+            removeNetTranslation(delta);
+            lengths[i] = springArcLength(std::move(delta), spring_coordinates_,
+                                         spring_weights_);
         }
     }
+    return lengths;
 }
 
 double NEBPath::maxSpacingDeviation() const
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-
-    double total = 0.0;
-    std::vector<double> seg(N - 1, 0.0);
-    for (int i = 0; i < N - 1; ++i) {
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i].positions, images_[i + 1].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        removeNetTranslation(delta);
-        seg[i] = springArcLength(delta, spring_coordinates_, spring_weights_);
-        total += seg[i];
-    }
-    if (!std::isfinite(total)) return std::numeric_limits<double>::quiet_NaN();
-    if (total < 1e-30) return 0.0;
-    const double h = total / static_cast<double>(N - 1);
-    double max_dev = 0.0;
-    for (int i = 0; i < N - 1; ++i) {
-        max_dev = std::max(max_dev, std::abs(seg[i] - h) / h);
-    }
-    return max_dev;
+    return uniformDeviation(segmentLengths(nullptr));
 }
 
 double NEBPath::maxMetricSpacingDeviation(
     const std::vector<Eigen::MatrixXd>& segment_metric_factors) const
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-    const Eigen::Index dof = images_[0].positions.size();
-    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
-        throw std::invalid_argument(
-            "NEBPath metric spacing requires one factor per segment");
-    }
-
-    double total = 0.0;
-    std::vector<double> seg(static_cast<std::size_t>(N - 1), 0.0);
-    for (int i = 0; i < N - 1; ++i) {
-        const Eigen::MatrixXd& B =
-            segment_metric_factors[static_cast<std::size_t>(i)];
-        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
-            throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite "
-                "entries");
-        }
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i].positions, images_[i + 1].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        seg[static_cast<std::size_t>(i)] = (B * delta).norm();
-        total += seg[static_cast<std::size_t>(i)];
-    }
-    if (total <= std::numeric_limits<double>::min()) return 0.0;
-    const double h = total / static_cast<double>(N - 1);
-    double max_dev = 0.0;
-    for (double length: seg) {
-        max_dev = std::max(max_dev, std::abs(length - h) / h);
-    }
-    return max_dev;
+    return uniformDeviation(segmentLengths(&segment_metric_factors));
 }
 
 double NEBPath::reparametrizeByArcLength()
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-
-    // Cumulative arc length along the current chain.
-    std::vector<double> s(N, 0.0);
-    for (int i = 1; i < N; ++i) {
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        removeNetTranslation(delta);
-        s[i] = s[i - 1] +
-               springArcLength(delta, spring_coordinates_, spring_weights_);
-    }
-    return reparametrizeFromCumulativeArc(s);
+    return reparametrizeByArcLengthKeepingImage(-1);
 }
 
 double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-
-    std::vector<double> s(N, 0.0);
-    for (int i = 1; i < N; ++i) {
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        removeNetTranslation(delta);
-        s[i] = s[i - 1] +
-               springArcLength(delta, spring_coordinates_, spring_weights_);
-    }
-    return reparametrizeFromCumulativeArc(s, anchor_index);
+    return redistribute(anchor_index, nullptr);
 }
 
 double NEBPath::reparametrizeByMetricArcLength(
     const std::vector<Eigen::MatrixXd>& segment_metric_factors)
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-    const Eigen::Index dof = images_[0].positions.size();
-    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
-        throw std::invalid_argument(
-            "NEBPath metric reparameterization requires one factor per "
-            "segment");
-    }
-
-    std::vector<double> s(N, 0.0);
-    for (int i = 1; i < N; ++i) {
-        const Eigen::MatrixXd& B =
-            segment_metric_factors[static_cast<std::size_t>(i - 1)];
-        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
-            throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite "
-                "entries");
-        }
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        s[i] = s[i - 1] + (B * delta).norm();
-    }
-    return reparametrizeFromCumulativeArc(s);
+    return reparametrizeByMetricArcLengthKeepingImage(segment_metric_factors,
+                                                      -1);
 }
 
 double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
     const std::vector<Eigen::MatrixXd>& segment_metric_factors,
     int anchor_index)
 {
-    const int N = numImages();
-    if (N < 3) return 0.0;
-    const Eigen::Index dof = images_[0].positions.size();
-    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
-        throw std::invalid_argument(
-            "NEBPath metric reparameterization requires one factor per "
-            "segment");
-    }
-
-    std::vector<double> s(N, 0.0);
-    for (int i = 1; i < N; ++i) {
-        const Eigen::MatrixXd& B =
-            segment_metric_factors[static_cast<std::size_t>(i - 1)];
-        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
-            throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite "
-                "entries");
-        }
-        Eigen::VectorXd delta =
-            segmentDisplacement(images_[i - 1].positions, images_[i].positions);
-        clearFixedComponents(delta, moving_atoms_);
-        s[i] = s[i - 1] + (B * delta).norm();
-    }
-    return reparametrizeFromCumulativeArc(s, anchor_index);
+    return redistribute(anchor_index, &segment_metric_factors);
 }
 
 std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
@@ -1605,9 +1376,7 @@ void NEBPath::invalidateResampledImage(int index)
 {
     const Eigen::Index dof = images_[0].positions.size();
     images_[index].energy = 0.0;
-    if (images_[index].gradient.size() == dof) {
-        images_[index].gradient.setZero();
-    }
+    images_[index].gradient.setZero(dof);
     images_[index].evaluated = false;
     images_[index].posterior_variance = std::numeric_limits<double>::infinity();
     if (static_cast<std::size_t>(index) < force_variance_.size()) {
@@ -1637,8 +1406,6 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
         moving_atoms.empty() ? moving_atoms_ : moving_atoms;
     const auto system = makeInverseDistanceSystem(
         n_atoms, dof, active_mask, periodic_ ? &periodic_box_ : nullptr);
-    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-
     std::vector<Eigen::VectorXd> orig(static_cast<std::size_t>(N));
     std::vector<Eigen::VectorXd> q(static_cast<std::size_t>(N));
     for (int i = 0; i < N; ++i) {
@@ -1661,60 +1428,26 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
                                           q[static_cast<std::size_t>(i - 1)])
                                              .norm();
     }
-    const double total = s.back() - s.front();
-    if (total <= std::numeric_limits<double>::min()) return 0.0;
-    // Rest lengths are fractions of this q-space arc, including on each side
-    // of an anchor. Without them the chain stays equally spaced in q.
-    const std::vector<double> rest_targets =
-        restLengthSegmentTargets(s, spring_rest_lengths_, anchor_index);
-    const double max_dev =
-        rest_targets.empty()
-            ? spacingDeviationFromCumulativeArc(s, anchor_index)
-            : deviationFromSegmentTargets(s, rest_targets);
-    if (max_dev <= std::sqrt(std::numeric_limits<double>::epsilon())) {
-        return max_dev;
-    }
+    const auto plan = planArc(s, spring_rest_lengths_, anchor_index);
+    if (plan.deviation <= std::sqrt(std::numeric_limits<double>::epsilon()))
+        return plan.deviation;
 
     for (int j = 1; j < N - 1; ++j) {
-        if (keep_anchor && j == anchor_index) continue;
-        const double s_target = rest_targets.empty()
-                                    ? targetArcForImage(s, j, anchor_index)
-                                    : cumulativeTargetArc(s, rest_targets, j);
-        int k = 0;
-        while (k < N - 2 && s[static_cast<std::size_t>(k + 1)] < s_target) {
-            ++k;
-        }
-        const double denom =
-            s[static_cast<std::size_t>(k + 1)] - s[static_cast<std::size_t>(k)];
-        const double alpha =
-            (denom > std::numeric_limits<double>::min())
-                ? (s_target - s[static_cast<std::size_t>(k)]) / denom
-                : 0.0;
-        const Eigen::VectorXd q_target =
-            q[static_cast<std::size_t>(k)] +
-            alpha * (q[static_cast<std::size_t>(k + 1)] -
-                     q[static_cast<std::size_t>(k)]);
+        const auto [k, alpha] = plan.samples[j];
+        if (k < 0) continue;
+        const Eigen::VectorXd q_target = q[k] + alpha * (q[k + 1] - q[k]);
         Eigen::VectorXd start =
-            orig[static_cast<std::size_t>(k)] +
-            alpha * segmentDisplacement(orig[static_cast<std::size_t>(k)],
-                                        orig[static_cast<std::size_t>(k + 1)]);
+            orig[k] + alpha * segmentDisplacement(orig[k], orig[k + 1]);
         holdFixedAtoms(start, active_mask, orig[0]);
         Eigen::VectorXd placed = alignMolecularGeometry(
-            orig[static_cast<std::size_t>(j)],
-            solveInverseDistanceTarget(system, start, q_target));
+            orig[j], solveInverseDistanceTarget(system, start, q_target));
         holdFixedAtoms(placed, active_mask, orig[0]);
-        images_[j].positions = placed;
+        images_[j].positions = std::move(placed);
         pinFixedAtoms(images_[j].positions);
         invalidateResampledImage(j);
     }
-
-    for (int i = 1; i < N - 1; ++i) {
-        if (neb_forces_[i].size() == dof) {
-            neb_forces_[i].setZero();
-        }
-    }
-
-    return max_dev;
+    clearInteriorForces();
+    return plan.deviation;
 }
 
 Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
@@ -1805,137 +1538,71 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicInterpolate(
     return solveInverseDistanceTarget(system, start, target);
 }
 
-double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
+double NEBPath::redistribute(int anchor,
+                             const std::vector<Eigen::MatrixXd>* metric)
 {
-    return reparametrizeFromCumulativeArc(s, -1);
-}
-
-double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
-                                               int anchor_index)
-{
-    const int N = numImages();
-    if (N < 3) return 0.0;
-    if (static_cast<int>(s.size()) != N) {
-        throw std::invalid_argument(
-            "NEBPath cumulative arc vector size must match the path");
-    }
-    for (double arc: s) {
-        if (!std::isfinite(arc)) {
-            throw std::invalid_argument(
-                "NEBPath cumulative arc contains non-finite entries");
-        }
-    }
-    for (int i = 1; i < N; ++i) {
-        if (s[i] < s[i - 1]) {
-            throw std::invalid_argument(
-                "NEBPath cumulative arc must be non-decreasing");
-        }
-    }
-    for (int i = 0; i < N; ++i) {
-        if (!images_[i].positions.allFinite()) {
+    const int n = numImages();
+    if (n < 3) return 0.0;
+    for (const auto& image: images_)
+        if (!image.positions.allFinite())
             throw std::invalid_argument(
                 "NEBPath image positions contain non-finite entries");
-        }
-    }
-
-    const Eigen::Index dof = images_[0].positions.size();
-    const double L = s[N - 1];
-    if (L <= std::numeric_limits<double>::min()) return 0.0;
-    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
-    const double left_length = keep_anchor ? (s[anchor_index] - s[0]) : L;
-    const double right_length = keep_anchor ? (s[N - 1] - s[anchor_index]) : L;
-    const bool resample_left =
-        !keep_anchor || left_length > std::numeric_limits<double>::min();
-    const bool resample_right =
-        !keep_anchor || right_length > std::numeric_limits<double>::min();
-
-    // Target cumulative fractions c_j: the rest-length fractions when
-    // spring rest lengths are set, equal spacing otherwise. With an anchor
-    // each side keeps its own arc and the fractions are renormalised on it.
-    std::vector<double> c(N, 0.0);
-    if (static_cast<int>(spring_rest_lengths_.size()) == N - 1) {
-        double total = 0.0;
-        for (double rest: spring_rest_lengths_)
-            total += rest;
-        for (int i = 1; i < N; ++i)
-            c[i] =
-                c[i - 1] +
-                spring_rest_lengths_[static_cast<std::size_t>(i - 1)] / total;
-    } else {
-        for (int i = 0; i < N; ++i)
-            c[i] = static_cast<double>(i) / static_cast<double>(N - 1);
-    }
-    c[N - 1] = 1.0;
-    std::vector<double> target(N - 1, 0.0);
-    if (keep_anchor) {
-        const double c_a = c[anchor_index];
-        for (int i = 0; i < N - 1; ++i) {
-            if (i < anchor_index) {
-                target[i] = (c_a > 0.0) ? (c[i + 1] - c[i]) / c_a * left_length
-                                        : s[i + 1] - s[i];
-            } else {
-                target[i] = (c_a < 1.0)
-                                ? (c[i + 1] - c[i]) / (1.0 - c_a) * right_length
-                                : s[i + 1] - s[i];
-            }
+    const auto lengths = segmentLengths(metric);
+    std::vector<double> s(n, 0.0);
+    std::partial_sum(lengths.begin(), lengths.end(), s.begin() + 1);
+    const auto plan = planArc(s, spring_rest_lengths_, anchor);
+    if (s.back() <= std::numeric_limits<double>::min()) return 0.0;
+    const auto dof = images_.front().positions.size();
+    // rgsaddle spaces Cartesian triples by unweighted chord length. Its
+    // dot product needs representable squares. Projected, periodic and
+    // weighted chords use the host metric and retraction below.
+    const bool cartesian =
+        !metric && !periodic_ && !molecularRigidMotion() && allAtomsFree() &&
+        spring_coordinates_.empty() && spring_rest_lengths_.empty() &&
+        dof > 0 && dof % 3 == 0 &&
+        std::all_of(lengths.begin(), lengths.end(), [](double d) {
+            return d == 0.0 || (d >= 0x1p-480 && d <= 0x1p480);
+        });
+    if (cartesian) {
+        RgsaddleClient::requireCompatible();
+        // Each column stores one image contiguously for the C interface.
+        Eigen::MatrixXd band(dof, n);
+        for (int i = 0; i < n; ++i)
+            band.col(i) = images_[i].positions;
+        const int kept = anchor > 0 && anchor < n - 1 ? anchor : -1;
+        rgsaddle::check(rgsaddle_reparametrize(
+            n, dof / 3, band.data(), kept, nullptr, RGSADDLE_REPARAM_LINEAR));
+        if (!band.allFinite())
+            throw std::runtime_error("non-finite redistributed band");
+        for (int j = 1; j < n - 1; ++j) {
+            if (plan.samples[j].segment < 0) continue;
+            images_[j].positions = band.col(j);
+            invalidateResampledImage(j);
         }
     } else {
-        for (int i = 0; i < N - 1; ++i)
-            target[i] = (c[i + 1] - c[i]) * L;
-    }
-
-    double max_dev = 0.0;
-    for (int i = 0; i < N - 1; ++i) {
-        if (target[i] > std::numeric_limits<double>::min()) {
-            max_dev = std::max(
-                max_dev, std::abs((s[i + 1] - s[i]) - target[i]) / target[i]);
+        std::vector<Eigen::VectorXd> orig;
+        orig.reserve(images_.size());
+        for (const auto& image: images_)
+            orig.push_back(image.positions);
+        for (int j = 1; j < n - 1; ++j) {
+            const auto [k, alpha] = plan.samples[j];
+            if (k < 0) continue;
+            images_[j].positions = alignMolecularGeometry(
+                orig[j],
+                orig[k] + alpha * segmentDisplacement(orig[k], orig[k + 1]));
+            pinFixedAtoms(images_[j].positions);
+            invalidateResampledImage(j);
         }
     }
+    clearInteriorForces();
+    return plan.deviation;
+}
 
-    std::vector<Eigen::VectorXd> orig(N);
-    for (int i = 0; i < N; ++i)
-        orig[i] = images_[i].positions;
-
-    // Piecewise-linear resampling: for interior image j, locate
-    // segment [k, k+1] with s[k] <= s_target_j < s[k+1] and linearly
-    // interpolate. Endpoint segments are exact (s[0] = 0, s[N-1] = L)
-    // so j=1 and j=N-2 are not edge cases.
-    for (int j = 1; j < N - 1; ++j) {
-        if (keep_anchor && j == anchor_index) continue;
-        if (keep_anchor && j < anchor_index && !resample_left) continue;
-        if (keep_anchor && j > anchor_index && !resample_right) continue;
-        double s_target =
-            (keep_anchor && j > anchor_index) ? s[anchor_index] : s[0];
-        const int start_i =
-            (keep_anchor && j > anchor_index) ? anchor_index : 0;
-        for (int i = start_i; i < j; ++i)
-            s_target += target[i];
-        int k = (keep_anchor && j > anchor_index) ? anchor_index : 0;
-        const int k_max =
-            (keep_anchor && j < anchor_index) ? (anchor_index - 1) : (N - 2);
-        while (k < k_max && s[k + 1] < s_target)
-            ++k;
-        const double denom = s[k + 1] - s[k];
-        const double alpha = (denom > std::numeric_limits<double>::min())
-                                 ? (s_target - s[k]) / denom
-                                 : 0.0;
-        images_[j].positions = alignMolecularGeometry(
-            orig[j],
-            orig[k] + alpha * segmentDisplacement(orig[k], orig[k + 1]));
-        pinFixedAtoms(images_[j].positions);
-        invalidateResampledImage(j);
-    }
-
-    // The cached NEB forces are now stale (positions moved); zero
-    // them so a caller that forgets to call computeNEBForces() gets a
-    // visibly-broken zero step rather than a silently wrong stale one.
-    for (int i = 1; i < N - 1; ++i) {
-        if (neb_forces_[i].size() == dof) {
-            neb_forces_[i].setZero();
-        }
-    }
-
-    return max_dev;
+void NEBPath::clearInteriorForces()
+{
+    // Even a stationary anchor has new neighbours and hence a stale tangent.
+    for (int i = 1; i < numImages() - 1; ++i)
+        neb_forces_[i].setZero();
 }
 
 }  // namespace neb

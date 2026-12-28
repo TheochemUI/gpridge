@@ -80,8 +80,9 @@ def cargo_env() -> dict[str, str]:
     env.setdefault("CC", "gcc")
     env.setdefault("CXX", "g++")
     env.setdefault("FC", "gfortran")
-    # rgsafemath and rgsaddle require rustc 1.89. The image may default older.
-    env.setdefault("RUSTUP_TOOLCHAIN", "1.89.0")
+    # Resolve vendor dependencies with the same compiler as the wheel build.
+    rust_version = (ROOT / "scripts" / "rust-version").read_text().strip()
+    env.setdefault("RUSTUP_TOOLCHAIN", rust_version)
     return env
 
 

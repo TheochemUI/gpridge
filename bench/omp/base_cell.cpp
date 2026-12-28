@@ -1,3 +1,4 @@
+// Copyright (c) gpridge developers
 // One-thread train on the base commit. No panel API.
 #include "gpr/capi/gpridge_c.h"
 
@@ -109,7 +110,7 @@ int main(int argc, char** argv)
     const int status =
         (trained == 0 && predict_ok == 0 && std::isfinite(pred_e)) ? 0 : 1;
     std::printf(
-        "status %d n %d threads 1 library 0 base 1 operation %.9f init %.9f "
+        "status %d n %d threads 1 base 1 operation %.9f init %.9f "
         "train %.9f predict %.9f blas %d affinity %d pred_e %.17g g",
         status, n, operation, init, train, predict, openblas_get_num_threads(),
         affinity, pred_e);

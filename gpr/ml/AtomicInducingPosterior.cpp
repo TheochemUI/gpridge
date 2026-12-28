@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "../linalg/CanonicalTileKernels.h"
+#include "../linalg/CollectiveAssembly.h"
 #include "../linalg/CompensatedSum.h"
 #include "../linalg/KernelInverse.h"
 #include "../linalg/MpiCollectives.h"
@@ -87,22 +88,6 @@ PriorSum compensatedProjection(const std::vector<PriorSum>& values,
     for (Eigen::Index feature = 0; feature < delta.size(); ++feature)
         addScaled(result, delta(feature), values[feature]);
     return result;
-}
-
-void shareFailure(const linalg::MpiContext& context,
-                  const std::exception_ptr& failure)
-{
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    if (context.is_distributed()) {
-        int failed = failure ? 1 : 0;
-        if (MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX,
-                          context.comm) != MPI_SUCCESS)
-            throw std::runtime_error("could not share atomic fit status");
-        if (failed && !failure)
-            throw std::runtime_error("atomic fit failed on another rank");
-    }
-#endif
-    if (failure) std::rethrow_exception(failure);
 }
 
 double nonnegativeVariance(double value, double prior)
@@ -786,7 +771,7 @@ struct AtomicInducingPosterior::Impl {
                           const Whitening& transform) const
     {
         Statistics result;
-        std::vector<linalg::ExactSum> exact;
+        std::vector<linalg::ExactAccumulator<1>> exact;
         std::exception_ptr failure;
         try {
             [[maybe_unused]] const SerialEigenProducts serial_products;
@@ -803,7 +788,7 @@ struct AtomicInducingPosterior::Impl {
             if (entry_count >
                 static_cast<std::size_t>(std::numeric_limits<long long>::max()))
                 throw std::length_error("atomic fit statistics do not fit");
-            exact = std::vector<linalg::ExactSum>(entry_count);
+            exact = std::vector<linalg::ExactAccumulator<1>>(entry_count);
             Vector precision =
                 Vector::Constant(d + 1, 1.0 / params.gradient_noise);
             precision(0) = 1.0 / params.energy_noise;
@@ -887,7 +872,7 @@ struct AtomicInducingPosterior::Impl {
         } catch (...) {
             failure = std::current_exception();
         }
-        shareFailure(context(), failure);
+        linalg::shareCollectiveFailure(context(), failure, "atomic fit");
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
         {
             const auto shape_context = context();
@@ -904,12 +889,7 @@ struct AtomicInducingPosterior::Impl {
             }
         }
 #endif
-        constexpr std::size_t chunk = 4096;
-        for (std::size_t offset = 0; offset < exact.size(); offset += chunk)
-            linalg::exact_sum_bcast(
-                exact.data() + offset,
-                static_cast<int>(std::min(chunk, exact.size() - offset)),
-                context());
+        linalg::exact_sum_bcast(exact.data(), exact.size(), context());
         std::size_t entry = 0;
         result.visit([&](double& value) { value = exact[entry++].value(); });
         result.gram = result.gram.selfadjointView<Eigen::Lower>();
@@ -930,7 +910,7 @@ struct AtomicInducingPosterior::Impl {
         } catch (...) {
             failure = std::current_exception();
         }
-        shareFailure(context(), failure);
+        linalg::shareCollectiveFailure(context(), failure, "atomic fit");
         const auto sums = statistics(params, transform);
         // Every collective of this evaluation is behind us; what follows is
         // local to the rank.
@@ -1070,7 +1050,7 @@ void AtomicInducingPosterior::prepare(
         failure = std::current_exception();
     }
     try {
-        shareFailure(impl_->context(), failure);
+        linalg::shareCollectiveFailure(impl_->context(), failure, "atomic fit");
     } catch (...) {
         invalidate();
         throw;

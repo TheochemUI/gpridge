@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
+# Copyright (c) gpridge developers
 """One fresh process per cell. Kinds alternate inside each repetition."""
 
 import argparse
-import math
 import subprocess
 import sys
 from pathlib import Path
 
-
-TOL = 5e-9
+from summarize_scale import (
+    TOL,
+    check_predictions,
+    measurement,
+    parse_pred,
+    strong_summary,
+)
 
 
 def mixed_cells(sizes, threads):
     panel = [("panel", n, t) for n in sizes for t in threads]
-    extras = [("library", n, 1) for n in sizes] + [("base", n, 1) for n in sizes]
+    extras = [("base", n, 1) for n in sizes]
     mixed = []
     extra_at = 0
     for cell in panel:
@@ -32,34 +37,11 @@ def status_line(stdout):
     return ""
 
 
-def parse_pred(line):
-    toks = line.split()
-    if "pred_e" not in toks or "g" not in toks:
-        return None
-    try:
-        energy = float(toks[toks.index("pred_e") + 1])
-    except (ValueError, IndexError):
-        return "nonfinite"
-    start = toks.index("g") + 1
-    end = toks.index("q") if "q" in toks else len(toks)
-    raw = toks[start:end]
-    if len(raw) != 6:
-        return "dim"
-    try:
-        gradient = [float(x) for x in raw]
-    except ValueError:
-        return "nonfinite"
-    if not math.isfinite(energy) or any(not math.isfinite(x) for x in gradient):
-        return "nonfinite"
-    return energy, gradient
-
-
 def weak_cells(threads, rows_per_thread):
     cells = []
     for t in threads:
         n = rows_per_thread * t
         cells.append(("panel", n, t))
-        cells.append(("library", n, 1))
         cells.append(("base", n, 1))
     return cells
 
@@ -127,6 +109,16 @@ def main():
     args = parser.parse_args()
     sizes = [int(x) for x in args.sizes.split(",") if x]
     threads = [int(x) for x in args.threads.split(",") if x]
+    if (
+        not sizes
+        or 1 not in threads
+        or min(*sizes, *threads, args.reps, args.rows_per_thread) <= 0
+        or len(set(sizes)) != len(sizes)
+        or len(set(threads)) != len(threads)
+    ):
+        parser.error(
+            "use positive sizes, workers (including 1) and repetitions without duplicates"
+        )
     root = Path(__file__).resolve().parents[2]
     head = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
@@ -182,8 +174,6 @@ def main():
                         str(n),
                         "--threads",
                         str(t),
-                        "--library",
-                        "1" if kind == "library" else "0",
                         "--seed",
                         str(args.seed),
                     ]
@@ -191,7 +181,8 @@ def main():
                     cell_cmd, cwd=root, text=True, capture_output=True
                 )
                 line = status_line(proc.stdout)
-                bad = proc.returncode != 0 or not line or "status 1" in line
+                clock = measurement(line)
+                bad = proc.returncode != 0 or clock is None
                 if bad:
                     failures += 1
                 if rep >= 0:
@@ -208,37 +199,10 @@ def main():
                         )
                     else:
                         preds.append((kind, n, t, parsed))
-                    if line and "operation" in line.split() and ladder == "strong":
-                        toks = line.split()
-                        ops.append(
-                            (kind, n, t, float(toks[toks.index("operation") + 1]))
-                        )
+                    if not bad and ladder == "strong":
+                        ops.append((kind, n, t, clock))
                 err.write(proc.stderr)
-    base = {}
-    for kind, n, t, pred in preds:
-        if kind == "base" and n not in base:
-            base[n] = pred
-    needed = {n for kind, n, _t, _pred in preds if kind != "base"}
-    missing = sorted(n for n in needed if n not in base)
-    for n in missing:
-        failures += 1
-        print(f"missing_base n {n}")
-    mismatches = 0
-    for kind, n, t, pred in preds:
-        if kind == "base" or n not in base:
-            continue
-        energy, gradient = pred
-        ref_e, ref_g = base[n]
-        if len(gradient) != len(ref_g):
-            failures += 1
-            print(f"pred_dim kind {kind} n {n} threads {t}")
-            continue
-        gap = abs(energy - ref_e)
-        for a, b in zip(gradient, ref_g):
-            gap = max(gap, abs(a - b))
-        if gap > TOL:
-            mismatches += 1
-            print(f"pred_gap kind {kind} n {n} threads {t} gap {gap:.3e}")
+    mismatches = check_predictions(preds)
     failures += mismatches
     print(f"pred_mismatches {mismatches}")
     print(f"pred_tolerance {TOL}")
@@ -251,17 +215,7 @@ def main():
     return code
 
 
-def median6(vals):
-    ordered = sorted(vals)
-    return (ordered[2] + ordered[3]) / 2.0
-
-
 def write_summary(path, head, tree, campaign, ops, code, hostname):
-    from collections import defaultdict
-
-    clocks = defaultdict(list)
-    for kind, n, threads, operation in ops:
-        clocks[(kind, n, threads)].append(operation)
     lines = [
         f"HEAD {head}",
         f"TREE {tree}",
@@ -269,24 +223,8 @@ def write_summary(path, head, tree, campaign, ops, code, hostname):
         f"hostname {hostname}",
         "clock operation",
     ]
-    sizes = sorted({n for (_, n, _) in clocks})
-    for n in sizes:
-        panel1 = median6(clocks[("panel", n, 1)])
-        library = median6(clocks[("library", n, 1)])
-        base = median6(clocks[("base", n, 1)])
-        best = min(panel1, library, base)
-        lines.append(
-            "N=%d panel1 %.6f library %.6f base %.6f best %.6f"
-            % (n, panel1, library, base, best)
-        )
-        gap = panel1 - base
-        lines.append("N=%d panel1_minus_base %+.6f" % (n, gap))
-        for threads in (1, 2, 4, 8):
-            panel = median6(clocks[("panel", n, threads)])
-            lines.append(
-                "N=%d T=%d panel %.6f ratio_vs_best %.4f"
-                % (n, threads, panel, best / panel)
-            )
+    if not code:
+        lines.extend(strong_summary(ops))
     lines.append(f"EXIT {code}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")

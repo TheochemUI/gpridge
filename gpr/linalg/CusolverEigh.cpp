@@ -4,6 +4,10 @@
 
 #include "CusolverEigh.h"
 
+#include "LocalExecutor.h"
+
+#include <rgsafemath_eigensystem.hpp>
+
 #include <dlfcn.h>
 
 #include <cstddef>
@@ -27,7 +31,6 @@ constexpr int kCudaSuccess = 0;
 constexpr int kCudaMemcpyHostToDevice = 1;
 constexpr int kCudaMemcpyDeviceToHost = 2;
 constexpr int kCusolverStatusSuccess = 0;
-constexpr int kCusolverEigModeNovector = 0;  // CUSOLVER_EIG_MODE_NOVECTOR
 constexpr int kCusolverEigModeVector = 1;    // CUSOLVER_EIG_MODE_VECTOR
 constexpr int kCublasFillModeLower = 0;      // CUBLAS_FILL_MODE_LOWER
 
@@ -381,14 +384,9 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
     if (n < kMinGpuEighN) return false;
 
     Impl& d = *impl_;
-    std::lock_guard<std::mutex> lock(d.mu);
-
-    // cusolverDnDsyevd overwrites A (column-major, lower triangle read) with
-    // the orthonormal eigenvectors as columns and fills W with ascending
-    // eigenvalues -- identical layout/order to Eigen SelfAdjointEigenSolver and
-    // LAPACK dsyevr range 'A'. EigenMatrix is ColMajor so the host buffer maps
-    // 1:1 onto the device column-major array.
-    Eigen::MatrixXd a = sym;  // working copy, overwritten with eigenvectors
+    std::unique_lock<std::mutex> lock(d.mu);
+    Eigen::VectorXd values(n);
+    Eigen::MatrixXd vectors(n, n);
     const std::size_t bytes_a = static_cast<std::size_t>(n) *
                                 static_cast<std::size_t>(n) * sizeof(double);
     const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
@@ -427,7 +425,7 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         d_w = d.eig_w.ptr;
         d_info = reinterpret_cast<int*>(d.eig_info.ptr);
         if (!chk("cudaMemcpy(A,HtoD)",
-                 d.cudaMemcpy(d_a, a.data(), bytes_a, kCudaMemcpyHostToDevice),
+                 d.cudaMemcpy(d_a, sym.data(), bytes_a, kCudaMemcpyHostToDevice),
                  kCudaSuccess))
             break;
 
@@ -474,27 +472,19 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
             break;
         }
 
-        evals.resize(n);
-        evecs.resize(n, n);
         if (!chk("cudaMemcpy(W,DtoH)",
-                 d.cudaMemcpy(evals.data(), d_w, bytes_w,
+                 d.cudaMemcpy(values.data(), d_w, bytes_w,
                               kCudaMemcpyDeviceToHost),
                  kCudaSuccess))
             break;
         if (!chk("cudaMemcpy(V,DtoH)",
-                 d.cudaMemcpy(evecs.data(), d_a, bytes_a,
+                 d.cudaMemcpy(vectors.data(), d_a, bytes_a,
                               kCudaMemcpyDeviceToHost),
                  kCudaSuccess))
             break;
         ok = true;
     } while (false);
 
-    // A GPU eigensolve failure silently degrading to the CPU path is a
-    // wall-time cliff worth surfacing, but gated behind the same verbose flag
-    // as the availability probes above: on a device where the dlopen'd cuSOLVER
-    // interop is unreliable (tracked-separately defect) it fires on EVERY
-    // eigensolve, which spams a production run and its captured stderr. The CPU
-    // fallback produces correct results either way; set verbose to trace it.
     if (!ok && g_cusolver_eigh_verbose) {
         std::fprintf(stderr,
                      "[CusolverEigh] GPU eigensolve FAILED at %s rc=%d (n=%d) "
@@ -502,129 +492,45 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
                      fail_step ? fail_step : "?", fail_rc, n);
     }
 
-    // One-time confirmation that the GPU eigensolve actually ran. Printed
-    // unconditionally (once per process) so every GPU run -- campaign cell or
-    // validation -- self-documents that the dual-kernel eigensolve engaged the
-    // GPU rather than the CPU fallback, without depending on an env var being
-    // forwarded through mpirun.
-    if (ok) {
-        static bool announced = false;
-        if (!announced) {
-            announced = true;
-            std::fprintf(stderr,
-                         "[CusolverEigh] cuSOLVER syevd active on GPU "
-                         "(first solve n=%d)\n",
-                         n);
-        }
-    }
+    lock.unlock();
+    if (!ok) return false;
 
-    return ok;
+    // The device estimates are private until every eigenpair passes.
+    // Release the device while independent columns use the host team.
+    const LocalExecutor team;
+    const auto order = static_cast<std::size_t>(n);
+    const auto status = rgsafemath::rounded_symmetric_eigen_cm(
+        {sym.data(), order * order}, {values.data(), order},
+        {vectors.data(), order * order},
+        [&](std::size_t count, auto work) {
+            team.forEach(count, work, LocalExecutor::Grain::Coarse);
+        });
+    if (status != rgsafemath::SolveStatus::certified) {
+        if (g_cusolver_eigh_verbose)
+            std::fprintf(stderr,
+                         "[CusolverEigh] unverified spectrum (n=%d) "
+                         "-> CPU fallback\n",
+                         n);
+        return false;
+    }
+    evals.swap(values);
+    evecs.swap(vectors);
+    static std::once_flag announced;
+    std::call_once(announced, [n] {
+        std::fprintf(stderr,
+                     "[CusolverEigh] cuSOLVER syevd active on GPU "
+                     "(first certified solve n=%d)\n",
+                     n);
+    });
+    return true;
 }
 
 bool CusolverEighLib::allEigenvalues(const Eigen::MatrixXd& sym,
                                      Eigen::VectorXd& evals) const
 {
-    if (!available()) return false;
-    if (sym.rows() != sym.cols()) return false;
-    if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
-        return false;
-
-    const int n = static_cast<int>(sym.rows());
-    if (n == 0) {
-        evals.resize(0);
-        return true;
-    }
-    constexpr int kMinGpuEighN = 128;
-    if (n < kMinGpuEighN) return false;
-
-    Impl& d = *impl_;
-    std::lock_guard<std::mutex> lock(d.mu);
-    const std::size_t bytes_a = static_cast<std::size_t>(n) *
-                                static_cast<std::size_t>(n) * sizeof(double);
-    const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
-
-    const char* fail_step = nullptr;
-    int fail_rc = 0;
-    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
-        if (rc == ok_code) return true;
-        fail_step = step;
-        fail_rc = rc;
-        return false;
-    };
-
-    bool ok = false;
-    do {
-        if (d.cudaSetDevice != nullptr &&
-            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
-            break;
-        if (!d.ensureCusolverCtx(fail_step, fail_rc)) break;
-        if (!chk("reserve(A)", d.reserve(d.eig_a, bytes_a) ? 0 : 1, 0)) break;
-        if (!chk("reserve(W)", d.reserve(d.eig_w, bytes_w) ? 0 : 1, 0)) break;
-        if (!chk("reserve(info)", d.reserve(d.eig_info, sizeof(int)) ? 0 : 1,
-                 0))
-            break;
-        int* d_info = reinterpret_cast<int*>(d.eig_info.ptr);
-        if (!chk("cudaMemcpy(A,HtoD)",
-                 d.cudaMemcpy(d.eig_a.ptr, sym.data(), bytes_a,
-                              kCudaMemcpyHostToDevice),
-                 kCudaSuccess))
-            break;
-        int lwork = 0;
-        if (!chk("syevd_bufferSize",
-                 d.cusolverDnDsyevd_bufferSize(
-                     d.cusolver_ctx, kCusolverEigModeNovector,
-                     kCublasFillModeLower, n, d.eig_a.ptr, n, d.eig_w.ptr,
-                     &lwork),
-                 kCusolverStatusSuccess))
-            break;
-        if (lwork < 0) {
-            fail_step = "lwork<0";
-            fail_rc = lwork;
-            break;
-        }
-        if (!chk("reserve(work)",
-                 d.reserve(d.eig_work,
-                           static_cast<std::size_t>(lwork) * sizeof(double))
-                     ? 0
-                     : 1,
-                 0))
-            break;
-        if (!chk("cusolverDnDsyevd(novec)",
-                 d.cusolverDnDsyevd(d.cusolver_ctx, kCusolverEigModeNovector,
-                                    kCublasFillModeLower, n, d.eig_a.ptr, n,
-                                    d.eig_w.ptr, d.eig_work.ptr, lwork, d_info),
-                 kCusolverStatusSuccess))
-            break;
-        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
-                 kCudaSuccess))
-            break;
-        int info = 1;
-        if (!chk("cudaMemcpy(info,DtoH)",
-                 d.cudaMemcpy(&info, d_info, sizeof(int),
-                              kCudaMemcpyDeviceToHost),
-                 kCudaSuccess))
-            break;
-        if (info != 0) {
-            fail_step = "syevd_novec_info";
-            fail_rc = info;
-            break;
-        }
-        evals.resize(n);
-        if (!chk("cudaMemcpy(W,DtoH)",
-                 d.cudaMemcpy(evals.data(), d.eig_w.ptr, bytes_w,
-                              kCudaMemcpyDeviceToHost),
-                 kCudaSuccess))
-            break;
-        ok = true;
-    } while (false);
-
-    if (!ok && g_cusolver_eigh_verbose) {
-        std::fprintf(stderr,
-                     "[CusolverEigh] GPU syevd(novec) FAILED at %s rc=%d "
-                     "(n=%d) -> CPU fallback\n",
-                     fail_step ? fail_step : "?", fail_rc, n);
-    }
-    return ok;
+    // The residual bound for each value needs its eigenvector.
+    Eigen::MatrixXd vectors;
+    return allEigenpairs(sym, evals, vectors);
 }
 
 bool CusolverEighLib::choleskyLower(const Eigen::MatrixXd& sym,

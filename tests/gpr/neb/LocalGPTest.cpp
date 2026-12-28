@@ -65,6 +65,81 @@ TEST(LocalCartesianGP, MarginalLikelihoodGradientMatchesFiniteDifferences)
     }
 }
 
+TEST(LocalCartesianGP, LikelihoodAndFitAgreeWithTheDifferentiatedObjective)
+{
+    for (const std::vector<Eigen::Index>& dofs:
+         {std::vector<Eigen::Index>{}, std::vector<Eigen::Index>{2, 0}}) {
+        gpr::neb::LocalCartesianGP gp(3, dofs);
+        gp.setHyperparameters(1.0, 1.0);
+        for (int i = 0; i < 6; ++i) {
+            Eigen::VectorXd x(3);
+            x << 0.1 * i, -0.14 * i, 0.05 * i * i;
+            Eigen::VectorXd gradient(dofs.size());
+            for (std::size_t k = 0; k < dofs.size(); ++k)
+                gradient(k) = x(dofs[k]);
+            ASSERT_TRUE(gp.add(x, 0.5 * x.squaredNorm(), gradient));
+        }
+        Eigen::Vector2d derivative;
+        const double value = gp.objective(Eigen::Vector2d::Zero(), derivative);
+        ASSERT_TRUE(std::isfinite(value));
+        EXPECT_TRUE(derivative.allFinite());
+        EXPECT_EQ(value, gp.negativeLogMarginalLikelihood());
+        EXPECT_EQ(value, gp.fit(0));
+        ASSERT_TRUE(gp.ready());
+        const double fitted = gp.fit(5);
+        EXPECT_EQ(fitted, gp.negativeLogMarginalLikelihood());
+        EXPECT_LE(fitted, value);
+        const Eigen::VectorXd query = Eigen::VectorXd::Zero(3);
+        const double variance = gp.energyVariance(query);
+        EXPECT_GE(variance, 0.0);
+        EXPECT_LT(variance, gp.signalVariance());
+        gp.condition();
+        EXPECT_EQ(variance, gp.energyVariance(query));
+    }
+}
+
+TEST(LocalCartesianGP, PredictionMayReuseThePositionBuffer)
+{
+    const auto gp = trainedBowl(6, 11, 0);
+    ASSERT_TRUE(gp.ready());
+    Eigen::VectorXd x(3), expected;
+    x << 0.18, -0.23, 0.31;
+    double energy = 0.0, reused = 0.0;
+    gp.predict(x, energy, expected);
+    gp.predict(x, reused, x);
+    ASSERT_TRUE(expected.allFinite());
+    EXPECT_EQ(reused, energy);
+    EXPECT_EQ(x, expected);
+}
+
+TEST(LocalCartesianGP, AcceptedFactorMatchesFreshConditioning)
+{
+    auto gp = trainedBowl(7, 37, 0);
+    const Eigen::VectorXd x = Eigen::Vector3d(0.34, -0.16, 0.45);
+    for (const int steps: {0, 4}) {
+        for (double signal: {1.0, 0.3, 1.0e7}) {
+            gp.setHyperparameters(signal, 0.84);
+            const double fitted = gp.fit(steps);
+            ASSERT_TRUE(gp.ready());
+            EXPECT_EQ(fitted, gp.negativeLogMarginalLikelihood());
+            double energy, fresh;
+            Eigen::VectorXd gradient, expected;
+            gp.predict(x, energy, gradient);
+            const double variance = gp.energyVariance(x);
+
+            // Resetting even the same parameters invalidates every row.
+            gp.setHyperparameters(gp.signalVariance(), gp.lengthScale());
+            ASSERT_FALSE(gp.ready());
+            gp.condition();
+            ASSERT_TRUE(gp.ready());
+            gp.predict(x, fresh, expected);
+            EXPECT_EQ(energy, fresh);
+            EXPECT_EQ(gradient, expected);
+            EXPECT_EQ(variance, gp.energyVariance(x));
+        }
+    }
+}
+
 TEST(LocalCartesianGP, InterpolatesEnergyAndGradientOfTheBowl)
 {
     auto gp = trainedBowl(24, 3, 20);
@@ -125,6 +200,23 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     gp.add(x, 0.5 * x(0) * x(0) + x(1) * x(1), g);
     EXPECT_EQ(gp.size(), 4);
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
+}
+
+TEST(LocalCartesianGP, ResolvesNoiseBelowUnitRoundoff)
+{
+    gpr::neb::LocalCartesianGP gp(1, {0});
+    gp.setNoise(0x1p-24, 1e-6);
+    gp.setLengthScaleBounds(64.0, 128.0);
+    gp.setHyperparameters(512.0, 64.0);
+    // The ratio is 2^-57. Subtracting it from one erases the noise.
+    // At this scale -log1p(-ratio) rounds to the ratio itself.
+    const double reach = gp.sameInputDistance();
+    ASSERT_EQ(reach, 0x1p-22);
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Zero(1);
+    ASSERT_TRUE(gp.add(gradient, 1.0, gradient, reach));
+    ASSERT_TRUE(
+        gp.add(Eigen::VectorXd::Constant(1, reach), 2.0, gradient, reach));
+    EXPECT_EQ(gp.size(), 1);
 }
 
 TEST(LocalCartesianGP, FullWindowRepeatOfANonOldestRowKeepsBothSets)

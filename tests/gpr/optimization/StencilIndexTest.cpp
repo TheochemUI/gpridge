@@ -11,11 +11,38 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/optimization/CartesianMasses.h"
 #include "../../../gpr/optimization/FragmentRotations.h"
 #include "../../../gpr/optimization/PhysicalCurvatureBasis.h"
 #include "../../../gpr/optimization/StencilIndex.h"
 
 namespace {
+
+TEST(CartesianMasses, PreservesAtomOrderAndRejectsMismatchedModes)
+{
+    const Eigen::Vector2d masses(4.0, 9.0);
+    Eigen::Matrix<double, 6, 1> root;
+    root << 2.0, 2.0, 2.0, 3.0, 3.0, 3.0;
+    EXPECT_EQ(gpr::optim::cartesianMasses(masses), root.cwiseAbs2());
+    EXPECT_EQ(gpr::optim::cartesianMassRoots(masses), root);
+    gpr::optim::StencilIndex index;
+    index.valid = true;
+    index.modes = root;
+    const auto modes = gpr::optim::forceStopLowestModes(index, masses, 1);
+    ASSERT_EQ(modes.cols(), 1);
+    EXPECT_EQ(modes.col(0), Eigen::VectorXd::Ones(6).normalized());
+    for (const double bad:
+         {0.0, -1.0, std::numeric_limits<double>::infinity()}) {
+        EXPECT_EQ(gpr::optim::forceStopLowestModes(index,
+                                                   Eigen::Vector2d(4.0, bad), 1)
+                      .size(),
+                  0);
+    }
+    EXPECT_EQ(
+        gpr::optim::forceStopLowestModes(index, Eigen::VectorXd::Ones(1), 1)
+            .size(),
+        0);
+}
 
 // Four unit-mass atoms and a surface written in the six vibrational
 // coordinates q = V^T (x - x_ref) of the mass-weighted complement of rigid
@@ -1482,6 +1509,35 @@ TEST(StencilIndex, NoiseFloorKeepsAModeInsideTheOracleNoiseUncertified)
     EXPECT_GT(higher_without_floor, 0);
     EXPECT_EQ(higher, 0);
     EXPECT_GT(negative_seen, 190);
+}
+
+TEST(StencilIndex, FiniteMassWeightedDiagonalAvoidsOverflowInTheSum)
+{
+    const double large = std::numeric_limits<double>::max();
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(3, 3);
+    columns(0, 0) = large;
+    columns(1, 0) = columns(0, 1) = 0.75 * large;
+    const auto index = gpr::optim::analyzeStencilIndex(
+        columns, Eigen::Vector3d::Zero(), Eigen::VectorXd::Constant(1, 4.0),
+        nullptr, true);
+    ASSERT_TRUE(index.valid);
+    EXPECT_EQ(index.hessian(0, 0), large / 4.0);
+    EXPECT_EQ(index.hessian(1, 0), columns(1, 0) / 4.0);
+    EXPECT_EQ(index.hessian(0, 1), index.hessian(1, 0));
+    EXPECT_TRUE(index.curvatures.allFinite());
+}
+
+TEST(StencilIndex, CoordinateAxesMustBeDistinctUnitColumns)
+{
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Identity(6, 4);
+    directions.col(2).swap(directions.col(0));
+    EXPECT_TRUE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions(0, 0) = 1.0;
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions.col(0) = directions.col(1);
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
+    directions.col(0).setZero();
+    EXPECT_FALSE(gpr::optim::directionsAreCoordinateAxes(directions));
 }
 
 TEST(StencilIndex, HeldGeometryKeepsEveryMeasuredCoordinate)

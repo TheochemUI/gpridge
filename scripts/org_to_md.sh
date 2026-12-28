@@ -41,7 +41,14 @@ fi
 # Emacs command to export Org file to Markdown
 emacs --batch "$EXPORT_FILE" \
     --eval "(require 'ox-md nil t)" \
-    --eval '(setq org-md-link-org-files-as-md nil)' \
+    --eval '(defun gpridge-md-link (link desc info)
+      "Link to the tracked Org file when the target is an Org source."
+      (let ((path (org-element-property :path link)))
+        (if (and (equal (org-element-property :type link) "file")
+                 (string-suffix-p ".org" path t))
+            (let ((uri (org-export-file-uri path)))
+              (if desc (format "[%s](%s)" desc uri) (format "<%s>" uri)))
+          (org-md-link link desc info))))' \
     --eval '(defun gpridge-md-src-block (block contents info)
       (if (org-export-read-attribute :attr_md block :fenced)
           (let ((code (org-remove-indentation (org-export-format-code-default block info)))
@@ -57,7 +64,8 @@ emacs --batch "$EXPORT_FILE" \
     --eval '(defun gpridge-md-final-output (output _backend _info)
       (concat (string-trim-right output) "\n"))' \
     --eval "(org-export-define-derived-backend 'gpridge-md 'md
-               :translate-alist '((src-block . gpridge-md-src-block))
+               :translate-alist '((src-block . gpridge-md-src-block)
+                                  (link . gpridge-md-link))
                :filters-alist '((:filter-final-output . gpridge-md-final-output)))" \
     --eval "(org-export-to-file 'gpridge-md (org-export-output-file-name \".md\" nil))" \
     --kill

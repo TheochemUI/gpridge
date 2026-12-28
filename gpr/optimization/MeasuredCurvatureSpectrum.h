@@ -488,6 +488,93 @@ inline Eigen::VectorXd nextMeasuredCurvatureDirection(
     return {};
 }
 
+/// Outcome of a search for a second negative mode beyond a measured block.
+struct SecondModeSearch {
+    bool valid = false;
+    /// The second Ritz curvature lies below minus the error of the block:
+    /// by Courant-Fischer the whole Hessian has a second negative mode.
+    bool negative = false;
+    /// Second Ritz curvature of the measured block.
+    double second = std::numeric_limits<double>::infinity();
+    /// Second curvature of the model completed with the measured block, at
+    /// or below the measured one by Cauchy interlacing.
+    double predicted = std::numeric_limits<double>::infinity();
+    /// Directions measured by the search.
+    Eigen::Index measured = 0;
+    /// The measured block with the directions of the search appended.
+    Eigen::MatrixXd basis;
+    Eigen::MatrixXd action;
+};
+
+/// Measure the directions in which a curvature model can hide a second
+/// negative mode, until one is found, the completed model expects the
+/// measured second curvature to stand, or `limit` directions are spent.
+/// `basis` and `action` hold the block measured so far and `error` the error
+/// of its curvatures. Each direction is what the second mode of the completed
+/// model has outside the measured span: Davidson's correction of the second
+/// Ritz vector, doi:10.1016/0021-9991(75)90065-0, with the model as the
+/// operator between unmeasured directions. Finite differences as actions
+/// make it the characterization of a stationary point of
+/// doi:10.1063/1.4871660. A model that hides a mode predicts it too high, and
+/// the first directions only lean toward it, so the prediction cannot end the
+/// search before three are measured. `measure` returns the Hessian action of a
+/// unit direction, or an empty vector when it cannot, which leaves the search
+/// invalid.
+template <typename Measure>
+SecondModeSearch searchSecondNegativeMode(const Eigen::MatrixXd& model,
+                                          const Eigen::MatrixXd& physical,
+                                          const Eigen::MatrixXd& basis,
+                                          const Eigen::MatrixXd& action,
+                                          double error, Eigen::Index limit,
+                                          Measure&& measure)
+{
+    constexpr Eigen::Index least = 3;
+    // The measured second curvature stands while the completed model keeps
+    // more than this part of it.
+    constexpr double standing = 0.5;
+    SecondModeSearch out;
+    out.basis = basis;
+    out.action = action;
+    if (model.rows() != physical.rows() || model.cols() != physical.rows())
+        return out;
+    const Eigen::MatrixXd reduced = physical.transpose() * model * physical;
+    const double resolved = std::isfinite(error)
+                                ? std::max(error, 0.0)
+                                : std::numeric_limits<double>::infinity();
+    for (;;) {
+        const MeasuredCurvatureSpectrum ritz =
+            analyzeMeasuredCurvature(out.basis, out.action);
+        if (!ritz.valid || ritz.curvatures.size() < 2) return out;
+        out.second = ritz.curvatures(1);
+        out.negative = out.second < -resolved;
+        const Eigen::MatrixXd span = physical.transpose() * out.basis;
+        const CompletedSecondMode expected = completedSecondMode(
+            completeMeasuredHessian(reduced, span,
+                                    physical.transpose() * out.action),
+            span);
+        if (!expected.valid) return out;
+        out.predicted = expected.curvature;
+        const bool stands =
+            out.second > 0.0 && out.predicted > standing * out.second;
+        if (out.negative || out.measured >= limit ||
+            (stands && out.measured >= least))
+            break;
+        const Eigen::VectorXd direction = nextMeasuredCurvatureDirection(
+            out.basis, out.action, ritz, physical, Eigen::MatrixXd{}, model);
+        if (direction.size() == 0) break;
+        const Eigen::VectorXd column = measure(direction);
+        if (column.size() != model.rows() || !column.allFinite()) return out;
+        const Eigen::Index filled = out.basis.cols();
+        out.basis.conservativeResize(Eigen::NoChange, filled + 1);
+        out.action.conservativeResize(Eigen::NoChange, filled + 1);
+        out.basis.col(filled) = direction;
+        out.action.col(filled) = column;
+        ++out.measured;
+    }
+    out.valid = true;
+    return out;
+}
+
 /// Expand by independent physical directions that can share an oracle batch.
 /// The leading column follows the completed prior or second Ritz residual.
 /// Further residuals and physical seeds fill its orthogonal complement.

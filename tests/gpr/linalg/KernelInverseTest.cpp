@@ -34,6 +34,7 @@
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
+#include "RestoreLinalgThreads.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../../gpr/linalg/SlateKernels.h"
 #endif
@@ -303,14 +304,36 @@ TEST(DenseLLTInverseTest, ConcurrentOpsRestoreEigenThreadsAndStayDeterministic)
     }
 }
 
-// CusolverInverse routes K^{-1} through the compile-time linalg backend
-// free functions (Backend.h). Under the default Eigen backend (this test
-// binary) it runs on the CPU and must match the Eigen LLT reference on the
-// shared PSD fixture; under -Dlinalg_backend=cusolver the same operator
-// runs the factor+solves on the GPU. The two-step trsm route differs from
-// a direct LLT solve only at round-off, so 1e-9 rel tol.
+// The Eigen reference checks the norm error on an ill-conditioned Gram
+// matrix. The independent rational fixture also checks each bit.
 namespace {
 constexpr double kCusolverRelTol = 1e-9;
+}
+
+TEST(CusolverInverseTest, OriginalTriangleDeterminesEveryRoundedComponent)
+{
+    // The second column is a different rational solution. Using L L^T
+    // in the residual can return a neighbouring double for these entries.
+    gpr::EigenMatrix K(2, 2), B(2, 2), expected(2, 2);
+    K << 4.0, 99.0, 1.0, 3.0;
+    B << 1.0, 3.0, 2.0, -1.0;
+    expected << 1.0 / 11, 10.0 / 11, 7.0 / 11, -7.0 / 11;
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    K.setZero();
+    const auto X = op.solve_mat(B);
+    EXPECT_EQ(std::memcmp(X.data(), expected.data(), 4 * sizeof(double)), 0);
+    for (int j = 0; j < 2; ++j) {
+        const auto x = op.solve(B.col(j));
+        EXPECT_EQ(std::memcmp(x.data(), expected.col(j).data(),
+                              2 * sizeof(double)),
+                  0);
+    }
+    EXPECT_EQ(op.solve_mat(gpr::EigenMatrix(2, 0)).size(), 0);
+    EXPECT_THROW((void)op.solve(Eigen::VectorXd::Ones(3)),
+                 std::invalid_argument);
+    EXPECT_FALSE(op.factorise(K));
+    EXPECT_THROW((void)op.solve_mat(B), std::logic_error);
 }
 
 TEST(CusolverInverseTest, FactoriseSucceedsOnPSD)
@@ -536,16 +559,10 @@ TEST(ScalapackPDPotrfInverseTest, LinearGridSolveMatchesDenseLLT)
 }
 
 TEST(ScalapackPDPotrfInverseTest,
-     LinearGridPosteriorOperationsMatchDenseInBothModes)
+     LinearGridPosteriorOperationsMatchDenseAcrossWorkers)
 {
     using namespace gpr::linalg;
-    struct RestoreMode {
-        DistributedFactorization mode = distributedFactorization();
-        ~RestoreMode()
-        {
-            configureDistributedFactorization(mode);
-        }
-    } restore;
+    gpr::test_helpers::RestoreLinalgThreads restore;
     auto& state = DistributedState::instance();
     state.initialize();
     const auto covariance = makeFixture(kFixtureN);
@@ -558,10 +575,10 @@ TEST(ScalapackPDPotrfInverseTest,
     const auto expected_inverse = reference.solve_mat(identity);
     const double expected_logdet = reference.log_det();
     const double expected_trace = reference.trace_inv_times(identity);
-    for (const auto mode: {DistributedFactorization::Reproducible,
-                           DistributedFactorization::Library}) {
-        SCOPED_TRACE(distributedFactorizationName(mode));
-        configureDistributedFactorization(mode);
+    gpr::EigenMatrix first_solution, first_inverse;
+    for (const int workers: {1, 4}) {
+        SCOPED_TRACE(workers);
+        configureLinalgThreads(workers);
         int descriptor[9];
         auto local =
             state.scatter_lin(covariance, kFixtureN, kFixtureN, descriptor);
@@ -578,6 +595,19 @@ TEST(ScalapackPDPotrfInverseTest,
                     kScalapackRelTol * std::abs(expected_logdet));
         EXPECT_NEAR(factor.trace_inv_times(identity), expected_trace,
                     kScalapackRelTol * std::abs(expected_trace));
+        if (workers == 1) {
+            first_solution = solution;
+            first_inverse = inverse;
+        } else {
+            ASSERT_EQ(solution.size(), first_solution.size());
+            ASSERT_EQ(inverse.size(), first_inverse.size());
+            EXPECT_EQ(std::memcmp(solution.data(), first_solution.data(),
+                                  solution.size() * sizeof(double)),
+                      0);
+            EXPECT_EQ(std::memcmp(inverse.data(), first_inverse.data(),
+                                  inverse.size() * sizeof(double)),
+                      0);
+        }
     }
 }
 
@@ -805,17 +835,8 @@ TEST(ScalapackPDPotrfInverseTest, TraceInvTimesMatchesDenseLLT)
 TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
 {
 #ifdef GPR_LINALG_SLATE
-    struct RestoreFactorization {
-        gpr::linalg::DistributedFactorization mode =
-            gpr::linalg::distributedFactorization();
-        ~RestoreFactorization()
-        {
-            gpr::linalg::configureDistributedFactorization(mode);
-        }
-    } restore;
-    // This test counts the two library substitutions as well as their error.
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    gpr::linalg::configureLinalgThreads(1);
 #endif
     const auto K = makeFixture(kFixtureNp4);
     const Eigen::VectorXd b = makeRhsVector(kFixtureNp4, 7);
@@ -836,8 +857,13 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
     const double rel = (x - x_ref).norm() / x_ref.norm();
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
 #ifdef GPR_LINALG_SLATE
+    gpr::linalg::configureLinalgThreads(4);
+    const Eigen::VectorXd repeated = op.solve(b);
+    ASSERT_EQ(x.size(), repeated.size());
+    EXPECT_EQ(std::memcmp(x.data(), repeated.data(), x.size() * sizeof(double)),
+              0);
     EXPECT_EQ(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
-              std::size_t{2});
+              std::size_t{0});
 #endif
 }
 

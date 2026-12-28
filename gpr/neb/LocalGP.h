@@ -109,7 +109,8 @@ public:
         return conditioned_;
     }
 
-    /// Posterior mean energy and gradient on the gradient coordinates.
+    /// @brief Posterior mean energy and gradient on the gradient coordinates.
+    /// The gradient may reuse the query vector.
     void predict(const Eigen::VectorXd& x, double& energy,
                  Eigen::VectorXd& local_gradient) const;
     /// Posterior energy variance at x.
@@ -151,14 +152,22 @@ private:
     {
         return static_cast<Eigen::Index>(obs_.size()) * block();
     }
-    void kernelBlock(const Observation& a, const Observation& b, double sf2,
-                     double ell, Eigen::Ref<Eigen::MatrixXd> out,
-                     Eigen::MatrixXd* dout) const;
+    bool localPosition(const Eigen::VectorXd& x, Eigen::VectorXd& local) const;
+    struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
                   Eigen::MatrixXd* dK_dlogell) const;
-    void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx) const;
-    Eigen::VectorXd targets() const;
+    void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
+                    bool energy_only) const;
+    void applyNoise(Eigen::MatrixXd& K, double sign) const;
+    struct ObjectiveFactor;
+    Eigen::Vector2d logParameters() const;
+    double evaluateObjective(const Eigen::Vector2d& theta,
+                             Eigen::Vector2d* gradient,
+                             ObjectiveFactor* factor = nullptr) const;
+    Eigen::VectorXd targets(double mean) const;
+    void conditionTargets();
     double meanStatistic() const;
+    void acceptFactor();
     void fullCondition();
     bool appendCondition();
 

@@ -19,9 +19,8 @@ class Rgpot(MesonPackage):
 
     This recipe builds OmniPotentRPC/rgpot
     eafe6c7ad4f24bda096486625962ba43d73ab701 (Meson project 3.7.0) with five
-    patches of its own. The gpridge Meson wrap pins a different revision,
-    e8abb31c0b3a690fb63d345a684f9db2cc309fb1, and applies only
-    engine-abi-header.patch and detail-exp-tab.patch. gpridge calls subproject()
+    patches of its own. The gpridge Meson wrap pins a revision that
+    exports the engine ABI header directly. gpridge calls subproject()
     unconditionally, so an installed rgpot is not used.
     """
 

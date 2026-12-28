@@ -12,6 +12,7 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../ml/PosteriorDerivatives.h"
+#include "CartesianMasses.h"
 #include "MeasuredCurvatureSpectrum.h"
 #include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
@@ -48,10 +49,7 @@ Eigen::VectorXd coordinateMasses(const Eigen::VectorXd& x,
         throw std::invalid_argument(
             "HTST needs one positive mass per atom of the coordinates, "
             "each a normal double");
-    Eigen::VectorXd out(dof);
-    for (Eigen::Index k = 0; k < dof; ++k)
-        out(k) = options.masses(k / 3);
-    return out;
+    return optim::cartesianMasses(options.masses);
 }
 
 void validate(const Eigen::VectorXd& x, const Options& options)

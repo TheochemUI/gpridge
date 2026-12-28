@@ -99,6 +99,47 @@ point along the negative mode, and the dimer runs again from there. Refused
 stencils and refinements count as search calls, and the last stencil is the one
 the validation reuses.
 
+* The measured walk from a refused stencil
+
+A stencil that refuses a midpoint has measured the Hessian there, and the walk
+starts from that Hessian (=AtomicDimer::refineSaddleFromMeasuredHessian=). Each
+step of an order-one partitioned RFO model climbs along one mode, the lowest at
+the start, and descends along every other one. An oracle call measures the
+trial unless the GP already knows its force to the tolerance. The model is then
+carried to the accepted point and corrected with the gradient found there. The
+walk ends inside the force tolerance on a model with index one, and the next
+complete stencil decides.
+
+The soft modes of a molecule are mostly torsions and other turns of a
+fragment. Atoms that move along straight lines leave such a turn at second
+order in its angle and stretch the bonds of the fragment. For a free molecule
+the model therefore exists twice: in Cartesian displacements, and in the bonds,
+angles and dihedrals of the covalent bond graph, with the shortest links
+between separate fragments. Both predict every trial. The one whose gradient
+comes nearer to the measured gradient scores the trial and proposes the next
+step. The model in internal coordinates carries the Hessian to the accepted
+point, since a direction carried along a straight line takes up part of the
+stiff bond stretches. The Cartesian one carries it where the measured gradient
+lies nearer to its prediction than half the distance between the two: a wrong
+curvature along the step misses the gradient in both alike and decides nothing.
+Fixed atoms, or a molecule whose bonds, angles and dihedrals do not span its
+vibrations, leave the Cartesian model alone.
+
+A complete stencil costs two calls per coordinate, and it is refused when the
+model hides a second negative mode. The walk therefore tests an index-one model
+before it hands it over. The four-point difference that the stencil uses for
+its weak modes measures the two lowest modes. The model completed with these
+measurements has a second mode of its own, which reaches out of the measured
+directions, and two gradients measure that part. The search repeats this for at
+least three directions, and then until the completed model keeps more than half
+of the measured second curvature. It spends at most an eighth of the calls of a
+stencil. This is
+[[https://doi.org/10.1016/0021-9991(75)90065-0][Davidson's eigenvalue iteration]]
+with finite differences of the gradient as matrix-vector products, which
+[[https://doi.org/10.1063/1.4871660][Sharada, Bell and Head-Gordon]] use to
+characterize stationary points. A negative second curvature keeps the walk
+going.
+
 * Orientation searches
 
 Measured orientations retain finite-difference Hessian actions in an

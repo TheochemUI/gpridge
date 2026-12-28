@@ -45,7 +45,7 @@ Maintainer: `HaoZeke`. License: `MIT`.
 | `drivers` | on | `with_drivers` (`gprd` and `gprn`) |
 | `python` | off | `with_python` (`python@3.11:`, `py-nanobind@2.10:`, `py-numpy@2:`, `extends("python")`) |
 | `fortran` | on | Compiles and installs `libgpridge_fortran.a` and `gpridge.mod` |
-| `rgmin` | required (`~rgmin` conflicts) | `use_rgmin=enabled` (`rust@1.89:`, `llvm+clang` for bindgen) |
+| `rgmin` | required (`~rgmin` conflicts) | `use_rgmin=enabled` (`rust@1.91.1:`, `llvm+clang` for bindgen) |
 | `anneal` | on when `+rgmin` | `use_anneal` (`cbindgen@0.29:` from Spack) |
 | `readcon` | on | `use_readcon` |
 | `readcon_db` | on when `+readcon` | `use_readcon_db` |
@@ -87,7 +87,7 @@ These projects are not in `spack-packages` yet. This commit adds companion recip
 - `readcon-core@0.23.2` (`524d878f93539f19e442490c934b53e2d96758db` + `frame-energy.patch`, `local-dynamic-staticlib.patch`, `macos-set-len.patch`)
 - `readcon-db@0.2.5` (`d7a6d17b1f223afb6437cd812df17257b488f6fc`)
 - `rgmin@0.10.0` (`41ab9232e4dd7a78c60b914b9d49c2962bd00e16`; the archive sha256 is checked, `spack install` has not been re-run since the bump)
-- `rgpot@3.7.0` (recipe `eafe6c7ad4f24bda096486625962ba43d73ab701` + 5 recipe patches; wrap `e8abb31c0b3a690fb63d345a684f9db2cc309fb1`; the archive has the same files as when `spack install` ran)
+- `rgpot@3.7.0` (recipe `eafe6c7ad4f24bda096486625962ba43d73ab701` + 5 recipe patches; wrap `90c0717e2b1551972abc6c22e9658992d946fbd0`; the archive has the same files as when `spack install` ran)
 - `rgsaddle-headers@1.1.1` (`150b4211379f6dd2563b84f3eaf36f73315213cd`; GPRidge builds the shared library with `--features capi`; the archive sha256 is checked, `spack install` has not been re-run since the bump from 0.8.0)
 
 `gpridge` does not declare `depends_on()` on these companion recipes because `rgpot` and `readcon-core` are unconditional `subproject()` calls and several wraps apply local `diff_files` patches that a `pkg-config` match would bypass; `MesonPackage`'s `-Dwrap_mode=nodownload` is overridden with `-Dwrap_mode=default`. Splitting companion packages into separate follow-up PRs is straightforward.

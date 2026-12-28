@@ -185,12 +185,22 @@ module must export exactly one CUDA architecture. Build and test it
 inside a GPU allocation on the node type that will run it. The
 [[file:kokkos.org][Kokkos guide]] describes the backend and its checks.
 
-The ScaLAPACK recipe and the Kokkos device recipe set
-=check_readelf_rpath = False=. OpenMPI's compiler wrapper, and the link
-line that lets a GPU node's driver take precedence over the toolkit
-stubs, both request =--enable-new-dtags=. Their binaries then carry
-=RUNPATH= with the directories EasyBuild adds, where its sanity check
-expects =RPATH=.
+The ScaLAPACK recipe keeps EasyBuild's =RPATH= check enabled. When
+=mpicc --showme:link= requests =--enable-new-dtags=, the recipe changes
+that flag in =OMPI_LDFLAGS= before Meson asks the compiler wrapper for
+its link options. This preserves the module paths and makes the loader
+search them for indirect dependencies too. Check all three ELF objects
+in the same StackHands =eb-local dev= environment as the build.
+
+#+begin_src bash :eval no :why requires a compute allocation with the matching EasyBuild stack and a native build tree
+for program in builddir/gprn builddir/gprd builddir/libgpridge.so; do
+    eb-local check "$program" || exit 1
+done
+#+end_src
+
+The Kokkos CUDA recipe retains =RUNPATH= and sets
+=check_readelf_rpath = False= so the GPU node's driver can take
+precedence over the toolkit stubs.
 
 ** Verified native installation
 

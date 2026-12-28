@@ -57,16 +57,19 @@ No gap in the calls gpridge makes. CON reads and writes go through
 Per-axis fixed flags are on `CAtom`; gpridge's configuration is
 all-or-nothing and says so when it collapses them.
 
-The pin's `allocate_len` declared `posix_fallocate` on macOS. libSystem
-does not export that symbol, so the cdylib failed to link on macos-15
-and macos-15-intel. `subprojects/packagefiles/readcon-core/macos-set-len.patch`
-extends the scratch with `set_len` on every host that is not Linux, the
-same call the pin already uses when preallocation is unavailable.
+The wrap applies two overlays from `subprojects/packagefiles/readcon-core/`.
+`use-cxx-for-libstdcxx.patch` asks the configured `CXX` for the directory of
+libstdc++ before the `g++` of the host. `zlib-fdopen-on-darwin.patch` adds
+`-Dfdopen=fdopen` to the `CFLAGS` of cargo for a Darwin target. `chemfiles-sys`
+0.10.41 compiles its own zlib 1.2.11 whenever it cannot download the prebuilt
+chemfiles archive. On macOS that zlib replaces `fdopen` by `NULL` unless a macro
+has the name, and the `<stdio.h>` of a current SDK then does not parse.
 
 ## rgmin
 
 `rgmin_lbfgs_direction` is the two-loop `twoLoopRecursion` calls. The pin is
-`subprojects/rgmin.wrap` revision `41ab9232` (ABI 1.77, layout revision 7). That revision carries the HiGHS callback wrapper, the
+`subprojects/rgmin.wrap` revision `4a1bc661`, the tag v1.7.0 (ABI 1.78, layout
+revision 7). That revision carries the HiGHS callback wrapper, the
 caller-rho pair push and the SCG plateau stop, and it computes the FIRE
 fill step cap with iterators. It still carries the roundoff window under every
 acceptance and the L-BFGS plateau stop. A one-shot `maxiter` of 0 is zero iterations. The L-BFGS
@@ -139,8 +142,8 @@ rgpot types. The C API analytic surfaces (uncutoff cluster LJ,
 Muller-Brown, LEPS) are not rgpot potentials; `rgpot::LJPot` is a
 cutoff pair potential.
 
-The pin is `e8abb31c` (`subprojects/rgpot.wrap`). `b2e852fe`
-(`fix(vesin): do not poison a null pairs pointer`) is an ancestor, so
+The revision in `subprojects/rgpot.wrap` includes `b2e852fe`
+(`fix(vesin): do not poison a null pairs pointer`), so
 the empty pair-list reset needs no overlay.
 
 `45701c94` (`fix(export): make the AOTI package export deterministic`)
@@ -153,9 +156,10 @@ with `OMP_NUM_THREADS` above 1, or unset, by an exporter without
 `45701c94` returns different forces for one geometry on every call,
 whatever `--kernel-threads` gprn passes. A package minted with
 `OMP_NUM_THREADS=2` made `birkholz/10_ene` take 31 to 36 calls. With
-that export it takes 35 calls on every run. The wrap's
-`diff_files` entries are `rgpot/engine-abi-header.patch` and
-`rgpot/detail-exp-tab.patch`.
+that export it takes 35 calls on every run. The wrap needs no overlays.
+rgpot exports the engine ABI header and uses the scalar exponential from
+rgsafemath. The schema in rgconf matches the revision in rgpot's
+`CppCore/rgpot/rpc/schema.pin`.
 `aoti-deterministic-export.patch` is still in
 `subprojects/packagefiles/rgpot/` and does not apply to this pin.
 `eafe6c7a` is an ancestor and does not contain `45701c94`.

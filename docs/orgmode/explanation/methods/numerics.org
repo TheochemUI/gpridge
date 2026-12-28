@@ -199,8 +199,7 @@ exact Kulisch accumulator when the pair cutoff is 0 (=ExactSum.h=,
 =8c77198a8=). =tryCertifiedProduct= accepts a rounded dot product only when
 it lies within one binary64 rounding cell (=227cd7caa=). Certified binary64
 numerical primitives live in =gpr::safemath= (=gpr/linalg/SafeMath.h=,
-installed as =include/gpridge/SafeMath.h=), backed by =rgsafemath= v0.10.0 with
-matching pure-C++ fallbacks when =GPR_HAS_RGSAFEMATH= is unset:
+installed as =include/gpridge/SafeMath.h=). Every backend uses rgsafemath.
 
 | Primitive family | Functions in =gpr::safemath= | Primary GPRidge consumers |
 |------------------+------------------------------+---------------------------|
@@ -211,15 +210,14 @@ matching pure-C++ fallbacks when =GPR_HAS_RGSAFEMATH= is unset:
 | Geometry, roots & orthogonalization | =blueNorm2=, =blueNorm2Rows=, =kahanAngle=, =kahanAcuteAxisAngle=, =kahanTriangleArea=, =safeGivens=, =solveQuadraticReal=, =mgs2Reorthogonalize=, =ruizEquilibrate=, =subspaceAngles=, =robustComplexDiv=, =compHorner=, =compClenshaw= | Dimer rotation & angle checks, NEB SO(3) tangents & trust regions, arrowhead eigenpairs, Cholesky/Krylov updates |
 | Certified GEV, SPD & GP refinement | =goalCertGpPosterior=, =goalCertPcgRefine=, =symGevExactResidual=, =symGevExactRayleigh=, =symGevBOrthonormalize=, =symGevSubsetRefine=, =symGevSubsetRefineBlock2=, =ogitaAishimaSygevRefine=, =spdSolveRefine= | Goal-certified GP solves, certified symmetric generalized eigensolver & SPD iterative refinement |
 
-The bundled wrap pins =rgsafemath= v0.11.0. Its elementary and special
+The elementary and special
 functions return the same bits on every architecture. Their largest measured
 errors, rounded up, lie between 0.501 ULP (=lnCertified=, =atanCertified=) and
 0.519 ULP (=lambertW0Certified=, =phi1Certified=); =erfcCertified= has
 0.511 ULP. =logAddExp= and =logSinhPositive= have no bounded relative error
-next to a zero of the result. The fallbacks have the errors of the C++ standard
-library.
+next to a zero of the result.
 
-The snippet below exercises the header-only =gpr::safemath= interface directly:
+The example links the =gpr::safemath= interface against the library.
 
 #+begin_src cpp :expect "safemath checks ok"
 #include <Eigen/Dense>

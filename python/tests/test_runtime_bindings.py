@@ -53,18 +53,16 @@ def standard_config():
 @pytest.fixture(autouse=True)
 def restore_runtime():
     yield
-    core.set_linalg_mode("reproducible")
+    core.set_linalg_threads(1)
     core.set_training_product("")
 
 
-def test_linalg_mode_round_trip_and_rejection():
-    assert core.linalg_mode() == "reproducible"
-    core.set_linalg_mode("library")
-    assert core.linalg_mode() == "library"
-    with pytest.raises(ValueError, match="fastest"):
-        core.set_linalg_mode("fastest")
-    assert core.linalg_mode() == "library"
-    assert core.GPNEBConfig().linalg_mode == core.LinalgMode.REPRODUCIBLE
+def test_worker_budget_does_not_select_arithmetic():
+    for workers in (1, 4):
+        core.set_linalg_threads(workers)
+        assert not hasattr(core.GPNEBConfig(), "linalg_mode")
+        for name in ("LinalgMode", "linalg_mode", "set_linalg_mode", "set_library_serial"):
+            assert not hasattr(core, name)
 
 
 def test_linalg_threads_rejects_zero():

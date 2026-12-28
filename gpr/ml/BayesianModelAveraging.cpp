@@ -28,97 +28,112 @@ void BayesianModelAveraging::setGrid(double log_ls_min, double log_ls_max,
         log_noise_min > log_noise_max) {
         throw std::invalid_argument("invalid model averaging grid");
     }
-    log_ls_grid_.resize(n_ls);
+    if (n_ls > std::numeric_limits<int>::max() / n_noise)
+        throw std::length_error("model averaging grid exceeds the model count");
+
+    std::vector<double> noise(n_noise);
+    for (int j = 0; j < n_noise; ++j) {
+        const double log_noise =
+            log_noise_min + (log_noise_max - log_noise_min) * j / (n_noise - 1);
+        noise[j] = std::pow(10.0, log_noise);
+    }
+    std::vector<std::pair<double, double>> grid;
+    grid.reserve(n_ls * n_noise);
     for (int i = 0; i < n_ls; ++i) {
-        log_ls_grid_[i] =
+        const double log_ls =
             log_ls_min + (log_ls_max - log_ls_min) * i / (n_ls - 1);
+        const double ls = std::pow(10.0, log_ls);
+        for (const double variance: noise)
+            grid.emplace_back(ls, variance);
     }
-
-    log_noise_grid_.resize(n_noise);
-    for (int i = 0; i < n_noise; ++i) {
-        log_noise_grid_[i] =
-            log_noise_min + (log_noise_max - log_noise_min) * i / (n_noise - 1);
-    }
-
     weights_.clear();
-    grid_params_.clear();
-    for (double log_ls: log_ls_grid_) {
-        for (double log_noise: log_noise_grid_) {
-            grid_params_.emplace_back(log_ls, log_noise);
-        }
-    }
+    grid_params_ = std::move(grid);
+    noise_count_ = n_noise;
 }
 
 void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
                                  KernelBuilder kernel_builder, bool use_tp,
                                  double tp_a, double tp_b)
 {
+    // A general builder may change the training kernel with the noise.
+    fitGrid(
+        y,
+        [&](double ls, double noise) -> EigenMatrix {
+            return std::get<0>(kernel_builder(ls, noise));
+        },
+        1, use_tp, tp_a, tp_b);
+}
+
+void BayesianModelAveraging::fitNoiseSweep(
+    const Eigen::VectorXd& y, std::function<EigenMatrix(double)> training,
+    bool use_tp, double tp_a, double tp_b)
+{
+    fitGrid(
+        y, [&](double ls, double) { return training(ls); }, noise_count_,
+        use_tp, tp_a, tp_b);
+}
+
+void BayesianModelAveraging::fitGrid(
+    const Eigen::VectorXd& y,
+    const std::function<EigenMatrix(double, double)>& training, int stride,
+    bool use_tp, double tp_a, double tp_b)
+{
+    weights_.clear();
     if (grid_params_.empty() || y.size() == 0 || !y.allFinite()) {
         throw std::invalid_argument(
             "model averaging needs a grid and finite targets");
     }
-    weights_.clear();
-    std::exception_ptr failure;
     std::vector<double> log_likelihoods(grid_params_.size());
-    const auto n_params = static_cast<int>(grid_params_.size());
-
+    const int count = static_cast<int>(grid_params_.size()) / stride;
+    int width = 1;
 #ifdef USE_OPENMP
-#pragma omp parallel for schedule(dynamic)
+    width = std::min(count, omp_get_max_threads());
 #endif
-    for (int idx = 0; idx < n_params; ++idx) {
-        try {
-            double log_ls = grid_params_[idx].first;
-            double log_noise = grid_params_[idx].second;
-            double ls = std::pow(10.0, log_ls);
-            double noise_var = std::pow(10.0, log_noise);
-
-            // A builder may set shared kernel state before it assembles
-            // the matrices (runBMAGrid writes the length scale, sigma2 and
-            // the distance scratch), so one grid point builds at a time.
-            EigenMatrix K_XX;
-            std::exception_ptr build_failure;
-#ifdef USE_OPENMP
-#pragma omp critical(gpr_model_averaging_builder)
-#endif
-            {
-                try {
-                    K_XX = std::get<0>(kernel_builder(ls, noise_var));
-                } catch (...) {
-                    build_failure = std::current_exception();
-                }
-            }
-            if (build_failure) std::rethrow_exception(build_failure);
-
-            if (K_XX.rows() != y.size() || K_XX.cols() != y.size() ||
-                !K_XX.allFinite()) {
+    // Builders may enter MPI collectives and mutate shared kernel state.
+    // Assemble on the calling thread in grid order. Only independent
+    // eigensolves and likelihoods run in parallel, one matrix per worker.
+    std::vector<EigenMatrix> matrices(width);
+    std::vector<std::exception_ptr> errors(width);
+    for (int base = 0; base < count;) {
+        const int batch = std::min(width, count - base);
+        for (int slot = 0; slot < batch; ++slot) {
+            const auto [ls, noise] = grid_params_[(base + slot) * stride];
+            auto& matrix = matrices[slot];
+            matrix = training(ls, noise);
+            if (matrix.rows() != y.size() || matrix.cols() != y.size() ||
+                !matrix.allFinite()) {
                 throw std::invalid_argument(
                     "kernel matrix must match the finite targets");
             }
-
-            // Eigendecompose
-            Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
-            Eigen::VectorXd D = solver.eigenvalues();
-            EigenMatrix U = solver.eigenvectors();
-
-            FactorizedLikelihood fl;
-            fl.setEigendecomposition(D, U, y);
-
-            if (use_tp) {
-                log_likelihoods[idx] = fl.evaluateTP(noise_var, tp_a, tp_b);
-            } else {
-                log_likelihoods[idx] = fl.evaluateGP(noise_var);
-            }
-        } catch (...) {
+        }
 #ifdef USE_OPENMP
-#pragma omp critical(gpr_model_averaging_error)
+#pragma omp parallel for schedule(static) num_threads(batch) if (batch > 1)
 #endif
-            {
-                if (!failure) failure = std::current_exception();
+        for (int slot = 0; slot < batch; ++slot) {
+            try {
+                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(
+                    matrices[slot]);
+                if (solver.info() != Eigen::Success)
+                    throw std::runtime_error(
+                        "model averaging eigensolve failed");
+                FactorizedLikelihood fl;
+                fl.setEigendecomposition(solver.eigenvalues(),
+                                         solver.eigenvectors(), y);
+                const int start = (base + slot) * stride;
+                for (int i = start; i < start + stride; ++i) {
+                    const double noise = grid_params_[i].second;
+                    log_likelihoods[i] = use_tp
+                                             ? fl.evaluateTP(noise, tp_a, tp_b)
+                                             : fl.evaluateGP(noise);
+                }
+            } catch (...) {
+                errors[slot] = std::current_exception();
             }
         }
+        for (int i = 0; i < batch; ++i)
+            if (errors[i]) std::rethrow_exception(errors[i]);
+        base += batch;
     }
-
-    if (failure) std::rethrow_exception(failure);
 
     // Convert to posterior weights via shifted compensated sum
     double min_nlml = std::numeric_limits<double>::infinity();
@@ -163,10 +178,7 @@ BMAPrediction BayesianModelAveraging::predict(
     for (size_t idx = 0; idx < grid_params_.size(); ++idx) {
         if (weights_[idx] < 1e-15) continue;  // skip negligible weights
 
-        double log_ls = grid_params_[idx].first;
-        double log_noise = grid_params_[idx].second;
-        double ls = std::pow(10.0, log_ls);
-        double noise_var = std::pow(10.0, log_noise);
+        const auto [ls, noise_var] = grid_params_[idx];
 
         auto [K_XX, K_cross, k_diag] = kernel_builder(ls, noise_var);
 
@@ -182,6 +194,8 @@ BMAPrediction BayesianModelAveraging::predict(
 
         // Cholesky solve for prediction
         Eigen::LLT<EigenMatrix> llt(K_XX);
+        if (llt.info() != Eigen::Success)
+            throw std::runtime_error("model averaging Cholesky solve failed");
         Eigen::VectorXd alpha = llt.solve(y);
 
         // Mean: K_cross * alpha

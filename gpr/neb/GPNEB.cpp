@@ -4,6 +4,7 @@
 
 #include "GPNEB.h"
 
+#include "../auxiliary/CorderoRadii.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/PairDistanceDomain.h"
 #include "../ml/PhaseTimers.h"
@@ -728,13 +729,9 @@ bool publishOracleSessionPathCheckpoint(const GPNEBConfig& config,
     if (coordinates <= 0) return false;
     NEBOracleSessionCheckpoint checkpoint;
     checkpoint.positions.resize(path.numImages(), coordinates);
-    for (int i = 0; i < path.numImages(); ++i) {
-        if (path.image(i).positions.size() != coordinates ||
-            !path.image(i).positions.allFinite()) {
-            return false;
-        }
-        checkpoint.positions.row(i) = path.image(i).positions.transpose();
-    }
+    if (!path.copyPositions(checkpoint.positions) ||
+        !checkpoint.positions.allFinite())
+        return false;
     if (focal_image_index <= 0 || focal_image_index >= path.numImages() - 1) {
         focal_image_index = climbingStopImage(path);
     }
@@ -6184,35 +6181,74 @@ int selectOieOracleTarget(
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
-    if (image_dof <= 0) return step.norm();
+    if (image_dof <= 0) return safemath::blueNorm2(step);
+    if (image_dof == 1) return step.cwiseAbs().maxCoeff();
 
-    double max_motion = 0.0;
-    for (Eigen::Index offset = 0; offset < step.size(); offset += image_dof) {
-        const Eigen::Index count = std::min(image_dof, step.size() - offset);
-        const Eigen::VectorXd image_step = step.segment(offset, count);
-        if (count >= 3 && count % 3 == 0) {
-            for (Eigen::Index atom = 0; atom < count; atom += 3) {
-                max_motion =
-                    std::max(max_motion, image_step.segment(atom, 3).norm());
-            }
-        } else {
-            max_motion = std::max(max_motion, image_step.norm());
-        }
+    double maximum = 0.0;
+    const auto measure = [&](const double* data, Eigen::Index images,
+                             Eigen::Index width) {
+        if (!images || !width) return;
+        const auto stride = width % 3 == 0 ? 3 : width;
+        safemath::forEachRowNorm2(data, images * (width / stride), stride,
+                                  [&](std::size_t, double length) {
+                                      maximum = std::max(maximum, length);
+                                  });
+    };
+    const Eigen::Index full = step.size() / image_dof;
+    measure(step.data(), full, image_dof);
+    // The last incomplete image has its own grouping.
+    measure(step.data() + full * image_dof, 1, step.size() % image_dof);
+    return maximum;
+}
+
+namespace {
+
+// A finite displacement may have a norm above DBL_MAX, or a scale
+// smaller than DBL_MIN. Normalise first in either case.
+void scaleMotion(Eigen::Ref<Eigen::VectorXd> step, double length, double cap,
+                 Eigen::Index image_dof)
+{
+    const double ratio = cap / length;
+    if (std::isnormal(ratio)) {
+        step *= ratio;
+        return;
     }
-    return max_motion;
+    const double peak = step.cwiseAbs().maxCoeff();
+    if (!std::isfinite(peak) || peak == 0.0) return;
+    step /= peak;
+    step /= maxBandMotion(step, image_dof);
+    step *= cap;
+}
+
+}  // namespace
+
+bool clipAtomicMoves(Eigen::VectorXd& trial, double max_move)
+{
+    if (!(max_move > 0.0) || trial.size() == 0) return false;
+    if (trial.size() % 3 != 0)
+        throw std::invalid_argument("a Cartesian step needs atom triples");
+    bool clipped = false;
+    safemath::forEachRowNorm2(trial.data(), trial.size() / 3, 3,
+                              [&](std::size_t atom, double length) {
+                                  if (length > max_move) {
+                                      scaleMotion(trial.segment<3>(3 * atom),
+                                                  length, max_move, 3);
+                                      clipped = true;
+                                  }
+                              });
+    return clipped;
 }
 
 Eigen::VectorXd limitBandMotion(const Eigen::VectorXd& step,
                                 Eigen::Index image_dof, double max_move)
 {
-    if (!(max_move > 0.0) || !std::isfinite(max_move)) {
+    if (!(max_move > 0.0) || !std::isfinite(max_move))
         return Eigen::VectorXd::Zero(step.size());
-    }
-    const double max_motion = maxBandMotion(step, image_dof);
-    if (max_motion > max_move && max_motion > 0.0) {
-        return step * (max_move / max_motion);
-    }
-    return step;
+    const double maximum = maxBandMotion(step, image_dof);
+    if (maximum <= max_move) return step;
+    Eigen::VectorXd limited = step;
+    scaleMotion(limited, maximum, max_move, image_dof);
+    return limited;
 }
 
 Eigen::VectorXd GlobalLBFGSObjective::difference(const Eigen::VectorXd& a,
@@ -6486,6 +6522,54 @@ void NEBBandObjective::respace()
         path_.image(i).evaluated = false;
     }
     clean_ = false;
+}
+
+bool RgsaddleBandEngine::bind(RgsaddleClient& client, const NEBPath& path,
+                              const GPNEBConfig& config, bool climbing)
+{
+    Method method;
+    switch (config.band_engine) {
+        case GPNEBConfig::BandEngineKind::Rgsaddle:
+            method = Method::Fire;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleRtr:
+            method = Method::Rtr;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
+            method = Method::Ode12r;
+            break;
+        case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
+            method = Method::Ode12rExp;
+            break;
+        default:
+            return false;
+    }
+    const int images = path.numImages();
+    if (images < 3) return false;
+    const Eigen::Index dof = path.image(0).positions.size();
+    if (dof < 3 || dof % 3 != 0) return false;
+    const auto count = bandSize(images, dof / 3);
+    if (!count) return false;
+    std::vector<double> positions(count);
+    Eigen::Map<gpr::Coord> packed(positions.data(), images, dof);
+    if (!path.copyPositions(packed)) return false;
+    auto cfg = rgsaddle::band_config();
+    cfg.spring_k = config.spring_constant;
+    cfg.memory = config.lbfgs_memory;
+    cfg.max_move = config.lbfgs_max_move;
+    cfg.force_tol = config.conv_tol;
+    if (path.usesPeriodicCell()) cfg.cell = config.cell.data();
+    if ((!path.usesPeriodicCell() && !path.molecularRigidMotion()) ||
+        config.frozen_positions.size() > 0)
+        cfg.flags |= RGSADDLE_BAND_KEEP_TRANSLATION;
+    if (climbing) {
+        // The outer search owns the force gate and arms the next pass.
+        cfg.flags |= RGSADDLE_BAND_CI_AFTER;
+        cfg.ci_trigger_force = std::numeric_limits<double>::infinity();
+    }
+    return bind(client, images, dof / 3, std::move(positions), method,
+                rgsaddleForceGate(path.convergenceForceNorm(dof)), cfg,
+                config.moving_atoms);
 }
 
 bool NEBBandObjective::refresh(bool finite_difference_step)
@@ -6849,12 +6933,16 @@ void GlobalLBFGSOptimizer::rebuildSketchedH0(
 {
     if (options_.sketch_h0_rank <= 0 || n_dof <= 0) return;
     const int k = std::min(options_.sketch_h0_rank, n_dof);
-    if (!sketched_h0_ || sketched_h0_->n_dof() != n_dof ||
-        sketched_h0_->sketch_rank() != k) {
-        sketched_h0_ = std::make_unique<gpr::optim::SketchedHessianH0>(
-            n_dof, k, options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL);
-    }
-    sketched_h0_->rebuild(hvp);
+    // A surface refresh can reset the optimizer when the climbing image
+    // changes. The active callback must own its working storage throughout.
+    auto next = std::move(sketched_h0_);
+    if (!next || next->n_dof() != n_dof || next->sketch_rank() != k)
+        next = std::make_unique<gpr::optim::SketchedHessianH0>(
+            n_dof, k, options_.sketch_seed);
+    // Band coordinates are broadcast and the image forces gathered inside
+    // each action. All participants enter the same probes in order.
+    next->rebuild(hvp, linalg::MpiContext::local());
+    sketched_h0_ = std::move(next);
 }
 
 bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
@@ -6952,62 +7040,21 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    // Shared Nocedal two-loop recursion (gpr::optim::twoLoopRecursion).
-    //
-    // Sketched L-BFGS (Gower-Richtarik 2015 sketch-and-project view):
-    // when sketch_history > 0 and < |s_history_|, uniformly sub-sample
-    // sketch_history pairs from the history and call the kernel on
-    // the sketched deques. Equivalent to a {0,1}-sketch matrix
-    // selecting which curvature pairs participate in the H_k apply.
-    // The sketch RNG (splitmix64) is seeded once from sketch_seed on
-    // the first call. When sketch_history == 0 or >= history size,
-    // this is a no-op and the standard full-history L-BFGS runs.
-    const int k_sketch = options_.sketch_history;
+    const auto indices = gpr::optim::fillSketchIndices(
+        s_history_.size(), options_.sketch_history, options_.sketch_seed,
+        sketch_rng_state_);
     Eigen::VectorXd z;
-    if (k_sketch > 0 && k_sketch < static_cast<int>(s_history_.size())) {
-        if (sketch_rng_state_ == 0) {
-            sketch_rng_state_ =
-                options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
-        }
-        const std::size_t m = s_history_.size();
-        std::vector<std::size_t> idx(m);
-        std::iota(idx.begin(), idx.end(), std::size_t{0});
-        // Fisher-Yates partial shuffle using splitmix64.
-        for (std::size_t i = 0; i < static_cast<std::size_t>(k_sketch); ++i) {
-            sketch_rng_state_ += 0x9E3779B97F4A7C15ULL;
-            uint64_t z64 = sketch_rng_state_;
-            z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
-            z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
-            z64 = z64 ^ (z64 >> 31);
-            const std::size_t pick = i + (z64 % (m - i));
-            std::swap(idx[i], idx[pick]);
-        }
-        // Sketched pairs must remain in original (chronological) order
-        // so the two-loop's most-recent-first / oldest-first iteration
-        // semantics stay correct after sub-sampling.
-        std::sort(idx.begin(), idx.begin() + k_sketch);
-        std::deque<Eigen::VectorXd> s_sk, y_sk;
-        std::deque<double> rho_sk;
-        for (int i = 0; i < k_sketch; ++i) {
-            s_sk.push_back(s_history_[idx[i]]);
-            y_sk.push_back(y_history_[idx[i]]);
-            rho_sk.push_back(rho_history_[idx[i]]);
-        }
-        z = gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
+    // A sampled history uses the scalar seed. A full history can apply
+    // the inverse-Hessian sketch at the current band position.
+    if (indices.empty() && sketched_h0_ && sketched_h0_->ready()) {
+        auto apply_h0 = [this, H0](const Eigen::VectorXd& v) {
+            return sketched_h0_->apply(v, H0);
+        };
+        z = gpr::optim::twoLoopRecursion(s_history_, y_history_, rho_history_,
+                                         force, apply_h0);
     } else {
-        // Sketched-Nystrom H0 if a SketchedHessianH0 has data for the current
-        // rebuild epoch; otherwise use scalar H0 = gamma * I.
-        if (sketched_h0_ && sketched_h0_->ready()) {
-            auto apply_h0 = [this,
-                             H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                return sketched_h0_->apply(v, H0);
-            };
-            z = gpr::optim::twoLoopRecursion(s_history_, y_history_,
-                                             rho_history_, force, apply_h0);
-        } else {
-            z = gpr::optim::twoLoopRecursion(s_history_, y_history_,
-                                             rho_history_, force, H0);
-        }
+        z = gpr::optim::twoLoopRecursion(s_history_, y_history_, rho_history_,
+                                         force, H0, indices);
     }
 
     const Eigen::VectorXd proposed = -z;
@@ -8620,8 +8667,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminWarmStart(config.rgmin_warm_start);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
-    if (gpr::linalg::distributedFactorization() != config.linalg_mode)
-        gpr::linalg::configureDistributedFactorization(config.linalg_mode);
     if (gpr::linalg::stablePosteriorVarianceEnabled() !=
         config.stable_posterior_variance)
         gpr::linalg::configureStablePosteriorVariance(
@@ -9698,9 +9743,7 @@ GPNEBResult runGpOieNeb(
         if (atoms_config.atoms_froz_active.type.size() == 0 &&
             atoms_config.atoms_froz_inactive.type.size() == 0)
             return false;
-        gpr::Coord band(path.numImages(), path.image(0).positions.size());
-        for (int i = 0; i < path.numImages(); ++i)
-            band.row(i) = path.image(i).positions.transpose();
+        const gpr::Coord band = path.coordinates();
         if (session) return session->updateFrozenEnvironment(band);
         aux::ProblemSetUp setup;
         const bool changed = setup.activateFrozenAtoms(
@@ -10126,11 +10169,7 @@ GPNEBResult runGpOieNeb(
     gpr::Coord initial_heat_reference;
     if (!config.atomic_environments && config.use_geodesic_prior &&
         path.numImages() > 0) {
-        initial_heat_reference.resize(path.numImages(),
-                                      path.image(0).positions.size());
-        for (int image = 0; image < path.numImages(); ++image)
-            initial_heat_reference.row(image) =
-                path.image(image).positions.transpose();
+        initial_heat_reference = path.coordinates();
         if (session)
             (void)session->setBandGeodesicReferencePath(initial_heat_reference);
     }
@@ -10190,57 +10229,16 @@ GPNEBResult runGpOieNeb(
                                                    energy_noise);
     }
     detail::InternalLbfgsEngine band_optimizer(band_options);
-    // rg-saddle is the linked librgsaddle. The band engine stays
-    // opt-in; rg-lbfgs and rg-fire are the rgmin engines. Bofill
-    // records the index-test choice and calls the linked symbol.
-    if (!config.rgsaddle_library.empty())
-        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     RgsaddleClient rgsaddle_client;
     detail::RgsaddleBandEngine rgsaddle_engine;
     GprRgsaddleUser rgsaddle_user;
     const bool use_rgsaddle = GPNEBConfig::isRgsaddleEngine(config.band_engine);
+    std::optional<bool> rgsaddle_climbing;
     if (use_rgsaddle) {
-        if (!rgsaddle_client.load()) {
+        if (!rgsaddle_client.loaded()) {
             neb_log() << "rg-saddle requested but the linked rgsaddle "
                          "ABI stamp was rejected ("
                       << rgsaddle_client.lastMessage() << ")\n";
-            return std::move(result);
-        }
-        const int n_im = path.numImages();
-        const Eigen::Index dof = n_im > 0 ? path.image(0).positions.size() : 0;
-        if (n_im < 3 || dof < 3 || dof % 3 != 0) {
-            neb_log() << "rg-saddle refused: band too small\n";
-            return std::move(result);
-        }
-        std::vector<double> packed(static_cast<std::size_t>(n_im) *
-                                   static_cast<std::size_t>(dof));
-        for (int i = 0; i < n_im; ++i) {
-            const Eigen::VectorXd& p = path.image(i).positions;
-            if (p.size() != dof) {
-                neb_log() << "rg-saddle refused: image size mismatch\n";
-                return std::move(result);
-            }
-            std::copy(p.data(), p.data() + dof,
-                      packed.begin() + static_cast<std::ptrdiff_t>(i) * dof);
-        }
-        detail::RgsaddleBandEngine::Method rg_method =
-            detail::RgsaddleBandEngine::Method::Fire;
-        switch (config.band_engine) {
-            case GPNEBConfig::BandEngineKind::RgsaddleRtr:
-                rg_method = detail::RgsaddleBandEngine::Method::Rtr;
-                break;
-            case GPNEBConfig::BandEngineKind::RgsaddleOde12r:
-                rg_method = detail::RgsaddleBandEngine::Method::Ode12r;
-                break;
-            case GPNEBConfig::BandEngineKind::RgsaddleOde12rExp:
-                rg_method = detail::RgsaddleBandEngine::Method::Ode12rExp;
-                break;
-            default:
-                break;
-        }
-        if (!rgsaddle_engine.bind(rgsaddle_client, n_im, dof / 3, packed.data(),
-                                  rg_method)) {
-            neb_log() << "rg-saddle bind refused\n";
             return std::move(result);
         }
         rgsaddle_user.gp = &gp;
@@ -10830,11 +10828,7 @@ GPNEBResult runGpOieNeb(
             (config.use_geodesic_prior || config.use_chem_factorized_hyper ||
              config.use_adaptive_prune) &&
             session) {
-            const Eigen::Index band_dof = path.image(0).positions.size();
-            gpr::Coord band_reference(path.numImages(), band_dof);
-            for (int i = 0; i < path.numImages(); ++i) {
-                band_reference.row(i) = path.image(i).positions.transpose();
-            }
+            const gpr::Coord band_reference = path.coordinates();
             if (config.use_geodesic_prior) {
                 (void)session->setBandGeodesicReferencePath(band_reference);
             }
@@ -11124,7 +11118,18 @@ GPNEBResult runGpOieNeb(
         };
         const int certified_ci_idx_at_outer_start =
             ci_active ? detail::activeClimbingMarkerIndex(path) : -1;
-        band_stepper.reset();
+        if (use_rgsaddle && rgsaddle_climbing != ci_active) {
+            // A climbing session has a different projection. Recreate it
+            // only at a phase change, with the current band and endpoints.
+            if (!rgsaddle_engine.bind(rgsaddle_client, path, config,
+                                      ci_active)) {
+                neb_log() << "rg-saddle bind refused\n";
+                return std::move(result);
+            }
+            rgsaddle_climbing = ci_active;
+        } else {
+            band_stepper.reset();
+        }
         trust.setTrainingData(training_obs.R);
         double trust_threshold =
             config.rho_trust
@@ -11218,19 +11223,10 @@ GPNEBResult runGpOieNeb(
                 config.use_geodesic_image_prior && path.numImages() > 0;
             if (path_is_finite) {
                 const Eigen::Index dimensions = path.image(0).positions.size();
-                path_is_finite = dimensions > 0;
                 geodesic_reference_path.resize(path.numImages(), dimensions);
-                for (int image = 0; path_is_finite && image < path.numImages();
-                     ++image) {
-                    const Eigen::VectorXd& positions =
-                        path.image(image).positions;
-                    path_is_finite =
-                        positions.size() == dimensions && positions.allFinite();
-                    if (path_is_finite) {
-                        geodesic_reference_path.row(image) =
-                            positions.transpose();
-                    }
-                }
+                path_is_finite = dimensions > 0 &&
+                                 path.copyPositions(geodesic_reference_path) &&
+                                 geodesic_reference_path.allFinite();
             }
             bool needs_image_chart = false;
             for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -11340,7 +11336,8 @@ GPNEBResult runGpOieNeb(
                           << recovery_stencil_anchor.active() << std::endl;
             }
         }
-        auto refreshGpPath = [&](bool preserve_evaluated) {
+        auto refreshGpPath = [&](bool preserve_evaluated,
+                                 bool hessian_probe = false) {
             AccumulateWallTime predict_wall(phase_predict_seconds);
             const int n_im = path.numImages();
             std::vector<char> local_required(n_im, 0);
@@ -11387,11 +11384,18 @@ GPNEBResult runGpOieNeb(
                                                         image.gradient);
                     });
                 if (!valid) {
-                    max_inner = std::numeric_limits<double>::infinity();
+                    if (!hessian_probe)
+                        max_inner = std::numeric_limits<double>::infinity();
                     return false;
                 }
             }
             predict_wall.stop();
+            // Hold the climbing marker fixed when differentiating the force.
+            // Probe positions do not set a stopping or acceptance threshold.
+            if (hessian_probe) {
+                path.computeNEBForces();
+                return true;
+            }
             (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
                 ci_active, path, band_stepper, protected_oie_ci_idx);
             detail::installSecantClimbingDirection(path, session, config);
@@ -12082,44 +12086,38 @@ GPNEBResult runGpOieNeb(
             }
             return min_alpha;
         };
-        // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
-        // wiring). Builds the rank-k Nystrom approximation of the
-        // chain Hessian via k Hessian-vector products on the
-        // GP-mean band force. Cost per HvP: two refresh() calls
-        // (each predicts GP-mean gradients at all chain images and
-        // assembles NEB forces). No oracle calls -- the GP-mean is
-        // already fitted to the chain's training set, so the HvP is
-        // free of new force evaluations.
-        //
-        // FD-on-band-force estimate: H @ v = -(F(x + eps v) - F(x -
-        // eps v)) / (2 eps), where F is the band NEB force. The
-        // sign matches the L-BFGS two-loop's H0 application convention
-        // (apply_H0 multiplies the q built from -force on entry).
-        //
-        // The sketch services every chain L-BFGS step inside this
-        // outer's inner loop. Rebuild is amortised across all inner
-        // steps; with k = 16 and 8-image Baker chains the total
-        // HvP work is sub-millisecond per outer iter.
+        // H v = -(F(x + eps v) - F(x - eps v)) / (2 eps). Reuse the
+        // base band to avoid a third GP evaluation for every product.
         if (!skip_inner_for_pending_acquisition && !transition_focal_handoff &&
+            config.band_engine == GPNEBConfig::BandEngineKind::InternalLbfgs &&
             config.lbfgs_sketch_h0_rank > 0 &&
             band_objective.positions().size() > 0) {
             const Eigen::VectorXd x0_band = band_objective.positions();
             const double eps = config.lbfgs_sketch_h0_eps > 0.0
                                    ? config.lbfgs_sketch_h0_eps
                                    : 1e-3;
-            auto hvp = [&band_objective, &x0_band,
-                        eps](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                band_objective.setPositions(
-                    band_objective.stepPositions(x0_band, eps * v));
-                band_objective.refresh(false);
-                Eigen::VectorXd f_plus = band_objective.force();
-                band_objective.setPositions(
-                    band_objective.stepPositions(x0_band, -eps * v));
-                band_objective.refresh(false);
-                Eigen::VectorXd f_minus = band_objective.force();
-                band_objective.setPositions(x0_band);
-                band_objective.refresh(false);
-                return -(f_plus - f_minus) / (2.0 * eps);
+            struct RestoreBand {
+                NEBPath& path;
+                NEBPath base;
+                ~RestoreBand()
+                {
+                    path = std::move(base);
+                }
+            } restore{path, path};
+            auto probeForce = [&](const Eigen::VectorXd& position) {
+                band_objective.setPositions(position);
+                if (!refreshGpPath(false, true))
+                    throw std::runtime_error("invalid band Hessian probe");
+                return band_objective.force();
+            };
+            auto hvp = [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+                const auto forward =
+                    band_objective.stepPositions(x0_band, eps * v);
+                const auto backward =
+                    band_objective.stepPositions(x0_band, -eps * v);
+                const auto plus = probeForce(forward);
+                const auto minus = probeForce(backward);
+                return -(plus - minus) / (2.0 * eps);
             };
             band_stepper.rebuildSketchedH0(hvp,
                                            static_cast<int>(x0_band.size()));
@@ -13500,10 +13498,7 @@ GPNEBResult runGpOieNeb(
                 // channel at its geometry. The score is the force-trace
                 // reduction from that complete D+1 conditioning block
                 // over the complete interior-band force posterior.
-                EigenMatrix chain_pos(n_im - 2, path.image(0).positions.size());
-                for (int i = 1; i < n_im - 1; ++i) {
-                    chain_pos.row(i - 1) = path.image(i).positions.transpose();
-                }
+                const auto chain_pos = path.intermediatePositions();
                 // Per-image probes earlier this outer iter may have
                 // switched the DistributedState's active model away
                 // from the global GP, leaving its distributed
@@ -15690,11 +15685,7 @@ GPNEBResult runGpOieNeb(
         if (session != nullptr && config.adaptive_prune_max_observations > 0 &&
             path.numImages() > 0 && !gp.hasPendingActivePosteriorRefit() &&
             !gp.hasPendingResidualModelRefit()) {
-            gpr::Coord ceiling_band(path.numImages(),
-                                    path.image(0).positions.size());
-            for (int i = 0; i < path.numImages(); ++i) {
-                ceiling_band.row(i) = path.image(i).positions.transpose();
-            }
+            const gpr::Coord ceiling_band = path.coordinates();
             ceiling_dropped = session->boundActiveSetToBand(
                 ceiling_band, config.adaptive_prune_max_observations);
             if (ceiling_dropped > 0) {
@@ -18821,12 +18812,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         for (std::size_t k = 0; k < idx.size(); ++k)
             full(idx[k]) = part(static_cast<Eigen::Index>(k));
     };
-    auto clip_per_atom = [&](Eigen::VectorXd& step, double max_move) {
-        double largest = 0.0;
-        for (Eigen::Index g = 0; g + per <= step.size(); g += per)
-            largest = std::max(largest, step.segment(g, per).norm());
-        if (largest > max_move && largest > 0.0) step *= max_move / largest;
-    };
 
     // Pair-additive baseline over every atom, available for Cartesian bands.
     std::unique_ptr<PairSplineModel> pair;
@@ -19859,7 +19844,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                     rho_hist.clear();
                     step = apply_h0(f);
                 }
-                clip_per_atom(step, max_move);
+                step = detail::limitBandMotion(step, per, max_move);
                 if (local_phase) zero_far(step);
                 // Trust spheres about the measurement bound the move: the
                 // local subspace by the adapted radius, and by half of the
@@ -19936,7 +19921,8 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                         y_hist.clear();
                         rho_hist.clear();
                         step = apply_h0(f);
-                        clip_per_atom(step, 0.25 * max_move);
+                        step =
+                            detail::limitBandMotion(step, per, 0.25 * max_move);
                         apply_step(step);
                     }
                 } else {
@@ -20541,8 +20527,6 @@ GPNEBResult gpNEBUngated(NEBOracle oracle, const Eigen::VectorXd& initial,
                                  config.frozen_positions.size() == 0);
     path.alignMolecularFrames();
     if (!config.has_initial_path) path.interpolateFromEndpoints();
-    if (!config.rgsaddle_library.empty())
-        optim::setBofillRgsaddleLibrary(config.rgsaddle_library.c_str());
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         std::cout << "[startup] path_seed engine=rgsaddle\n";
         if (config.use_sidpp) {
@@ -21868,9 +21852,7 @@ void resumeFromSteppedPath(GPNEBConfig& cfg, const GPNEBConfig& original,
     const NEBPath& path = *result.path;
     cfg = original;
     cfg.has_initial_path = true;
-    cfg.initial_path.resize(path.numImages(), path.image(0).positions.size());
-    for (int i = 0; i < path.numImages(); ++i)
-        cfg.initial_path.row(i) = path.image(i).positions.transpose();
+    cfg.initial_path = path.positionsMatrix();
     cfg.initial_rest_lengths.clear();
     cfg.outer_budget_per_image = false;
     cfg.band_refinement_max = 0;

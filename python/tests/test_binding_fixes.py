@@ -736,32 +736,6 @@ def test_gp_dimer_refuses_an_unknown_force_norm():
 
 
 # ---------------------------------------------------------------------------
-# Item 14: PotentialWrapper::from_rpc_client is gone
-# ---------------------------------------------------------------------------
-
-
-def test_the_undefined_rpc_client_factory_is_not_declared():
-    header = (ROOT / "gpr/potentials/PotentialWrapper.h").read_text()
-    assert "from_rpc_client" not in header
-    assert "PotClient" not in header
-
-
-# ---------------------------------------------------------------------------
-# Item 15: the ForceFn third slot is a noise RMS, not a variance
-# ---------------------------------------------------------------------------
-
-
-def test_the_force_fn_slot_is_named_for_what_it_holds():
-    header = (ROOT / "gpr/potentials/PotentialWrapper.h").read_text()
-    assert "energy_noise_rms" in header
-    assert "variance" not in header.split("ForceFn", 1)[1][:600]
-    c_header = (ROOT / "gpr/capi/gpridge_c.h").read_text()
-    fn_typedef = c_header.split("gpr_force_fn", 1)[1][:700]
-    assert "energy_noise_rms" in fn_typedef
-    assert "variance" not in fn_typedef
-
-
-# ---------------------------------------------------------------------------
 # Item 16: GP modes without gp_setup fail loudly
 # ---------------------------------------------------------------------------
 

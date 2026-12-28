@@ -20,6 +20,8 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -86,6 +88,21 @@ public:
     void fit(const Eigen::VectorXd& y, KernelBuilder kernel_builder,
              bool use_tp = false, double tp_a = 1e-20, double tp_b = 1e-20);
 
+    /// @brief Fit one noise-independent training kernel per length scale.
+    ///
+    /// The builder runs in grid order on the calling thread. It includes
+    /// any fixed excess per observation and excludes the swept variance.
+    void fitNoiseSweep(const Eigen::VectorXd& y,
+                       std::function<EigenMatrix(double)> training,
+                       bool use_tp = false, double tp_a = 1e-20,
+                       double tp_b = 1e-20);
+
+    /// @brief Return the length scale and variance in linear units.
+    [[nodiscard]] std::pair<double, double> gridPoint(std::size_t i) const
+    {
+        return grid_params_.at(i);
+    }
+
     /**
      * @brief BMA-averaged prediction at test points.
      *
@@ -108,9 +125,11 @@ public:
     }
 
 private:
-    // Grid specification
-    std::vector<double> log_ls_grid_;
-    std::vector<double> log_noise_grid_;
+    void fitGrid(const Eigen::VectorXd& y,
+                 const std::function<EigenMatrix(double, double)>& training,
+                 int stride, bool use_tp, double tp_a, double tp_b);
+
+    int noise_count_ = 0;
 
     // Posterior weights (normalized)
     std::vector<double> weights_;

@@ -321,6 +321,34 @@ TEST(EigenBackendTest, TraceProduct)
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
 }
 
+TEST(EigenBackendTest, SquaredNormRetainsSubnormalProducts)
+{
+    const auto L = gpr::EigenMatrix::Identity(3, 3).eval();
+    gpr::EigenMatrix rhs(3, 3);
+    // Each square is a quarter of the smallest subnormal. The three
+    // columns lie below, at and above the first rounding midpoint.
+    rhs << 0x1p-538, 0x1p-538, 0x1p-538, 0.0, 0x1p-538, -0x1p-538, 0.0, 0.0,
+        0x1p-538;
+    const auto values =
+        gpr::linalg::forward_solve_mat_colwise_squared_norm(L, rhs);
+    ASSERT_EQ(values.size(), 3);
+    EXPECT_EQ(values(0), 0.0);
+    EXPECT_EQ(values(1), 0.0);
+    EXPECT_EQ(values(2), 0x1p-1074);
+}
+
+TEST(EigenBackendTest, DiagonalLogsCancelWithoutLosingASmallPivotChange)
+{
+    gpr::EigenMatrix L = gpr::EigenMatrix::Zero(3, 3);
+    L.diagonal() << 0x1p500, 0x1.0000000000001p0, 0x1p-500;
+    // log(1 + 2^-52) rounds to the binary64 predecessor of 2^-52.
+    for (int i = 0; i < L.rows(); ++i) {
+        EXPECT_EQ(gpr::linalg::log_det_cholesky(L), 0x1.fffffffffffffp-53);
+        std::swap(L(0, 0), L(1, 1));
+        std::swap(L(1, 1), L(2, 2));
+    }
+}
+
 TEST(EigenBackendTest, LogDetCholesky)
 {
     gpr::EigenMatrix L = gpr::EigenMatrix::Zero(3, 3);

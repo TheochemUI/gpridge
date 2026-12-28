@@ -19,16 +19,7 @@ BasicColorizer<char> colorizer(colorScheme);
 
 bool shouldReportProcessStatus()
 {
-#ifdef GPR_LINALG_SCALAPACK
-    int initialized = 0;
-    MPI_Initialized(&initialized);
-    if (initialized != 0) {
-        int rank = 0;
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        return rank == 0;
-    }
-#endif
-    return true;
+    return gpr::MpiLifetime::worldRank() == 0;
 }
 
 #ifndef USE_CAPNP
@@ -81,13 +72,10 @@ CliArgs parseCli(int argc, char** argv)
 
     parser.add(Option("--training-product-library")
                    .argName("PATH|scheme2:ENGINE")
-                   .help("Scheme II product for training matrices: a GPU "
-                         "library path, or scheme2:fp64 / scheme2:int8 for "
-                         "the CPU engines (options :moduli=N :bits=B "
-                         ":provider=mkl|onednn|builtin :library=PATH). With "
-                         "--linalg-mode reproducible the distributed tile "
-                         "factorization and solves take their products from "
-                         "the CPU engine.")
+                   .help("Scheme II product for training matrices. Supply a "
+                         "GPU library path or a CPU engine, scheme2:fp64 or "
+                         "scheme2:int8 (options :moduli=N :bits=B "
+                         ":provider=mkl|onednn|builtin :library=PATH).")
                    .handler([&](std::string_view value) {
                        args.training_product_library = value;
                    }));
@@ -504,14 +492,13 @@ CliArgs parseCli(int argc, char** argv)
                    .help("use cancellation-free posterior variances and the "
                          "local spectral floor; default off")
                    .handler([&]() { args.stable_posterior_variance = true; }));
-    parser.add(
-        Option("--linalg-threads")
-            .argName("N")
-            .help("dense linear-algebra threads: Eigen, OpenBLAS, OpenMP "
-                  "(default 1)")
-            .handler([&](std::string_view value) {
-                args.linalg_threads = parseCliInt(value);
-            }));
+    parser.add(Option("--linalg-threads")
+                   .argName("N")
+                   .help("tile and panel workers per rank, one thread per BLAS "
+                         "product (default 1)")
+                   .handler([&](std::string_view value) {
+                       args.linalg_threads = parseCliInt(value);
+                   }));
     parser.add(
         Option("--max-wall-seconds")
             .argName("S")
@@ -524,26 +511,6 @@ CliArgs parseCli(int argc, char** argv)
                     args.max_wall_seconds < 0.0)
                     throw std::invalid_argument(
                         "--max-wall-seconds must be finite and nonnegative");
-            }));
-    parser.add(
-        Option("--linalg-mode")
-            .argName("NAME")
-            .help("distributed factorization: reproducible (tile-ordered "
-                  "kernels, same bits at every rank and thread count) or "
-                  "library (ScaLAPACK/SLATE routines); the HS-SVD kernel "
-                  "eigensolve runs Eigen's self-adjoint solver on the host "
-                  "in both modes; library mode uses cuSOLVER at one rank "
-                  "when a GPU is present, and ScaLAPACK pdsyev from order 1 "
-                  "across ranks when unconstrained reductions are enabled; "
-                  "in-process Eigen and BLAS products remain "
-                  "single-threaded in both modes; default reproducible")
-            .handler([&](std::string_view value) {
-                const auto mode =
-                    gpr::linalg::parseDistributedFactorization(value);
-                if (!mode)
-                    throw std::invalid_argument(
-                        "--linalg-mode requires reproducible or library");
-                args.linalg_mode = *mode;
             }));
     parser.add(
         Option("--oracle-batch-chunk")

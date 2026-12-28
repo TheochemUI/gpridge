@@ -14,24 +14,22 @@
 
 namespace gpr::optim {
 
-/// Bofill through the linked librgsaddle (`rgsaddle_hessian_bofill`).
+/// @brief Bofill through the linked librgsaddle (`rgsaddle_hessian_bofill`).
 /// `hessian_row_major` is n by n. Returns 1 when the runtime wrote an
 /// update, 0 when it refused and left the buffer unchanged, and -1 when
-/// the linked ABI stamp is not major 1 with minor at least 3.
+/// the linked ABI stamp is incompatible with the Bofill kernel.
 /// `bofillRgsaddleAbiRefusal` names that required ABI and the stamp
 /// that was found.
 int bofillThroughLoadedRgsaddle(std::int64_t n, double* hessian_row_major,
                                 const double* step,
                                 const double* gradient_change);
 
-/// Refusal text for a Bofill call the linked ABI rejects. Names the
+/// @brief Refusal text for a Bofill call the linked ABI rejects. Names the
 /// required rgsaddle ABI major and minor 3, and the major and minor
 /// (or stamp status) that were found.
 std::string bofillRgsaddleAbiRefusal();
 
-/// Records the index-test choice before the first Bofill call. The
-/// update uses the linked library, so the path is not opened. Null or
-/// empty clears the recorded choice.
+/// @brief Compatibility no-op. Bofill always uses the linked rgsaddle.
 void setBofillRgsaddleLibrary(const char* path);
 
 enum class SecantHessianMethod { BFGS, SR1, Bofill };
@@ -262,27 +260,10 @@ public:
         return previous_gradient_ + hessian_ * (position - previous_position_);
     }
 
-    /// Apply one named direct-Hessian update to caller-owned state.
-    /// False means that method's own denominator/curvature condition failed.
+    /// @brief Apply a direct Hessian update, keeping the input on refusal.
     static bool update(Eigen::MatrixXd& matrix, SecantHessianMethod method,
                        const Eigen::VectorXd& step,
-                       const Eigen::VectorXd& gradient_change)
-    {
-        if (matrix.rows() == 0 || matrix.rows() != matrix.cols() ||
-            step.size() != matrix.rows() ||
-            gradient_change.size() != matrix.rows() || !matrix.allFinite() ||
-            !step.allFinite() || !gradient_change.allFinite())
-            return false;
-        switch (method) {
-            case SecantHessianMethod::BFGS:
-                return updateBfgs(matrix, step, gradient_change);
-            case SecantHessianMethod::SR1:
-                return updateSr1(matrix, step, gradient_change);
-            case SecantHessianMethod::Bofill:
-                return updateBofill(matrix, step, gradient_change);
-        }
-        return false;
-    }
+                       const Eigen::VectorXd& gradient_change);
 
 private:
     /// y.s > 0 only resolves positive curvature when it exceeds the rounding
@@ -318,29 +299,6 @@ private:
         measured_steps_.conservativeResize(step.size(), column + 1);
         measured_steps_.col(column) = direction / outside;
     }
-
-    /// Nocedal–Wright 6.19 through `rgmin_bfgs_hessian_update`. There is
-    /// no local copy. The library translation unit does not compile
-    /// without that export.
-    static bool updateBfgs(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
-                           const Eigen::VectorXd& gradient_change);
-
-    /// Nocedal–Wright 6.24 through `rgmin_sr1_hessian_update`. There is
-    /// no local copy. The library refuses when `|δᵀs|` is at most 1e-12
-    /// or below `1e-8 ‖δ‖ ‖s‖` (code 9, `RGMIN_HESSIAN_CURVATURE_REFUSED`).
-    /// This is not Powell symmetric Broyden
-    /// (`rgsaddle_hessian_powell`).
-    static bool updateSr1(Eigen::MatrixXd& matrix, const Eigen::VectorXd& step,
-                          const Eigen::VectorXd& gradient_change);
-
-    /// Murtagh-Sargent/Powell symmetric Broyden mix through
-    /// `rgsaddle_hessian_bofill`. There is no local copy. The library
-    /// translation unit does not compile without `<rgsaddle.h>`. A
-    /// process that has not loaded the runtime fails instead of
-    /// inventing the update.
-    static bool updateBofill(Eigen::MatrixXd& matrix,
-                             const Eigen::VectorXd& step,
-                             const Eigen::VectorXd& gradient_change);
 
     void requireMeanPoint(const Eigen::VectorXd& position, double energy) const
     {

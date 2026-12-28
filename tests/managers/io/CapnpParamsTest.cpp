@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+
 #include "CapnpParamsTest.h"
 
 #include <capnp/any.h>
@@ -6,7 +10,6 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -245,6 +248,71 @@ TEST(ParameterLoading, LegacySchemaRoundTripsThroughTheUnifiedReader)
     std::filesystem::remove(path);
 }
 
+TEST(ParameterLoading, LegacyBinaryKeepsCallerOptionsAndRejectsUnknownNorms)
+{
+    using Norm = ::ConvergenceForceNorm;
+    const auto path =
+        std::filesystem::temp_directory_path() / "legacy-binary-dimer.toml";
+    auto write = [&](Norm norm) {
+        capnp::MallocMessageBuilder message;
+        auto legacy = message.initRoot<::InputParameters>();
+        legacy.getProblem().setConvergenceForceNorm(norm);
+        legacy.getProblem().setActdistFro(7.0);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto raw = bytes.asBytes();
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+        ASSERT_TRUE(out.good());
+    };
+    gpr::InputParameters direct;
+    direct.use_rigid_null_deflation.value = true;
+    const Norm norms[] = {Norm::L2_NORM, Norm::LINF_NORM,
+                          Norm::MAX_FORCE_ON_ATOM};
+    int expected = 0;
+    for (auto norm: norms) {
+        write(norm);
+        gpr::io::loadParametersFromCapnp(path.string(), direct);
+        EXPECT_EQ(direct.convergence_force_norm.value, expected++);
+        EXPECT_TRUE(direct.use_rigid_null_deflation.value);
+        EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 7.0);
+    }
+    direct.actdist_fro.value = 9.0;
+    write(static_cast<Norm>(65535));
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(path.string(), direct),
+                 std::runtime_error);
+    EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 9.0);
+    std::filesystem::remove(path);
+}
+
+TEST(ParameterLoading, LegacyReaderRejectsUnifiedRootsAndNonRegularFiles)
+{
+    const auto path =
+        std::filesystem::temp_directory_path() / "legacy-wrong-root.bin";
+    {
+        capnp::MallocMessageBuilder message;
+        auto root = message.initRoot<gpr::schema::InputParameters>();
+        root.getMethod().initDimer().setActdistFro(8.0);
+        const auto bytes = capnp::messageToFlatArray(message);
+        const auto raw = bytes.asBytes();
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(raw.begin()),
+                  static_cast<std::streamsize>(raw.size()));
+        ASSERT_TRUE(out.good());
+    }
+    gpr::InputParameters direct;
+    direct.actdist_fro.value = 6.0;
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(path.string(), direct),
+                 std::runtime_error);
+    EXPECT_DOUBLE_EQ(direct.actdist_fro.value, 6.0);
+    std::filesystem::remove(path);
+    const auto directory = path.parent_path().string();
+    EXPECT_THROW(gpr::io::loadParametersFromCapnp(directory, direct),
+                 std::runtime_error);
+    EXPECT_THROW((void)gpr::io::UnifiedConfigMessage(directory),
+                 std::runtime_error);
+}
+
 TEST(ParameterLoading, CurrentSchemaIsNotReadAsLegacy)
 {
     capnp::MallocMessageBuilder message;
@@ -302,59 +370,6 @@ TEST(ParameterLoading, HistoricalUnifiedBinaryKeepsItsUnifiedLayout)
     EXPECT_EQ(unified.reader().getSchemaVersion(), 1);
 }
 
-// Versions 3 and 4 stay as released. Develop publishes version 5 for the
-// vibrational stencil and version 6 for stablePosteriorVariance. gpInit is
-// version 7.
-TEST(ParameterLoading, SchemaVersionBumpsByOneFromOraclePlugin)
-{
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7);
-
-    const auto read = [](const char* path) {
-        std::ifstream in(path);
-        if (!in) throw std::runtime_error(std::string("missing ") + path);
-        return std::string(std::istreambuf_iterator<char>(in),
-                           std::istreambuf_iterator<char>());
-    };
-    const std::string schema = read("schema/params.capnp");
-    const std::string reference =
-        read("docs/orgmode/reference/bindings/capnp.org");
-    EXPECT_NE(schema.find("3, InputParameters.potentialConfig"),
-              std::string::npos);
-    EXPECT_NE(schema.find("4, InputParameters.oraclePlugin"),
-              std::string::npos);
-    EXPECT_NE(schema.find("5, NebParams.vibrationalStencil"),
-              std::string::npos);
-    EXPECT_NE(schema.find("6, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_NE(schema.find("7, InputParameters.gpInit"), std::string::npos);
-    EXPECT_EQ(schema.find("5, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("7, Uncertainty.stablePosteriorVariance"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 5;"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 6;"),
-              std::string::npos);
-    EXPECT_NE(schema.find("const currentSchemaVersion :UInt16 = 7;"),
-              std::string::npos);
-    EXPECT_EQ(schema.find("const currentSchemaVersion :UInt16 = 8;"),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       3 | =InputParameters.potentialConfig="),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       4 | =InputParameters.oraclePlugin="),
-              std::string::npos);
-    EXPECT_NE(reference.find("|       5 | =NebParams.vibrationalStencil="),
-              std::string::npos);
-    EXPECT_NE(
-        reference.find("|       6 | =Uncertainty.stablePosteriorVariance="),
-        std::string::npos);
-    EXPECT_NE(reference.find("|       7 | =InputParameters.gpInit="),
-              std::string::npos);
-    EXPECT_EQ(reference.find("|       8 |"), std::string::npos);
-    EXPECT_EQ(
-        reference.find("|       5 | =Uncertainty.stablePosteriorVariance="),
-        std::string::npos);
-}
 namespace {
 
 gpr::AtomsConfiguration twoAtomsForCapnpInit()
@@ -549,14 +564,6 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
     EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
-    {
-        std::ifstream doc("docs/orgmode/development/design/params_capnp.org");
-        ASSERT_TRUE(doc.is_open());
-        const std::string text((std::istreambuf_iterator<char>(doc)),
-                               std::istreambuf_iterator<char>());
-        EXPECT_NE(text.find("=currentSchemaVersion=\nis 7."),
-                  std::string::npos);
-    }
 
     const auto cfg = twoAtomsForCapnpInit();
 

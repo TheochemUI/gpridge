@@ -7,6 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "CholeskyReductions.h"
 #include "SerialEigenThreads.h"
 
 namespace gpr {
@@ -63,12 +64,7 @@ double DenseLLTInverse::log_det() const
         throw std::logic_error(
             "DenseLLTInverse: log_det called before factorise");
     }
-    // log |K| = log |L L^T| = 2 sum_i log L_ii. matrixLLT() returns the
-    // packed in-place LLT storage (lower triangle holds L); .diagonal()
-    // is a non-allocating view of L's diagonal entries. Cost is O(n)
-    // reads, no allocation. Numerically identical to reading the
-    // diagonal of the materialised lower factor.
-    return 2.0 * llt_.matrixLLT().diagonal().array().log().sum();
+    return 2.0 * sumLogDiagonal(llt_.matrixLLT());
 }
 
 double DenseLLTInverse::trace_inv_times(const EigenMatrix& A) const

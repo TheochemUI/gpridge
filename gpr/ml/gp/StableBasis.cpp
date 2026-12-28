@@ -57,8 +57,9 @@ Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> timedSymmetricEigen(
 }  // namespace
 
 #ifdef GPR_LINALG_SCALAPACK
+#include "../../linalg/CanonicalTriangular.h"
 #include "../../linalg/DistributedState.h"  // col_block_range
-#include "../../linalg/ScalapackBackend.h"  // distributed_symmetric_eigen
+#include "../../linalg/ScalapackBackend.h"  // distributed_gemm_nn
 #endif
 
 namespace gpr {
@@ -452,11 +453,75 @@ bool hostSymmetricEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     return true;
 }
 
-// Eigenpairs with lambda > min_eval, ascending: the (vl, vu] value range of
-// the full spectrum with vu the Gershgorin bound.
-bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
-                                  Eigen::VectorXd& evals,
-                                  Eigen::MatrixXd& evecs)
+// A replicated solve has one GPU client, even on a multi-rank grid.
+// Per-rank subproblems use the host when several ranks could claim a device.
+linalg::CusolverEighLib* availableGpuEigensolver(
+    const linalg::MpiContext& clients)
+{
+    if (!detail::useGpuEigensolverForProcessCount(clients.nprocs))
+        return nullptr;
+    auto& cusolver = linalg::CusolverEighLib::instance();
+    return cusolver.available() ? &cusolver : nullptr;
+}
+
+#ifdef GPR_LINALG_SCALAPACK
+// A GP update needs the same ordered, signed columns on every grid. The
+// backend also exposes a distributed eigensolve for direct callers. Its
+// process-dependent reduction tree cannot define the GP training basis.
+template <class Solve>
+bool replicateSpectrum(linalg::DistributedState& st, Eigen::Index n,
+                       Eigen::VectorXd& values, Eigen::MatrixXd& vectors,
+                       Solve&& solve)
+{
+    st.initialize();
+    if (n < 0 || n > std::numeric_limits<int>::max()) return false;
+    int ok = 0;
+    if (st.is_root()) {
+        try {
+            ok = solve() && values.size() == n && vectors.rows() == n &&
+                 vectors.cols() == n && values.allFinite() && vectors.allFinite();
+        } catch (const std::exception&) {
+            // All ranks must learn of a failed solve before any rank
+            // enters the following projection.
+            ok = 0;
+        }
+    }
+    if (st.nprocs() == 1) return ok != 0;
+    MPI_Bcast(&ok, 1, MPI_INT, 0, st.world_comm());
+    if (!ok) return false;
+    if (!st.is_root()) {
+        values.resize(n);
+        vectors.resize(n, n);
+    }
+    linalg::canonical::broadcastDoubles(values.data(), n, 0, st.world_comm());
+    linalg::canonical::broadcastDoubles(vectors.data(), vectors.size(), 0,
+                                       st.world_comm());
+    return true;
+}
+#endif
+
+bool fastAllEigenpairs(const linalg::MpiContext& process_group,
+                       const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                       Eigen::MatrixXd& evecs,
+                       const char** driver_name = nullptr)
+{
+    ScopedPhaseTimer timer(PhaseTimers::eigensolve_seconds);
+    auto* cusolver = availableGpuEigensolver(process_group);
+    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
+        linalg::canonicalizeEigenpairs(evals, evecs);
+        if (driver_name != nullptr) *driver_name = "cusolver_syevd";
+        return true;
+    }
+    const bool valid = hostSymmetricEigenpairs(sym, evals, evecs);
+    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
+    return valid;
+}
+
+// Filter the full spectrum with the strict lower endpoint of (vl, vu].
+bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
+                         const Eigen::MatrixXd& sym, double min_eval,
+                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
+                         const char** driver_name = nullptr)
 {
     if (sym.rows() != sym.cols()) return false;
     if (!(min_eval >= 0.0) || !std::isfinite(min_eval)) return false;
@@ -469,7 +534,8 @@ bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
     if (!(std::isfinite(upper) && upper > min_eval)) return false;
     Eigen::VectorXd all_evals;
     Eigen::MatrixXd all_evecs;
-    if (!hostSymmetricEigenpairs(sym, all_evals, all_evecs)) return false;
+    if (!fastAllEigenpairs(process_group, sym, all_evals, all_evecs, driver_name))
+        return false;
     if (all_evals.size() != all_evecs.cols() || all_evecs.rows() != sym.rows())
         return false;
     Eigen::Index keep = 0;
@@ -485,170 +551,6 @@ bool hostSymmetricEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
         ++column;
     }
     return true;
-}
-
-// Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
-// the per-outer HS-SVD bottleneck. Tries the dlopen'd cuSOLVER
-// syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then the
-// host solver. Both return the same ascending all-eigenpairs decomposition.
-// The host solver canonicalizes the sign and the near-tie order, so a
-// reconstruction and a mode that follows one column do not depend on the
-// CPU.
-
-namespace {
-// Every rank owns the replicated dual-kernel solve. Sharing one visible GPU
-// across ranks adds CUDA-context contention without distributing the work.
-/// Reproducible mode stays on the host Eigen solver at every rank count.
-/// Library mode uses that same self-adjoint solver on the host. cuSOLVER
-/// and pdsyev each round by their own blocking.
-bool reproducibleBasis() noexcept
-{
-    return linalg::distributedFactorization() ==
-           linalg::DistributedFactorization::Reproducible;
-}
-
-bool gpuEighUsableInProcess(const linalg::MpiContext& process_group) noexcept
-{
-    return detail::useGpuEigensolverForProcessCount(process_group.nprocs);
-}
-
-linalg::CusolverEighLib* availableGpuEigensolver(
-    const linalg::MpiContext& process_group)
-{
-    if (reproducibleBasis() || !gpuEighUsableInProcess(process_group))
-        return nullptr;
-    auto& cusolver = linalg::CusolverEighLib::instance();
-    return cusolver.available() ? &cusolver : nullptr;
-}
-}  // namespace
-
-/// Below this order the two-stage reduction is not worth its extra stage:
-/// with a semibandwidth of 64 it takes four panels before the blocked
-/// update has anything to amortise, so the crossover is derived from the
-/// band, not tuned. Smaller problems keep the one-stage path.
-
-/// Eigenpairs for a symmetric block, distributed only when ranks exist
-/// to distribute across.
-///
-/// Measured on one node, same matrices, OMP and OpenBLAS pinned to one
-/// thread, LAPACK's MRRR driver (dsyevr, which LapackRrrLib already
-/// wrapped) against pdsyev on a 1x1 grid and against the two-stage
-/// path in TwoStageEigen.h:
-///
-///   n      dsyevr   pdsyev   two-stage
-///   512    0.023    0.026    0.041
-///   1240   0.232    0.267    0.420
-///   2000   0.861    0.992    1.816
-///   3000   2.632    2.963    8.931
-///   4400   8.407    9.183   30.682
-///   5200  13.193   14.281   51.785
-///
-/// dsyevr won at every size on one rank. What ranks buy is real though:
-/// pdsyev at n=4400 is 8.2 s on one, 5.8 on four and 4.0 on eight, so
-/// above a rank it beats the serial 8.4 s. Hence the gate is back on
-/// nprocs, which is what it was measuring all along. One rank now takes
-/// the host solver, which is slower than dsyevr (about 1.6x at n=200 and
-/// 5x at n=2000) and does not follow OPENBLAS_CORETYPE.
-bool dispatchAllEigenpairs(linalg::BackendContext& context,
-                           const Eigen::MatrixXd& sym,
-                           Eigen::VectorXd& evals_asc,
-                           Eigen::MatrixXd& evecs_asc, const char** driver_name)
-{
-#ifdef GPR_LINALG_SCALAPACK
-    auto& st = context.distributed();
-    st.initialize();
-    if (!reproducibleBasis() && linalg::unconstrainedLibraryReductions() &&
-        st.nprocs() > 1 &&
-        sym.rows() >= gpr::linalg::kMinDistributedSymmetricEigenOrder &&
-        context.distributed_symmetric_eigen(sym, evals_asc, evecs_asc,
-                                            driver_name)) {
-        return true;
-    }
-#endif
-    if (driver_name != nullptr) *driver_name = "serial_floor";
-    return false;
-}
-
-bool fastAllEigenpairs(const linalg::MpiContext& process_group,
-                       const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                       Eigen::MatrixXd& evecs,
-                       const char** driver_name = nullptr)
-{
-    const auto eigen_start = std::chrono::steady_clock::now();
-    const auto note_eigen = [&]() {
-        gpr::PhaseTimers::eigensolve_seconds +=
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          eigen_start)
-                .count();
-    };
-    if (reproducibleBasis()) {
-        const bool solved = hostSymmetricEigenpairs(sym, evals, evecs);
-        if (solved && driver_name != nullptr)
-            *driver_name = "eigen_selfadjoint";
-        note_eigen();
-        return solved;
-    }
-    auto* cusolver = availableGpuEigensolver(process_group);
-    if (cusolver && cusolver->allEigenpairs(sym, evals, evecs)) {
-        if (driver_name != nullptr) *driver_name = "cusolver_syevd";
-        note_eigen();
-        return true;
-    }
-    const bool valid = hostSymmetricEigenpairs(sym, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
-    note_eigen();
-    return valid;
-}
-
-// Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
-// full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
-// semantics by filtering the full ascending decomposition with the same strict
-// lower bound. The host solver filters its full spectrum the same way.
-#if defined(__GNUC__)
-__attribute__((used))
-#endif
-bool fastEigenpairsAbove(const linalg::MpiContext& process_group,
-                         const Eigen::MatrixXd& sym, double min_eval,
-                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
-                         const char** driver_name = nullptr)
-{
-    if (sym.rows() != sym.cols() || !(min_eval >= 0.0) ||
-        !std::isfinite(min_eval))
-        return false;
-    if (reproducibleBasis()) {
-        const bool valid =
-            hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
-        if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
-        return valid;
-    }
-    auto* cusolver = availableGpuEigensolver(process_group);
-    if (cusolver) {
-        Eigen::VectorXd all_evals;
-        Eigen::MatrixXd all_evecs;
-        if (cusolver->allEigenpairs(sym, all_evals, all_evecs) &&
-            all_evecs.rows() == sym.rows() &&
-            all_evecs.cols() == all_evals.size()) {
-            Eigen::Index keep = 0;
-            for (Eigen::Index i = 0; i < all_evals.size(); ++i)
-                if (all_evals(i) > min_eval) ++keep;
-            evals.resize(keep);
-            evecs.resize(all_evecs.rows(), keep);
-            Eigen::Index c = 0;
-            for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
-                if (all_evals(i) > min_eval) {
-                    evals(c) = all_evals(i);
-                    evecs.col(c) = all_evecs.col(i);
-                    ++c;
-                }
-            }
-            if (driver_name != nullptr) *driver_name = "cusolver_syevd";
-            return true;
-        }
-    }
-    const bool valid =
-        hostSymmetricEigenpairsAbove(sym, min_eval, evals, evecs);
-    if (valid && driver_name != nullptr) *driver_name = "eigen_selfadjoint";
-    return valid;
 }
 
 }  // namespace
@@ -1195,7 +1097,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     ++PhaseTimers::factorization_count;
     PhaseTimers::factorization_rows += kernel.rows();
     lapack_rrr_value_range_used_ = false;
-    last_kernel_factorize_driver_ = "serial_floor";
+    last_kernel_factorize_driver_ = "root_spectrum";
     condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -1230,66 +1132,19 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
         Sr_.resize(0);
         return false;
     }
-    auto& st = backend().distributed();
-    st.initialize();
-    int eigensystem_ok = 0;
-    const char* full_driver = "serial_floor";
-    last_kernel_factorize_driver_ = full_driver;
-    if (dispatchAllEigenpairs(backend(), sym, evals_asc, evecs_asc,
-                              &full_driver)) {
-        eigensystem_ok = 1;
-        last_kernel_factorize_driver_ = full_driver;
-    }
-    if (eigensystem_ok == 0) {
-        if (st.is_root()) {
-            eigensystem_ok =
-                fastAllEigenpairs(backend().mpi(), sym, evals_asc, evecs_asc)
-                    ? 1
-                    : 0;
-            if (eigensystem_ok == 0) {
-                Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es =
-                    timedSymmetricEigen(sym);
-                if (es.info() == Eigen::Success &&
-                    es.eigenvalues().size() == kernel.rows() &&
-                    es.eigenvectors().rows() == kernel.rows() &&
-                    es.eigenvectors().cols() == kernel.rows()) {
-                    evals_asc = es.eigenvalues();
-                    evecs_asc = es.eigenvectors();
-                    gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
-                    eigensystem_ok = 1;
-                }
-            }
-            if (eigensystem_ok != 0 && (evals_asc.size() != kernel.rows() ||
-                                        evecs_asc.rows() != kernel.rows() ||
-                                        evecs_asc.cols() != kernel.rows()))
-                eigensystem_ok = 0;
-        }
-        MPI_Bcast(&eigensystem_ok, 1, MPI_INT, 0, st.world_comm());
-        const int n_int = static_cast<int>(kernel.rows());
-        if (eigensystem_ok != 0) {
-            if (!st.is_root()) {
-                evals_asc.resize(n_int);
-                evecs_asc.resize(n_int, n_int);
-            }
-            MPI_Bcast(evals_asc.data(), n_int, MPI_DOUBLE, 0, st.world_comm());
-            // Chunk the n * n eigenvector broadcast so n >= 46341 does not
-            // overflow MPI's int count argument.
-            const std::size_t total = static_cast<std::size_t>(n_int) *
-                                      static_cast<std::size_t>(n_int);
-            const std::size_t max_chunk =
-                static_cast<std::size_t>(std::numeric_limits<int>::max());
-            for (std::size_t offset = 0; offset < total;) {
-                const int chunk =
-                    static_cast<int>(std::min(total - offset, max_chunk));
-                MPI_Bcast(evecs_asc.data() + offset, chunk, MPI_DOUBLE, 0,
-                          st.world_comm());
-                offset += static_cast<std::size_t>(chunk);
-            }
-        }
-    }
-    if (eigensystem_ok == 0 || evals_asc.size() != kernel.rows() ||
-        evecs_asc.rows() != kernel.rows() ||
-        evecs_asc.cols() != kernel.rows()) {
+    const auto solve = [&] {
+        if (fastAllEigenpairs(linalg::MpiContext::local(), sym, evals_asc,
+                              evecs_asc))
+            return true;
+        const auto es = timedSymmetricEigen(sym);
+        if (es.info() != Eigen::Success) return false;
+        evals_asc = es.eigenvalues();
+        evecs_asc = es.eigenvectors();
+        gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
+        return true;
+    };
+    if (!replicateSpectrum(backend().distributed(), kernel.rows(), evals_asc,
+                           evecs_asc, solve)) {
         rank_ = 0;
         dropped_s2_max_ = 0.0;
         Psi_.resize(kernel.rows(), 0);
@@ -1531,10 +1386,7 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
     }
 
     const Eigen::MatrixXd sym = overflowSafeSymmetricPart(noisy_kernel);
-    // cuSOLVER syevd is divide-and-conquer -- the GPU equivalent of Eigen's
-    // SelfAdjointEigenSolver -- so it is the faithful accelerator for this
-    // (non-RRR) path. The flag's MRRR algorithm choice is preserved on the
-    // CPU fallback below.
+    // A device supplies only a fully certified spectrum.
     auto* cusolver = availableGpuEigensolver(backend().mpi());
     Eigen::VectorXd evals_gpu;
     Eigen::MatrixXd evecs_gpu;
@@ -1869,11 +1721,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
 
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    // Same dispatch as the full-refactorize paths: distributed across ranks
-    // when there is more than one, else cuSOLVER above the size floor and
-    // LAPACK below it. The projected block is near-full-size on
-    // flat-spectrum kernels, so this eigensolve dominates the per-append
-    // cost and is the one worth spreading.
+    // The owning rank solves the projection and broadcasts the signed
+    // columns. A one-rank communicator follows the same arithmetic.
     // This block is a diagonal bordered by the appended rows, because U
     // already diagonalises the old kernel, and an arrowhead has an
     // O(k m^2) solver where this dense call is O(m^3). It is not used,
@@ -1891,8 +1740,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     // is the right one.
     auto solve_local = [&]() -> bool {
         bool solved = false;
-        if (fastAllEigenpairs(backend().mpi(), projected, evals_asc,
-                              evecs_asc)) {
+        if (fastAllEigenpairs(linalg::MpiContext::local(), projected,
+                              evals_asc, evecs_asc)) {
             fast_kernel_eigensolver_used_ = true;
             solved = true;
         } else {
@@ -1912,52 +1761,13 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         gpr::linalg::canonicalizeEigenpairs(evals_asc, evecs_asc);
         return evals_asc.allFinite() && evecs_asc.allFinite();
     };
-    const char* append_driver = "serial_floor";
-    int eigen_ok = 0;
-    if (dispatchAllEigenpairs(backend(), projected, evals_asc, evecs_asc,
-                              &append_driver)) {
-        last_kernel_factorize_driver_ = append_driver;
-        eigen_ok = 1;
-    }
 #ifdef GPR_LINALG_SCALAPACK
-    else {
-        auto& st_append = backend().distributed();
-        st_append.initialize();
-        if (st_append.nprocs() > 1) {
-            // Ranks must enter the later GEMM with one spectrum. A per-rank
-            // fallback here deadlocks or mixes columns.
-            if (st_append.is_root()) eigen_ok = solve_local() ? 1 : 0;
-            MPI_Bcast(&eigen_ok, 1, MPI_INT, 0, st_append.world_comm());
-            if (eigen_ok != 0) {
-                const Eigen::Index max_int =
-                    static_cast<Eigen::Index>(std::numeric_limits<int>::max());
-                if (m_small > max_int ||
-                    m_small > max_int / std::max<Eigen::Index>(m_small, 1)) {
-                    eigen_ok = 0;
-                } else {
-                    const int n_int = static_cast<int>(m_small);
-                    if (!st_append.is_root()) {
-                        evals_asc.resize(n_int);
-                        evecs_asc.resize(n_int, n_int);
-                    }
-                    MPI_Bcast(evals_asc.data(), n_int, MPI_DOUBLE, 0,
-                              st_append.world_comm());
-                    MPI_Bcast(evecs_asc.data(), n_int * n_int, MPI_DOUBLE, 0,
-                              st_append.world_comm());
-                }
-            }
-        } else {
-            eigen_ok = solve_local() ? 1 : 0;
-        }
-    }
+    const bool eigen_ok = replicateSpectrum(backend().distributed(), m_small,
+                                             evals_asc, evecs_asc, solve_local);
 #else
-    else {
-        eigen_ok = solve_local() ? 1 : 0;
-    }
+    const bool eigen_ok = solve_local();
 #endif
-    if (eigen_ok == 0 || evals_asc.size() != m_small ||
-        evecs_asc.rows() != m_small || evecs_asc.cols() != m_small ||
-        !evals_asc.allFinite() || !evecs_asc.allFinite()) {
+    if (!eigen_ok) {
         rank_ = 0;
         Psi_.resize(n_old + n_new, 0);
         Sr_.resize(0);
@@ -1989,22 +1799,15 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         const Eigen::MatrixXd Zr = Z.leftCols(rank_);
         bool multiplied = false;
 #ifdef GPR_LINALG_SCALAPACK
-        auto& state = backend().distributed();
-        state.initialize();
-        if (!reproducibleBasis() && state.nprocs() > 1 &&
-            std::min({P.rows(), P.cols(), Zr.cols()}) >=
-                gpr::linalg::kMinDistributedGemmOrder) {
+        if (std::min({P.rows(), P.cols(), Zr.cols()}) >=
+            gpr::linalg::kMinDistributedGemmOrder) {
             multiplied = backend().distributed_gemm_nn(P, Zr, Psi_);
         }
 #endif
         if (!multiplied) {
             Psi_.resize(P.rows(), Zr.cols());
-            if (!linalg::tryTrainingProduct(P, Zr, Psi_)) {
-                auto* gpu = availableGpuEigensolver(backend().mpi());
-                if (!(gpu != nullptr && gpu->gemmNN(P, Zr, Psi_))) {
-                    Psi_.noalias() = P * Zr;
-                }
-            }
+            if (!linalg::tryTrainingProduct(P, Zr, Psi_))
+                Psi_.noalias() = P * Zr;
         }
     }
     if (rank_ > 0 && old_bordered.rows() == n_old &&

@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89.0
+      - uses: dtolnay/rust-toolchain@fb7dfc7c8b9dca345b1e79d24cccb47b5bbd5de6 # 1.91.1
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -144,7 +144,7 @@ jobs:
     needs: build_sdist
     runs-on: ubuntu-latest
     steps:
-      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89.0
+      - uses: dtolnay/rust-toolchain@fb7dfc7c8b9dca345b1e79d24cccb47b5bbd5de6 # 1.91.1
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -177,7 +177,9 @@ jobs:
           test "${#sdists[@]}" -eq 1
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
-          uv pip install --python "$dir/bin/python" "${sdists[0]}"
+          # Ignore the checkout [tool.uv] setting that disables build isolation
+          # for gpridge, so this clean venv installs meson-python.
+          uv pip install --no-config --python "$dir/bin/python" "${sdists[0]}"
           "$dir/bin/python" -m gpridge.wheel_smoke
 
   install_vendored_sdist:
@@ -185,7 +187,7 @@ jobs:
     needs: build_sdist
     runs-on: ubuntu-latest
     steps:
-      - uses: dtolnay/rust-toolchain@e7034d06f556bc56f6786eea364de027532b4da5 # 1.89.0
+      - uses: dtolnay/rust-toolchain@fb7dfc7c8b9dca345b1e79d24cccb47b5bbd5de6 # 1.91.1
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -225,7 +227,9 @@ jobs:
           export CARGO_HOME="$src/subprojects/cargo-home"
           dir="$(mktemp -d)"
           uv venv --python 3.12 "$dir"
-          uv pip install --python "$dir/bin/python" "$src"
+          # Ignore the checkout [tool.uv] setting that disables build isolation
+          # for gpridge, so this clean venv installs meson-python.
+          uv pip install --no-config --python "$dir/bin/python" "$src"
           "$dir/bin/python" -m gpridge.wheel_smoke
 
   publish:

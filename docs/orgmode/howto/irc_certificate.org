@@ -67,10 +67,11 @@ The log carries the walk's result in four places.
 - =Certified:= is the run's verdict. It combines the walk with the force
   criterion and the certificates you asked for.
 
-The pentamer's five atoms are neon, an element the bond-graph table has
-no radius for, so the bond graphs are empty and the geometric balls decide:
+The pentamer's five atoms are neon, whose covalent radius is included in the
+Cordero (2008) table, so both the bond graphs and the geometric balls confirm
+the endpoints:
 
-#+begin_src bash :needs-option use_rgmin :expect "ball=yes graph=na"
+#+begin_src bash :needs-option use_rgmin :expect "ball=yes graph=yes"
 grep -o 'ball=[a-z]* graph=[a-z]*' gprn.log
 grep -q 'negative=1 unresolved=0' gprn.log
 #+end_src

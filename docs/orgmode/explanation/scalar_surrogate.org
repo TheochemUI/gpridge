@@ -123,6 +123,11 @@ variance within a factor 1.6.
 
 * Integer, listed and categorical axes
 
+In the [[file:observations.org][interactive spring example]], one trial consists of a rest length, a
+stiffness and an energy offset. The sliders show how these quantities map
+to a point in the unit cube. The three measured energies stay fixed as
+you move the point. Their mean squared error gives the trial's single loss.
+
 =ParameterSearch.h= searches a box whose axes are mapped to the unit cube.
 A =ParameterBound= is continuous by default, linear or logarithmic. Three
 members make it discrete:

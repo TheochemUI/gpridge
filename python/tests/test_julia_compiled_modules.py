@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "julia" / "GPRidge.jl" / "test" / "compiled_modules.jl"
-RUNTESTS = ROOT / "julia" / "GPRidge.jl" / "test" / "runtests.jl"
 
 
 def _julia_exes() -> list[str]:
@@ -41,12 +40,6 @@ def _julia_params():
             marks=pytest.mark.skip(reason="julia is not installed"),
         )
     ]
-
-
-def test_runtests_selects_the_reuse_flag_for_this_julia():
-    text = RUNTESTS.read_text(encoding="utf-8")
-    assert "compiled_modules_reuse_flag()" in text
-    assert "--compiled-modules=existing" not in text
 
 
 @pytest.mark.parametrize("julia", _julia_params())

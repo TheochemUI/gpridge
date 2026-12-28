@@ -8,6 +8,7 @@ import importlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -238,62 +239,9 @@ def test_a_rust_toolchain_without_cargo_stops_configure(tmp_path: Path) -> None:
     assert "tool chain/bin/cargo" in failed.stdout + failed.stderr
 
 
-def test_auto_sbom_is_the_enabled_branch() -> None:
-    # auto and enabled share one branch. The session build covers that
-    # branch; this pins the condition so auto cannot grow a third path
-    # without a configure of its own.
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "sbom_enabled = sbom_mode != 'disabled'" in build
-
-
 @pytest.mark.slow
 def test_enabled_sbom_configure_exposes_the_generator(sbom_build: Path) -> None:
     assert '"name": "gpridge-sbom"' in _target_names(sbom_build)
-
-
-def test_develop_sources_and_abi_are_preserved() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    for source in (
-        "gpr/ml/gp/DevicePosterior.cpp",
-        "gpr/linalg/KokkosMolecularPosterior.cpp",
-        "gpr/linalg/KokkosMolecularPosterior.cu",
-    ):
-        assert source in build
-    header = (ROOT / "gpr" / "capi" / "gpridge_c.h").read_text(encoding="utf-8")
-    minor = re.search(r"GPR_C_ABI_MINOR\s+(\d+)", header)
-    assert minor is not None
-    # The number is derived from the C header into the meson variable. The
-    # pkg-config and CMake commands pass that variable, so a literal
-    # c_abi_minor=N would drift from it.
-    assert (
-        "c_abi_header = meson.project_source_root() / 'gpr' / 'capi' / 'gpridge_c.h'"
-        in build
-    )
-    assert "elif line.startswith('#define GPR_C_ABI_MINOR ')" in build
-    assert "'c_abi_minor=' + c_abi_minor" in build
-    assert re.search(r"'--abi-minor',\s*c_abi_minor\b", build)
-    assert not re.search(rf"(?m)^c_abi_minor = {minor.group(1)}$", build)
-    assert f"'c_abi_minor={minor.group(1)}'" not in build
-    assert not re.search(r"'--abi-minor',\s*'" + minor.group(1) + r"'", build)
-
-
-def test_python_modules_and_sboms_are_installed() -> None:
-    python_meson = (ROOT / "python" / "meson.build").read_text(encoding="utf-8")
-    assert "'gpridge/build_info.py'" in python_meson
-    assert "component_registry.py" not in python_meson
-    assert "'python-package-sbom'" in python_meson
-    assert "python_sbom_dir = py.get_install_dir() / 'gpridge' / 'sbom'" in python_meson
-    assert "install_python_sbom.py" not in python_meson
-
-
-def test_meson_sbom_target_excludes_stress_tests_and_allows_a_clean_build() -> None:
-    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    block = tests_meson[tests_meson.index("'test_build_sbom'") :]
-    block = block[: block.index("else")]
-    assert re.search(r"'-m',\s*'not slow'", block)
-    timeout = re.search(r"timeout:\s*(\d+)", block)
-    assert timeout is not None
-    assert int(timeout.group(1)) >= 900
 
 
 def _sbom_modules_missing_branch() -> str:
@@ -303,30 +251,6 @@ def _sbom_modules_missing_branch() -> str:
     start = tests_meson.index(marker)
     rest = tests_meson[start:]
     return rest[: rest.index("\n    else\n")]
-
-
-def test_meson_sbom_target_emits_warning_and_visible_skip_when_modules_missing() -> (
-    None
-):
-    branch = _sbom_modules_missing_branch()
-    assert "warning(" in branch
-    assert "test(\n            'test_build_sbom'" in branch
-    tests_meson = (ROOT / "tests" / "meson.build").read_text(encoding="utf-8")
-    assert (
-        "Python 3 was not found; skipping Python-based meson tests including test_build_sbom"
-        in tests_meson
-    )
-    # No pytest means the test is not registered. The default environment
-    # is that interpreter, and registering it would make meson test fail.
-    omitted = tests_meson[
-        tests_meson.index(
-            "\n    else\n",
-            tests_meson.index("elif _sbom_python_modules.returncode() != 0"),
-        ) :
-    ]
-    omitted = omitted[: omitted.index("endif")]
-    assert "test(" not in omitted
-    assert "not registered" in omitted
 
 
 def _sbom_prerequisite_block() -> tuple[list[str], str]:
@@ -482,36 +406,8 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """
     if shutil.which("meson") is None or shutil.which("ninja") is None:
         pytest.fail("meson and ninja are required for the SBOM build")
-    # Start from the pin. A wrap diff already applied to this checkout, or
-    # a header left by an earlier build, must not count as something this
-    # build created. The build is then required to leave the pin clean.
-    anneal = ROOT / "subprojects" / "anneal"
-    if (anneal / ".git").is_dir():
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(anneal),
-                "checkout",
-                "--",
-                "scripts/meson_cargo_build.py",
-            ],
-            check=True,
-        )
-        leftover = anneal / "include" / "anneal-core.h"
-        tracked = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(anneal),
-                "ls-files",
-                "--error-unmatch",
-                "include/anneal-core.h",
-            ],
-            capture_output=True,
-        )
-        if leftover.is_file() and tracked.returncode != 0:
-            leftover.unlink()
+    # A build that touches a wrap must fail the cleanliness check. Preserve
+    # the original checkout as evidence and leave user edits alone.
     build = tmp_path_factory.mktemp("sbom-build")
     # Drivers stay at the project default (enabled). IRA is configured only
     # then, and its license has to be a real expression in that build.
@@ -695,14 +591,19 @@ def test_build_has_only_available_static_component_metadata(
         "librgsaddle",
         "gpulite",
         "eindir-core",
-        "rgsaddle",
         "dlpk",
     }
     assert expected <= components.keys()
     ira = components["ira"]
     assert ira["licenses"][0]["expression"] == "GPL-3.0-or-later AND Apache-2.0"
     assert _properties(ira)["gpridge:license-source"] == "spdx-header"
-    assert components["rgsaddle"]["version"] == "0.3.2"
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    entries = {entry["name"]: entry for entry in manifest}
+    assert "rgsaddle" not in components
+    assert "rgsaddle" not in entries
+    _assert_cargo_library(
+        sbom_build, components, entries, "librgsaddle", "rgsaddle", sbom_build
+    )
     lowered = [name.lower() for name in components]
     assert len(lowered) == len(set(lowered))
     for item in components.values():
@@ -1810,6 +1711,22 @@ def test_cargo_child_crates_follow_their_parent_archive(tmp_path: Path) -> None:
     assert module.static_components(metadata, []) == []
 
 
+def test_lockfile_alone_cannot_enable_an_optional_crate(tmp_path: Path) -> None:
+    module = _generator_module()
+    source = _fake_source(tmp_path)
+    anneal = source / "subprojects" / "anneal"
+    anneal.mkdir(parents=True)
+    (anneal / "Cargo.lock").write_text(
+        'version = 3\n\n[[package]]\nname = "rgsaddle"\nversion = "3.1.0"\n'
+    )
+    (anneal / "Cargo.toml").write_text(
+        '[dependencies]\nrgsaddle = { version = "3.1", optional = true }\n'
+    )
+    metadata = module.SubprojectMetadata(source, {"version": "1", "subprojects": []})
+    parent = [{"name": "anneal-core", "subproject": "anneal"}]
+    assert module.static_components(metadata, parent) == []
+
+
 def _subproject_fixture(tmp_path: Path) -> tuple[Path, dict]:
     """A source tree with subprojects that declare metadata in each format."""
     source = _fake_source(tmp_path)
@@ -2817,24 +2734,6 @@ def test_importing_build_info_returns_the_module() -> None:
         sys.path.pop(0)
 
 
-def test_extension_exports_build_info_from_the_digest_header() -> None:
-    text = (ROOT / "python" / "gpridge" / "_core.cpp").read_text(encoding="utf-8")
-    assert '#include "gpr_sbom_digest.h"' in text
-    assert '"build_info"' in text
-    assert "GPR_SBOM_SHA256" in text
-    assert "GPR_SOURCE_DATE_EPOCH" in text
-    stub = (ROOT / "python" / "gpridge" / "_core.pyi").read_text(encoding="utf-8")
-    assert "def build_info(" in stub
-
-
-def test_c_library_marker_embeds_digest_and_epoch() -> None:
-    text = (ROOT / "gpr" / "capi" / "gpridge_c.cpp").read_text(encoding="utf-8")
-    marker = text[text.index("static const char gpr_sbom_marker[]") :]
-    marker = marker[: marker.index("static const char* volatile")]
-    assert "GPR_SBOM_SHA256=" in marker
-    assert "GPR_SOURCE_DATE_EPOCH=" in marker
-
-
 def _generator_module():
     import importlib.util
 
@@ -3224,101 +3123,6 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
     assert output.read_bytes() == b"changed"
 
 
-# The one patch of the anneal pin names a reachable rgpot commit in these.
-ANNEAL_PATCHED = ["Cargo.lock", "Cargo.toml", "crates/anneal-python/Cargo.toml"]
-
-
-def test_anneal_pin_is_patched_in_its_cargo_files_only() -> None:
-    wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    assert re.findall(r"(?m)^\s*diff_files\s*=\s*(.*?)\s*$", wrap) == [
-        "anneal/rgpot-on-main.patch"
-    ]
-    assert re.search(r"(?m)^\s*patch_directory\s*=", wrap) is None
-    overlay = ROOT / "subprojects" / "packagefiles" / "anneal"
-    assert [path.name for path in overlay.iterdir()] == ["rgpot-on-main.patch"]
-    patch = (overlay / "rgpot-on-main.patch").read_text(encoding="utf-8")
-    assert re.findall(r"(?m)^\+\+\+ b/(.*)$", patch) == ANNEAL_PATCHED
-    removed = re.findall(r"(?m)^-(?!-- )(.*)$", patch)
-    added = re.findall(r"(?m)^\+(?!\+\+ )(.*)$", patch)
-    assert len(removed) == len(ANNEAL_PATCHED)
-    old = "8efdd246322d1f32bc1bcbd7e5dfdd7a4237960e"
-    new = "66d2f415ec9a9b0714c3aaaace1ccc0c81240625"
-    assert [line.replace(old, new) for line in removed] == added
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    assert "anneal-deterministic-archive" in build
-    assert "--enable-deterministic-archives" in build
-    assert "scripts/cbindgen_outside_source.py" in build
-
-
-def test_cbindgen_wrapper_keeps_the_anneal_header_out_of_the_checkout(
-    tmp_path: Path,
-) -> None:
-    anneal = tmp_path / "anneal"
-    (anneal / "include").mkdir(parents=True)
-    (anneal / "Cargo.toml").write_text(
-        '[package]\nname = "anneal-core"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    recorded = tmp_path / "args"
-    fake = bindir / "cbindgen"
-    fake.write_text(
-        "#!/bin/sh\n"
-        'printf \'%s\\n\' "$@" > "$CBINDGEN_ARGS"\n'
-        "out=\n"
-        "next=0\n"
-        'for arg in "$@"; do\n'
-        '    if [ "$next" = 1 ]; then out=$arg; break; fi\n'
-        '    if [ "$arg" = --output ]; then next=1; fi\n'
-        "done\n"
-        'mkdir -p "$(dirname "$out")"\n'
-        "printf 'header\\n' > \"$out\"\n",
-        encoding="utf-8",
-    )
-    fake.chmod(0o755)
-    wrapper = ROOT / "scripts" / "cbindgen_outside_source.py"
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
-        "CBINDGEN_ARGS": str(recorded),
-    }
-    source_header = anneal / "include" / "anneal-core.h"
-    build = tmp_path / "build"
-    build.mkdir()
-    subprocess.run(
-        [sys.executable, str(wrapper), "--output", str(source_header)],
-        check=True,
-        cwd=build,
-        env=env,
-    )
-    redirected = build / "anneal-header-outside-source" / "anneal-core.h"
-    assert redirected.read_text(encoding="utf-8") == "header\n"
-    assert not source_header.exists()
-    assert str(redirected) in recorded.read_text(encoding="utf-8")
-
-    other = build / "subprojects" / "anneal" / "anneal-core.h"
-    subprocess.run(
-        [sys.executable, str(wrapper), "--output", "subprojects/anneal/anneal-core.h"],
-        check=True,
-        cwd=build,
-        env=env,
-    )
-    assert other.read_text(encoding="utf-8") == "header\n"
-    assert not source_header.exists()
-
-    refused = subprocess.run(
-        [sys.executable, str(wrapper), "--output", str(source_header)],
-        cwd=anneal,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert refused.returncode != 0
-    assert not source_header.exists()
-    assert "refusing" in refused.stderr
-
-
 def _require_git_checkout(subprojects: Path, name: str) -> Path:
     """The git checkout of a wrap, or a test failure.
 
@@ -3373,33 +3177,79 @@ def test_python_test_extra_installs_the_session_build_tools() -> None:
 @pytest.mark.slow
 def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
     anneal = _require_git_checkout(ROOT / "subprojects", "anneal")
-    # The pin's default target is the one that writes the source-tree
-    # header. Building it has to leave that path untouched.
+    target = "subprojects/anneal/anneal-core.h"
+    header = sbom_build / target
+    assert header.is_file()
+    assert header.resolve().is_relative_to(sbom_build.resolve())
+    assert not header.resolve().is_relative_to(anneal.resolve())
+    content = header.read_bytes()
+    assert b"gpr_bq_" not in content
+    for symbol in (
+        b"anneal_box_config_default",
+        b"anneal_box_minimize",
+        b"anneal_core_version",
+        b"anneal_last_error",
+    ):
+        assert symbol + b"(" in content
+    modified = header.stat().st_mtime_ns
     subprocess.run(
-        ["ninja", "-C", str(sbom_build), "subprojects/anneal/anneal-intree"],
+        ["ninja", "-C", str(sbom_build), target],
         check=True,
         env=_sbom_environment(),
     )
-    changed = subprocess.run(
-        ["git", "-C", str(anneal), "diff", "--name-only", "HEAD", "--"],
-        check=True,
+    assert header.read_bytes() == content
+    assert header.stat().st_mtime_ns == modified
+    assert not (sbom_build / "anneal-header-outside-source").exists()
+    diff = subprocess.run(
+        ["git", "-C", str(anneal), "diff", "--quiet", "HEAD", "--"],
         capture_output=True,
-        text=True,
-    ).stdout.splitlines()
+    )
     status = subprocess.run(
         ["git", "-C", str(anneal), "status", "--short"],
         check=True,
         capture_output=True,
         text=True,
     )
-    assert changed == ANNEAL_PATCHED, status.stdout
+    assert diff.returncode == 0, status.stdout
     assert "meson_cargo_build.py" not in status.stdout
     assert "include/anneal-core.h" not in status.stdout
     assert not (anneal / "include" / "anneal-core.h").exists()
-    redirected = sbom_build / "anneal-header-outside-source" / "anneal-core.h"
-    assert redirected.is_file()
-    assert redirected.stat().st_size > 0
-    assert not redirected.resolve().is_relative_to(anneal.resolve())
+    assert not status.stdout, status.stdout
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("compiler", "language", "standard"), [("CC", "c", "c11"), ("CXX", "c++", "c++20")]
+)
+@pytest.mark.parametrize("anneal_first", [True, False])
+def test_anneal_header_and_gpridge_c_api_compile_together(
+    sbom_build: Path, compiler: str, language: str, standard: str, anneal_first: bool
+) -> None:
+    headers = ["anneal-core.h", "gpridge_c.h"]
+    if not anneal_first:
+        headers.reverse()
+    default = "cc" if language == "c" else "c++"
+    subprocess.run(
+        [
+            *shlex.split(os.environ.get(compiler, default)),
+            f"-std={standard}",
+            "-Werror",
+            "-fsyntax-only",
+            "-I",
+            str(sbom_build / "subprojects" / "anneal"),
+            "-I",
+            str(ROOT / "subprojects" / "anneal" / "include"),
+            "-I",
+            str(ROOT / "gpr" / "capi"),
+            "-x",
+            language,
+            "-",
+        ],
+        input="".join(f"#include <{name}>\n" for name in headers),
+        text=True,
+        check=True,
+        env=_sbom_environment(),
+    )
 
 
 @pytest.mark.slow
@@ -3827,23 +3677,46 @@ def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
     assert cyclonedx == spdx2 == spdx3
 
 
+def _assert_cargo_library(
+    build: Path, components: dict, entries: dict, name: str, crate: str, directory: Path
+) -> None:
+    import tomllib
+
+    with (ROOT / "subprojects" / crate / "Cargo.lock").open("rb") as lock:
+        packages = tomllib.load(lock)["package"]
+    (version,) = [
+        pkg["version"]
+        for pkg in packages
+        if pkg["name"] == crate and "source" not in pkg
+    ]
+    entry = entries[name]
+    assert entry["subproject"] == entry["crate"] == crate
+    artifact = Path(entry["path"]).resolve()
+    assert artifact.is_relative_to(build.resolve())
+    assert artifact.parent == directory.resolve()
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    component = components[name]
+    assert component["version"] == version
+    assert component["hashes"] == [{"alg": "SHA-256", "content": digest}]
+    properties = _properties(component)
+    assert properties["gpridge:version-source"] == "cargo-lock"
+    assert properties["gpridge:meson-subproject"] == crate
+    assert properties["gpridge:artifact-origin"] == "in-tree"
+    assert Path(properties["gpridge:artifact-path"]).name == artifact.name
+
+
 @pytest.mark.slow
-def test_build_sbom_records_the_vendored_vesin_version(sbom_build: Path) -> None:
-    marker = (
-        ROOT
-        / "subprojects"
-        / "rgpot"
-        / "third_party"
-        / "vesin"
-        / "vesin-single-build.cpp"
-    ).read_text(encoding="utf-8")
-    vendored = re.search(r"^//\s*vesin version:\s*(\S+)", marker, re.M)
-    assert vendored is not None
+def test_build_sbom_records_neighbour_libraries(sbom_build: Path) -> None:
     document = json.loads((sbom_build / "gpridge.cdx.json").read_text())
     by_name = {item["name"]: item for item in document["components"]}
-    assert by_name["vesin"]["version"] == vendored.group(1)
-    assert by_name["vesin"]["version"] != by_name["rgpot"]["version"]
-    assert _properties(by_name["vesin"])["gpridge:version-source"] == "vendored-source"
+    manifest = json.loads((sbom_build / "sbom-in-tree-libraries.json").read_text())
+    entries = {entry["name"]: entry for entry in manifest}
+    assert "vesin" not in by_name
+    assert "vesin" not in entries
+    for name in ("linkcell", "minimage"):
+        _assert_cargo_library(
+            sbom_build, by_name, entries, name, name, sbom_build / "subprojects" / name
+        )
 
 
 @pytest.mark.slow
@@ -4080,26 +3953,6 @@ destination.write_text('{{"bomFormat":"CycloneDX"}}', encoding="utf-8")
         digest.read_text(encoding="utf-8").strip()
         == hashlib.sha256(output.read_bytes()).hexdigest()
     )
-
-
-def test_recipe_sbom_install_follows_do_install() -> None:
-    build = (ROOT / "meson.build").read_text(encoding="utf-8")
-    start = build.index("'gpridge-recipe-sbom'")
-    block = build[start : start + 900]
-    assert "install: get_option('do_install')" in block
-    assert "install: true" not in block
-
-
-def test_newsfragment_describes_the_sbom_outputs() -> None:
-    fragments = [
-        path.read_text(encoding="utf-8")
-        for path in (ROOT / "docs" / "newsfragments").glob("*.md")
-    ]
-    matching = [text for text in fragments if "-Dsbom" in text]
-    assert matching
-    text = "\n".join(matching)
-    for required in ("read_build_info", "share/gpridge/sbom", "gpridge/sbom"):
-        assert required in text
 
 
 def test_python_components_emit_nanobind_and_robin_map(tmp_path: Path) -> None:

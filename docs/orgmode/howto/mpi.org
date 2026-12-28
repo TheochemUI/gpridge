@@ -35,7 +35,7 @@ movable image of the band as one batch at each step.
 The recorded strong-scaling measurement of a complete GP fit
 (=paper/jcim/records/fit-scaling/strong.csv=, cell =11_grignard=, 48
 observations, 5376 matrix rows, 47 objective evaluations,
-=--linalg-mode reproducible=) shows the trend: the median time falls from
+reproducible tile kernels) shows the trend: the median time falls from
 197.1 s on 1 core to 18.8 s on 48 cores of one node and 12.9 s on 96 cores
 of two nodes, while the parallel efficiency falls to 0.22 and 0.16. Each
 layout has 3 repetitions, which the manuscript says supports no timing
@@ -190,25 +190,24 @@ grep -E '^(Oracle calls|Barrier energy|Converged|Certified|Cartesian)' ranks4.lo
   =--gp-seed-archive= once for the dimer's process group
   (=test_gprd_seed_archive_np4=).
 
-Compare =ranks4.log= with =ranks1.log=. The default =--linalg-mode
-reproducible= is designed to give the same bits at every rank count, so the
-two logs should agree on the barrier and the call counts. The
+Compare =ranks4.log= with =ranks1.log=. The tile-ordered kernels are designed
+to give the same bits at every rank count, so the two logs should agree on
+the barrier and the call counts. The
 [[file:determinism.org][determinism how-to]] states what is guaranteed and what can
 still change between layouts. Treat a difference as a result to
 investigate, and keep both logs.
 
-* Choose the factorization, threads and batching
+* Choose the threads and batching
 
 | Flag | Default | Effect |
 |------+---------+--------|
-| =--linalg-mode MODE= | =reproducible= | =reproducible= factors, solves and inverts with the tile-ordered kernels of this repository, designed to give the same bits at every rank and thread count. Each rank then computes the HS-SVD kernel eigensolve and its basis product whole, with Eigen's self-adjoint solver. =library= calls the ScaLAPACK or SLATE routines. The host eigensolve stays on that same solver. Across ranks, ScaLAPACK =pdsyev= runs from order 1 when unconstrained reductions are enabled, and the basis product is distributed from order 512. Library rounding follows the process grid and the BLAS. |
-| =--linalg-threads N= | 1 | Threads per rank. Eigen and BLAS products stay on one thread in both modes. The count sets the thread team of the kernel and Hessian assembly in a build with parallel STL, and under =reproducible= it also runs independent tiles of the factorization and the solves in parallel. |
+| =--linalg-threads N= | 1 | Threads per rank. Eigen and BLAS products stay on one thread. The count sets the thread team of the kernel and Hessian assembly in a build with parallel STL, and runs independent tiles of the factorization and the solves in parallel. |
 | =--kernel-threads N= | 1 | Independent kernel-block threads per rank. Needs a build with parallel STL (TBB, the =use_stdpar= option) and =--linalg-threads 1=. |
 | =--oracle-batch-chunk K= | 0 | With 0, each rank evaluates all the points it owns in one call. With K, a step is cut into contiguous chunks of K points, and a chunk is the unit of ownership and of the batch call. Set K to the batch size that an engine was traced at when its batched forward depends on the batch composition. |
 | =--scalapack-block-size N= | 0 | ScaLAPACK block size. 0 uses the backend default. |
 | =--scalapack-nprow N= | 0 | Rows of the ScaLAPACK process grid. 0 uses the backend default. |
 
-The TOML equivalents are =[linalg]= =mode= and =threads=, and =[gp]=
+The TOML equivalents are =[linalg]= =threads=, and =[gp]=
 =scalapack_block_size= and =scalapack_nprow= (=--config= needs a build
 with =-Duse_capnp=true=). =--kernel-threads= and =--oracle-batch-chunk=
 have no TOML key. The [[file:../reference/cli_reference_gprn.org][gprn flag reference]] and the
@@ -224,11 +223,11 @@ within the cores of the allocation.
 
 Two checks of these options run without MPI. =--dump-cli-args= prints the
 parsed options and the startup lines, then exits with status 0. The line
-=[startup] linalg= reports the factorization and the thread count:
+=[startup] linalg= reports the arithmetic and the thread count:
 
-#+begin_src bash :expect "linalg mode=library threads=2"
+#+begin_src bash :expect "linalg arithmetic=rgsafemath threads=2"
 gprn --reactant reactant.con --product product.con --potential lj \
-     --linalg-mode library --linalg-threads 2 --dump-cli-args \
+     --linalg-threads 2 --dump-cli-args \
      | grep '^\[startup\] linalg'
 #+end_src
 

@@ -4,7 +4,10 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include "MpiThreading.h"
@@ -59,24 +62,99 @@ inline const char* unneededTransports() noexcept
     return launchedOnOneNode() ? "^ofi" : nullptr;
 }
 
+namespace detail {
+
+/// @brief Whether a comma-separated BTL component list contains `token`.
+inline bool hasTransportToken(std::string_view list,
+                              std::string_view token) noexcept
+{
+    std::size_t pos = 0;
+    while (pos <= list.size()) {
+        const std::size_t comma = list.find(',', pos);
+        const std::string_view item =
+            comma == std::string_view::npos
+                ? list.substr(pos)
+                : list.substr(pos, comma - pos);
+        if (item == token) return true;
+        if (comma == std::string_view::npos) break;
+        pos = comma + 1;
+    }
+    return false;
+}
+
+/// @brief Appends any missing tokens from `unneeded` (starting with `^`) to an
+/// existing exclusion list `current` (starting with `^`), or returns nullopt
+/// when `current` already excludes every transport in `unneeded`.
+inline std::optional<std::string> mergeExcludedTransports(
+    std::string_view current, std::string_view unneeded)
+{
+    const std::string_view existing_list = current.substr(1);
+    const std::string_view needed_list = unneeded.substr(1);
+    std::string merged(current);
+    bool changed = false;
+    std::size_t pos = 0;
+    while (pos <= needed_list.size()) {
+        const std::size_t comma = needed_list.find(',', pos);
+        const std::string_view item =
+            comma == std::string_view::npos
+                ? needed_list.substr(pos)
+                : needed_list.substr(pos, comma - pos);
+        if (!item.empty() && !hasTransportToken(existing_list, item)) {
+            if (merged.size() > 1 && merged.back() != ',')
+                merged.push_back(',');
+            merged.append(item);
+            changed = true;
+        }
+        if (comma == std::string_view::npos) break;
+        pos = comma + 1;
+    }
+    return changed ? std::optional<std::string>(std::move(merged))
+                   : std::nullopt;
+}
+
+}  // namespace detail
+
 /// @brief Hides the unneeded transports from Open MPI for the life of this
-/// object. A choice of the caller (OMPI_MCA_btl) stays in force. Afterwards
-/// the environment is the caller's again, so a program that this process
-/// starts keeps every transport. Other MPI implementations ignore the
-/// variable.
+/// object. An explicit inclusion list in OMPI_MCA_btl stays in force; an
+/// exclusion list (`^...`) keeps its exclusions and adds any unneeded
+/// transports. Afterwards the environment is the caller's again, so a program
+/// that this process starts keeps every transport. Other MPI implementations
+/// ignore the variable.
 class UnneededTransportsHidden {
 public:
     UnneededTransportsHidden() noexcept
     {
         const char* transports = unneededTransports();
-        hidden_ = transports != nullptr &&
-                  std::getenv("OMPI_MCA_btl") == nullptr &&
-                  setenv("OMPI_MCA_btl", transports, /*overwrite=*/0) == 0;
+        if (transports == nullptr) return;
+        const char* existing = std::getenv("OMPI_MCA_btl");
+        if (existing == nullptr) {
+            hidden_ = setenv("OMPI_MCA_btl", transports, /*overwrite=*/0) == 0;
+            return;
+        }
+        if (existing[0] != '^') return;
+        try {
+            auto merged =
+                detail::mergeExcludedTransports(existing, transports);
+            if (!merged) return;
+            previous_ = std::string(existing);
+            if (setenv("OMPI_MCA_btl", merged->c_str(), /*overwrite=*/1) == 0) {
+                hidden_ = true;
+            } else {
+                previous_.reset();
+            }
+        } catch (...) {
+            previous_.reset();
+            hidden_ = false;
+        }
     }
 
     ~UnneededTransportsHidden()
     {
-        if (hidden_) unsetenv("OMPI_MCA_btl");
+        if (!hidden_) return;
+        if (previous_)
+            setenv("OMPI_MCA_btl", previous_->c_str(), /*overwrite=*/1);
+        else
+            unsetenv("OMPI_MCA_btl");
     }
 
     UnneededTransportsHidden(const UnneededTransportsHidden&) = delete;
@@ -85,6 +163,7 @@ public:
 
 private:
     bool hidden_ = false;
+    std::optional<std::string> previous_;
 };
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)

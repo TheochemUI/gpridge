@@ -1083,7 +1083,15 @@ struct StopCriteriaForDimer {
 };
 
 /**
- * @brief Observation data: energy, gradient and positions.
+ * @brief Measured positions, energies and energy gradients.
+ *
+ * Each training row describes one geometry. R and G have n rows and
+ * three columns per moving atom (x0, y0, z0, x1, ...). R is in angstroms,
+ * E holds n energies in eV as a column or row vector, and G is dE/dR in
+ * eV per angstrom. Negate forces once when constructing G.
+ *
+ * For two atoms 1.5 angstroms apart on the x axis, R(i, 3) is the second
+ * atom's x position. A force of -1 along that axis gives G(i, 3) = 1.
  */
 struct Observation {
     Coord R;
@@ -1095,6 +1103,39 @@ struct Observation {
         R.resize(0, 0);
         E.resize(0, 0);
         G.resize(0, 0);
+    }
+
+    /// @brief Check for one scalar energy and a gradient per geometry.
+    /// The coordinates may be stored separately from the surface results.
+    [[nodiscard]] bool hasSurfaceShape(Eigen::Index rows,
+                                       Eigen::Index dof) const
+    {
+        return E.size() == rows && (E.rows() == 1 || E.cols() == 1) &&
+               G.rows() == rows && G.cols() == dof;
+    }
+
+    /// @brief Remove one geometry and its aligned surface data in order.
+    void eraseRow(Eigen::Index row)
+    {
+        const Eigen::Index n = R.rows();
+        if (row < 0 || row >= n) return;
+        if (!hasSurfaceShape(n, R.cols()))
+            throw std::logic_error(
+                "observation row erase requires aligned energy and gradient");
+        const Eigen::Index tail = n - 1 - row;
+        const auto erase = [&](auto& matrix) {
+            if (tail > 0)
+                matrix.middleRows(row, tail) = matrix.bottomRows(tail).eval();
+            matrix.conservativeResize(n - 1, Eigen::NoChange);
+        };
+        erase(R);
+        erase(G);
+        if (E.cols() == 1) {
+            erase(E);
+        } else {
+            if (tail > 0) E.middleCols(row, tail) = E.rightCols(tail).eval();
+            E.conservativeResize(Eigen::NoChange, n - 1);
+        }
     }
 
     /// Energies are one row or one column. When either side is a row, the

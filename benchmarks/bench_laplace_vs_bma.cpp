@@ -120,10 +120,9 @@ static void BM_MAP_Predict(benchmark::State& state)
     state.SetItemsProcessed(state.iterations() * n);
 }
 
-// BMA: 10x10 uniform tensor-product grid. Exactly the path feat/eessi-overlay
-// has; this benchmark runs SAME code on both branches so the timing diff
-// reflects toolchain+microarch of the branch, not logic changes.
-static void BM_BMA_Fit_Predict(benchmark::State& state)
+// Both fits predict on the same 10 x 10 grid. The training kernel here
+// depends on the length scale alone.
+static void modelAveraging(benchmark::State& state, bool sweep)
 {
     const int n = static_cast<int>(state.range(0));
     GPData g = makeGP(n);
@@ -131,11 +130,27 @@ static void BM_BMA_Fit_Predict(benchmark::State& state)
     for (auto _: state) {
         gpr::BayesianModelAveraging bma;
         bma.setGrid(-1.0, 1.0, 10, -3.0, -1.0, 10);
-        bma.fit(g.y, kb);
+        if (sweep) {
+            bma.fitNoiseSweep(g.y, [&](double ls) -> gpr::EigenMatrix {
+                return std::get<0>(kb(ls, 0.0));
+            });
+        } else {
+            bma.fit(g.y, kb);
+        }
         auto pred = bma.predict(g.y, kb);
         benchmark::DoNotOptimize(pred.mean);
     }
     state.SetItemsProcessed(state.iterations() * n);
+}
+
+static void BM_BMA_Fit_Predict(benchmark::State& state)
+{
+    modelAveraging(state, false);
+}
+
+static void BM_BMA_Sweep_Fit_Predict(benchmark::State& state)
+{
+    modelAveraging(state, true);
 }
 
 // Laplace-INLA: 1 + 2p + 2^p = 9 CCD points for p=2. Plus we do NOT add the
@@ -173,6 +188,12 @@ BENCHMARK(BM_MAP_Predict)
     ->Arg(400)
     ->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_BMA_Fit_Predict)
+    ->Arg(50)
+    ->Arg(100)
+    ->Arg(200)
+    ->Arg(400)
+    ->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_BMA_Sweep_Fit_Predict)
     ->Arg(50)
     ->Arg(100)
     ->Arg(200)

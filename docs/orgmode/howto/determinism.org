@@ -58,12 +58,10 @@ record: PATH= names the file. =gprd= has no =--irc-certificate= flag.
 |------------------------------------+---------------+-----------------------------------------------------------------------------------------|
 | =--linalg-threads N=               | 1             | Sets the dense linear-algebra thread count. TOML key =[linalg] threads=.                |
 | =--kernel-threads N=               | 1             | Independent kernel-block threads per MPI rank. Command line only. Needs =--linalg-threads 1=. |
-| =--linalg-mode MODE=               | =reproducible= | =reproducible= uses tile-ordered kernels and Eigen's self-adjoint eigensolver, so no BLAS or LAPACK build enters the result. =library= calls ScaLAPACK or SLATE with threaded BLAS. The host eigensolve is that same solver. cuSOLVER is used at one rank when a GPU is present, and ScaLAPACK =pdsyev= runs from order 1 across ranks when unconstrained reductions are enabled. TOML key =[linalg] mode=. |
 | =--seed N= (=gprn= only)           | 42            | Seeds the random number generators of the driver and the samplers. TOML key =[run] seed=. |
 | =--max-wall-seconds S= | 0           | A positive value is one absolute deadline for search, oracle calls and certificates. On expiry =gprn= and =gprd= return the best measured state with stop reason =wall-clock limit=. The result then depends on machine speed. 0 disables the deadline. |
 | =--use-psis-deterministic BOOL=    | true          | Uses a fixed axial grid instead of random samples in the PSIS uncertainty arm (only when =--use-psis-laplace true=). |
 | =--gp-observation-archive MODE=    | =auto=        | Does not change the search. It moves the IRC record (see above).                         |
-| =-Ddeterministic_reductions=       | true          | Meson option. Combines MPI reductions in rank order.                                    |
 | =-Dsimd_baseline=                  | =auto=        | Meson option. Does not change results: Eigen runs unvectorized by default and nothing contracts into FMA. =-Dscalar_eigen=false= opts into vectorized Eigen and can change results. |
 
 =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=, =MKL_NUM_THREADS=,
@@ -73,10 +71,8 @@ The drivers then apply =--linalg-threads= through the runtime APIs. An
 exported =OMP_NUM_THREADS= therefore does not override the numerical or
 engine team selected by the caller.
 
-The SLATE and distributed GP backends enforce fixed-tile reduction order
-across thread counts, MPI rank counts and 2D BLACS process grids by
-default (unconstrained fast reductions remain opt-in via
-=GPR_UNCONSTRAINED_REDUCTIONS=1=):
+The SLATE and distributed GP backends use a fixed tile order across
+thread counts, MPI rank counts and two-dimensional BLACS process grids.
 
 - *SLATE =v2025.05.28= host-task kernels* (=gpr/linalg/SlateKernels.cpp=):
   =src/trsm.cc:17= defaults to =MethodTrsm::A= when =B.nt() < 2=,
@@ -92,10 +88,9 @@ default (unconstrained fast reductions remain opt-in via
   which also restores the =depend(in:col[k-1])= edge and trailing-block guard
   in =src/trtri.cc:197-243=).
 - *Distributed GP, HS-SVD, RFF and Laplace reductions*:
-  =gpr/ml/GaussianProcessRegression.inl:1082,1128= runs the 2-lane aligned
-  =ExactSum= trace contraction in both =reproducible= and =library= modes;
-  =gpr/ml/gp/StableBasis.cpp:430= keeps the canonical eigensolve consistent
-  across rank counts; =gpr/linalg/ScalapackBackend.h:143,744,1082=
+  =gpr/ml/GaussianProcessRegression.inl= partitions each trace contraction
+  into two logical lanes per axis and adds the pieces with =ExactSum=.
+  =gpr/linalg/ScalapackBackend.h=
   partitions =distributed_gemm_nn= into fixed 64-column tiles, =TSQR= into
   fixed 64-mode leaves in global leaf order, and inverse diagonals via
   =ExactSum=; =gpr/ml/RFFModel.cpp:180= and =gpr/ml/gp/LaplaceSlice.cpp:678=
@@ -298,10 +293,9 @@ rewrites the output paths, and applies these overrides:
 The 600-second limit covers the search. The IRC certificate walk begins after
 the search converges and is outside that wall budget.
 
-The archived arguments use =--linalg-mode library=
-(=bench/uma/canonical_argv=), not the default =reproducible=. Cells run
-one at a time, pinned to one core (=taskset=) with address-space
-randomisation off (=setarch -R=) and every thread pool at one.
+The archived arguments (=bench/uma/canonical_argv=) run cells one at a time,
+pinned to one core (=taskset=) with address-space randomisation off
+(=setarch -R=) and every thread pool at one.
 
 #+begin_src bash :eval no :why needs-uma-build-and-archive
 PATH=$HOME/.pixi/bin:$PATH bench/determinism/build_uma.sh . build-uma
@@ -325,7 +319,7 @@ PACKAGE.pt2 GEOMETRY.con= evaluates a package repeatedly on one
 geometry and exits 1 when two outputs differ. A package exported with
 =OMP_NUM_THREADS= above 1, by an exporter without =45701c94=, gives a
 new output on every call. That commit is in the pinned rgpot
-=e8abb31c= (=subprojects/rgpot.wrap=). The wrap does not apply
+=90c0717e= (=subprojects/rgpot.wrap=). The wrap does not apply
 =aoti-deterministic-export.patch=. No =gprn= argument list repeats on
 such a package. The archived packages repeat bit for bit.
 

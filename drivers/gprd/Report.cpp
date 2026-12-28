@@ -217,6 +217,7 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
             std::cout, atomic_dimer.getFinalEnergy() + zero,
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
+        std::cout << "Oracle calls (driver total): " << provider_calls << "\n";
         std::cout << "Seeded: " << (dimer_seed.seeded ? "yes" : "no") << "\n";
         if (dimer_seed.seeded) {
             std::cout << "Seed file: " << dimer_seed.file << "\n";

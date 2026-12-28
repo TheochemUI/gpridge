@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 153 options.
+The page lists 152 options.
 
 ## Build and invoke
 
@@ -197,13 +197,12 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads: Eigen, OpenBLAS, OpenMP. |
+| `--linalg-threads <N>` | int | `1` | Tile and panel workers per rank, one thread per BLAS product. |
 | `--max-wall-seconds <S>` | float | `0.0` | Absolute wall-clock budget for the search, oracle calls and certificates; expiry returns the best measured state with stop reason wall-clock limit; 0 disables. |
-| `--linalg-mode <NAME>` | choice | `reproducible` | Distributed factorization: reproducible (tile-ordered kernels, same bits at every rank and thread count) or library (ScaLAPACK/SLATE routines); the HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes; library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled; in-process Eigen and BLAS products remain single-threaded in both modes; default reproducible. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. |
 | `--environment-gpu-library <PATH>` | path | unset | Stdpar GPU library for environment GP fitting and prediction. |
-| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). With `--linalg-mode` reproducible the distributed tile factorization and solves take their products from the CPU engine. |
+| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices. Supply a GPU library path or a CPU engine, scheme2:fp64 or scheme2:int8 (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). |
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | choice | `compensated` | Predict product. compensated sums each TwoProductFMA expansion and rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float is the Scheme II product formed with kernel_float vectors. |
 | `--scalapack-block-size <N>` | int | `0` | ScaLAPACK block size of the distributed kernel factorization; 0 uses the backend default. |
 | `--scalapack-nprow <N>` | int | `0` | ScaLAPACK process-grid row count; 0 uses the backend default. |

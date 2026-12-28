@@ -3,6 +3,10 @@
 // See LICENSE for details.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <utility>
+#include <vector>
+
 #include "../../../gpr/auxiliary/ReactiveAtomTypes.h"
 
 namespace {
@@ -51,6 +55,19 @@ TEST(ReactiveAtomTypes, BondGraphFollowsCovalentRadii)
     EXPECT_EQ(prod[0], std::make_pair(0, 1));
     EXPECT_EQ(prod[1], std::make_pair(0, 2));
     EXPECT_EQ(prod[2], std::make_pair(0, 3));
+}
+
+TEST(ReactiveAtomTypes, ConnectedBondGraphLinksSeparateFragments)
+{
+    // The hydrogens are equally far from the carbon and nearer to it than to
+    // the oxygen, so both of their links to it join the fragments.
+    auto react = gpr::geometry::connectedBondGraph(h2coReactant(), kZ);
+    std::sort(react.begin(), react.end());
+    EXPECT_EQ(react, (std::vector<std::pair<int, int>>{
+                         {0, 1}, {0, 2}, {0, 3}, {2, 3}}));
+    // A molecule in one piece keeps its covalent bonds.
+    EXPECT_EQ(gpr::geometry::connectedBondGraph(h2coProduct(), kZ),
+              gpr::geometry::covalentBondGraph(h2coProduct(), kZ));
 }
 
 TEST(ReactiveAtomTypes, ReactiveAtomsGetTheirElementsStarType)

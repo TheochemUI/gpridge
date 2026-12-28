@@ -13,14 +13,13 @@ cp "$here/meson.build" "$here/main.cpp" "$here/parent_library.c" "$work/"
 mkdir "$work/subprojects"
 ln -s "$source_root" "$work/subprojects/gpridge"
 
-# The parent has its own rgpot: the pinned revision, but without the patch of
-# gpridge that names the engine header, without the serial dependency that older
-# revisions do not have, and without the vesin that newer ones do not have.
+# The parent has its own rgpot: the pinned revision, but without the engine
+# header and the serial dependency, which older revisions do not name.
 grep -v '^diff_files' "$source_root/subprojects/rgpot.wrap" \
     >"$work/subprojects/rgpot.wrap"
 meson subprojects download --sourcedir "$work" rgpot
 find "$work/subprojects/rgpot" -name meson.build -exec sed -i \
-    's/\brgpot_dep_no_openmp\b/_rgpot_serial_dep/; s/\bvesin_dep\b/_rgpot_vesin/' {} +
+    's/\brgpot_dep_no_openmp\b/_rgpot_serial_dep/; s/\bengine_abi_header\b/_rgpot_engine_header/' {} +
 
 # It has its own minimage as well, without the patch of gpridge that installs it
 # from a subproject. It does not name the library that it compiles, like that of

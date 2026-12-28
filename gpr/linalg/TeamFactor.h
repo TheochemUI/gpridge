@@ -7,22 +7,34 @@
 
 namespace gpr::linalg {
 
-/// Column panel of the triangular solve. The width is the largest power of
-/// two whose panel fits in one core's level-2 cache at the joint order of
-/// the scaling grid. TeamFactor.cpp states that rule. The solve bits do not
-/// follow this width: teamPanelBitsIndependent checks that.
+class CovarianceEquilibration;
+
+/// @brief Factor the equilibrated lower triangle and restore physical units.
+bool hostCholesky(const Eigen::MatrixXd& covariance,
+                  const CovarianceEquilibration& scaling, Eigen::MatrixXd& out);
+
+/// @brief Solve a triangular system with a single vector or a block of columns.
+Eigen::VectorXd hostSolveVector(const Eigen::MatrixXd& lower, bool forward,
+                                Eigen::VectorXd rhs);
+Eigen::MatrixXd hostSolveMatrix(const Eigen::MatrixXd& lower, bool forward,
+                                Eigen::MatrixXd rhs);
+
+/// @brief Form the symmetric inverse from a physical lower factor.
+Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower);
+
+/// @brief Reduce a Frobenius product in a fixed order.
+double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b);
+
+/// @brief Smallest matrix order for the blocked lower factorization.
 [[nodiscard]] std::int64_t teamPanelWidth();
 
-/// True when a one-thread solve, a one-column panel, and the derived panel
-/// write the same bits on one lower factor. The check is the sweep behind
-/// the claim that the published solve does not depend on the panel width.
+/// @brief The worker count does not alter the order of panel operations.
 [[nodiscard]] bool teamPanelBitsIndependent();
 
 /// Wall time accumulated by dense and distributed triangular solves since
 /// the last reset.
 [[nodiscard]] double teamSolveWallSeconds();
 void teamSolveWallReset();
-void teamAddSolveWall(double seconds);
 
 /// Adds the wall of its scope to the factor or the solve total. A scope
 /// opened inside another one on the same thread adds nothing, so a

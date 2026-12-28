@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 #include "gpr/linalg/Backend.h"
@@ -90,13 +91,8 @@ TEST(KokkosBackend, IncompatibleSolveShapesThrowWithoutDeviceAbort)
 
 TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
 {
-    // The panel factor rounds differently from Eigen's LLT even with one
-    // worker. A single configured thread stays on LLT, the same predicate
-    // as teamPanelKernels().
     const int threads = gpr::linalg::configuredLinalgThreads();
-    const bool serial = gpr::linalg::librarySerialKernels();
     gpr::linalg::configureLinalgThreads(1);
-    gpr::linalg::configureLibrarySerialKernels(false);
     constexpr int n = 8;
     gpr::EigenMatrix covariance(n, n);
     for (int i = 0; i < n; ++i)
@@ -108,6 +104,12 @@ TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
     ASSERT_EQ(eigen.info(), Eigen::Success);
     const gpr::EigenMatrix lower = eigen.matrixL();
     if (gpr::linalg::kokkosHostExecutionMemory()) {
+        gpr::linalg::configureLinalgThreads(4);
+        gpr::EigenMatrix parallel;
+        ASSERT_TRUE(gpr::linalg::cholesky(covariance, parallel));
+        EXPECT_EQ(
+            std::memcmp(parallel.data(), factor.data(), sizeof(double) * n * n),
+            0);
         for (int j = 0; j < n; ++j)
             for (int i = j; i < n; ++i)
                 EXPECT_EQ(factor(i, j), lower(i, j)) << i << "," << j;
@@ -121,7 +123,6 @@ TEST(KokkosBackend, OneThreadHostFactorMatchesEigen)
                                 std::max(1.0, std::abs(lower(i, j))))
                     << i << "," << j;
     }
-    gpr::linalg::configureLibrarySerialKernels(serial);
     gpr::linalg::configureLinalgThreads(threads);
 }
 

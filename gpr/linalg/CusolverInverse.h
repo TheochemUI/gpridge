@@ -4,24 +4,19 @@
 
 /**
  * @file CusolverInverse.h
- * @brief KernelInverse backed by the compile-time linalg backend free
- *        functions (Backend.h): under -Dlinalg_backend=cusolver these run
- *        the Cholesky factor + triangular solves on the GPU via the
- *        dlopen'd cuSOLVER/cuBLAS path (CusolverBackend.h); under the
- *        default Eigen backend they run on the CPU and are numerically
- *        identical to DenseLLTInverse.
+ * @brief Rank-local SPD inverse with a verified Cholesky solve.
  *
- * KernelInverse operator routing the Cholesky factorisation and triangular
- * solves through Backend.h. RFFModel currently constructs DenseLLTInverse
- * (or ScalapackPDPotrfInverse for multi-rank MPI); this class provides the
- * cuSOLVER-backed KernelInverse implementation tested against DenseLLTInverse
- * on the shared PSD fixture to backend tolerance.
+ * The device path factors with cuSOLVER and keeps the lower triangle
+ * resident across corrections. rgsafemath checks the final rounding
+ * against the original matrix on the host. A failed proof raises
+ * std::runtime_error. Log determinants use the computed pivots.
  */
 
 #ifndef GPR_LINALG_CUSOLVER_INVERSE_H_
 #define GPR_LINALG_CUSOLVER_INVERSE_H_
 
-#include "Backend.h"
+#include <memory>
+
 #include "KernelInverse.h"
 
 namespace gpr {
@@ -29,11 +24,8 @@ namespace linalg {
 
 class CusolverInverse final : public KernelInverse {
 public:
-    /// Factor K = L L^T via the compiled backend's cholesky(). Returns
-    /// true on success, false if K is not numerically PD (the backend
-    /// cholesky returned false); the caller decides how to react. Each
-    /// subsequent op requires a successful factorise or throws
-    /// std::logic_error.
+    /// @brief Factor the symmetric matrix described by the lower triangle.
+    /// A failed factorisation invalidates all solves.
     [[nodiscard]] bool factorise(const EigenMatrix& K);
 
     [[nodiscard]] Kind kind() const noexcept override
@@ -47,8 +39,8 @@ public:
     [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override;
 
 private:
-    EigenMatrix L_;
-    bool factored_{false};
+    struct Factor;
+    std::shared_ptr<const Factor> factor_;
 };
 
 }  // namespace linalg

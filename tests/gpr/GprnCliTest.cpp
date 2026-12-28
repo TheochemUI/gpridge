@@ -47,6 +47,24 @@ TEST(GprnCliTest, ExplicitForceNormIsParsedAndReported)
     EXPECT_THROW(gpr::parseForceNorm("invalid"), std::invalid_argument);
 }
 
+TEST(GprnCliTest, CanonicalizesAndValidatesForceNormFlags)
+{
+    std::array<char*, 7> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--convergence-force-norm"),
+        const_cast<char*>("maxComponentLinf"),
+    };
+    EXPECT_EQ(parseCli(argv.size(), argv.data()).convergence_force_norm,
+              "linf");
+    argv.back() = const_cast<char*>("rmsAtom");
+    EXPECT_EXIT((void)parseCli(argv.size(), argv.data()),
+                ::testing::ExitedWithCode(1), "--convergence-force-norm");
+}
+
 TEST(GprnCliTest, AllMovingBandHasNoFrozenContacts)
 {
     Eigen::VectorXd positions(6);
@@ -1452,7 +1470,7 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     EXPECT_EQ(flagValue(shared, "--seed"), "42");
     EXPECT_EQ(flagValue(shared, "--gp-hssvd"), "false");
     EXPECT_EQ(flagValue(shared, "--gp-adaptive-prune-max"), "128");
-    EXPECT_EQ(flagValue(shared, "--linalg-mode"), "library");
+    EXPECT_TRUE(flagValue(shared, "--linalg-mode").empty());
     EXPECT_EQ(flagValue(shared, "--linalg-threads"), "1");
     EXPECT_EQ(flagValue(shared, "--kernel-threads"), "1");
     EXPECT_EQ(flagValue(shared, "--gp-observation-archive"), "off");

@@ -108,9 +108,7 @@ int runGprn(int argc, char** argv)
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureStablePosteriorVariance(
         cli.stable_posterior_variance);
-    gpr::linalg::configureDistributedFactorization(cli.linalg_mode);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
-    gpr::linalg::configureTileThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
             "parallel kernel blocks require --linalg-threads 1");
@@ -123,24 +121,17 @@ int runGprn(int argc, char** argv)
         cli.hssvd_dual_lapack_rrr = false;
     }
 
+    const int log_rank = gpr::MpiLifetime::worldRank();
     if (cli.dump_cli_args) {
-        dumpCliArgs(cli);
+        if (log_rank == 0) dumpCliArgs(cli);
         mpi_lifetime.finalize();
         return 0;
     }
 
     gpr::abi::requireAllOrExit();
-    {
-        int abi_rank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-        int abi_mpi_up = 0;
-        MPI_Initialized(&abi_mpi_up);
-        if (abi_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &abi_rank);
-#endif
-        if (abi_rank == 0)
-            for (const auto& line: gpr::abi::reportLines())
-                std::cout << line << "\n";
-    }
+    if (log_rank == 0)
+        gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
+                               cli.linalg_threads);
 
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);
@@ -155,14 +146,6 @@ int runGprn(int argc, char** argv)
         return 1;
     }
 
-    int log_rank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
-    }
-#endif
     auto tracking_run = startTrackingRun(cli, log_rank);
 
     // Endpoint pre-assignment (default ON): an IRA shape match maps the
@@ -427,11 +410,12 @@ int runGprn(int argc, char** argv)
     const bool atomic_neb_convergence =
         !cli.use_mmf && (neb_mode == gpr::neb::NEBMode::GP_OIE ||
                          neb_mode == gpr::neb::NEBMode::GP_AIE);
+    const auto selected_force_norm =
+        gpr::parseForceNorm(cli.convergence_force_norm);
     const ConvergenceNormType adaptive_so3_force_norm =
-        gpr::parseForceNorm(cli.convergence_force_norm)
-            .value_or(atomic_neb_convergence
-                          ? ConvergenceNormType::MAX_FORCE_ON_ATOM
-                          : ConvergenceNormType::L2_NORM);
+        selected_force_norm.value_or(
+            atomic_neb_convergence ? ConvergenceNormType::MAX_FORCE_ON_ATOM
+                                   : ConvergenceNormType::L2_NORM);
     auto adaptive_so3_session =
         std::make_shared<gpr::neb::AdaptiveSo3SessionPolicy>(
             metatomic_so3_geometry_sensitive, cli.converged_force,
@@ -735,8 +719,7 @@ int runGprn(int argc, char** argv)
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
     config.conv_tol = cli.converged_force;
-    config.convergence_force_norm =
-        gpr::parseForceNorm(cli.convergence_force_norm);
+    config.convergence_force_norm = selected_force_norm;
     config.oracle_energy_noise_rms = &oracle_energy_noise_rms;
     config.oracle_force_noise_rms = &oracle_force_noise_rms;
     config.oracle_noise_rms = &oracle_energy_noise_rms;
@@ -1237,13 +1220,12 @@ int runGprn(int argc, char** argv)
                   << session_owner->symmetryRowsRejected() << " refused, "
                   << session_owner->training_obs.R.rows() << " training rows\n";
 
-    int writer_rank = 0;
+    const int writer_rank = log_rank;
     [[maybe_unused]] bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     mpi_active = (mpi_up != 0);
-    if (mpi_active) MPI_Comm_rank(MPI_COMM_WORLD, &writer_rank);
 #endif
 
     // Algorithmic cost-to-convergence: endpoints + initial design +
@@ -1509,9 +1491,10 @@ int runGprn(int argc, char** argv)
         }
 #endif
     }
+    const long local_search_calls = pot::oracleEvaluations();
     const auto oracle_summary =
         oracle_call_ledger.reconcile(gpr::neb::reduceOracleProviderCalls(
-            static_cast<int>(pot::oracleEvaluations())));
+            static_cast<int>(local_search_calls)));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
     // A run is only converged if the transition state it REPORTS was
@@ -1734,6 +1717,9 @@ int runGprn(int argc, char** argv)
                 surface_user.oracle = &oracle;
                 surface_user.wall_clock_limit = wall_clock_limit;
                 gpr_rgsaddle_report_t report{};
+                const auto force_gate =
+                    gpr::neb::rgsaddleForceGate(selected_force_norm.value_or(
+                        gpr::defaultForceNorm(x.size())));
                 const auto index_kind =
                     gpr::neb::RgMinMode::indexTestKind(cli.index_test);
                 const int index_rotations =
@@ -1743,10 +1729,10 @@ int runGprn(int argc, char** argv)
                 if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) {
                     std::cout << "Index test: tangent undefined\n";
                 } else if ((mode /= mode_norm).size() == 0 ||
-                           !minmode.bind(rgsaddle, n_atoms, x.data(),
-                                         mode.data(), cli.converged_force,
-                                         index_kind, 2, index_rotations,
-                                         kIndexTestRotationTol)) {
+                           !minmode.bind(
+                               rgsaddle, n_atoms, x.data(), mode.data(),
+                               cli.converged_force, index_kind, force_gate,
+                               index_rotations, kIndexTestRotationTol)) {
                     std::cout << "Index test: lowest-mode session refused\n";
                 } else if (!minmode.step(&oracleRgsaddleSurface, &surface_user,
                                          report)) {
@@ -1808,7 +1794,8 @@ int runGprn(int argc, char** argv)
                         refine_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t prfo_report{};
                         if (!prfo.bind(rgsaddle, n_atoms, x.data(),
-                                       masses.data(), cli.converged_force)) {
+                                       masses.data(), cli.converged_force,
+                                       force_gate)) {
                             std::cout << "P-RFO refine: session refused\n";
                         } else {
                             int taken = 0;
@@ -1848,7 +1835,8 @@ int runGprn(int argc, char** argv)
                         min_user.wall_clock_limit = wall_clock_limit;
                         gpr_rgsaddle_report_t min_report{};
                         if (!settle.bind(rgsaddle, n_atoms, x.data(),
-                                         masses.data(), cli.converged_force)) {
+                                         masses.data(), cli.converged_force,
+                                         force_gate)) {
                             std::cout << "SellaMin: session refused\n";
                         } else {
                             int taken = 0;
@@ -2173,6 +2161,13 @@ int runGprn(int argc, char** argv)
             otherwise_certified, stencil_measured, force_stop_accept,
             force_stop_open);
         const bool certified = certificate.certified;
+        // Only the writer runs the index and connectivity diagnostics.
+        // Add its provider delta once to the communicator-wide count.
+        const long post_search_calls =
+            pot::oracleEvaluations() - local_search_calls;
+        const long driver_calls = total_oracle + post_search_calls;
+        std::cout << "Oracle calls (driver total): " << driver_calls
+                  << "  (post_search=" << post_search_calls << ")\n";
         if (tracking_run) {
             // The oracle-call breakdown the summary prints, as metrics the
             // campaign compares across cells: search calls by phase, the
@@ -2182,6 +2177,8 @@ int runGprn(int argc, char** argv)
                                     .count();
             auto& t = *tracking_run;
             t.logMetric("search.oracle_total", oracle_summary.total);
+            t.logMetric("driver.oracle_post_search", post_search_calls);
+            t.logMetric("driver.oracle_total", driver_calls);
             t.logMetric("search.oracle_to_convergence",
                         oracle_summary.to_convergence);
             t.logMetric("search.oracle_endpoints", oracle_summary.endpoints);

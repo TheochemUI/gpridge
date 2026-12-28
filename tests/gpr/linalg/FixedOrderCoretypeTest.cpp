@@ -148,11 +148,14 @@ void requirePublicationArgv()
         "--max-wall-seconds\n600",
         "--converged-force\n0.0514221",
         "--gp-adaptive-prune-max\n128",
-        "--linalg-mode\nlibrary",
     };
+    if (text.find("--linalg-mode") != std::string::npos) {
+        std::cerr << "FAIL: canonical argv selects an arithmetic mode\n";
+        std::exit(1);
+    }
     for (const char* needle: required) {
         if (text.find(needle) == std::string::npos) {
-            std::cerr << "FAIL: canonical argv is not the 0.5.0 band argv ("
+            std::cerr << "FAIL: missing canonical band argument ("
                       << needle << ")\n";
             std::exit(1);
         }

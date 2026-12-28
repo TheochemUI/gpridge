@@ -87,7 +87,7 @@ python3 scripts/check_capnp_evolution.py schema/params.capnp schema/params.capnp
 python3 scripts/check_capnp_evolution.py schema/gprd_params.capnp schema/gprd_params.capnp.ordinals
 ```
 
-`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Append each new function to `abi/gpridge_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` updates only the Fortran, R and Julia pins (`fortran/gpridge.f90`, `r/gpridge/R/gpridge.R`, `julia/GPRidge.jl/src/capi.jl`). The history row in `docs/orgmode/reference/bindings/c.org` and the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md` are hand edits. `python/tests/test_docs_examples.py` checks those three. `scripts/check_bindings_parity.py` checks every binding.
+`gpr_dimer_report_t` and `gpr_neb_report_t` carry `struct_size`, so they can grow inside one major version. `gpr_model_config_t` is not size-versioned. Append each new function to `abi/gpridge_c.symbols` and bump `GPR_C_ABI_MINOR`. `python3 scripts/sync_binding_abi.py --write` updates only the Fortran, R and Julia pins (`fortran/gpridge.f90`, `r/gpridge/R/gpridge.R`, `julia/GPRidge.jl/src/capi.jl`). The history row in `docs/orgmode/reference/bindings/c.org` and the ABI named in `docs/orgmode/reference/cpp_api.org` and `docs/design/training-policy-hooks.md` are hand edits. `scripts/check_bindings_parity.py` checks every binding.
 
 ## Conventions
 
@@ -115,11 +115,10 @@ An issue closes with `Fixes #NUMBER` in the pull request description. `uvx prek 
 
 ## Documentation site
 
-The published site is `https://gpridge.rgoswami.me/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator fails when a non-generated page linked from the index is missing the exact header line `URL: <url>` from `llms-full.txt`. A mention of that URL in another page is not that header line. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
+The published site is `https://gpridge.rgoswami.me/`. Org export, Doxygen, Sphinx and the doxyYoda HTML are one pixi task. That build writes `llms.txt` and `llms-full.txt` into the HTML tree from the doctrees (`scripts/gen_llms_txt.py`, hooked from `docs/source/conf.py`). `llms.txt` follows the [llms.txt](https://llmstxt.org/) layout: an H1, a blockquote summary, then H2 sections of `- [title](url): note` links. `llms-full.txt` concatenates the same prose pages. The validator (`--validate docs/build`) fails when a non-generated page linked from the index is missing the exact header line `URL: <url>` from `llms-full.txt`. A mention of that URL in another page is not that header line. Generated `api/` and `autoapi/` listings stay in the HTML sitemap exclusions and out of the full file.
 
-```bash :eval no :why builds the docs site and checks the generated llms files
+```bash :eval no :why builds the docs site
 pixi run -e docs docbld
-pixi run -e docs python scripts/gen_llms_txt.py --validate docs/build
 ```
 
 `docs/source/conf.py` sets the canonical site URL (`html_baseurl`), the meta description and OpenGraph and Twitter card tags, the sitemap, and `schema.org` `SoftwareSourceCode` JSON-LD on the index page. The card image is `docs/source/_static/og-image.png`. `docs/source/_extra/robots.txt` points at the sitemap and is copied into the site. Search keywords for the README and the Python package are the terms in the opening of `README.md` and the `keywords` list in `pyproject.toml`.

@@ -39,10 +39,9 @@ meson configure builddir -Duse_openmp=true
 | =simd_baseline=            | string  | =auto=     | Instruction-set baseline passed as =-march= to the library. =auto= is =x86-64-v3= (AVX2 + FMA, Haswell/Zen1 and later) on x86-64 hosts and the compiler default on other CPU families. The empty string is the compiler default everywhere. The default =scalar_eigen= build keeps Eigen unvectorized, so the level does not change results. =-Dscalar_eigen=false= lets the packet width follow the level. =-ffp-contract=off= is always required. A level the compiler rejects stops configure. Set =x86-64-v2= or the empty string for x86-64 hardware older than 2013. |
 | =scalar_eigen=             | boolean | =true=     | Default, matching develop. Compile Eigen with =EIGEN_DONT_VECTORIZE= and force =gpr/linalg/ScalarGebpKernel.h= so dense products round from the matrix sizes alone at every =simd_baseline=. Alignment stays at the vectorized build. =false= opts into vectorized Eigen, whose packet width follows =simd_baseline=. |
 | =allocator=                | combo   | =system=   | Global allocator. Choices: =system=, =mimalloc=. =mimalloc= also enables shared scoped heaps.                                                                                   |
-| =deterministic_reductions= | boolean | =true=     | =ordered_sum_bcast= gathers rank contributions, sums them in rank order in =long double= and broadcasts. Rounded partial sums can still change with the rank partition. =false= uses =MPI_Allreduce=. |
 | =gp_predict_via_pcg=       | boolean | =false=    | Replace the Cholesky, forward-solve and back-solve chain in the predict-mean path with the Wenger 2022 preconditioned conjugate-gradient solver (=gpr/linalg/IterativeSolver.h=). The block-Jacobi preconditioner reduces with =ordered_sum_bcast=, and K assembly keeps the =use_correction_= shift of distributed Cholesky. At N <= 200 PCG is comparable to Cholesky; at N >= 500 the matvec-free O(k N^2) crosses the cubic Cholesky. |
 
-The effect of =deterministic_reductions= on repeatability is described in
+The repeatability checks are in
 [[file:../howto/determinism.org][Check run-to-run determinism]]. The
 arithmetic behind the reproducible distributed kernels is in
 [[file:../explanation/performance.org][Where the time goes]].
@@ -65,6 +64,9 @@ selected at run time with =--training-product-library=.
 
 * Optimisation libraries and descriptors
 
+GPRidge requires rgsafemath for all backends. Meson resolves the library
+and its C++ headers together or builds the revision in the wrap.
+
 | Option         | Type    | Default    | Effect                                                                                                              |
 |----------------+---------+------------+---------------------------------------------------------------------------------------------------------------------|
 | =use_rgmin=    | feature | =enabled=  | Required. GP parameter fitting, dimer steps and the L-BFGS two-loop go through =rgmin=. =-Duse_rgmin=disabled= is a configure error. The option remains so =-Duse_rgmin=enabled= keeps working. =use_anneal=auto= follows it. |
@@ -73,7 +75,6 @@ selected at run time with =--training-product-library=.
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic=   | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |
 | =use_rgdesc=     | feature | =auto=     | Pure-Rust differentiable SOAP and pair descriptors via =rgdesc= (pkg-config or =subprojects/rgdesc.wrap=). Defines =GPR_HAS_RGDESC= and supersedes =featomic= when present. |
-| =use_rgsafemath= | feature | =auto=     | Certified compensated summation, Kahan/SIAM numerical safety primitives, and superaccumulator reductions via OmniPotentRPC/=rgsafemath= (pkg-config or =subprojects/rgsafemath.wrap=). Defines =GPR_HAS_RGSAFEMATH=. |
 | =enzyme=       | combo   | =disabled= | Probe for an Enzyme toolchain for derivative-provider automatic differentiation. Choices: =disabled=, =auto=. =auto= looks up the =enzyme= dependency and defines =GPR_ENZYME_TOOLCHAIN_DETECTED= when it is found. The provider bridge is still a stub, so no derivative path changes; see [[file:../howto/derivative_providers.org][Use the derivative providers]]. |
 
 * Input, output and structure matching
@@ -112,7 +113,7 @@ variable; the variable is named in the option description in
 These parameters are set in the configuration or through the Python parameter
 dictionary, not at build time. Defaults are those of =schema/params.capnp= and
 =python/gpridge/_api.py=. The flags =--scalapack-block-size=,
-=--scalapack-nprow=, =--linalg-mode= and =--linalg-threads= are listed in
+=--scalapack-nprow= and =--linalg-threads= are listed in
 the [[file:cli_reference.org][command-line reference]] and in
 [[file:config_keys.org][configuration keys]].
 
