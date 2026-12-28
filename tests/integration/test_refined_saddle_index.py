@@ -145,6 +145,36 @@ class QuarticModeCalculator(Calculator):
         self.oracle_calls += 1
 
 
+@pytest.mark.parametrize("stage", ["stencil", "mode", "descent"])
+def test_oracle_failure_restores_the_callers_geometry(monkeypatch, stage):
+    from ase.optimize import LBFGS
+    from validate_saddle import _live_refinement_evaluator, central_difference_stencil
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.5)
+    atoms.calc.cross = 0.0
+    origin = atoms.positions.copy()
+    error = RuntimeError("oracle rejected the displaced geometry")
+
+    def reject(*args, **kwargs):
+        assert not np.array_equal(atoms.positions, origin)
+        raise error
+
+    with pytest.raises(RuntimeError) as caught:
+        if stage == "descent":
+            monkeypatch.setattr(LBFGS, "run", reject)
+            analyze_saddle(atoms, irc_step=0.1)
+        else:
+            monkeypatch.setattr(atoms, "get_forces", reject)
+            if stage == "stencil":
+                central_difference_stencil(atoms, 0.01)
+            else:
+                evaluate = _live_refinement_evaluator(atoms)
+                evaluate([(origin + 0.01).ravel()])
+    assert caught.value is error
+    np.testing.assert_array_equal(atoms.positions, origin)
+
+
 @pytest.mark.parametrize("species", ["H3", "HCO"])
 @pytest.mark.parametrize("weak", [-0.01, 0.0, 0.01])
 def test_refinement_resolves_only_the_complete_positive_restriction(species, weak):
