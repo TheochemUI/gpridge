@@ -75,8 +75,8 @@ extern "C" {
  */
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
-#define GPR_C_ABI_MAJOR 1
-#define GPR_C_ABI_MINOR 30
+#define GPR_C_ABI_MAJOR 2
+#define GPR_C_ABI_MINOR 0
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
@@ -1250,6 +1250,12 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
 /**
  * @brief Train the model on observations.
  *
+ * One geometry occupies a row of R and G. Coordinate d = 3 * atom + axis
+ * uses zero-based moving atom order and axes x, y, z. For sample i, store
+ * the position in R[i * n_coords + d] and the energy derivative in the
+ * matching entry of G. For two moving atoms the second x entry is at
+ * offset 3. A force of -1 on that coordinate gives a gradient of +1.
+ *
  * When a collapsed output scale hides the observed force, the train may
  * retry once with the gradient-implied output-scale floor. The retry is
  * kept only when the optimizer reports success and the posterior
@@ -1257,9 +1263,9 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
  * retry's iterations, not the sum of both passes.
  *
  * @param model    Initialized model handle
- * @param R       Positions, row-major (n_obs x n_coords)
- * @param E       Energies (n_obs)
- * @param G       Gradients, row-major (n_obs x n_coords)
+ * @param R       Positions in angstroms, row-major (n_obs x n_coords)
+ * @param E       Energies in eV (n_obs)
+ * @param G       Gradients in eV per angstrom, same layout as R
  * @param n_obs   Number of observations
  * @param n_coords Coordinate dimension (3 times the number of moving atoms)
  */
@@ -1370,9 +1376,9 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
  * @brief Predict energy and gradient at a query point.
  *
  * @param model    Trained model handle
- * @param R_query  Positions (n_coords)
- * @param E_out    Predicted energy (scalar)
- * @param G_out    Predicted gradient (n_coords, caller-allocated)
+ * @param R_query  One row in the training atom order, in angstroms
+ * @param E_out    One predicted energy in eV
+ * @param G_out    n_coords derivatives in eV per angstrom, in query order
  * @param n_coords Coordinate dimension used for training
  */
 int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
@@ -3369,6 +3375,12 @@ int gpr_sgp_noise_reduction_checked(gpr_sgp_t sgp, const double* query,
 /**
  * @brief Create a parameter search over a box.
  *
+ * Each point has dimension coordinates in the units of the bounds.
+ * Internally a linear axis maps x to (x - lower) / (upper - lower).
+ * On a log axis the same map acts on logarithms. For example, the
+ * midpoint of a stiffness range from 0.5 to 8 is 2 on a log axis.
+ * Pass 2 to the observation function. Proposals use the same units.
+ *
  * The search minimizes. Its surrogate is fitted to the standardized
  * losses on the unit cube, and its hyperparameters are refitted by
  * marginal likelihood before each proposal once there are
@@ -3422,9 +3434,9 @@ int gpr_psearch_set_allowed_values_checked(gpr_psearch_t search, int axis,
                                            size_t values_len, int categorical);
 
 /**
- * @brief Report evaluated rows.
+ * @brief Report one scalar loss per evaluated physical parameter vector.
  * @param search         Parameter search handle.
- * @param X              n_obs x n_dims parameter vectors. A value off the
+ * @param X              n_obs x n_dims row-major parameters. A value off the
  *                       lattice of a discrete axis is moved to the nearest
  *                       lattice value; a value outside the box is clamped.
  * @param X_len          Length of X buffer (at least n_obs * n_dims).
@@ -4486,9 +4498,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
 /* ======================================================================
  * Section 12: Runtime Configuration (ABI 1.1)
  *
- * Process-wide settings that gprd and gprn take as --linalg-mode,
- * --linalg-threads and --training-product-library. Set them before a
- * search starts and not while one runs.
+ * Set the per-rank worker budget and the training product before
+ * the first fit. All budgets use the same factor and solve order.
  * ====================================================================== */
 
 /**
@@ -4497,32 +4508,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * @{
  */
 
-/**
- * @brief Select the distributed factorization: "reproducible" (tile-ordered
- * kernels, the same bits at every rank and thread count; the default) or
- * "library" (ScaLAPACK or SLATE routines with threaded BLAS). The mode also
- * selects the symmetric eigensolver of the HS-SVD kernel factorization.
- * Both modes run Eigen's self-adjoint solver on the host (driver
- * eigen_selfadjoint). "library" uses cuSOLVER at one rank when a GPU is
- * present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained
- * reductions are enabled. The Cholesky routines
- * of single-process backends do not depend on the mode. GPR_ERR_INVALID_ARG
- * for any other name.
- */
-int gpr_set_linalg_mode(const char* mode);
-
-/** @brief "reproducible" or "library". Never NULL. */
-const char* gpr_linalg_mode(void);
-
-/** @brief Dense linear-algebra thread count (>= 1). */
+/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one thread. */
 int gpr_set_linalg_threads(int threads);
-
-/**
- * @brief Nonzero selects Eigen's factor and triangular solves for the next
- * train. Zero selects the OpenMP panel kernels. The two one-thread
- * timings are the serial baselines a scaling note reports together.
- */
-int gpr_set_library_serial(int enabled);
 
 /**
  * @brief Select the product the training matrices use. NULL or "" selects the

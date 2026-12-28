@@ -848,32 +848,9 @@ static SEXP gpridge_omp_max_threads(void)
     return scalar_int(gpr_omp_max_threads());
 }
 
-static SEXP gpridge_linalg_mode(void)
-{
-    return Rf_mkString(gpr_linalg_mode());
-}
-
-static SEXP gpridge_set_linalg_mode(SEXP mode)
-{
-    int status;
-    if (TYPEOF(mode) != STRSXP || Rf_length(mode) != 1)
-        Rf_error("mode must be a string");
-    status = gpr_set_linalg_mode(CHAR(STRING_ELT(mode, 0)));
-    if (status != GPR_SUCCESS) gpr_r_error(status);
-    return R_NilValue;
-}
-
 static SEXP gpridge_set_linalg_threads(SEXP threads)
 {
     int status = gpr_set_linalg_threads(require_int(threads));
-    if (status != GPR_SUCCESS) gpr_r_error(status);
-    return R_NilValue;
-}
-
-static SEXP gpridge_set_library_serial(SEXP enabled)
-{
-    int flag = Rf_asLogical(enabled) ? 1 : 0;
-    int status = gpr_set_library_serial(flag);
     if (status != GPR_SUCCESS) gpr_r_error(status);
     return R_NilValue;
 }
@@ -5189,10 +5166,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"gpridge_mpi_world_rank", (DL_FUNC)&gpridge_mpi_world_rank, 0},
     {"gpridge_mpi_world_size", (DL_FUNC)&gpridge_mpi_world_size, 0},
     {"gpridge_omp_max_threads", (DL_FUNC)&gpridge_omp_max_threads, 0},
-    {"gpridge_linalg_mode", (DL_FUNC)&gpridge_linalg_mode, 0},
-    {"gpridge_set_linalg_mode", (DL_FUNC)&gpridge_set_linalg_mode, 1},
     {"gpridge_set_linalg_threads", (DL_FUNC)&gpridge_set_linalg_threads, 1},
-    {"gpridge_set_library_serial", (DL_FUNC)&gpridge_set_library_serial, 1},
     {"gpridge_set_training_product", (DL_FUNC)&gpridge_set_training_product, 1},
     {"gpridge_training_product_configured",
      (DL_FUNC)&gpridge_training_product_configured, 0},

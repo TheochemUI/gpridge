@@ -13,7 +13,7 @@ are in upstream =spack-packages= yet.
 - Spack with Meson build support (=spack@1.0:= or =develop=).
 - C, C++, and Fortran compilers (=gcc@13:= or equivalent) registered with
   Spack.
-- Rust 1.89 or newer (=rust@1.89:=) and =llvm+clang= (with =libclang.so=) for
+- Rust 1.91.1 or newer (=rust@1.91.1:=) and =llvm+clang= (with =libclang.so=) for
   the default =+rgmin= build.
 - Network access on build nodes during configure so Meson fetches the pinned
   =subprojects/*.wrap= archives and Cargo fetches its locked crates
@@ -63,7 +63,7 @@ feature variants default to the repository build unless noted.
 | =drivers=     | on        | Build and install =gprd= and =gprn=                                                          |
 | =fortran=     | on        | Compile and install =libgpridge_fortran.a= and =include/gpridge.mod=                       |
 | =python=      | off       | Nanobind Python module =gpridge= (=python@3.11:=, =py-nanobind@2.10:=, =py-numpy@2:=)      |
-| =rgmin=       | on        | Rust/HiGHS optimizer (=rust@1.89:=, =llvm+clang=)                                            |
+| =rgmin=       | on        | Rust/HiGHS optimizer (=rust@1.91.1:=, =llvm+clang=)                                            |
 | =anneal=      | on (+rgmin) | Simulated annealing pre-stage (=cbindgen@0.29:=)                                           |
 | =readcon=     | on        | Read =.con= structure files (=readcon-core=)                                                 |
 | =readcon_db=  | on (+readcon) | Persist observation archives (=readcon-db=)                                                |

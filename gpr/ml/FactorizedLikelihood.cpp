@@ -4,7 +4,14 @@
 
 #include "FactorizedLikelihood.h"
 
-#include <cmath>
+#include <numbers>
+#include <rgsafemath_log.hpp>
+#include <rgsafemath_scalar.hpp>
+#include <stdexcept>
+
+#include "../linalg/ExactSum.h"
+#include "../linalg/SafeMath.h"
+#include "../numerics/PortableMath.h"
 
 namespace gpr {
 
@@ -12,77 +19,65 @@ void FactorizedLikelihood::setEigendecomposition(
     const Eigen::VectorXd& eigenvalues, const EigenMatrix& eigenvectors,
     const Eigen::VectorXd& targets)
 {
+    if (eigenvectors.rows() != targets.size() ||
+        eigenvectors.cols() != eigenvalues.size()) {
+        throw std::invalid_argument(
+            "incompatible likelihood projection shapes");
+    }
+
     D_ = eigenvalues;
     n_ = eigenvalues.size();
-
-    // Project targets: UTY = U^T y
-    UTY_ = eigenvectors.transpose() * targets;
-    UTY2_ = UTY_.array().square();
+    UTY_.resize(n_);
+    for (Eigen::Index i = 0; i < n_; ++i) {
+        UTY_(i) = safemath::reproDot(eigenvectors.col(i).data(), targets.data(),
+                                     static_cast<std::size_t>(targets.size()));
+    }
 }
 
-double FactorizedLikelihood::computeS(double noise_variance) const
+// Both likelihoods need the quadratic form and log determinant. A prefactor
+// needs only the quadratic form. Sum each set of rounded terms exactly.
+double FactorizedLikelihood::computeS(double noise_variance,
+                                      double* log_det) const
 {
-    // S = sum((U^T y)^2 / (D + noise))
-    double S = 0.0;
+    linalg::ExactAccumulator<1> quadratic, logs;
     for (Eigen::Index i = 0; i < n_; ++i) {
-        S += UTY2_(i) / (D_(i) + noise_variance);
+        const double variance = D_(i) + noise_variance;
+        quadratic.add(rgsafemath::square_over(UTY_(i), variance));
+        if (log_det) logs.add(numerics::log(variance));
     }
-    return S;
+    if (log_det) *log_det = logs.value();
+    return quadratic.value();
 }
 
 double FactorizedLikelihood::evaluateGP(double noise_variance) const
 {
-    // GP NLML with analytical prefactor:
-    //   L = 0.5 * n * (1 + log(2*pi))
-    //       + n * prefactor_log
-    //       + 0.5 * sum(log(D_n))
-    //
-    // where prefactor_log = 0.5 * log(mean(UTY^2 / D_n))
-
-    double log_det = 0.0;
-    double S = 0.0;
-    for (Eigen::Index i = 0; i < n_; ++i) {
-        double D_n = D_(i) + noise_variance;
-        log_det += std::log(D_n);
-        S += UTY2_(i) / D_n;
-    }
-
-    double prefactor2 = S / n_;  // mean(UTY^2 / D_n)
-    double prefactor_log = 0.5 * std::log(prefactor2);
-
-    return 0.5 * n_ * (1.0 + std::log(2.0 * M_PI)) + n_ * prefactor_log +
-           0.5 * log_det;
+    double log_det;
+    const double prefactor2 = computeS(noise_variance, &log_det) / n_;
+    const double prefactor_log = 0.5 * numerics::log(prefactor2);
+    static const double constant = 1.0 + numerics::log(2.0 * std::numbers::pi);
+    return 0.5 * n_ * constant + n_ * prefactor_log + 0.5 * log_det;
 }
 
 double FactorizedLikelihood::evaluateTP(double noise_variance, double a,
                                         double b) const
 {
-    // TP NLML:
-    //   L = 0.5 * sum(log(D_n)) + 0.5 * (2a + n) * log(1 + S/(2b))
-
-    double log_det = 0.0;
-    double S = 0.0;
-    for (Eigen::Index i = 0; i < n_; ++i) {
-        double D_n = D_(i) + noise_variance;
-        log_det += std::log(D_n);
-        S += UTY2_(i) / D_n;
-    }
-
-    return 0.5 * log_det + 0.5 * (2.0 * a + n_) * std::log(1.0 + S / (2.0 * b));
+    double log_det;
+    const double s = computeS(noise_variance, &log_det);
+    return 0.5 * log_det +
+           0.5 * (2.0 * a + n_) * rgsafemath::log1p_table(s / (2.0 * b));
 }
 
 double FactorizedLikelihood::analyticalPrefactor(double noise_variance) const
 {
-    double S = computeS(noise_variance);
-    return S / n_;  // mean(UTY^2 / D_n)
+    return computeS(noise_variance) / n_;
 }
 
 double FactorizedLikelihood::tpPrefactor(double noise_variance, double a,
                                          double b) const
 {
-    double S = computeS(noise_variance);
-    double n_adjusted = (n_ > 2) ? static_cast<double>(n_ - 2) : 0.0;
-    return (2.0 * b + S) / (2.0 * a + n_adjusted);
+    const double s = computeS(noise_variance);
+    const double adjusted = (n_ > 2) ? static_cast<double>(n_ - 2) : 0.0;
+    return (2.0 * b + s) / (2.0 * a + adjusted);
 }
 
 }  // namespace gpr

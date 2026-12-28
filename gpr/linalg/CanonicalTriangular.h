@@ -2045,6 +2045,211 @@ inline bool potrfLower(DistributedState& st, double* A, const int* desc, int n,
     return healthy != 0;
 }
 
+/**
+ * Single-rank local counterpart of potrfLowerExact: same outer block width,
+ * fixed-order panel kernels, and Scheme II trailing updates, with no MPI.
+ */
+inline bool potrfLowerExactLocal(const schemeii::Context& ctx, double* A,
+                                 int lld, int n, int nb)
+{
+    if (n <= 0) return true;
+    if (nb <= 0 || lld < n) return false;
+    const int tiles =
+        static_cast<int>((static_cast<long long>(n) + nb - 1) / nb);
+    const auto span = [&](int tile) { return std::min(nb, n - tile * nb); };
+    const int outer = std::max(1, exactOuterWidth() / nb);
+    std::vector<double> diagonal;
+
+    for (int t0 = 0; t0 < tiles; t0 += outer) {
+        const int t1 = std::min(tiles, t0 + outer);
+        const int width = (t1 - 1) * nb + span(t1 - 1) - t0 * nb;
+
+        for (int k = t0; k < t1; ++k) {
+            const int bk = span(k);
+            const std::size_t col_k = static_cast<std::size_t>(k) * nb;
+            double* diag = A + col_k + col_k * static_cast<std::size_t>(lld);
+            for (int c = 1; c < bk; ++c)
+                for (int r = 0; r < c; ++r)
+                    diag[r + static_cast<std::size_t>(c) * lld] = 0.0;
+            if (!storedLowerOk(diag, lld, bk) ||
+                !fixed::choleskyLower(diag, lld, bk))
+                return false;
+            for (int c = 1; c < bk; ++c)
+                for (int r = 0; r < c; ++r)
+                    diag[r + static_cast<std::size_t>(c) * lld] = 0.0;
+            if (!storedLowerOk(diag, lld, bk)) return false;
+
+            diagonal.assign(static_cast<std::size_t>(bk) * bk, 0.0);
+            for (int c = 0; c < bk; ++c)
+                for (int r = c; r < bk; ++r)
+                    diagonal[r + static_cast<std::size_t>(c) * bk] =
+                        diag[r + static_cast<std::size_t>(c) * lld];
+
+            const int panel_start = (k + 1) * nb;
+            if (panel_start >= n) continue;
+            const std::size_t panel_rows =
+                static_cast<std::size_t>(n - panel_start);
+            double* column = A + static_cast<std::size_t>(panel_start) +
+                             col_k * static_cast<std::size_t>(lld);
+            const long pieces = static_cast<long>((panel_rows + 255) / 256);
+            parallelFor(pieces, [&](long p) {
+                const std::size_t r0 = static_cast<std::size_t>(p) * 256;
+                const std::size_t count =
+                    std::min<std::size_t>(256, panel_rows - r0);
+                fixed::solveRightLowerTranspose(
+                    diagonal.data(), bk, bk, column + r0, lld,
+                    static_cast<std::int64_t>(count));
+            });
+
+            std::vector<std::pair<int, std::size_t>> inner;
+            for (int j = k + 1; j < t1; ++j) {
+                const std::size_t row_offset =
+                    static_cast<std::size_t>(j - (k + 1)) * nb;
+                for (std::size_t r = row_offset; r < panel_rows; r += 512)
+                    inner.emplace_back(j, r);
+            }
+            parallelFor(static_cast<long>(inner.size()), [&](long q) {
+                const auto [j, r] = inner[static_cast<std::size_t>(q)];
+                const std::size_t col_offset =
+                    static_cast<std::size_t>(j - (k + 1)) * nb;
+                const std::size_t rows =
+                    std::min<std::size_t>(512, panel_rows - r);
+                fixed::subtractProductTransposed(
+                    column + r, lld, column + col_offset, lld,
+                    A + static_cast<std::size_t>(panel_start) + r +
+                        static_cast<std::size_t>(j) * nb *
+                            static_cast<std::size_t>(lld),
+                    lld, static_cast<std::int64_t>(rows), span(j), bk);
+            });
+        }
+
+        if (t1 >= tiles) continue;
+        const std::size_t after_start = static_cast<std::size_t>(t1) * nb;
+        const std::size_t after_rows = static_cast<std::size_t>(n) - after_start;
+        if (after_rows == 0) continue;
+        const double* outer_panel =
+            A + after_start +
+            static_cast<std::size_t>(t0) * nb * static_cast<std::size_t>(lld);
+        const schemeii::Plan plan = ctx.plan(width);
+        const schemeii::Operand left = ctx.prepareRows(
+            outer_panel, lld, false, static_cast<std::int64_t>(after_rows),
+            width, plan);
+        const schemeii::Operand right = ctx.prepareColumns(
+            outer_panel, lld, true, width,
+            static_cast<std::int64_t>(after_rows), plan);
+        std::vector<schemeii::Task> tasks;
+        for (int j = t1; j < tiles; ++j) {
+            const std::size_t offset = static_cast<std::size_t>(j - t1) * nb;
+            const std::size_t index = after_start + offset;
+            tasks.push_back({&left, static_cast<std::int64_t>(offset),
+                             static_cast<std::int64_t>(after_rows - offset),
+                             &right, static_cast<std::int64_t>(offset), span(j),
+                             -1.0, 1.0,
+                             A + index + index * static_cast<std::size_t>(lld),
+                             lld});
+        }
+        ctx.run(tasks);
+    }
+    return true;
+}
+
+/**
+ * Single-rank local counterpart of potrfLower: applies the exact same nb x nb
+ * tile Cholesky, panel solves, and ascending-panel trailing updates on a
+ * column-major matrix without entering MPI, so rank-local and collective
+ * factorizations match bit-for-bit.
+ */
+inline bool potrfLowerLocal(double* A, int lld, int n, int nb)
+{
+    KernelWall wall(KernelWall::Kind::Factor);
+    if (n <= 0) return true;
+    if (nb <= 0 || lld < n) return false;
+    if (const auto exact = schemeIIContext())
+        return potrfLowerExactLocal(*exact, A, lld, n, nb);
+
+    const int tiles =
+        static_cast<int>((static_cast<long long>(n) + nb - 1) / nb);
+    const auto span = [&](int tile) { return std::min(nb, n - tile * nb); };
+    const auto tileAtLocal = [&](int row_tile, int col_tile, int rows,
+                                 int cols) {
+        return TileMap(A + static_cast<std::size_t>(row_tile) * nb +
+                           static_cast<std::size_t>(col_tile) * nb *
+                               static_cast<std::size_t>(lld),
+                       rows, cols, Eigen::OuterStride<>(lld));
+    };
+    const bool in_place_full_tiles =
+        nb == 64 && portable_tiles::fullTileInPlaceAvailable();
+
+    Eigen::MatrixXd scratch;
+    AlignedBuffer panel_store;
+    std::vector<std::size_t> panel_offset;
+    std::vector<std::pair<int, int>> pairs;
+
+    for (int k = 0; k < tiles; ++k) {
+        const int bk = span(k);
+        TileMap diag = tileAtLocal(k, k, bk, bk);
+        scratch.resize(bk, bk);
+        copyStoredTriangle(scratch.data(), bk, diag, true);
+        AlignedTile block(scratch);
+        if (!storedLowerOk(scratch.data(), bk, bk) ||
+            !portable_tiles::factorLower(block.map().data(), bk))
+            return false;
+        TileMap factored(block.map().data(), bk, bk, Eigen::OuterStride<>(bk));
+        copyStoredTriangle(scratch.data(), bk, factored, true);
+        if (!storedLowerOk(scratch.data(), bk, bk)) return false;
+        diag = scratch;
+
+        if (k + 1 >= tiles) break;
+        const int panel_tiles = tiles - (k + 1);
+        panel_offset.resize(static_cast<std::size_t>(panel_tiles));
+        std::size_t panel_size = 0;
+        for (int q = 0; q < panel_tiles; ++q) {
+            panel_offset[static_cast<std::size_t>(q)] = panel_size;
+            panel_size += AlignedBuffer::padded(
+                static_cast<std::size_t>(span(k + 1 + q)) * bk);
+        }
+        double* panel = panel_store.reserve(panel_size);
+        const Eigen::MatrixXd upper = scratch.transpose();
+        AlignedTile factor(upper);
+        parallelFor(static_cast<long>(panel_tiles), [&](long q) {
+            const int i = k + 1 + static_cast<int>(q);
+            const int bi = span(i);
+            TileMap tile = tileAtLocal(i, k, bi, bk);
+            AlignedMap rhs(panel + panel_offset[static_cast<std::size_t>(q)],
+                           bi, bk);
+            rhs = tile;
+            portable_tiles::solveRightUpper(factor.map().data(), rhs.data(), bi,
+                                            bk);
+            tile = rhs;
+        });
+
+        pairs.clear();
+        for (int i = k + 1; i < tiles; ++i)
+            for (int j = k + 1; j <= i; ++j)
+                pairs.emplace_back(i, j);
+        parallelFor(static_cast<long>(pairs.size()), [&](long u) {
+            const auto [i, j] = pairs[static_cast<std::size_t>(u)];
+            const int bi = span(i);
+            const int bj = span(j);
+            TileMap target = tileAtLocal(i, j, bi, bj);
+            const AlignedMap left(
+                panel + panel_offset[static_cast<std::size_t>(i - (k + 1))], bi,
+                bk);
+            const AlignedMap right(
+                panel + panel_offset[static_cast<std::size_t>(j - (k + 1))], bj,
+                bk);
+            if (in_place_full_tiles && bi == 64 && bj == 64 && bk == 64) {
+                portable_tiles::subtractProduct<true>(target, left, right);
+            } else {
+                AlignedTile sum(target);
+                portable_tiles::subtractProduct<true>(sum.map(), left, right);
+                target = sum.map();
+            }
+        });
+    }
+    return true;
+}
+
 }  // namespace canonical
 }  // namespace linalg
 }  // namespace gpr

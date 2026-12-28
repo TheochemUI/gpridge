@@ -719,15 +719,6 @@ def check_python(spec: dict) -> dict:
         "gpr_mpi_world_rank": ("core_fn", "_core", "mpi_world_rank", (), "int", ()),
         "gpr_mpi_world_size": ("core_fn", "_core", "mpi_world_size", (), "int", ()),
         "gpr_omp_max_threads": ("core_fn", "_core", "omp_max_threads", (), "int", ()),
-        "gpr_set_linalg_mode": (
-            "core_fn",
-            "_core",
-            "set_linalg_mode",
-            ("mode",),
-            "None",
-            ("InvalidArgumentError",),
-        ),
-        "gpr_linalg_mode": ("core_fn", "_core", "linalg_mode", (), "str", ()),
         "gpr_set_linalg_threads": (
             "core_fn",
             "_core",
@@ -735,14 +726,6 @@ def check_python(spec: dict) -> dict:
             ("threads",),
             "None",
             ("InvalidArgumentError",),
-        ),
-        "gpr_set_library_serial": (
-            "core_fn",
-            "_core",
-            "set_library_serial",
-            ("enabled",),
-            "None",
-            ("InternalError",),
         ),
         "gpr_set_training_product": (
             "core_fn",

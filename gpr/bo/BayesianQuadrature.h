@@ -167,6 +167,7 @@ struct BayesianQuadratureCalibration {
     double calibration_scale = 1.0;
     double mean_standardized_residual = 0.0;
     double rms_standardized_residual = 0.0;
+    /// The mean log density saturates at the most negative finite double.
     double mean_log_predictive_density = 0.0;
     std::vector<double> z_scores;
 };

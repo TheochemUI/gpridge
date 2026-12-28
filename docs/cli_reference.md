@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 304 flags.
+The page lists 303 flags.
 
 ## Build and invoke
 
@@ -88,12 +88,11 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--linalg-threads <N>` | int | `1` | Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). |
-| `--linalg-mode <reproducible\|library>` | choice | `reproducible` | Distributed factorization: reproducible runs the tile-ordered kernels (same bits at every rank and thread count), library calls the ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the host in both modes. Library mode uses cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from order 1 across ranks when unconstrained reductions are enabled. In-process Eigen and BLAS products remain single-threaded in both modes. |
+| `--linalg-threads <N>` | int | `1` | Tile and panel workers per rank. Each BLAS product uses one thread. |
 | `--oracle-batch-chunk <K>` | int | `0` | Oracle points per batch chunk shared out over the MPI ranks: 0 evaluates every point a rank owns in one call, K cuts a step into contiguous chunks of K. |
 | `--kernel-threads <N>` | int | `1` | Independent kernel-block threads per MPI rank. Requires linalg-threads 1. |
 | `--environment-gpu-library <PATH>` | path | unset | stdpar GPU library for environment GP fitting and prediction. |
-| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices: a GPU library path, or scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). With `--linalg-mode` reproducible the distributed tile factorization and solves take their products from the CPU engine. |
+| `--training-product-library <PATH\|scheme2:ENGINE>` | string | unset | Scheme II product for training matrices. Supply a GPU library path or a CPU engine, scheme2:fp64 or scheme2:int8 (options :moduli=N :bits=B :provider=mkl\|onednn\|builtin :library=PATH). |
 
 ## Trust / certificates
 
@@ -138,7 +137,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession on the linked library, ABI minor 71), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
+| `--neb-band-engine <kind>` | string | `rg-lbfgs` | Inner-band stepper: rg-lbfgs (production default), rg-fire (rgmin FIRE2), rg-saddle (rgsaddle BandSession on the linked library), rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r adaptive Euler on the band force, one band evaluation per trial), rg-saddle-ode12r-exp (ODE12r with the per-image exponential metric), or internal-lbfgs (parity harness). |
 | `--neb-lbfgs-max-move <A>` | float | `0.1` | Unweighted per-atom Cartesian cap in Angstrom, not a mass-weighted Matter displacement. |
 | `--neb-lbfgs-memory <N>` | int | `20` | L-BFGS history length. |
 | `--neb-lbfgs-inverse-curvature <c>` | float | `0.01` | Initial inverse-curvature scale. |
@@ -198,7 +197,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); every other profile uses rgmin:lbfgs. |
-| `--rgsaddle-library <TEXT>` | string | unset | Selects the index test on the linked librgsaddle (ABI minor 71). A non-empty value is the selection and turns the test on. `RgsaddleClient::load` checks the ABI stamp of that linked library. When the selection is set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. An omitted flag leaves the test off. RGSADDLE_LIBRARY fills the same selection when the flag is omitted. |
+| `--rgsaddle-library <TEXT>` | string | unset | Selects the index test on the linked librgsaddle. A non-empty value is the selection and turns the test on. `RgsaddleClient::load` checks the ABI stamp of that linked library. When the selection is set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. An omitted flag leaves the test off. RGSADDLE_LIBRARY fills the same selection when the flag is omitted. |
 | `--index-test <kind>` | string | `lanczos` | Lowest-mode kind for the rgsaddle index test: lanczos or dimer. dimer is RgMinMode Jónsson/Heyden plane rotation. |
 | `--rgsaddle-refine <bool>` | bool | `false` | After the band converges, refine its maximum with a partitioned rational function optimisation on the true surface (rgsaddle SellaSaddle, order 1). Runs when the index test is selected. Its oracle cost is reported apart from the search. |
 | `--sella-min <bool>` | bool | `false` | After the index test, settle with rgsaddle SellaMin on the true surface. Runs when the index test is selected. |
@@ -274,7 +273,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--nn-frozen <N>` | int | `0` | Keep N frozen atoms nearest to any moving atom in the band, at least three that do not lie on one line. Zero seeds the count from the initial activation radius. |
 | `--radius-only` | flag | off | Use monotonic radius activation instead of a radius-seeded nearest neighbour count. |
 | `--evict-frozen` | flag | off | Return frozen atoms outside the activation radius to the inactive set. An explicit positive `--nn-frozen` takes precedence. |
-| `--gp-pair-cutoff <angstrom>` | float | `0.0` | Compact Sexpat pair features with Vesin cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. |
+| `--gp-pair-cutoff <angstrom>` | float | `0.0` | Compact Sexpat pair features with linkcell cutoff lists. Zero keeps unbounded inverse distances for a molecule and, in a periodic cell, cuts at half the shortest lattice-row spacing, past which the minimum image changes. |
 | `--gp-pair-cutoff-width <angstrom>` | float | `0.0` | C2 switching-shell width. Zero selects min(1 A, cutoff / 5). |
 | `--gp-hssvd-objective-contractions <bool>` | bool | `true` | Use HS-SVD contractions in the hyperparameter objective. |
 | `--gp-hssvd-dual-chop-tol <tol>` | float | `1e-6` | Spectrum-rank truncation tolerance for the dual HS-SVD basis. |

@@ -19,6 +19,105 @@
 
 namespace {
 
+TEST(VibrationalIndexGate, AnchoredGateOnlyCountsMeasuredDirections)
+{
+    const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
+    const Eigen::Vector2d masses(1.0, 4.0);
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
+    columns(0, 0) = -8.0;
+    columns(3, 3) = -4.0;
+    columns(4, 4) = 12.0;
+    columns(5, 5) = -40.0;
+    // The last column is reconstructed. Its antisymmetry and negative
+    // diagonal provide no evidence about the two measured axes.
+    columns(3, 5) = 80.0;
+    const Eigen::MatrixXd directions =
+        Eigen::MatrixXd::Identity(6, 6).middleCols(3, 2);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(1, 0);
+    for (const bool packed: {false, true}) {
+        const auto gate = gpr::neb::indexFromCartesianColumns(
+            columns, point, masses, 0.1, nullptr, packed ? nullptr : &frozen,
+            packed, &directions);
+        ASSERT_TRUE(gate.measured) << gate.reason;
+        ASSERT_TRUE(gate.pass);
+        ASSERT_EQ(gate.curvatures.size(), 2);
+        EXPECT_DOUBLE_EQ(gate.curvatures(0), -1.0);
+        EXPECT_DOUBLE_EQ(gate.curvatures(1), 3.0);
+        EXPECT_EQ(gate.step.size(), 0);
+    }
+}
+
+TEST(VibrationalIndexGate, MissingDirectionCannotSupplyANegativeMode)
+{
+    const Eigen::Vector3d point = Eigen::Vector3d::Zero();
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(1);
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(3, 3);
+    columns(2, 2) = -1.0;
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Identity(3, 3);
+    directions.col(2) = directions.col(1);
+    const auto evaluate = [&] {
+        return gpr::neb::indexFromCartesianColumns(
+            columns, point, masses, 0.1, nullptr, nullptr, true, &directions);
+    };
+    const auto gate = evaluate();
+    ASSERT_TRUE(gate.measured);
+    EXPECT_FALSE(gate.pass);
+    EXPECT_EQ(gate.positive, 2);
+    EXPECT_EQ(gate.negative, 0);
+    ASSERT_EQ(gate.step.size(), 3);
+    EXPECT_EQ(gate.step(2), 0.0);
+    directions(2, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(evaluate().measured);
+    directions.resize(2, 1);
+    directions.setOnes();
+    EXPECT_FALSE(evaluate().measured);
+    directions.resize(3, 0);
+    EXPECT_FALSE(evaluate().measured);
+}
+
+TEST(VibrationalIndexGate, FrozenRowsConstrainMeasuredLinearCombinations)
+{
+    const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
+    const Eigen::Vector2d masses(1.0, 1.0);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(0, 1);
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
+    columns(0, 0) = -1.0;
+    Eigen::MatrixXd directions = Eigen::MatrixXd::Zero(6, 2);
+    directions(0, 0) = directions(3, 0) = directions(3, 1) = 1.0;
+    const auto evaluate = [&] {
+        return gpr::neb::indexFromCartesianColumns(
+            columns, point, masses, 0.1, nullptr, &frozen, false, &directions);
+    };
+    // Only the difference of the two columns leaves the frozen atom fixed.
+    const auto held = evaluate();
+    ASSERT_TRUE(held.measured);
+    ASSERT_TRUE(held.pass);
+    ASSERT_EQ(held.curvatures.size(), 1);
+    EXPECT_DOUBLE_EQ(held.curvatures(0), -1.0);
+    directions.conservativeResize(6, 1);
+    EXPECT_FALSE(evaluate().measured);
+}
+
+TEST(VibrationalIndexGate, FrozenStepFollowsTheSofterMovingMode)
+{
+    const Eigen::VectorXd point = Eigen::VectorXd::Zero(6);
+    const Eigen::Vector2d masses(4.0, 9.0);
+    const Eigen::VectorXi frozen = Eigen::Vector2i(0, 1);
+    Eigen::MatrixXd columns = Eigen::MatrixXd::Identity(6, 6);
+    columns(0, 0) = -16.0;
+    columns(1, 1) = -4.0;
+    columns(4, 4) = -9.0;
+    const Eigen::VectorXd gradient = Eigen::VectorXd::Unit(6, 1);
+    const auto gate = gpr::neb::indexFromCartesianColumns(
+        columns, point, masses, 0.125, &gradient, &frozen);
+    ASSERT_TRUE(gate.measured);
+    EXPECT_FALSE(gate.pass);
+    EXPECT_EQ(gate.negative, 2);
+    EXPECT_EQ(gate.positive, 1);
+    ASSERT_EQ(gate.step.size(), 6);
+    EXPECT_EQ(gate.step, -0.125 * gradient);
+}
+
 struct ModelSurface {
     static constexpr Eigen::Index atoms = 3;
     static constexpr Eigen::Index dof = 9;

@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 
+#include "../../../../gpr/bo/SplitMix64.h"
 #include "../../../../gpr/linalg/BackendContext.h"
 #include "../../../../gpr/linalg/linop/CostModel.h"
 #include "../../../../gpr/linalg/linop/CovarianceSolver.h"
@@ -19,6 +20,25 @@
 #include "../../../../gpr/linalg/linop/Preconditioner.h"
 
 namespace linop = gpr::linalg::linop;
+
+TEST(KrylovProbesTest, UniformsExcludeBothBinary64Endpoints)
+{
+    using gpr::bo::SplitMix64;
+    EXPECT_GT(SplitMix64::unitOpen(0), 0.0);
+    EXPECT_EQ(SplitMix64::unitOpen(std::numeric_limits<std::uint64_t>::max()),
+              std::nextafter(1.0, 0.0));
+}
+
+TEST(KrylovProbesTest, OddColumnsFollowThePosteriorStream)
+{
+    const auto probes = linop::standardNormalProbes(7, 3, 0);
+    gpr::bo::SplitMix64 stream(0);
+    Eigen::VectorXd sample(7);
+    for (int j = 0; j < 3; ++j) {
+        gpr::bo::fillStandardNormal(stream, sample);
+        EXPECT_TRUE((sample.array() == probes.col(j).array()).all());
+    }
+}
 
 namespace {
 

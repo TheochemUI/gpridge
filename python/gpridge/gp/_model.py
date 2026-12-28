@@ -124,6 +124,32 @@ def _cartesian_block(values, n_atoms: int, name: str) -> np.ndarray:
     )
 
 
+def _measurement(atoms, energy, forces):
+    """Convert a full geometry to a finite native row before storing any field."""
+    n = len(atoms)
+    position = _cartesian_block(atoms.get_positions(), n, "positions").reshape(-1)
+    value = float(energy)
+    gradient = -_cartesian_block(forces, n, "forces").reshape(-1)
+    if (
+        not np.isfinite(value)
+        or not np.isfinite(position).all()
+        or not np.isfinite(gradient).all()
+    ):
+        raise ValueError("positions, energy and forces must be finite")
+    return position, value, gradient
+
+
+def _observation(positions, energies, gradients, width):
+    from gpridge._core import Observation
+
+    obs = Observation()
+    n = len(positions)
+    obs.R = np.array(positions, dtype=np.float64).reshape(n, width)
+    obs.E = np.array(energies, dtype=np.float64).reshape(n, 1)
+    obs.G = np.array(gradients, dtype=np.float64).reshape(n, width)
+    return obs
+
+
 class GaussianProcess(_CALC_BASE):
     """First-class GP surrogate. Acts as an ASE Calculator + a trainable model.
 
@@ -300,6 +326,10 @@ class GaussianProcess(_CALC_BASE):
     def observe(self, atoms, *, energy=None, forces=None) -> GaussianProcess:
         """Append an ASE geometry to the training set.
 
+        Supply the energy in eV and forces in eV/angstrom with shape
+        (n_atoms, 3), ordered like atoms.positions. One evaluation adds
+        one row. Call fit() to include that row in predictions.
+
         If *energy* and *forces* are supplied, no calculator is queried.
         Otherwise the values are read from ``atoms`` using ASE's standard
         ``get_potential_energy()`` and ``get_forces()`` calls.
@@ -332,17 +362,12 @@ class GaussianProcess(_CALC_BASE):
         core GP stores gradients, so ASE forces are negated on insert.
         """
         self._validate_geometry(atoms)
+        position, value, gradient = _measurement(atoms, energy, forces)
         if self._template_atoms is None:
             self._template_atoms = atoms.copy()
-        n_atoms = len(atoms)
-        position = _cartesian_block(
-            atoms.get_positions(), n_atoms, "positions"
-        ).reshape(-1)
         self._positions.append(position)
-        self._energies.append(float(energy))
-        self._gradients.append(
-            (-_cartesian_block(forces, n_atoms, "forces")).reshape(-1)
-        )
+        self._energies.append(value)
+        self._gradients.append(gradient)
 
     def _validate_geometry(self, atoms) -> None:
         periodic = np.asarray(atoms.pbc, dtype=bool)
@@ -440,25 +465,26 @@ class GaussianProcess(_CALC_BASE):
         save_gp_state(str(path), self._gp, self.to_observation(), self._atoms_config)
 
     def to_observation(self):
-        """Materialise accumulated training rows as a core Observation."""
-        from gpridge._core import Observation
+        """Return a snapshot of all rows in the native gradient convention.
 
-        if not self._positions:
-            obs = Observation()
-            n_coords = 0
-            if self._template_atoms is not None:
-                n_coords = 3 * len(self._template_atoms)
-            obs.R = np.zeros((0, n_coords), dtype=np.float64)
-            obs.E = np.zeros((0, 1), dtype=np.float64)
-            obs.G = np.zeros((0, n_coords), dtype=np.float64)
-            return obs
+        For n evaluations of m atoms, R and G have shape (n, 3*m) in
+        atom order (x0, y0, z0, x1, ...). E has shape (n, 1). G is the
+        derivative of E with respect to R, the negative of the ASE forces.
+        """
+        width = 3 * len(self._template_atoms) if self._template_atoms is not None else 0
+        return _observation(self._positions, self._energies, self._gradients, width)
 
-        n_obs = len(self._positions)
-        obs = Observation()
-        obs.R = np.array(self._positions, dtype=np.float64)
-        obs.E = np.array(self._energies, dtype=np.float64).reshape(n_obs, 1)
-        obs.G = np.array(self._gradients, dtype=np.float64)
-        return obs
+    def _evaluated_batch(self, atoms_list):
+        rows = []
+        for atoms in atoms_list:
+            self._validate_geometry(atoms)
+            rows.append(
+                _measurement(atoms, atoms.get_potential_energy(), atoms.get_forces())
+            )
+        if not rows:
+            raise ValueError("atoms_list must contain at least one geometry")
+        positions, energies, gradients = zip(*rows, strict=True)
+        return _observation(positions, energies, gradients, positions[0].size), rows
 
     def train_marginal_likelihood(self) -> dict:
         """Refit the current observations with the marginal-likelihood path."""
@@ -479,33 +505,7 @@ class GaussianProcess(_CALC_BASE):
                 "fit; call train_marginal_likelihood()"
             )
 
-        from gpridge._core import Observation
-
-        positions = []
-        energies = []
-        gradients = []
-        atoms_values = []
-        for atoms in atoms_list:
-            self._validate_geometry(atoms)
-            n_atoms = len(atoms)
-            energy = float(atoms.get_potential_energy())
-            position = _cartesian_block(
-                atoms.get_positions(), n_atoms, "positions"
-            ).reshape(-1)
-            gradient = (
-                -_cartesian_block(atoms.get_forces(), n_atoms, "forces")
-            ).reshape(-1)
-            positions.append(position)
-            energies.append(energy)
-            gradients.append(gradient)
-            atoms_values.append((position, energy, gradient))
-        if not positions:
-            raise ValueError("atoms_list must contain at least one geometry")
-
-        new_observations = Observation()
-        new_observations.R = np.asarray(positions, dtype=np.float64)
-        new_observations.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
-        new_observations.G = np.asarray(gradients, dtype=np.float64)
+        new_observations, atoms_values = self._evaluated_batch(atoms_list)
         combined = self._gp.append_fixed(self.to_observation(), new_observations)
         for position, energy, gradient in atoms_values:
             self._positions.append(position)
@@ -519,30 +519,7 @@ class GaussianProcess(_CALC_BASE):
         """Calibrate force uncertainty against evaluated held-out geometries."""
         self._require_fit()
 
-        from gpridge._core import Observation
-
-        positions = []
-        energies = []
-        gradients = []
-        for atoms in atoms_list:
-            self._validate_geometry(atoms)
-            n_atoms = len(atoms)
-            positions.append(
-                _cartesian_block(atoms.get_positions(), n_atoms, "positions").reshape(
-                    -1
-                )
-            )
-            energies.append(float(atoms.get_potential_energy()))
-            gradients.append(
-                (-_cartesian_block(atoms.get_forces(), n_atoms, "forces")).reshape(-1)
-            )
-        if not positions:
-            raise ValueError("atoms_list must contain at least one geometry")
-
-        held_out = Observation()
-        held_out.R = np.asarray(positions, dtype=np.float64)
-        held_out.E = np.asarray(energies, dtype=np.float64).reshape(-1, 1)
-        held_out.G = np.asarray(gradients, dtype=np.float64)
+        held_out, _ = self._evaluated_batch(atoms_list)
         return dict(self._gp.calibrate_forces(held_out, float(nominal_probability)))
 
     def calibrate_loo(self, nominal_probability: float = 0.95) -> dict:

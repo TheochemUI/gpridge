@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 1.30. A failed library call
+#' library. The exported wrappers cover C ABI 2.0. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -299,12 +299,6 @@ status_name <- function(status) {
 #' @return The name of the compiled backend.
 #' @export
 backend_name <- function() .Call("gpridge_backend_name", PACKAGE = "gpridge")
-
-#' Linear algebra mode
-#'
-#' @return `"reproducible"` or `"library"`.
-#' @export
-linalg_mode <- function() .Call("gpridge_linalg_mode", PACKAGE = "gpridge")
 
 #' Identical moving atoms
 #'
@@ -1315,8 +1309,8 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 #' @export
 gpr_constants <- function() {
   list(
-    GPR_C_ABI_MAJOR = 1L,
-    GPR_C_ABI_MINOR = 30L,
+    GPR_C_ABI_MAJOR = 2L,
+    GPR_C_ABI_MINOR = 0L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1516,20 +1510,6 @@ mpi_world_size <- function() .Call("gpridge_mpi_world_size", PACKAGE = "gpridge"
 #' @export
 omp_max_threads <- function() .Call("gpridge_omp_max_threads", PACKAGE = "gpridge")
 
-#' Select the linear algebra mode
-#'
-#' Set this before a search starts. `"reproducible"` keeps tile-ordered
-#' kernels. `"library"` uses the backend library routines. Any other
-#' name raises `gpridge_error`.
-#'
-#' @param mode `"reproducible"` or `"library"`.
-#' @return `NULL`, invisibly.
-#' @export
-set_linalg_mode <- function(mode) {
-  .Call("gpridge_set_linalg_mode", as.character(mode), PACKAGE = "gpridge")
-  invisible(NULL)
-}
-
 #' Set the dense linear algebra thread count
 #'
 #' @param threads A positive integer thread count.
@@ -1537,17 +1517,6 @@ set_linalg_mode <- function(mode) {
 #' @export
 set_linalg_threads <- function(threads) {
   .Call("gpridge_set_linalg_threads", as.integer(threads), PACKAGE = "gpridge")
-  invisible(NULL)
-}
-
-#' Choose serial or panel factorizations
-#'
-#' @param enabled `TRUE` selects Eigen's factor and triangular solves for
-#'   the next train. `FALSE` selects the OpenMP panel kernels.
-#' @return `NULL`, invisibly.
-#' @export
-set_library_serial <- function(enabled) {
-  .Call("gpridge_set_library_serial", isTRUE(enabled), PACKAGE = "gpridge")
   invisible(NULL)
 }
 

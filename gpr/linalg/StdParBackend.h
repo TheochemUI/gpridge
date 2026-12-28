@@ -37,6 +37,7 @@
 #include <execution>
 #include <numeric>
 
+#include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
 #include "ExactSchur.h"
 #include "ExactSum.h"
@@ -114,7 +115,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B)
 {
     const EigenMatrix X = forward_solve_mat(L, B);
-    return X.colwise().squaredNorm().transpose();
+    return columnSquaredNormsExact(X);
 }
 
 inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
@@ -145,7 +146,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     if (n == 0) return 0.0;
     constexpr std::size_t kChunk = 256;
     const std::size_t n_chunks = (n + kChunk - 1) / kChunk;
-    std::vector<ExactSum> chunks(n_chunks);
+    std::vector<ExactAccumulator<2>> chunks(n_chunks);
     const double* a_ptr = A.data();
     const double* b_ptr = B.data();
     LocalExecutor{}.forEach(
@@ -153,13 +154,13 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
         [&](std::size_t c) {
             const std::size_t begin = c * kChunk;
             const std::size_t end = std::min(n, begin + kChunk);
-            ExactSum acc;
+            ExactAccumulator<2> acc;
             for (std::size_t i = begin; i < end; ++i)
                 acc.addProduct(a_ptr[i], b_ptr[i]);
             chunks[c] = acc;
         },
         LocalExecutor::Grain::Coarse);
-    ExactSum total;
+    ExactAccumulator<2> total;
     for (std::size_t c = 0; c < n_chunks; ++c)
         total.merge(chunks[c]);
     return total.value();
@@ -167,12 +168,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
-    const int n = static_cast<int>(L.rows());
-    const int stride = n + 1;  // diagonal stride in ColMajor
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i)
-        sum += std::log(L.data()[i * stride]);
-    return sum;
+    return sumLogDiagonal(L);
 }
 
 }  // namespace linalg

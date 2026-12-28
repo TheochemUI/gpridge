@@ -2604,40 +2604,13 @@ function gpr_omp_max_threads() result(threads)
   integer :: threads
 #+end_src
 
-** ~gpr_set_linalg_mode~
-
-"reproducible" (the default) or "library"; see gpr_set_linalg_mode in gpridge_c.h.
-
-#+begin_src fortran :eval no :why declaration-listing
-subroutine gpr_set_linalg_mode(mode, stat, errmsg)
-  character(len=*), intent(in) :: mode
-  integer, intent(out), optional :: stat
-  character(len=*), intent(inout), optional :: errmsg
-#+end_src
-
-** ~gpr_linalg_mode~
-
-#+begin_src fortran :eval no :why declaration-listing
-function gpr_linalg_mode() result(mode)
-  character(len=:), allocatable :: mode
-#+end_src
-
 ** ~gpr_set_linalg_threads~
+
+Set the number of tile and panel workers per rank.
 
 #+begin_src fortran :eval no :why declaration-listing
 subroutine gpr_set_linalg_threads(threads, stat, errmsg)
   integer, intent(in) :: threads
-  integer, intent(out), optional :: stat
-  character(len=*), intent(inout), optional :: errmsg
-#+end_src
-
-** ~gpr_set_library_serial~
-
-Select Eigen's serial factor/solve (true) or OpenMP panel kernels (false).
-
-#+begin_src fortran :eval no :why declaration-listing
-subroutine gpr_set_library_serial(enabled, stat, errmsg)
-  logical, intent(in) :: enabled
   integer, intent(out), optional :: stat
   character(len=*), intent(inout), optional :: errmsg
 #+end_src
@@ -3248,8 +3221,8 @@ subroutine gpr_search_prefactor(point, half, frequencies, measured, n_coords, st
 
 | Name | Value |
 |------+-------|
-| ~GPR_C_ABI_MAJOR~ | 1 |
-| ~GPR_C_ABI_MINOR~ | 30 |
+| ~GPR_C_ABI_MAJOR~ | 2 |
+| ~GPR_C_ABI_MINOR~ | 0 |
 
 ** Why a dimer search stopped (gpr_dimer_stop_t)
 

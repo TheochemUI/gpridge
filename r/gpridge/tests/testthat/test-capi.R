@@ -324,12 +324,10 @@ test_that("a dimer search converges to the bond maximum", {
 test_that("ABI constants match the loaded library, and HVP, support, RFF, uncertainty, certificate and minimize work", {
   consts <- gpr_constants()
   av <- abi_version()
-  expect_identical(av$major, 1L)
+  expect_identical(av$major, 2L)
   expect_identical(consts$GPR_C_ABI_MAJOR, av$major)
   expect_identical(consts$GPR_C_ABI_MINOR, av$minor)
-  # This block exercises the 1.25 surface. The loaded minor is newer when
-  # later additions land; the constant table has to follow the library.
-  expect_gte(av$minor, 25L)
+  expect_gte(av$minor, 0L)
   expect_identical(minimize_config_defaults()$n_initial_perturb, 4L)
   expect_null(minimize_request_max_inner_steps(5L))
   expect_error(minimize_request_max_inner_steps(0L), "max_inner_steps")
@@ -357,10 +355,10 @@ test_that("ABI constants match the loaded library, and HVP, support, RFF, uncert
   q0 <- c(0, 0, 0, 1.2, 0.02, 0)
   expect_false(model_prediction_supported(model, q0))
 
-  set_library_serial(TRUE)
+  set_linalg_threads(1L)
   train_phase_reset()
   model_train(model, positions, energies, gradients)
-  set_library_serial(FALSE)
+  set_linalg_threads(2L)
   # MAP pin for stop reason "library": 18.
   pins <- fit_pins(model_fit_stop_reason(model))
   expect_identical(model_fit_iterations(model), pins$map)

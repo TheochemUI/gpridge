@@ -3,7 +3,6 @@
 
 #include <Eigen/Core>
 #include <atomic>
-#include <cstdlib>
 #include <mutex>
 
 #include "LocalExecutor.h"
@@ -32,88 +31,58 @@ extern "C" void openblas_set_num_threads(int);
 namespace gpr::linalg {
 namespace {
 std::atomic<int> configured_threads{1};
-std::atomic<int> requested_tile_threads{1};
-std::atomic<bool> library_serial_kernels{false};
-bool initialUnconstrainedReductions() noexcept
-{
-    const char* raw = std::getenv("GPR_UNCONSTRAINED_REDUCTIONS");
-    return raw != nullptr && raw[0] != '\0' && raw[0] != '0';
-}
-std::atomic<bool> unconstrained_library_reductions{
-    initialUnconstrainedReductions()};
-std::atomic<DistributedFactorization> factorization{
-    DistributedFactorization::Reproducible};
-std::atomic<std::uint64_t> factorization_generation{0};
 
-struct SerialEigenThreadState {
-    std::recursive_mutex mutex;
-    int depth = 0;
-    int saved_threads = 1;
+struct ProductThreadState {
+    std::recursive_mutex eigen_owner;
+    std::mutex settings;
+    std::size_t users = 0;
+    int eigen = 1;
+    int blas = 0;
 };
 
 // The state is process-lifetime and is never destroyed. A function-local
 // static would run its destructor during exit, and a later static destructor
 // that fits a model or factors a matrix would then lock a destroyed mutex.
 // The allocation is reclaimed by the operating system at exit.
-SerialEigenThreadState& serialEigenThreadState()
+ProductThreadState& productThreadState()
 {
-    static SerialEigenThreadState& state = *new SerialEigenThreadState;
+    static ProductThreadState& state = *new ProductThreadState;
     return state;
 }
 }  // namespace
 
+ScopedSerialProducts::ScopedSerialProducts()
+{
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (state.users++ != 0) return;
+    state.eigen = Eigen::nbThreads();
+    if (state.eigen != 1) Eigen::setNbThreads(1);
+    state.blas = blasThreadCount();
+#ifdef GPR_HAVE_OPENBLAS
+    if (state.blas > 1) openblas_set_num_threads(1);
+#endif
+}
+
+ScopedSerialProducts::~ScopedSerialProducts()
+{
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (--state.users != 0) return;
+    if (state.eigen != 1) Eigen::setNbThreads(state.eigen);
+#ifdef GPR_HAVE_OPENBLAS
+    if (state.blas > 1) openblas_set_num_threads(state.blas);
+#endif
+}
+
 ScopedSerialEigenThreads::ScopedSerialEigenThreads()
 {
-    auto& state = serialEigenThreadState();
-    state.mutex.lock();
-    if (state.depth == 0) {
-        state.saved_threads = Eigen::nbThreads();
-        if (state.saved_threads != 1) Eigen::setNbThreads(1);
-    }
-    ++state.depth;
+    productThreadState().eigen_owner.lock();
 }
 
 ScopedSerialEigenThreads::~ScopedSerialEigenThreads()
 {
-    auto& state = serialEigenThreadState();
-    --state.depth;
-    if (state.depth == 0 && state.saved_threads != 1) {
-        Eigen::setNbThreads(state.saved_threads);
-    }
-    state.mutex.unlock();
-}
-
-DistributedFactorization distributedFactorization() noexcept
-{
-    return factorization.load(std::memory_order_relaxed);
-}
-
-std::uint64_t distributedFactorizationGeneration() noexcept
-{
-    return factorization_generation.load(std::memory_order_relaxed);
-}
-
-void configureDistributedFactorization(DistributedFactorization mode)
-{
-    if (factorization.exchange(mode, std::memory_order_relaxed) != mode)
-        factorization_generation.fetch_add(1, std::memory_order_relaxed);
-    configureLinalgThreads(configuredLinalgThreads());
-    configureTileThreads(
-        requested_tile_threads.load(std::memory_order_relaxed));
-}
-
-const char* distributedFactorizationName(DistributedFactorization mode) noexcept
-{
-    return mode == DistributedFactorization::Library ? "library"
-                                                     : "reproducible";
-}
-
-std::optional<DistributedFactorization> parseDistributedFactorization(
-    std::string_view name) noexcept
-{
-    if (name == "reproducible") return DistributedFactorization::Reproducible;
-    if (name == "library") return DistributedFactorization::Library;
-    return std::nullopt;
+    productThreadState().eigen_owner.unlock();
 }
 
 int configuredLinalgThreads() noexcept
@@ -128,6 +97,7 @@ void configureLinalgThreads(int threads)
     // Search products keep one fixed reduction order. The requested budget
     // is spent by the canonical tile and panel executors instead.
     configureProductThreads(1);
+    configureTileThreads(threads);
 #if defined(_OPENMP)
     omp_set_dynamic(0);
     // One active level: an assembly worker must not start another team on
@@ -141,49 +111,23 @@ void configureLinalgThreads(int threads)
 void configureProductThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    {
-        const std::lock_guard<std::recursive_mutex> lock(
-            serialEigenThreadState().mutex);
-        Eigen::setNbThreads(threads);
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (state.users != 0) {
+        // A caller can request a new budget from inside an oracle.
+        // Apply it when the last single-threaded product finishes.
+        state.eigen = state.blas = threads;
+        return;
     }
+    Eigen::setNbThreads(threads);
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(threads);
 #endif
 }
 
-void configureLibrarySerialKernels(bool enabled) noexcept
-{
-    library_serial_kernels.store(enabled, std::memory_order_relaxed);
-}
-
-bool librarySerialKernels() noexcept
-{
-    return library_serial_kernels.load(std::memory_order_relaxed);
-}
-
-void configureUnconstrainedLibraryReductions(bool enabled) noexcept
-{
-    if (unconstrained_library_reductions.exchange(
-            enabled, std::memory_order_relaxed) != enabled) {
-        factorization_generation.fetch_add(1, std::memory_order_relaxed);
-    }
-}
-
-bool unconstrainedLibraryReductions() noexcept
-{
-    return unconstrained_library_reductions.load(std::memory_order_relaxed);
-}
-
 void configureTileThreads(int threads)
 {
-    requested_tile_threads.store(threads, std::memory_order_relaxed);
-    // Products are already one thread. Reproducible mode spends the count
-    // on independent tiles. Library mode keeps tiles on the calling thread;
-    // its ScaLAPACK rounding still follows the process grid, not this count.
-    setTileThreads(distributedFactorization() ==
-                           DistributedFactorization::Reproducible
-                       ? threads
-                       : 1);
+    setTileThreads(threads);
 }
 
 int affinityCpuCount() noexcept

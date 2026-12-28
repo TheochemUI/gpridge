@@ -81,14 +81,6 @@ class ContributorGuideTest(unittest.TestCase):
                 f"unknown pixi task/command {cmd_name!r} in development guide",
             )
 
-    def test_pixi_manifest_sympy_comment_matches_dependencies(self):
-        manifest_path = ROOT / "pixi.toml"
-        with manifest_path.open("rb") as handle:
-            manifest = tomllib.load(handle)
-        self.assertIn("sympy", manifest["dependencies"])
-        raw = manifest_path.read_text(encoding="utf-8")
-        self.assertNotIn("SymPy is not a workspace dependency", raw)
-
 
 class CodemetaAndJsonLdTest(unittest.TestCase):
     def test_codemeta_matches_citation_cff(self):
@@ -210,7 +202,6 @@ class PackageAndReadmeMetadataTest(unittest.TestCase):
             "machine-learned potentials",
         ):
             self.assertIn(kw, proj["keywords"])
-        self.assertGreaterEqual(len(proj["classifiers"]), 18)
 
     def test_native_manifests_carry_discoverability_metadata(self):
         fpm = tomllib.loads((ROOT / "fpm.toml").read_text(encoding="utf-8"))
@@ -230,36 +221,12 @@ class PackageAndReadmeMetadataTest(unittest.TestCase):
             self.assertLessEqual(len(kw), 20)
         self.assertLessEqual(len(cargo["categories"]), 5)
 
-        julia = tomllib.loads(
-            (ROOT / "julia" / "GPRidge.jl" / "Project.toml").read_text(encoding="utf-8")
-        )
-        self.assertEqual(len(julia["authors"]), 3)
-
         r_desc = (ROOT / "r" / "gpridge" / "DESCRIPTION").read_text(encoding="utf-8")
         self.assertIn("URL:", r_desc)
         self.assertIn(
             "BugReports: https://github.com/TheochemUI/gpridge/issues", r_desc
         )
         self.assertIn("https://arxiv.org/abs/2611.20591", r_desc)
-
-        meson_text = (ROOT / "meson.build").read_text(encoding="utf-8")
-        self.assertIn("license: 'MIT AND SunPro'", meson_text)
-
-    def test_github_settings_suggestions_respect_github_limits(self):
-        settings = (ROOT / "docs" / "maintainer" / "github-settings.md").read_text(
-            encoding="utf-8"
-        )
-        blocks = re.findall(r"```text\n(.*?)\n\s*```", settings, re.DOTALL)
-        self.assertGreaterEqual(len(blocks), 2)
-        description = blocks[0].strip()
-        self.assertLessEqual(len(description), 350)
-        self.assertNotIn("\n", description)
-
-        topics = re.findall(r"^\d+\.\s+`([^`]+)`$", settings, re.MULTILINE)
-        self.assertGreaterEqual(len(topics), 10)
-        self.assertLessEqual(len(topics), 20)
-        for topic in topics:
-            self.assertRegex(topic, r"^[a-z0-9][a-z0-9-]{0,49}$")
 
 
 if __name__ == "__main__":

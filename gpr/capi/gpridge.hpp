@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 1.30).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 2.0).
  */
 
 #ifndef GPRIDGE_HPP
@@ -3180,24 +3180,9 @@ inline void oracle_leps(int n_coords, const double* positions, double* energy,
     return gpr_omp_max_threads();
 }
 
-inline void set_linalg_mode(const std::string& mode)
-{
-    check(gpr_set_linalg_mode(mode.c_str()));
-}
-
-[[nodiscard]] inline std::string linalg_mode()
-{
-    return gpr_linalg_mode();
-}
-
 inline void set_linalg_threads(int threads)
 {
     check(gpr_set_linalg_threads(threads));
-}
-
-inline void set_library_serial(bool enabled)
-{
-    check(gpr_set_library_serial(enabled ? 1 : 0));
 }
 
 inline void set_training_product(const std::string& spec)

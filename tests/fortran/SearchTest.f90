@@ -107,13 +107,12 @@ program search_test
 
   ! Runtime configuration errors come back as stat and errmsg.
   message = ''
-  call gpr_set_linalg_mode('fastest', stat, message)
-  if (stat /= GPR_ERR_INVALID_ARG) error stop 'bad linalg mode accepted'
-  if (index(message, 'fastest') == 0) error stop 'linalg mode message'
-  call gpr_set_linalg_mode('library', stat)
-  if (stat /= GPR_SUCCESS) error stop 'library mode refused'
-  if (gpr_linalg_mode() /= 'library') error stop 'linalg mode not reported'
-  call gpr_set_linalg_mode('reproducible')
+  call gpr_set_linalg_threads(-1, stat, message)
+  if (stat /= GPR_ERR_INVALID_ARG) error stop 'negative worker count accepted'
+  if (index(message, 'at least 1') == 0) error stop 'worker count message'
+  call gpr_set_linalg_threads(4, stat)
+  if (stat /= GPR_SUCCESS) error stop 'valid worker count refused'
+  call gpr_set_linalg_threads(1)
   call gpr_set_training_product('scheme2:quad', stat, message)
   if (stat /= GPR_ERR_INVALID_ARG) error stop 'bad scheme accepted'
   if (gpr_training_product_configured()) error stop 'bad scheme kept'

@@ -134,16 +134,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "GP-transparent. Default false."},
     {"Path initialization", "--seed <N>", "RNG seed. Default 42."},
     {"Runtime", "--linalg-threads <N>",
-     "Dense linear-algebra threads (Eigen, OpenBLAS, OpenMP). Default 1."},
-    {"Runtime", "--linalg-mode <reproducible|library>",
-     "Distributed factorization: reproducible runs the tile-ordered kernels "
-     "(same bits at every rank and thread count), library calls the "
-     "ScaLAPACK/SLATE routines. The HS-SVD kernel eigensolve runs Eigen's "
-     "self-adjoint solver on the host in both modes. Library mode uses "
-     "cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from "
-     "order 1 across ranks when unconstrained reductions are enabled. "
-     "In-process Eigen and BLAS products remain single-threaded in both "
-     "modes. Default reproducible."},
+     "Tile and panel workers per rank. Each BLAS product uses one thread. "
+     "Default 1."},
     {"Runtime", "--oracle-batch-chunk <K>",
      "Oracle points per batch chunk shared out over the MPI ranks: 0 "
      "evaluates every point a rank owns in one call, K cuts a step into "
@@ -154,11 +146,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Runtime", "--environment-gpu-library <PATH>",
      "stdpar GPU library for environment GP fitting and prediction."},
     {"Runtime", "--training-product-library <PATH|scheme2:ENGINE>",
-     "Scheme II product for training matrices: a GPU library path, or "
-     "scheme2:fp64 / scheme2:int8 for the CPU engines (options :moduli=N "
-     ":bits=B :provider=mkl|onednn|builtin :library=PATH). With --linalg-mode "
-     "reproducible the distributed tile factorization and solves take their "
-     "products from the CPU engine."},
+     "Scheme II product for training matrices. Supply a GPU library path or "
+     "a CPU engine, scheme2:fp64 or scheme2:int8 (options :moduli=N "
+     ":bits=B :provider=mkl|onednn|builtin :library=PATH)."},
     // -- L-BFGS inner relaxation --------------------------------------
     {"Trust / certificates", "--ci-index-certificate <bool>",
      "Additional true-PES first-order-saddle certificate on the converged "
@@ -197,7 +187,7 @@ constexpr FlagDoc kFlagDocs[] = {
     {"L-BFGS inner relaxation", "--neb-band-engine <kind>",
      "Inner-band stepper: rg-lbfgs (production default), rg-fire "
      "(rgmin FIRE2), rg-saddle "
-     "(rgsaddle BandSession on the linked library, ABI minor 71), "
+     "(rgsaddle BandSession on the linked library), "
      "rg-saddle-rtr (rgsaddle Riemannian trust region RTR-tCG on the "
      "band, same linked library), rg-saddle-ode12r (rgsaddle ODE12r "
      "adaptive Euler on "
@@ -333,7 +323,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "an NLCG rule. When the flag is omitted, classic profiles default "
      "to scg and every other profile defaults to rgmin:lbfgs."},
     {"GP model", "--rgsaddle-library <TEXT>",
-     "Selects the index test on the linked librgsaddle (ABI minor 71). "
+     "Selects the index test on the linked librgsaddle. "
      "A non-empty value is the selection and turns the test on. "
      "RgsaddleClient::load checks the ABI stamp of that linked library. "
      "When the selection is set, the converged saddle is tested for "
@@ -626,7 +616,7 @@ constexpr FlagDoc kFlagDocs[] = {
      "Return frozen atoms outside the activation radius to the inactive set. "
      "An explicit positive --nn-frozen takes precedence."},
     {"GP model", "--gp-pair-cutoff <angstrom>",
-     "Compact Sexpat pair features with Vesin cutoff lists. Zero keeps "
+     "Compact Sexpat pair features with linkcell cutoff lists. Zero keeps "
      "unbounded inverse distances for a molecule and, in a periodic "
      "cell, cuts at half the shortest lattice-row spacing, past which "
      "the minimum image changes. Default 0."},

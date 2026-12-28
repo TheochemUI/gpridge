@@ -2125,9 +2125,12 @@ void present_energy_column(gpr::Observation &observation) {
 
 } // namespace
 
+void bindTracedIrc(nb::module_ &m);
+
 NB_MODULE(_core, m) {
   nb::register_exception_translator(translate_gpridge_exception);
   m.doc() = "Python bindings for gpridge atomic dimer saddle point searches";
+  bindTracedIrc(m);
   // The interpreter that configured this build. The GIL probe refuses a
   // different nanobind, including the vendored wrap.
   m.attr("_nanobind_version") = GPR_NANOBIND_VERSION;
@@ -2198,13 +2201,6 @@ NB_MODULE(_core, m) {
       .value("LOO", gpr::HyperparameterObjectiveMode::LOO)
       .value("LOCAL_LOO", gpr::HyperparameterObjectiveMode::LOCAL_LOO);
 
-  nb::enum_<gpr::linalg::DistributedFactorization>(
-      m, "LinalgMode", nb::is_arithmetic(),
-      "Distributed factorization (gprn --linalg-mode).")
-      .value("REPRODUCIBLE",
-             gpr::linalg::DistributedFactorization::Reproducible)
-      .value("LIBRARY", gpr::linalg::DistributedFactorization::Library);
-
   nb::enum_<gpr::GPModelProfile>(
       m, "GPModelProfile", nb::is_arithmetic(),
       "Coherent GP model family (prior, objective, solver contract).")
@@ -2215,17 +2211,15 @@ NB_MODULE(_core, m) {
   // --- Observation ---
   nb::class_<gpr::Observation>(
       m, "Observation",
-      "Container for observation data: coordinates (R), energies (E), "
-      "and gradients (G).\n\n"
-      "Each field is a row-major Eigen matrix mapped to/from numpy:\n"
-      "  R: (N_obs, 3*N_atoms) -- atomic coordinates\n"
-      "  E: (N_obs, 1)         -- potential energies\n"
-      "  G: (N_obs, 3*N_atoms) -- energy gradients")
+      "One row per geometry in atom order (x0, y0, z0, x1, ...).\n\n"
+      "R and G have shape (n, 3*m) for n samples and m atoms. E holds "
+      "one energy per row. G is dE/dR, the negative of the forces. "
+      "For two atoms, G[i, 3] is minus the x force on the second atom.")
       .def(nb::init<>())
       .def_rw("R", &gpr::Observation::R,
-              "Coordinates, shape (N_obs, 3*N_atoms)")
-      .def_rw("E", &gpr::Observation::E, "Energies, shape (N_obs, 1)")
-      .def_rw("G", &gpr::Observation::G, "Gradients, shape (N_obs, 3*N_atoms)")
+              "Positions in angstroms, shape (n, 3*m)")
+      .def_rw("E", &gpr::Observation::E, "Energies in eV, shape (n, 1) or (1, n)")
+      .def_rw("G", &gpr::Observation::G, "Gradients in eV per angstrom, shape (n, 3*m)")
       .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
 
   // --- AtomsConfiguration ---
@@ -4367,9 +4361,6 @@ NB_MODULE(_core, m) {
       "modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
-      .def_rw("linalg_mode", &gpr::neb::GPNEBConfig::linalg_mode,
-              "Distributed factorization the search applies process-wide "
-              "(gprn --linalg-mode).")
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
       .def_rw("max_outer_iter", &gpr::neb::GPNEBConfig::max_outer_iter)
       .def_rw("band_refinement_max",
@@ -4768,161 +4759,97 @@ NB_MODULE(_core, m) {
           },
           "anchor_index"_a,
           "Step: reparam subchains while preserving one anchor image.")
-      .def(
-          "positions_matrix",
-          [](const gpr::neb::NEBPath &self) -> gpr::EigenMatrix {
-            const int n = self.numImages();
-            if (n == 0)
-              return gpr::EigenMatrix();
-            const int d = static_cast<int>(self.image(0).positions.size());
-            gpr::EigenMatrix M(n, d);
-            for (int i = 0; i < n; ++i)
-              M.row(i) = self.image(i).positions.transpose();
-            return M;
-          },
-          "All image positions as matrix (n_images, 3*n_atoms), endpoints "
-          "included.");
+      .def("positions_matrix", &gpr::neb::NEBPath::positionsMatrix,
+           "All image positions as matrix (n_images, 3*n_atoms), endpoints "
+           "included.");
 
-  // --- free functions: path init (same engines NEBPath / gprn use) ---
   m.def(
       "neb_linear_path",
       [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_intermediate, double spring_constant) -> gpr::EigenMatrix {
-        gpr::neb::NEBPath path(initial, final_state, n_intermediate,
-                               spring_constant);
-        const int n = path.numImages();
-        const int d = static_cast<int>(initial.size());
-        gpr::EigenMatrix M(n, d);
-        for (int i = 0; i < n; ++i)
-          M.row(i) = path.image(i).positions.transpose();
-        return M;
+         int n_intermediate, double spring_constant) {
+        return gpr::neb::NEBPath(initial, final_state, n_intermediate,
+                                 spring_constant)
+            .positionsMatrix();
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a,
       "spring_constant"_a = 0.1,
       "Step: linear interpolate n_intermediate images between endpoints.\n"
       "Returns positions matrix shape (n_intermediate+2, 3*n_atoms).");
 
-  auto rgsaddle_full_path =
-      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-         int n_intermediate, int n_atoms, auto &&call) -> gpr::EigenMatrix {
-    const Eigen::Index dof = 3 * static_cast<Eigen::Index>(n_atoms);
-    if (n_intermediate < 0 || n_atoms <= 0 || initial.size() != dof ||
-        final_state.size() != dof) {
-      throw std::invalid_argument(
-          "rgsaddle path: endpoint size does not match n_atoms");
-    }
-    const int64_t n_images = static_cast<int64_t>(n_intermediate) + 2;
-    std::vector<double> out(static_cast<std::size_t>(n_images) *
-                            static_cast<std::size_t>(dof));
-    gpr::neb::RgsaddleClient client;
-    if (!client.load()) {
-      throw std::runtime_error("rgsaddle path: " + client.lastMessage());
-    }
-    const int status =
-        call(client, n_images, initial.data(), final_state.data(), out.data());
-    if (status != 0) {
-      throw std::runtime_error("rgsaddle path failed with status " +
-                               std::to_string(status));
-    }
-    gpr::EigenMatrix path(static_cast<int>(n_images), static_cast<int>(dof));
-    for (int i = 0; i < static_cast<int>(n_images); ++i) {
-      path.row(i) = Eigen::Map<const Eigen::VectorXd>(
-                        out.data() + static_cast<std::size_t>(i) * dof, dof)
-                        .transpose();
-    }
-    return path;
-  };
-
+  using Seed = gpr::neb::PathSeed;
+  using SeedClient = gpr::neb::RgsaddleClient;
+  constexpr auto idpp = Seed::idpp();
+  constexpr Seed sidpp{};
   m.def(
       "neb_idpp_path",
-      [rgsaddle_full_path](
-          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-          int n_intermediate, int n_atoms, int max_iter, double force_tol,
-          double step_size) -> gpr::EigenMatrix {
+      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+         int n_intermediate, int n_atoms, int max_iter, double force_tol,
+         double step_size) {
         nb::gil_scoped_release release;
-        return rgsaddle_full_path(
-            initial, final_state, n_intermediate, n_atoms,
-            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
-                const double *reactant, const double *product, double *out) {
-              return client.idppFixedPath(n_images, n_atoms, reactant, product,
-                                          nullptr, nullptr, max_iter, force_tol,
-                                          step_size, out);
-            });
+        return SeedClient{}.seedPath(initial, final_state, n_intermediate,
+                                     n_atoms,
+                                     {.kind = Seed::Kind::Idpp,
+                                      .max_iter = max_iter,
+                                      .force_tol = force_tol,
+                                      .step_size = step_size});
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
-      "max_iter"_a = 200, "force_tol"_a = 0.01, "step_size"_a = 0.1,
+      "max_iter"_a = idpp.max_iter, "force_tol"_a = idpp.force_tol,
+      "step_size"_a = idpp.step_size,
       "Step: per-image IDPP path (rgsaddle_idpp_fixed_path, L-BFGS). "
       "Returns full path matrix.");
 
   m.def(
       "neb_idpp_collective_path",
-      [rgsaddle_full_path](
-          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-          int n_intermediate, int n_atoms, double spring_constant, int max_iter,
-          double force_tol, double step_size) -> gpr::EigenMatrix {
+      [](const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
+         int n_intermediate, int n_atoms, double spring_constant, int max_iter,
+         double force_tol, double step_size) {
         nb::gil_scoped_release release;
-        return rgsaddle_full_path(
-            initial, final_state, n_intermediate, n_atoms,
-            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
-                const double *reactant, const double *product, double *out) {
-              // short_iterations 0 skips insertion-stage relaxation.
-              return client.sidppAlternatingPath(
-                  false, n_images, n_atoms, reactant, product, nullptr, nullptr,
-                  0.33, 0, max_iter, force_tol, step_size, spring_constant,
-                  out);
-            });
+        auto seed = Seed::collective(spring_constant);
+        seed.max_iter = max_iter;
+        seed.force_tol = force_tol;
+        seed.step_size = step_size;
+        return SeedClient{}.seedPath(initial, final_state, n_intermediate,
+                                     n_atoms, seed);
       },
       "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
-      "spring_constant"_a = 0.1, "max_iter"_a = 500, "force_tol"_a = 0.01,
-      "step_size"_a = 0.05,
+      "spring_constant"_a = 0.1, "max_iter"_a = sidpp.max_iter,
+      "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,
       "Step: collective IDPP via alternating S-IDPP with the insertion "
       "stage skipped. Full path matrix.");
 
-  m.def(
-      "neb_sidpp_path",
-      [rgsaddle_full_path](
-          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-          int n_intermediate, int n_atoms, double spring_constant, double alpha,
-          int relax_steps, int max_iter, double force_tol,
-          double step_size) -> gpr::EigenMatrix {
-        nb::gil_scoped_release release;
-        return rgsaddle_full_path(
-            initial, final_state, n_intermediate, n_atoms,
-            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
-                const double *reactant, const double *product, double *out) {
-              return client.sidppAlternatingPath(
-                  false, n_images, n_atoms, reactant, product, nullptr, nullptr,
-                  alpha, relax_steps, max_iter, force_tol, step_size,
-                  spring_constant, out);
-            });
-      },
-      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
-      "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
-      "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
-      "Step: Sequential IDPP path growth (rgsaddle_sidpp_alternating_path). "
-      "Full path matrix.");
-
+  auto sequential_path = [](Seed::Kind kind) {
+    return [kind](const Eigen::VectorXd &initial,
+                  const Eigen::VectorXd &final_state, int n_intermediate,
+                  int n_atoms, double spring_constant, double alpha,
+                  int relax_steps, int max_iter, double force_tol,
+                  double step_size) {
+      nb::gil_scoped_release release;
+      return SeedClient{}.seedPath(initial, final_state, n_intermediate,
+                                   n_atoms,
+                                   {.kind = kind,
+                                    .max_iter = max_iter,
+                                    .force_tol = force_tol,
+                                    .step_size = step_size,
+                                    .spring = spring_constant,
+                                    .alpha = alpha,
+                                    .relax_steps = relax_steps});
+    };
+  };
+  m.def("neb_sidpp_path", sequential_path(Seed::Kind::Sidpp), "initial"_a,
+        "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+        "spring_constant"_a = 0.1, "alpha"_a = sidpp.alpha,
+        "relax_steps"_a = sidpp.relax_steps, "max_iter"_a = sidpp.max_iter,
+        "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,
+        "Step: Sequential IDPP path growth (rgsaddle_sidpp_alternating_path). "
+        "Full path matrix.");
   m.def(
       "neb_sidpp_geodesic_path",
-      [rgsaddle_full_path](
-          const Eigen::VectorXd &initial, const Eigen::VectorXd &final_state,
-          int n_intermediate, int n_atoms, double spring_constant, double alpha,
-          int relax_steps, int max_iter, double force_tol,
-          double step_size) -> gpr::EigenMatrix {
-        nb::gil_scoped_release release;
-        return rgsaddle_full_path(
-            initial, final_state, n_intermediate, n_atoms,
-            [&](gpr::neb::RgsaddleClient &client, int64_t n_images,
-                const double *reactant, const double *product, double *out) {
-              return client.sidppAlternatingPath(
-                  true, n_images, n_atoms, reactant, product, nullptr, nullptr,
-                  alpha, relax_steps, max_iter, force_tol, step_size,
-                  spring_constant, out);
-            });
-      },
-      "initial"_a, "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
-      "spring_constant"_a = 0.1, "alpha"_a = 0.33, "relax_steps"_a = 100,
-      "max_iter"_a = 500, "force_tol"_a = 0.01, "step_size"_a = 0.05,
+      sequential_path(Seed::Kind::SidppInverseDistance), "initial"_a,
+      "final_state"_a, "n_intermediate"_a, "n_atoms"_a,
+      "spring_constant"_a = 0.1, "alpha"_a = sidpp.alpha,
+      "relax_steps"_a = sidpp.relax_steps, "max_iter"_a = sidpp.max_iter,
+      "force_tol"_a = sidpp.force_tol, "step_size"_a = sidpp.step_size,
       "Step: inverse-distance S-IDPP "
       "(rgsaddle_sidpp_alternating_inverse_distance_path). Full path matrix.");
 
@@ -6020,36 +5947,7 @@ NB_MODULE(_core, m) {
       "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
       "dimer-burst phase. Returns OCINEBResult.");
 
-  // --- Runtime configuration (gprd/gprn --linalg-mode, --linalg-threads,
-  //     --training-product-library) and build introspection ---
-  m.def(
-      "set_linalg_mode",
-      [](const std::string &mode) {
-        const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
-        if (!parsed)
-          raise_gpridge("InvalidArgumentError",
-                        "linalg mode must be 'reproducible' or 'library', "
-                        "got '" +
-                            mode + "'");
-        gpr::linalg::configureDistributedFactorization(*parsed);
-      },
-      "mode"_a,
-      "Select the distributed factorization, process-wide: 'reproducible'\n"
-      "(tile-ordered kernels, the same bits at every rank and thread count;\n"
-      "the default) or 'library' (ScaLAPACK/SLATE with threaded BLAS).\n"
-      "The HS-SVD kernel eigensolve runs Eigen's self-adjoint solver on the\n"
-      "host in both modes. Library mode uses cuSOLVER at one rank when a GPU\n"
-      "is present, and ScaLAPACK pdsyev from order 1 across ranks when\n"
-      "unconstrained reductions are enabled.\n"
-      "gp_neb and run_ocineb take theirs from GPNEBConfig.linalg_mode.\n"
-      "Raises ValueError for any other name.");
-  m.def(
-      "linalg_mode",
-      []() -> std::string {
-        return gpr::linalg::distributedFactorizationName(
-            gpr::linalg::distributedFactorization());
-      },
-      "The selected distributed factorization, 'reproducible' or 'library'.");
+  // Worker budget, training products and build introspection
   m.def(
       "set_linalg_threads",
       [](int threads) {
@@ -6598,16 +6496,6 @@ NB_MODULE(_core, m) {
         return d;
       },
       "Read the ten train-phase leaf accumulators (including condition_s).");
-  m.def(
-      "set_library_serial",
-      [](bool enabled) {
-        if (gpr_set_library_serial(enabled ? 1 : 0) != GPR_SUCCESS) {
-          raise_gpridge("InternalError", gpr_last_error_message());
-        }
-      },
-      "enabled"_a,
-      "Select Eigen serial factor/solves (True) or OpenMP panel kernels "
-      "(False).");
   m.def(
       "build_info",
       []() {
@@ -7545,7 +7433,12 @@ NB_MODULE(_core, m) {
           },
           "positions"_a, "hessian"_a = true);
 
-  nb::class_<PyParameterSearch>(m, "ParameterSearch")
+  nb::class_<PyParameterSearch>(
+      m, "ParameterSearch",
+      "Minimize a scalar loss over bounded physical parameters.\n\n"
+      "Each trial supplies one row and one loss. The internal fit maps "
+      "p axes to the unit hypercube. For example, a stiffness of 2 maps "
+      "to 0.5 on a log axis from 0.5 to 8. Supply 2 to observe().")
       .def(
           "__init__",
           [](PyParameterSearch *self, const Eigen::VectorXd &lower,
@@ -7588,7 +7481,9 @@ NB_MODULE(_core, m) {
                 constraint ? constraint->size() : 0, static_cast<int>(x.rows()),
                 static_cast<int>(x.cols())));
           },
-          "x"_a, "y"_a, "noise_var"_a = nb::none(), "constraint"_a = nb::none())
+          "x"_a, "y"_a, "noise_var"_a = nb::none(), "constraint"_a = nb::none(),
+          "Report x of shape (n, p) in physical units and n losses y. "
+          "Each optional variance or constraint vector has n entries.")
       .def(
           "propose",
           [](PyParameterSearch &self, int q) {
@@ -7600,7 +7495,8 @@ NB_MODULE(_core, m) {
             const FesRows out = rows.topRows(proposed);
             return out;
           },
-          "q"_a = 1)
+          "q"_a = 1,
+          "Return up to q physical parameter rows to evaluate next.")
       .def("best", [](PyParameterSearch &self) {
         Eigen::VectorXd x(self.dimension);
         double loss = 0.0;

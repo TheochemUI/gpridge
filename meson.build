@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '1.6.1',
+    version: '2.0.0',
     license: 'MIT AND SunPro',
     license_files: ['LICENSE', 'THIRD_PARTY_NOTICES'],
     meson_version: '>=1.8.0',
@@ -136,67 +136,67 @@ endif
 # Rust toolchain Meson found ([binaries] rust, RUSTC, or PATH) and no others;
 # a toolchain without them is an error. Rust is required: rgmin, minimage
 # and linkcell call cargo.
+_rust_minimum = fs.read('scripts/rust-version').strip()
 if not add_languages('rust', native: false, required: false)
     error(
-        'gpridge requires Rust 1.89 or newer, with rustc and cargo on PATH, to build rgmin',
-    )
-endif
-if add_languages('rust', native: false, required: false)
-    _rust_sysroot = run_command(
-        meson.get_compiler('rust').cmd_array(),
-        '--print',
-        'sysroot',
-        check: true,
-    ).stdout().strip()
-    _cargo_path = find_program(
-        _rust_sysroot / 'bin' / 'cargo',
-        required: true,
-    ).full_path()
-    _rustc_path = find_program(
-        _rust_sysroot / 'bin' / 'rustc',
-        required: true,
-    ).full_path()
-    _source_root = meson.current_source_dir()
-    foreach _quoted : [_cargo_path, _rustc_path, _source_root]
-        if _quoted.contains('\'')
-            error(
-                'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
-                    _quoted,
-                ),
-            )
-        endif
-    endforeach
-    configure_file(
-        input: 'scripts/cargo_zstd.sh.in',
-        output: 'cargo_zstd.sh',
-        configuration: {
-            'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
-        },
-    )
-    meson.override_find_program(
-        'cargo',
-        find_program(
-            configure_file(
-                input: 'scripts/cargo_with_cache.sh.in',
-                output: 'cargo_with_cache.sh',
-                configuration: {
-                    'CARGO': _cargo_path,
-                    'RUSTC': _rustc_path,
-                    'SOURCE_ROOT': _source_root,
-                },
-            ),
+        'gpridge requires Rust @0@ or newer, with rustc and cargo'.format(
+            _rust_minimum,
         ),
     )
 endif
-
-# The anneal pin's default header target writes include/anneal-core.h into
-# the wrap checkout. The parent compiles the build-tree header. This
-# wrapper keeps that one output out of the checkout; other cbindgen
-# invocations are unchanged. It has to be installed before the subproject
-# searches for cbindgen.
+_rustc = meson.get_compiler('rust')
+if _rustc.version().version_compare('<' + _rust_minimum)
+    error(
+        'gpridge requires Rust @0@ or newer, found @1@'.format(
+            _rust_minimum,
+            _rustc.version(),
+        ),
+    )
+endif
+_rust_sysroot = run_command(
+    _rustc.cmd_array(),
+    '--print',
+    'sysroot',
+    check: true,
+).stdout().strip()
+_cargo_path = find_program(
+    _rust_sysroot / 'bin' / 'cargo',
+    required: true,
+).full_path()
+_rustc_path = find_program(
+    _rust_sysroot / 'bin' / 'rustc',
+    required: true,
+).full_path()
+_source_root = meson.current_source_dir()
+foreach _quoted : [_cargo_path, _rustc_path, _source_root]
+    if _quoted.contains('\'')
+        error(
+            'cargo_with_cache.sh.in quotes paths with \': @0@'.format(
+                _quoted,
+            ),
+        )
+    endif
+endforeach
+configure_file(
+    input: 'scripts/cargo_zstd.sh.in',
+    output: 'cargo_zstd.sh',
+    configuration: {
+        'ZSTD_ENVIRONMENT': zstd_use_pkg_config ? 'export ZSTD_SYS_USE_PKG_CONFIG=1' : ':',
+    },
+)
 meson.override_find_program(
-    'cbindgen',
-    find_program('scripts/cbindgen_outside_source.py'),
+    'cargo',
+    find_program(
+        configure_file(
+            input: 'scripts/cargo_with_cache.sh.in',
+            output: 'cargo_with_cache.sh',
+            configuration: {
+                'CARGO': _cargo_path,
+                'RUSTC': _rustc_path,
+                'SOURCE_ROOT': _source_root,
+            },
+        ),
+    ),
 )
 
 if get_option('with_fuzzers')
@@ -241,31 +241,21 @@ endif
 # rgsaddle is required. The wrap checks out the pinned revision; its meson
 # file publishes the C header. The shared library is cargo-built below and
 # linked. A missing toolchain or a failed wrap stops configure here.
-rgsaddle_proj = subproject('rgsaddle', required: false)
+# Starting with 3.1, the spring taper includes a maximum at either endpoint.
+rgsaddle_proj = subproject('rgsaddle', version: '>=3.1.0', required: false)
 if not rgsaddle_proj.found()
     error(
-        'rgsaddle is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
+        'rgsaddle >= 3.1.0 is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
     )
 endif
 _rgsaddle_inc = rgsaddle_proj.get_variable('rgsaddle_inc')
-_rgsaddle_major = cpp_compiler.get_define(
-    'RGSADDLE_ABI_MAJOR',
-    prefix: '#include <rgsaddle.h>',
-    include_directories: _rgsaddle_inc,
+if not cpp_compiler.compiles(
+    '#include "gpr/neb/rgsaddle_c_abi.h"',
+    include_directories: [include_directories('.'), _rgsaddle_inc],
+    name: 'rgsaddle ABI for the band and dimer kernels',
 )
-_rgsaddle_minor = cpp_compiler.get_define(
-    'RGSADDLE_ABI_MINOR',
-    prefix: '#include <rgsaddle.h>',
-    include_directories: _rgsaddle_inc,
-)
-_rgsaddle_major = _rgsaddle_major.replace('u', '').replace('U', '').strip()
-_rgsaddle_minor = _rgsaddle_minor.replace('u', '').replace('U', '').strip()
-if _rgsaddle_major != '2' or _rgsaddle_minor == '' or _rgsaddle_minor.to_int() < 71
     error(
-        'rgsaddle C ABI 2.71 or a newer minor of major 2 is required for the path seeds; the pin declares @0@.@1@'.format(
-            _rgsaddle_major,
-            _rgsaddle_minor,
-        ),
+        'The rgsaddle header does not meet the ABI requirements in gpr/neb/rgsaddle_c_abi.h',
     )
 endif
 gpridge_deps += rgsaddle_proj.get_variable('rgsaddle_dep')
@@ -393,7 +383,7 @@ if cpp_compiler.has_link_argument('-ldl')
     gpridge_deps += declare_dependency(link_args: ['-ldl'])
 endif
 
-# rgpot ships its water and vesin potentials as Fortran static archives.
+# rgpot supplies Fortran static archives for water potentials.
 # Meson links the Fortran runtime automatically only for a target that has
 # Fortran sources of its own, and every consumer here pins link_language to
 # 'cpp', so an executable that instantiates one of those potentials fails on
@@ -534,7 +524,7 @@ endif
 
 rgdesc_dep = dependency(
     'rgdesc',
-    version: '>=0.1.0',
+    version: '>=0.4.1',
     fallback: ['rgdesc', 'rgdesc_dep'],
     required: get_option('use_rgdesc'),
 )
@@ -580,18 +570,21 @@ endif
 
 rgsafemath_dep = dependency(
     'rgsafemath',
-    version: '>=0.10.0',
+    version: '>=0.15.0',
     fallback: ['rgsafemath', 'rgsafemath_dep'],
     default_options: [
         'build_tests=false',
         'build_fortran=false',
         'with_highway=disabled',
     ],
-    required: get_option('use_rgsafemath'),
+    required: true,
 )
-if rgsafemath_dep.found()
-    gpridge_deps += rgsafemath_dep
-    gpridge_args += ['-DGPR_HAS_RGSAFEMATH']
+gpridge_deps += rgsafemath_dep
+if rgsafemath_dep.type_name() == 'internal'
+    # Targets that include the public headers need the inline API as well.
+    gpridge_incdirs += subproject('rgsafemath').get_variable(
+        'rgsafemath_scalar_inc',
+    )
 endif
 
 # LODE minimage mi_* C ABI. Sexpat pair vectors and InternalCoordinateSet
@@ -1335,10 +1328,6 @@ if distributed_linalg_backend or get_option('use_mpi')
     endif
 endif
 
-if not get_option('deterministic_reductions')
-    gpridge_args += ['-DGPR_NATIVE_REDUCTIONS']
-endif
-
 if get_option('gp_predict_via_pcg')
     gpridge_args += ['-DGPR_PREDICT_VIA_PCG']
 endif
@@ -1466,6 +1455,7 @@ gpridge_sources = files(
     'gpr/ml/gp/LaplacePosterior.cpp',
     'gpr/ml/gp/HyperparameterPosterior.cpp',
     'gpr/ml/gp/LaplaceSlice.cpp',
+    'gpr/ml/gp/ObservationRemoval.cpp',
     'gpr/ml/gp/Optimize.cpp',
     'gpr/ml/gp/Predict.cpp',
     'gpr/ml/gp/ActivePosterior.cpp',
@@ -1497,6 +1487,7 @@ gpridge_sources = files(
     'gpr/ml/ScaleFreeTrustRegion.cpp',
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
+    'gpr/optimization/EndpointConnectivity.cpp',
     'gpr/optimization/GPMinimizer.cpp',
     'gpr/optimization/SecantHessian.cpp',
     'gpr/optimization/HarmonicPrefactor.cpp',
@@ -1902,7 +1893,7 @@ endif
 rgmin_dep = dependency('rgmin', required: false, allow_fallback: true)
 if not rgmin_dep.found()
     error(
-        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs Rust 1.89 or newer and libclang; set LIBCLANG_PATH to the directory that contains libclang.so.',
+        'rgmin could not be found or built. gpridge requires rgmin (the subprojects/rgmin.wrap pin, or an installed dependency named rgmin). Building the wrap needs libclang. Set LIBCLANG_PATH to the directory that contains libclang.so.',
     )
 endif
 rgmin_link_dep = []
@@ -2091,37 +2082,12 @@ if anneal_opt.enabled() and rgmin_found
     if anneal_dep.found()
         gpridge_args += ['-DUSE_ANNEAL']
         anneal_project = subproject('anneal')
-        # cbindgen writes this header into the build tree. The pin also has
-        # a target that writes include/anneal-core.h into the git checkout.
-        # Nothing in this build depends on that target: a test build must
-        # leave the pin's tracked files untouched.
         anneal_header = anneal_project.get_variable('anneal_header_build')
-        _anneal_raw = anneal_project.get_variable('anneal_cargo')
-        if host_machine.system() == 'linux' and anneal_dep.type_name() == 'internal'
-            # objcopy's default follows how binutils was built. -D makes the
-            # ar header deterministic even when that default stores the wall
-            # clock. The rewrite is a build output; the pin's script stays
-            # the upstream file.
-            anneal_archive = custom_target(
-                'anneal-deterministic-archive',
-                input: _anneal_raw,
-                output: 'libanneal_core.a',
-                command: [
-                    find_program('objcopy'),
-                    '--enable-deterministic-archives',
-                    '@INPUT@',
-                    '@OUTPUT@',
-                ],
-                build_by_default: true,
-            )
-        else
-            anneal_archive = _anneal_raw
-        endif
+        anneal_archive = anneal_project.get_variable('anneal_cargo')
         cinstall_targets += anneal_header
         openblas_uma_link_depends += anneal_archive
-        # includes keeps dlpack on the search path. sources stays off so
-        # the checkout header target is not built. link_args stays off so
-        # the link uses the sealed archive rather than the cargo output.
+        # Keep the DLPack include path. The header and the deterministic
+        # archive enter the link separately below.
         gpridge_deps += anneal_dep.partial_dependency(
             compile_args: true,
             includes: true,
@@ -2578,34 +2544,52 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
-# The script fetches linkcell with git, so a build that neither installs nor
-# tests, such as the meson-python wheel, does not run it.
-# gpridge's linkcell subproject is another revision. The minimage subproject
-# installs libminimage.so into libdir itself, so its library is reused when
-# its headers equal rgpot's vendored copy.
-# No link line names these two libraries. A program that evaluates a rgpot
-# potential lists them in link_depends, so building it alone builds them too.
+# Both dependencies supply the shared object and the matching C header.
+# The staging script checks each header against the one compiled into rgpot.
+# RgpotFactory lives in libgpridge. Its runtime dependencies belong on that
+# target so every consumer can evaluate a potential when built alone.
 rgpot_neighbour_link_depends = []
 if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
     'with_tests',
 ))
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
-    _neighbour_minimage_args = []
-    _neighbour_install_dir = [get_option('libdir'), get_option('libdir')]
-    if minimage_dep.type_name() == 'internal'
-        _neighbour_minimage = subproject('minimage').get_variable(
-            'minimage_cargo',
-        )[0]
-        _neighbour_inputs += _neighbour_minimage
-        _neighbour_minimage_args = [
-            '--minimage-source',
-            meson.project_source_root() / 'subprojects' / 'minimage',
-            '--minimage-built',
-            _neighbour_minimage.full_path(),
+    _neighbour_args = []
+    _neighbour_install_dir = []
+    foreach _name : ['linkcell', 'minimage']
+        _dep = _name == 'linkcell' ? linkcell_dep : minimage_dep
+        _dest = get_option('libdir')
+        if _dep.type_name() == 'internal'
+            _built = subproject(_name).get_variable(_name + '_cargo')[0]
+            _neighbour_inputs += _built
+            _include = meson.project_source_root() / 'subprojects' / _name / 'include'
+            _library = _built.full_path()
+            # minimage also installs its headers and shared library.
+            if _name == 'minimage'
+                _dest = false
+            endif
+        else
+            _include = _dep.get_variable(
+                pkgconfig: 'includedir',
+                default_value: '',
+            )
+            _libdir = _dep.get_variable(pkgconfig: 'libdir', default_value: '')
+            _library = _libdir / ('lib' + _name + '.so')
+            if _include == '' or _libdir == '' or not fs.is_file(_library)
+                error(
+                    'rgpot needs a shared ' + _name + ' library. Configure with --force-fallback-for=' + _name,
+                )
+            endif
+            _neighbour_inputs += files(_library, _include / (_name + '.h'))
+        endif
+        _neighbour_install_dir += [_dest]
+        _neighbour_args += [
+            '--' + _name + '-include',
+            _include,
+            '--' + _name + '-built',
+            _library,
         ]
-        _neighbour_install_dir = [get_option('libdir'), false]
-    endif
+    endforeach
     _rgpot_neighbour_libs = custom_target(
         'rgpot_neighbour_libs',
         # The pin files live in the rgpot subproject. Meson refuses files()
@@ -2618,17 +2602,13 @@ if host_machine.system() == 'linux' and (get_option('do_install') or get_option(
             _ship_neighbour,
             '--rgpot',
             meson.project_source_root() / 'subprojects' / 'rgpot',
-            '--work',
-            meson.project_build_root() / 'rgpot-neighbour',
             '--beside',
             meson.project_build_root() / 'subprojects' / 'rgpot' / 'CppCore',
-            '--cargo',
-            find_program('cargo').full_path(),
             '--linkcell-out',
             '@OUTPUT0@',
             '--minimage-out',
             '@OUTPUT1@',
-        ] + _neighbour_minimage_args,
+        ] + _neighbour_args,
         build_by_default: true,
         install: get_option('do_install'),
         install_dir: _neighbour_install_dir,
@@ -2793,8 +2773,6 @@ if get_option('do_install')
         get_option('bindir'),
     )
 endif
-# GP cutoff lists and potential frontends share rgpot's Vesin ABI.
-gpridge_deps += rgpot_proj.get_variable('vesin_dep')
 
 # Apply the selected architecture to the C math kernels as well as C++.
 core_math_c_args = get_option('c_args')
@@ -2854,24 +2832,7 @@ if gpr_wheel_libs
     endif
 endif
 
-# librgsaddle.so is the linked C ABI (cargo --features capi), the same
-# cargo rustc shape rgmin's meson uses. The checkout does not build this
-# library itself. Configure fails when the Rust toolchain Meson will
-# actually invoke is missing or older than 1.89; a cargo failure fails
-# the build.
-if not add_languages('rust', native: false, required: false)
-    error(
-        'rgsaddle is required but rustc was not found, so librgsaddle cannot be built',
-    )
-endif
-_rgsaddle_rustc = meson.get_compiler('rust')
-if _rgsaddle_rustc.version().version_compare('<1.89')
-    error(
-        'rgsaddle requires rustc 1.89 or newer; found @0@'.format(
-            _rgsaddle_rustc.version(),
-        ),
-    )
-endif
+# librgsaddle uses the compiler selected for the Cargo wrapper.
 _rgsaddle_cargo = find_program('cargo', required: false)
 if not _rgsaddle_cargo.found()
     error(
@@ -2885,7 +2846,7 @@ _rgsaddle_src = meson.current_source_dir() / 'subprojects' / 'rgsaddle'
 _rgsaddle_profile = get_option('buildtype') == 'debug' ? 'debug' : 'release'
 _rgsaddle_so_name = host_machine.system() == 'darwin' ? 'librgsaddle.dylib' : 'librgsaddle.so'
 _rgsaddle_rust_host = ''
-foreach _line : run_command(_rgsaddle_rustc, '-vV', check: true).stdout().split(
+foreach _line : run_command(_rustc, '-vV', check: true).stdout().split(
     '\n',
 )
     if _line.startswith('host: ')
@@ -3089,7 +3050,7 @@ if sbom_enabled
         sbom_library_targets += rgdesc_shared_lib
         sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + rgdesc_shared_lib.full_path()
     endif
-    if rgsafemath_dep.found() and rgsafemath_dep.type_name() == 'internal'
+    if rgsafemath_dep.type_name() == 'internal'
         _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
         sbom_library_targets += _rgsafemath_lib
         sbom_library_specs += 'rgsafemath@@rgsafemath@@rgsafemath-capi@@' + _rgsafemath_lib.full_path()
@@ -3121,25 +3082,15 @@ if sbom_enabled
     endif
     if is_variable('anneal_project')
         _anneal_lib = macos_wheel ? anneal_wheel_library : anneal_archive
-        sbom_library_targets += _anneal_lib
+        sbom_library_targets += [_anneal_lib, anneal_header]
         sbom_library_specs += 'anneal-core@@anneal@@anneal-core@@' + _anneal_lib.full_path()
     endif
-    # The linked cdylib. Named librgsaddle so it does not replace the
-    # anneal-core static component, which is the crate rgsaddle 0.3.2.
+    # Use the library name to distinguish the linked cdylib from a Rust crate.
     sbom_library_targets += rgsaddle_cargo[0]
     sbom_library_specs += 'librgsaddle@@rgsaddle@@rgsaddle@@' + rgsaddle_cargo[0].full_path()
     _rgpot_lib = rgpot_proj.get_variable('rgpot')
     sbom_library_targets += _rgpot_lib
     sbom_library_specs += 'rgpot@@rgpot@@@@' + _rgpot_lib.full_path()
-    # Vendored vesin is an internal dependency. A system vesin has no
-    # in-tree archive and is hashed only if Meson recorded it as external.
-    # vesin_dep inherits rgpot's project version, so it is not vesin's.
-    _vesin_dep = rgpot_proj.get_variable('vesin_dep')
-    if _vesin_dep.type_name() == 'internal'
-        _vesin_lib = rgpot_proj.get_variable('vesin_int')
-        sbom_library_targets += _vesin_lib
-        sbom_library_specs += 'vesin@@rgpot@@@@' + _vesin_lib.full_path()
-    endif
     sbom_in_tree_manifest = meson.project_build_root() / 'sbom-in-tree-libraries.json'
     # Rewritten only when its bytes change; the generator's depfile lists it.
     run_command(
@@ -3293,7 +3244,7 @@ libgpridge = library(
     link_with: gpridge_link_with,
     link_whole: [core_math_project.get_variable('core_math_lib')] + gpridge_link_whole,
     link_language: 'cpp',
-    link_depends: openblas_uma_link_depends,
+    link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
     build_rpath: rgsaddle_build_rpath,
     install_rpath: rgsaddle_install_rpath,
     install: get_option('do_install'),
@@ -3439,8 +3390,12 @@ if get_option('use_capnp')
     tomlplusplus_dep = subproject('tomlplusplus').get_variable(
         'tomlplusplus_dep',
     )
-    # rgconf v0.4.0 is the resolver. nlohmann_json_dep is the same wrap the tests use.
-    rgconf_dep = dependency('rgconf', fallback: ['rgconf', 'rgconf_dep'])
+    # The legacy TOML profile needs bool_to_mmf_mode and auto_as_unset.
+    rgconf_dep = dependency(
+        'rgconf',
+        version: '>=0.6.0',
+        fallback: ['rgconf', 'rgconf_dep'],
+    )
     nlohmann_json_dep = dependency(
         'nlohmann_json',
         fallback: ['nlohmann_json', 'nlohmann_json_dep'],
@@ -3496,7 +3451,7 @@ if get_option('use_capnp')
             rgconf_link_dep,
             nlohmann_json_dep,
         ],
-        cpp_args: gpridge_args + ['-DGPRN_HAS_RGCONF'],
+        cpp_args: gpridge_args,
         link_with: param_capnp,
         link_language: 'cpp',
         install: get_option('do_install'),
@@ -3845,7 +3800,7 @@ if build_drivers
         link_with: gprd_link_with,
         cpp_args: gpridge_args,
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
+        link_depends: openblas_uma_link_depends,
         build_rpath: gprd_build_rpath,
         install_rpath: gprd_install_rpath,
         install: true,
@@ -3897,7 +3852,7 @@ if build_drivers
         cpp_args: gpridge_args + ira_align_args,
         override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
-        link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
+        link_depends: openblas_uma_link_depends,
         build_rpath: gprn_rpath,
         install_rpath: gprn_install_rpath,
         install: true,
@@ -4596,6 +4551,11 @@ libgprd_dep = gpridge_dep
 gprd_deps = gpridge_deps
 
 if get_option('do_install')
+    if rgsafemath_dep.type_name() == 'internal'
+        install_headers(
+            subproject('rgsafemath').get_variable('rgsafemath_cpp_headers'),
+        )
+    endif
     # Public API: flat namespace via #include <gpridge/AtomicDimer.h>
     install_subdir('include/gpridge', install_dir: get_option('includedir'))
     install_data(
@@ -4674,6 +4634,7 @@ if get_option('do_install')
             'AtomicDimer.h',
             'AtomicDimer.inl',
             'Enums.h',
+            'NativeAbi.h',
             'PublicLayout.h',
         ],
         'gpr/derivatives': [
@@ -4748,6 +4709,7 @@ if get_option('do_install')
             'CanonicalTriangular.h',
             'CanonicalTileKernels.h',
             'CholeskyPanels.h',
+            'CholeskyReductions.h',
             'CholeskyUpdate.h',
             'CholmodBackend.h',
             'CompensatedSum.h',
@@ -4849,6 +4811,7 @@ if get_option('do_install')
             'GPNEB.h',
             'RgsaddleClient.h',
             'RgSellaSaddle.h',
+            'RgSellaSession.h',
             'NEBPath.h',
             'ObservationArchive.h',
             'OieOracleConsensus.h',
@@ -4864,6 +4827,7 @@ if get_option('do_install')
             'LikGaussian.inl',
         ],
         'gpr/optimization': [
+            'CartesianMasses.h',
             'CoordinateResolution.h',
             'GPMinimizer.h',
             'HarmonicPrefactor.h',

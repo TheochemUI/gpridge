@@ -4,6 +4,8 @@
 #ifndef GPR_LINALG_SERIAL_EIGEN_THREADS_H_
 #define GPR_LINALG_SERIAL_EIGEN_THREADS_H_
 
+#include "LinalgThreads.h"
+
 namespace gpr {
 namespace linalg {
 
@@ -28,6 +30,9 @@ public:
     ScopedSerialEigenThreads(const ScopedSerialEigenThreads&) = delete;
     ScopedSerialEigenThreads& operator=(const ScopedSerialEigenThreads&) =
         delete;
+
+private:
+    ScopedSerialProducts products_;
 };
 
 }  // namespace linalg

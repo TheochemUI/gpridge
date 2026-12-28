@@ -107,8 +107,6 @@ off
 false
 --gp-report-level
 1
---linalg-mode
-library
 --kernel-threads
 1
 

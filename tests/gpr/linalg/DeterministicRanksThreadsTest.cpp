@@ -22,6 +22,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include "RestoreLinalgThreads.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -330,9 +331,6 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
 #endif
 )
 {
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Reproducible);
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
     gpr::linalg::configureLinalgThreads(threads);
     gpr::linalg::configureKernelThreads(1);
 
@@ -565,11 +563,7 @@ CellEndpoints loadConPair(const std::string& r_path, const std::string& p_path)
 TEST(DeterministicRanksThreadsTest,
      SlateKernelsBitIdenticalAcrossThreadsAndProcessGrids)
 {
-    const int saved_threads = gpr::linalg::configuredLinalgThreads();
-    const auto saved_mode = gpr::linalg::distributedFactorization();
-    gpr::linalg::configureDistributedFactorization(
-        gpr::linalg::DistributedFactorization::Library);
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
+    gpr::test_helpers::RestoreLinalgThreads restore;
 
     // Non-tile-aligned oxirane-scale order: 7 * 82 = 574, cached_n = 2 * 82.
     constexpr int m = 574;
@@ -739,8 +733,6 @@ TEST(DeterministicRanksThreadsTest,
         }
     }
 
-    gpr::linalg::configureLinalgThreads(saved_threads);
-    gpr::linalg::configureDistributedFactorization(saved_mode);
 }
 #endif
 
@@ -748,8 +740,7 @@ TEST(DeterministicRanksThreadsTest,
 TEST(DeterministicRanksThreadsTest,
      DistributedGemmTsqrAndInverseDiagonalBitIdenticalAcrossRanksAndThreads)
 {
-    const int saved_threads = gpr::linalg::configuredLinalgThreads();
-    gpr::linalg::configureUnconstrainedLibraryReductions(false);
+    gpr::test_helpers::RestoreLinalgThreads restore;
 
     constexpr int m_gemm = 96, k_gemm = 80, n_gemm = 150;
     gpr::EigenMatrix A(m_gemm, k_gemm), B(k_gemm, n_gemm);
@@ -843,7 +834,6 @@ TEST(DeterministicRanksThreadsTest,
                                     "tsqr_V " + tag);
         }
     }
-    gpr::linalg::configureLinalgThreads(saved_threads);
 }
 #endif
 
@@ -851,8 +841,7 @@ TEST(
     DeterministicRanksThreadsTest,
     OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads)
 {
-    const int saved_threads = gpr::linalg::configuredLinalgThreads();
-    const auto saved_mode = gpr::linalg::distributedFactorization();
+    gpr::test_helpers::RestoreLinalgThreads restore;
 
     struct CaseSpec {
         const char* name;
@@ -1016,6 +1005,4 @@ TEST(
         }
     }
 
-    gpr::linalg::configureLinalgThreads(saved_threads);
-    gpr::linalg::configureDistributedFactorization(saved_mode);
 }

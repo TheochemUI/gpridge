@@ -252,9 +252,8 @@ PyPI package =nvidia-cusparselt-cu12= to
 The task =build-scalapack-real= is defined on the =scalapack= feature, so
 it is available in =gpu-scalapack=. It writes a Meson native file with
 =scripts/write_torch_native_file.py --require-metatomic=, then configures
-=build-scalapack-real/= with =-Dlinalg_backend=scalapack=,
-=-Duse_rgpot_metatomic=true= and =-Ddeterministic_reductions=true=, and
-builds =gprd= and =gprn=. The script lists the torch, metatomic,
+=build-scalapack-real/= with =-Dlinalg_backend=scalapack= and
+=-Duse_rgpot_metatomic=true= and builds =gprd= and =gprn=. The script lists the torch, metatomic,
 metatensor and vesin paths from the active environment, so running the task
 inside =gpu-scalapack= picks the CUDA wheels.
 
@@ -360,7 +359,7 @@ loads =libcudart= through =gpulite= and loads =libcusolver=, =libcublas=,
 =libcublasLt= and =libnvJitLink= with =dlopen= on first use
 (=gpr/linalg/CusolverBackend.h=), probing CUDA 13 sonames (=*.so.13=) ahead
 of CUDA 12 (=*.so.12=), CUDA 11 (=*.so.11=) and unversioned names. It calls
-cuSOLVER =potrf= and =potri= and cuBLAS =trsv=, =trsm= and =dot=, reusing
+cuSOLVER =potrf=, =potrs= and =potri= and cuBLAS =trsv=, =trsm= and =dot=, reusing
 mutex-guarded grow-only pooled device scratch buffers (=DeviceState=)
 across repeated factorizations and triangular solves. A missing library
 raises =std::runtime_error= with the message =Failed to load libcusolver.so=
@@ -387,6 +386,35 @@ generate a recipe with the CUDA runtime dependency (supporting CUDA 12.8.0,
 meson setup builddir-cusolver -Dlinalg_backend=cusolver
 meson compile -C builddir-cusolver
 #+end_src
+
+*** Check a device solve against an independent answer
+
+For a Gaussian process the regularized observation covariance is a
+matrix \(A\). A column of \(B\) can be the energy and gradient vector
+in [[file:../explanation/observations.org][the two-atom example]], or the covariances between the observations
+and a new geometry. The columns of \(X\) solve \(AX=B\). A change of
+one bit in a small component can matter when two search steps have
+almost equal scores.
+
+=CusolverInverse= keeps the original symmetric matrix. It uses the
+device Cholesky factor in =potrs= to get candidates and corrections.
+=rgsafemath::rounded_spd_solve_cm= bounds the error using the original
+entries of \(A\) and \(B\). It returns a result only when it proves
+nearest-even rounding of every component. A failed device call and an
+inconclusive error bound raise distinct errors. This guarantee covers
+that solve. It does not extend to the factor, a separately computed
+eigensystem or an entire search.
+
+To check the toolchain, use [[file:hpc.org][the StackHands environment]] and the
+[[https://github.com/OmniPotentRPC/rgsafemath/tree/ccc37482a3c6867b61360866e190118c4866f5d4/integrations/gpu_ozaki][rgsafemath device test]]. It constructs \(A=I+uu^T\) with exactly representable
+entries. For each right-hand side \(b\) a separate program evaluates
+\(x=b-u(u^Tb)/(1+u^Tu)\) with rational numbers and rounds once.
+At orders 32, 128, 512 and 1024, two scales and four right-hand sides
+give 13,568 components. On CUDA 13.3, 1,307 raw components differed
+between an A100 and an H100. Every checked component agreed with the
+rational result on both devices. The check adds work. Report the factor
+time separately from raw and checked solve times. A matrix test cannot
+measure the time saved on an actual saddle search.
 
 ** CUTLASS GEMM for random-feature fits
 

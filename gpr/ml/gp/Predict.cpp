@@ -947,10 +947,13 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                     mpi_np = alpha_st.nprocs();
                     mpi_rank = alpha_st.myrank();
                 }
-                std::vector<linalg::ExactSum> mean_E(
-                    static_cast<std::size_t>(N_im));
-                std::vector<linalg::ExactSum> mean_G(
-                    static_cast<std::size_t>(N_im * D));
+                // Reduce energy and gradient channels together. The chunk
+                // boundaries and the order within each channel stay fixed.
+                std::vector<linalg::ExactAccumulator<1>> means(
+                    static_cast<std::size_t>(N_im) *
+                    (static_cast<std::size_t>(D) + 1));
+                auto* mean_E = means.data();
+                auto* mean_G = mean_E + N_im;
                 Eigen::VectorXd mu_E_chunk(N_im);
                 Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
@@ -988,12 +991,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                                 mu_G_chunk(m, d));
                     }
                 }
-                if (mpi_np > 1) {
-                    backend().exact_sum_bcast(mean_E.data(),
-                                              static_cast<int>(mean_E.size()));
-                    backend().exact_sum_bcast(mean_G.data(),
-                                              static_cast<int>(mean_G.size()));
-                }
+                if (mpi_np > 1)
+                    backend().exact_sum_bcast(means.data(), means.size());
                 for (Eigen::Index m = 0; m < N_im; ++m) {
                     mu_E_out(m) = mean_E[static_cast<std::size_t>(m)].value();
                     for (Eigen::Index d = 0; d < D; ++d)

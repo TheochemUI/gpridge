@@ -4,10 +4,15 @@
 
 #include <atomic>
 #include <chrono>
+#include <stdexcept>
+#include <utility>
 
 #include "CanonicalTileKernels.h"
+#include "CovarianceEquilibration.h"
 #include "LinalgThreads.h"
+#include "SafeMath.h"
 #include "TileParallel.h"
+#include "TrainingCholesky.h"
 
 namespace gpr::linalg {
 namespace {
@@ -85,7 +90,7 @@ std::int64_t teamPanelWidth()
 
 bool teamPanelBitsIndependent()
 {
-    // One Eigen product writes the solve. There is no panel width to vary.
+    // The matrix shape determines the panels before workers take tasks.
     return true;
 }
 
@@ -97,11 +102,6 @@ double teamSolveWallSeconds()
 void teamSolveWallReset()
 {
     solveWallSeconds() = 0.0;
-}
-
-void teamAddSolveWall(double seconds)
-{
-    if (seconds > 0.0) addWall(solveWallSeconds(), seconds);
 }
 
 double teamFactorWallSeconds()
@@ -170,6 +170,58 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
     TeamRunner team;
     portable_tiles::assignTransposeGram(b, ldb, c, ldc, n, team.run(),
                                         team.context());
+}
+
+bool hostCholesky(const Eigen::MatrixXd& covariance,
+                  const CovarianceEquilibration& scaling, Eigen::MatrixXd& out)
+{
+    KernelWall wall(KernelWall::Kind::Factor);
+    Eigen::MatrixXd lower = Eigen::MatrixXd::NullaryExpr(
+        covariance.rows(), covariance.cols(),
+        [&](Eigen::Index i, Eigen::Index j) {
+            return i >= j ? scaling.covariance(covariance(i, j), i, j) : 0.0;
+        });
+    const bool ok = trainingCholeskySelected(lower.rows())
+                        ? trainingCholeskyLower(lower)
+                        : teamCholeskyLower(lower);
+    if (!ok) return false;
+    scaling.restoreFactor(lower);
+    if (!lower.allFinite()) return false;
+    out = std::move(lower);
+    return true;
+}
+
+Eigen::VectorXd hostSolveVector(const Eigen::MatrixXd& lower, bool forward,
+                                Eigen::VectorXd rhs)
+{
+    teamSolveLowerVector(lower, forward, rhs);
+    return rhs;
+}
+
+Eigen::MatrixXd hostSolveMatrix(const Eigen::MatrixXd& lower, bool forward,
+                                Eigen::MatrixXd rhs)
+{
+    teamSolveLower(lower, forward, rhs);
+    return rhs;
+}
+
+Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower)
+{
+    const auto n = lower.rows();
+    const auto inverse =
+        hostSolveMatrix(lower, true, Eigen::MatrixXd::Identity(n, n));
+    Eigen::MatrixXd gram(n, n);
+    teamSymmetricGram(inverse.data(), inverse.outerStride(), gram.data(),
+                      gram.outerStride(), n);
+    return gram;
+}
+
+double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)
+{
+    if (a.rows() != b.rows() || a.cols() != b.cols())
+        throw std::invalid_argument("trace product has incompatible shapes");
+    return safemath::reproDot(a.data(), b.data(),
+                              static_cast<std::size_t>(a.size()));
 }
 
 }  // namespace gpr::linalg

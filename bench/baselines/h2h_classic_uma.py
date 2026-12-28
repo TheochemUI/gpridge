@@ -5,9 +5,9 @@
 The dimer settings are the ones in ``uma_baker24_fsm_ric.py``: mlfsm
 FreezingString with RIC interpolation, Cartesian L-BFGS-B (maxiter 2,
 maxls 3, dmax 0.3 A, 18 minimum nodes), then an ASE dimer of order 1.
-gprn uses the v0.5.0 Baker publication argv: ``gprd_zbl``, ``rgmin:lbfgs``,
+gprn uses the Baker search settings with ``gprd_zbl``, ``rgmin:lbfgs``,
 the 18-image IDPP/SIDPP band, ``--seed-full-chain true``, an active set
-of 128, ``--linalg-mode library``, and 4 ranks with 2 BLAS threads.
+of 128, and 4 ranks with 2 workers per rank.
 Sella and the ASE dimer then start from the highest-energy image of
 that converged band (primary). The linear midpoint and the FSM peak
 stay as a labelled secondary. The band's force calls are counted on
@@ -398,8 +398,6 @@ def gpridge_publication_args(
         "false",
         "--gp-report-level",
         "1",
-        "--linalg-mode",
-        "library",
         "--kernel-threads",
         "1",
     ]

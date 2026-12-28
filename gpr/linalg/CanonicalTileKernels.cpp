@@ -40,11 +40,6 @@ class Items {
 public:
     Items(ParallelItems run, void* context) : run_(run), context_(context) { }
 
-    [[nodiscard]] bool parallel() const noexcept
-    {
-        return run_ != nullptr;
-    }
-
     template <class F>
     void operator()(Index count, F& fn) const
     {
@@ -94,7 +89,7 @@ void solvePanelRows(const DenseBlock& A11, DenseBlock& A21, const Items& items)
             .template triangularView<Eigen::Upper>()
             .template solveInPlace<Eigen::OnTheRight>(rows);
     };
-    if (!items.parallel() || A21.rows() < 2 * kMinRangeBlocks * Traits::mr) {
+    if (A21.rows() < 2 * kMinRangeBlocks * Traits::mr) {
         solve(A21);
         return;
     }
@@ -222,7 +217,7 @@ void rankUpdateLower(DenseBlock& A22, const DenseBlock& A21, const Items& items)
     }
 }
 
-// Eigen's llt_inplace<double, Lower>::blocked on the same matrix type.
+// Use the same panel boundaries even when one worker executes every item.
 Index blockedLowerLLT(DenseRef& m, const Items& items)
 {
     using Llt = Eigen::internal::llt_inplace<double, Eigen::Lower>;
@@ -252,7 +247,7 @@ Index blockedLowerLLT(DenseRef& m, const Items& items)
 template <class Triangular, class Rhs>
 void solveColumns(const Triangular& triangular, Rhs& result, const Items& items)
 {
-    if (!items.parallel() || triangular.rows() < kMinParallelOrder ||
+    if (triangular.rows() < kMinParallelOrder ||
         result.cols() < 2 * kMinRangeBlocks * Traits::nr) {
         triangular.solveInPlace(result);
         return;
@@ -329,10 +324,6 @@ bool factorLowerGeneral(double* matrix, std::ptrdiff_t stride,
         return false;
     if (order == 0) return true;
     const auto factorise = [&](DenseRef lower) {
-        if (run == nullptr) {
-            Eigen::LLT<DenseRef, Eigen::Lower> factor(lower);
-            return factor.info() == Eigen::Success;
-        }
         return blockedLowerLLT(lower, Items(run, run_context)) == -1;
     };
     // A contiguous column-major buffer is factored in place. Eigen's lower
@@ -401,7 +392,7 @@ void assignTransposeGram(const double* b, std::ptrdiff_t b_stride, double* c,
                                                             Stride(b_stride));
     Eigen::Map<Eigen::MatrixXd, 0, Stride> gram(c, order, order,
                                                 Stride(c_stride));
-    if (run == nullptr || order < kMinParallelOrder) {
+    if (order < kMinParallelOrder) {
         gram.noalias() = left.transpose() * left;
         return;
     }

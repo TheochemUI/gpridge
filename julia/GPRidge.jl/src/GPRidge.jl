@@ -28,7 +28,7 @@ include("capi.jl")
 export version, version_components, abi_version, abi_check,
        last_error, last_error_message, last_error_copy, last_status, status_name,
        backend_name, backend_requires_mpi, mpi_initialized, mpi_world_rank, mpi_world_size,
-       omp_max_threads, linalg_mode, set_linalg_mode, set_linalg_threads, set_library_serial,
+       omp_max_threads, set_linalg_threads,
        set_training_product, training_product_configured, check_model_package,
        train_phase_reset, train_phase_read, train_phase_read_leaves,
        GPRidgeError, Atoms, Model, Potential, BayesianQuadrature,

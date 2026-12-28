@@ -1,3 +1,4 @@
+// Copyright (c) gpridge developers
 // OpenBLAS factor, the library dsyevr, and one library train plus predict.
 #include <sys/wait.h>
 #include <unistd.h>
@@ -231,11 +232,11 @@ int main()
     const double dot = ddot_(&dot_n, left.data(), &inc, right.data(), &inc);
 
     const int team = 4;
-    if (gpr_set_linalg_mode("reproducible") != 0 ||
-        gpr_set_library_serial(0) != 0 || gpr_set_linalg_threads(team) != 0) {
+    if (gpr_set_linalg_threads(team) != 0) {
         std::printf("lib_train_ok 0\n");
         return 1;
     }
+    const int workers = gpr_omp_max_threads();
     const int dsyevr_threads = openblas_get_num_threads();
     int eigen_pipe[2];
     if (pipe(eigen_pipe) != 0) return 1;
@@ -405,7 +406,7 @@ int main()
         "lib_train_ok %d lib_threads %d lib_blas %d lib_n %d "
         "predict_api %.17g factor_api %.17g ozaki_pred %.17g exact_pred %.17g "
         "lib_pred %.17g\n",
-        lib_ok ? 1 : 0, team, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
+        lib_ok ? 1 : 0, workers, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
         exact_pred, lib_pred);
     std::printf(
         "lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
@@ -419,6 +420,7 @@ int main()
     const bool ok = info == 0 && kinfo == 0 && eigen_ok != 0 &&
                     factor_res < 1e-8 && solve_res < 1e-8 && gram_res < 1e-8 &&
                     eigen_res < 1e-8 && std::isfinite(pred) && lib_ok &&
-                    lib_blas == team && dsyevr_threads == team && contract_ok;
+                    workers == team && lib_blas == 1 && dsyevr_threads == 1 &&
+                    contract_ok;
     return ok ? 0 : 1;
 }

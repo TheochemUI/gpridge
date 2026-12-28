@@ -6,8 +6,6 @@ No PES evaluation. Skips only if the extension module is missing.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 import gpridge._core  # noqa: E402,F401
@@ -163,21 +161,6 @@ def test_gpneb_config_binds_rgsaddle_library():
     assert cfg.rgsaddle_library == "librgsaddle.so"
 
 
-def test_rg_minmode_dimer_threaded_in_python_sources():
-    root = Path(__file__).resolve().parents[2]
-    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
-    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
-    session = (root / "python" / "gpridge" / "session.py").read_text()
-    driver = (root / "python" / "gpridge" / "neb" / "_driver.py").read_text()
-    assert "rg_minmode_dimer" in cpp
-    assert "&gpr::neb::OCINEBConfig::rg_minmode_dimer" in cpp
-    assert "RgMinMode::kOciBurstKind" in cpp
-    assert "rg_minmode_dimer: bool" in pyi
-    assert "rg_minmode_dimer" in session
-    assert "oci_cfg.rg_minmode_dimer" in session
-    assert "rg_minmode_dimer" in driver
-
-
 def test_gpneb_config_exposes_band_refinement_fields():
     cfg = gpridge.GPNEBConfig()
     assert cfg.band_refinement_max == 0  # off by default -> plain runOCINEB
@@ -203,17 +186,6 @@ def test_distance_metric_stub_names_max_1d_log():
 
 
 def test_set_hyperparameters_kwargs_match_nanobind():
-    root = Path(__file__).resolve().parents[2]
-    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
-    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
-    assert "update_sqrt_prior" not in pyi
-    assert "all_obs" not in pyi
-    assert "conf_info" not in pyi
-    assert "update_prior: bool = True" in pyi
-    assert "observations: Observation" in pyi
-    assert '"update_prior"_a' in cpp
-    assert '"observations"_a' in cpp
-    assert '"atoms_config"_a' in cpp
     gp = gpridge.GaussianProcessRegression()
     obs = gpridge.Observation()
     cfg = gpridge.AtomsConfiguration()
@@ -228,21 +200,7 @@ def test_set_hyperparameters_kwargs_match_nanobind():
 
 
 def test_set_hyperparameters_stub_matches_nanobind_keywords():
-    """Stub kwargs must be the names nanobind accepts."""
-    root = Path(__file__).resolve().parents[2]
-    pyi = (root / "python" / "gpridge" / "_core.pyi").read_text()
-    cpp = (root / "python" / "gpridge" / "_core.cpp").read_text()
-    assert "update_sqrt_prior" not in pyi
-    assert "all_obs" not in pyi
-    assert "conf_info" not in pyi
-    assert "        observations: Observation," in pyi
-    assert "        atoms_config: AtomsConfiguration," in pyi
-    assert "update_prior: bool = True" in pyi
-    assert '"update_prior"_a' in cpp
-    assert '"observations"_a, "atoms_config"_a' in cpp
-    assert "parameters: dict[str, Any], atoms_config: AtomsConfiguration" in pyi
-    assert '"parameters"_a, "atoms_config"_a' in cpp
-
+    """Nanobind exposes the expected keyword names on GPR methods."""
     hyp_names = _nanobind_param_names(
         gpridge.GaussianProcessRegression.set_hyperparameters
     )

@@ -10,29 +10,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <stdexcept>
 
 #include "gpr/linalg/SafeMath.h"
+#include "gpr/numerics/SplitMix64.h"
 
 namespace gpr::linalg::linop {
-
-namespace {
-
-std::uint64_t splitmix64(std::uint64_t& state)
-{
-    std::uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    return z ^ (z >> 31);
-}
-
-double unitOpen(std::uint64_t bits)
-{
-    return (static_cast<double>(bits >> 11) + 0.5) * 0x1.0p-53;
-}
-
-}  // namespace
 
 BatchSolve batchConjugateGradients(const SymmetricOperator& K,
                                    const LinearPreconditioner& P,
@@ -294,17 +277,9 @@ Eigen::MatrixXd standardNormalProbes(Eigen::Index rows, Eigen::Index cols,
                                      std::uint64_t seed)
 {
     Eigen::MatrixXd G(rows, cols);
-    std::uint64_t state = seed;
-    for (Eigen::Index j = 0; j < cols; ++j) {
-        for (Eigen::Index i = 0; i < rows; i += 2) {
-            const double u1 = unitOpen(splitmix64(state));
-            const double u2 = unitOpen(splitmix64(state));
-            const double radius = std::sqrt(-2.0 * std::log(u1));
-            const double angle = 2.0 * std::numbers::pi * u2;
-            G(i, j) = radius * std::cos(angle);
-            if (i + 1 < rows) G(i + 1, j) = radius * std::sin(angle);
-        }
-    }
+    numerics::SplitMix64 generator(seed);
+    for (Eigen::Index j = 0; j < cols; ++j)
+        numerics::fillStandardNormal(generator, G.col(j));
     return G;
 }
 

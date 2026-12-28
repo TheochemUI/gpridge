@@ -283,7 +283,6 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.pair_cutoff = cli.gp_pair_cutoff;
     config.pair_cutoff_width = cli.gp_pair_cutoff_width;
     config.scalapack_block_size = cli.scalapack_block_size;
-    config.linalg_mode = cli.linalg_mode;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
     config.theta_shift_skip_auto = cli.theta_shift_skip_auto;

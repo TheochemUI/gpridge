@@ -25,9 +25,19 @@ KOKKOS_CUDA_VERSIONS = ("13.3.0",)
 # libgpridge.so links the static Kokkos archives, so the recipe depends on
 # their position-independent variants, which kokkos_pic.py derives.
 KOKKOS_SUFFIX = "-pic"
-# OpenMPI's compiler wrapper and the CUDA driver search both request
-# --enable-new-dtags, so those builds carry RUNPATH where EasyBuild's
-# sanity check looks for RPATH. The entries are the same directories.
+# Keep module and site link flags. Open MPI appends its own libraries.
+MPI_LINK = r"""if test -n "${EBROOTOPENMPI:-}"; then
+    gpr_mpi_link=$(mpicc --showme:link);
+    if [[ "$gpr_mpi_link" == *--enable-new-dtags* ]]; then
+        gpr_mpi_flags=$(echo "$gpr_mpi_link" | sed 's/--enable-new-dtags/--disable-new-dtags/g;s/ -lmpi *$//');
+        export OMPI_LDFLAGS="$gpr_mpi_flags";
+        gpr_mpi_link=$(mpicc --showme:link);
+        [[ "$gpr_mpi_link" == *--disable-new-dtags* && "$gpr_mpi_link" != *--enable-new-dtags* ]];
+    fi;
+fi;
+"""
+
+# Kokkos CUDA needs the node driver to take precedence over toolkit stubs.
 RUNPATH_NOTE = (
     "\n# The link line of this backend requests --enable-new-dtags, so the\n"
     "# binaries carry RUNPATH with the directories EasyBuild adds as RPATH.\n"
@@ -150,20 +160,22 @@ def sha256(path: Path) -> str:
 # the library path and puts the driver of the node, as the system loader
 # knows it, ahead of everything: the library path is searched before a run
 # path. No percent sign: EasyBuild expands templates in these strings.
-CUDA_TEST_DRIVER = (
-    "local_cuda_test_driver = (\n"
-    '    \'export LD_LIBRARY_PATH="$(echo "$LD_LIBRARY_PATH" \'\n'
-    '    \'| tr ":" "\\n" | grep -v "/stubs$" | paste -sd: -)"; \'\n'
-    "    'gpr_driver=\"$(/sbin/ldconfig -p 2>/dev/null '\n"
-    '    \'| grep -m1 "libcuda.so.1 " | sed "s/.* => //")"; \'\n'
-    '    \'if [ -n "$gpr_driver" ]; then mkdir -p "$TMPDIR/gpr-cuda-driver"; \'\n'
-    '    \'for gpr_lib in "$(dirname "$gpr_driver")"/libcuda.so* \'\n'
-    '    \'"$(dirname "$gpr_driver")"/libnvidia*.so*; do \'\n'
-    "    'if [ -e \"$gpr_lib\" ]; then '\n"
-    '    \'ln -sf "$gpr_lib" "$TMPDIR/gpr-cuda-driver/"; fi; done; \'\n'
-    "    'export LD_LIBRARY_PATH=\"$TMPDIR/gpr-cuda-driver:$LD_LIBRARY_PATH\"; fi; '\n"
-    ")\n"
-)
+CUDA_TEST_DRIVER = r"""local_cuda_test_driver = r'''
+export LD_LIBRARY_PATH="$(echo "${LD_LIBRARY_PATH:-}" | tr ":" "\n" | sed -e '/\/stubs\/*$/d' -e '/^$/d' | paste -sd: -)";
+gpr_driver=$(/sbin/ldconfig -p 2>/dev/null | awk '$1 == "libcuda.so.1" && !path {path=$NF} END {print path}');
+gpr_tmp=${TMPDIR:-${CUDA_CACHE_PATH:-}};
+if test -n "$gpr_driver" && test -n "$gpr_tmp"; then
+    mkdir -p "$gpr_tmp" || exit 1;
+    gpr_driver_dir=$(mktemp -d "$gpr_tmp/gpr-cuda-driver.XXXXXXXX") || exit 1;
+    for gpr_lib in "$(dirname "$gpr_driver")"/libcuda.so* "$(dirname "$gpr_driver")"/libnvidia*.so*; do
+        if test -e "$gpr_lib"; then
+            ln -s "$gpr_lib" "$gpr_driver_dir/" || exit 1;
+        fi;
+    done;
+    export LD_LIBRARY_PATH="$gpr_driver_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}";
+fi;
+'''
+"""
 
 
 def render_recipe(
@@ -212,6 +224,7 @@ def render_recipe(
         "@ARCHIVE@": repr(archive),
         "@SHA256@": repr(checksum),
         "@BACKEND@": repr(backend),
+        "@MPI_LINK@": MPI_LINK if backend == "scalapack" else "",
         "@MPI@": repr("true" if backend == "scalapack" else "false"),
         "@SUFFIX@": repr(
             ("-kokkos" if backend == "kokkos" else "")
@@ -281,8 +294,6 @@ def render_recipe(
             "               + pretestopts)\n"
             "preinstallopts = local_cuda_environment + preinstallopts\n"
         )
-    if backend == "scalapack":
-        template += RUNPATH_NOTE
     if easyblock == "EB_gpridge":
         template = template.replace(
             "easyblock = 'MesonNinja'", "easyblock = 'EB_gpridge'"

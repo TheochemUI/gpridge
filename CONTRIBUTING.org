@@ -34,11 +34,10 @@ environment:
 
 - A C++20 compiler. The default environment has meson, CMake and ninja but no
   compiler. The =python= environment brings GCC 14.
-- Rust 1.89 or newer with =cargo= on the =PATH=. The =rgsaddle=, =rgsafemath=,
-  =anneal=, and =rgmin= Rust subprojects are enabled by default
-  (=use_rgsafemath=, =use_anneal=, and =use_rgmin= in =meson_options.txt=), and
-  =rgsafemath= declares =rust-version = "1.89"=. Only the
-  =scalapack= environment installs Rust; elsewhere install it yourself.
+- Rust 1.91.1 or newer with =cargo= in the same toolchain. The bundled
+  =readcon-db= sets the minimum in =scripts/rust-version=. Meson selects
+  one compiler for the Rust subprojects. The =python= and =scalapack=
+  environments include Rust. Install it separately in the default environment.
 - =cbindgen= 0.29.4, which generates the C headers of those subprojects.
   =scripts/install_cbindgen_pixi.sh= installs it into the active pixi
   environment with =cargo install=. The =install-cbindgen= pixi task of the

@@ -2769,21 +2769,8 @@ pub fn omp_max_threads() -> i32 {
     unsafe { raw::gpr_omp_max_threads() }
 }
 
-pub fn set_linalg_mode(mode: &str) -> Result<()> {
-    let c = to_cstring(mode)?;
-    check(unsafe { raw::gpr_set_linalg_mode(c.as_ptr()) })
-}
-
-pub fn linalg_mode() -> String {
-    unsafe { cstr_to_string(raw::gpr_linalg_mode()) }
-}
-
 pub fn set_linalg_threads(threads: i32) -> Result<()> {
     check(unsafe { raw::gpr_set_linalg_threads(threads) })
-}
-
-pub fn set_library_serial(enabled: bool) -> Result<()> {
-    check(unsafe { raw::gpr_set_library_serial(if enabled { 1 } else { 0 }) })
 }
 
 pub fn set_training_product(spec: &str) -> Result<()> {

@@ -33,11 +33,7 @@ struct CartesianOracleStencil {
 
     bool complete() const
     {
-        return positions.cols() > 0 &&
-               observations.valid.size() ==
-                   static_cast<std::size_t>(positions.cols()) &&
-               std::all_of(observations.valid.begin(), observations.valid.end(),
-                           [](char valid) { return valid != 0; });
+        return observations.complete(positions.cols());
     }
 };
 
@@ -70,11 +66,7 @@ CartesianOracleStencil evaluateCartesianOracleStencilImpl(
     CartesianOracleStencil result;
     result.displacement = displacement;
     // Every rank displaces along rank zero's directions.
-    const Eigen::VectorXd flat =
-        broadcastRootVector(Eigen::Map<const Eigen::VectorXd>(
-            directions.data(), directions.size()));
-    result.directions = Eigen::Map<const Eigen::MatrixXd>(
-        flat.data(), directions.rows(), directions.cols());
+    result.directions = broadcastRootArray(directions);
     result.positions.resize(x.size(), 2 * result.directions.cols() + 1);
     result.positions.col(0) = x;
     result.positions.rightCols(2 * result.directions.cols()) =

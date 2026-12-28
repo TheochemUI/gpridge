@@ -16,6 +16,21 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+def assess_traced_irc(
+    oracle: Callable[[NDArray[np.float64]], tuple[float, NDArray[np.float64]]],
+    atomic_numbers: Sequence[int],
+    masses: NDArray[np.float64],
+    saddle: NDArray[np.float64],
+    reactant: NDArray[np.float64],
+    product: NDArray[np.float64],
+    forward: NDArray[np.float64],
+    reverse: NDArray[np.float64],
+    force_tolerance: float,
+    hessian_step: float = 0.01,
+) -> dict[str, Any]:
+    """Relax measured IRC ends and compare both with the deposited structures."""
+    ...
+
 # ---------- Enums ----------------------------------------------------
 
 class DistanceMetricType(Enum):
@@ -80,12 +95,6 @@ class GPModelProfile(IntEnum):
     CHEMGP = 0
     GPRD_ZBL = 1
     EXTENDED = 2
-
-class LinalgMode(IntEnum):
-    """Distributed factorization (gprn --linalg-mode)."""
-
-    REPRODUCIBLE = 0
-    LIBRARY = 1
 
 class NEBMode(IntEnum):
     """NEB execution branch in gpr::neb::gpNEB."""
@@ -604,7 +613,10 @@ class ParameterSearch:
     """Ask-and-tell minimization of a loss over a box.
 
     ``observe`` reports evaluated rows and ``propose`` returns the next
-    batch, built by expected improvement under the constant liar. With
+    batch, built by expected improvement under the constant liar. Both
+    methods use the units of the bounds. The internal fit maps p axes
+    to the unit hypercube. For example, 2 maps to 0.5 on a log axis
+    from 0.5 to 8. Pass 2 to ``observe``. With
     ``noisy`` the incumbent is the smallest posterior mean at the evaluated
     points.
     """
@@ -633,11 +645,12 @@ class ParameterSearch:
         noise_var: NDArray[np.float64] | None = None,
         constraint: NDArray[np.float64] | None = None,
     ) -> None:
-        """Report evaluated rows. A constraint value is feasible at or below
+        """Report physical x of shape (n, p) and n losses y.
+        A constraint value is feasible at or below
         zero; a run without a loss holds NaN and a positive constraint."""
         ...
     def propose(self, q: int = 1) -> NDArray[np.float64]:
-        """Up to ``q`` parameter vectors to evaluate next, one per row."""
+        """Up to ``q`` physical parameter vectors to evaluate next, one per row."""
         ...
     def best(self) -> tuple[NDArray[np.float64], float]:
         """The incumbent and its loss (the posterior mean when noisy)."""
@@ -807,7 +820,7 @@ class NEBPath:
         """Matrix (n_intermediate, n_coords) of interior image positions."""
         ...
     def set_from_observation(self, obs: "Observation", start_image: int = 1) -> None:
-        """Step: load energies/gradients from an Observation into images."""
+        """Load a finite batch of energies and gradients. Accepts either energy vector orientation."""
         ...
     def set_spring_bounds(self, k_max: float, k_min: float) -> None:
         """Energy-weighted spring bounds (k_max at saddle, k_min in basins)."""
@@ -902,12 +915,12 @@ def neb_sidpp_geodesic_path(
 # ---------- Containers ----------------------------------------------
 
 class Observation:
-    """Container for observation data: coordinates (R), energies (E), gradients (G).
+    """One row per geometry in atom order (x0, y0, z0, x1, ...).
 
-    Each field is a row-major Eigen matrix mapped to/from numpy:
-      R: (N_obs, 3*N_atoms) -- atomic coordinates
-      E: (N_obs, 1)         -- potential energies
-      G: (N_obs, 3*N_atoms) -- energy gradients
+    For n measurements of m atoms, R and G have shape (n, 3*m).
+    R is in angstroms. E has shape (n, 1) or (1, n) in eV. G is
+    dE/dR in eV per angstrom. For two atoms, G[i, 3] is minus the
+    x force on the second atom.
     """
 
     R: NDArray[np.float64]
@@ -1845,7 +1858,6 @@ class GPNEBConfig:
     """Configuration for the low-level GP-NEB driver."""
 
     mode: NEBMode
-    linalg_mode: LinalgMode
     conv_tol: float
     max_outer_iter: int
     band_refinement_max: int
@@ -2721,23 +2733,6 @@ class AtomicDimer:
 
 __version__: str
 
-def set_linalg_mode(mode: str) -> None:
-    """Select the distributed factorization for the whole process.
-
-    ``"reproducible"`` (the default) uses tile-ordered kernels that give the
-    same bits at every rank and thread count. ``"library"`` uses
-    ScaLAPACK/SLATE with threaded BLAS. The HS-SVD kernel eigensolve runs
-    Eigen's self-adjoint solver on the host in both modes. Library mode uses
-    cuSOLVER at one rank when a GPU is present, and ScaLAPACK pdsyev from
-    order 1 across ranks when unconstrained reductions are enabled
-    (``gprn --linalg-mode``). Any other name raises
-    ``InvalidArgumentError``, a ``ValueError``.
-    """
-
-def linalg_mode() -> str:
-    """The selected distributed factorization, ``"reproducible"`` or ``"library"``."""
-    ...
-
 def set_linalg_threads(threads: int) -> None:
     """Set the dense linear-algebra thread count (``gprn --linalg-threads``).
 
@@ -3002,10 +2997,6 @@ def train_phase_read() -> dict[str, float]:
 
 def train_phase_read_leaves() -> dict[str, float]:
     """Read the ten train-phase leaf accumulators."""
-    ...
-
-def set_library_serial(enabled: bool) -> None:
-    """Select Eigen serial factor/solves (True) or OpenMP panel kernels (False)."""
     ...
 
 def build_info() -> dict[str, str]:

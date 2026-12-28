@@ -351,8 +351,6 @@ struct CliArgs {
     double converged_force = 0.05;  // --converged-force eV/A
     int max_iterations = 200;       // --max-iterations
     int linalg_threads = 1;         // --linalg-threads
-    gpr::linalg::DistributedFactorization linalg_mode =
-        gpr::linalg::DistributedFactorization::Reproducible;  // --linalg-mode
     long oracle_batch_chunk = 0;  // --oracle-batch-chunk K
     int kernel_threads = 1;       // --kernel-threads
     std::string environment_gpu_library;

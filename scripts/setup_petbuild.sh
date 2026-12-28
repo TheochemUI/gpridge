@@ -40,8 +40,7 @@ fi
     --native-file "${NATIVE_FILE}" --buildtype=release \
     -Dlinalg_backend="${BACKEND}" -Dwith_tests=true \
     -Duse_readcon=true -Duse_capnp=true -Duse_rgpot_metatomic=true \
-    -Duse_rgmin=enabled -Duse_hdf5=false -Dwith_python=false \
-    -Ddeterministic_reductions=true
+    -Duse_rgmin=enabled -Duse_hdf5=false -Dwith_python=false
 
 JOBS="${GPR_PETMAD_BUILD_JOBS:-${SLURM_CPUS_PER_TASK:-1}}"
 if [[ ! "${JOBS}" =~ ^[1-9][0-9]*$ ]]; then

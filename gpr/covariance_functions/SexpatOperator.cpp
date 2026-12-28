@@ -1747,7 +1747,7 @@ void Sexpat::trainingGradientAlphaK(
 #else
     (void)distributed;
 #endif
-    std::vector<linalg::ExactSum> quadratic(n_hp);
+    std::vector<linalg::ExactAccumulator<2>> quadratic(n_hp);
     std::vector<Sum> distance(n_hp - 1), left_linear(n_hp - 1),
         right_linear(n_hp - 1), mixed(n_hp - 1);
     std::size_t evaluated_pairs = 0;

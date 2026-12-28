@@ -10,10 +10,9 @@
 
 #include <rgmin.h>
 
-#include <mutex>
-#include <sstream>
-#include <stdexcept>
 #include <string>
+
+#include "../NativeAbi.h"
 
 /// Major of the rgmin C ABI gpridge is written against.
 #define GPR_RGMIN_ABI_MAJOR 1
@@ -33,18 +32,9 @@ static_assert(RGMIN_ABI_VERSION_MINOR >= GPR_RGMIN_ABI_MIN_MINOR,
 namespace gpr::rgmin_abi {
 
 /// Header and library identities as plain numbers.
-struct Stamp {
-    unsigned major = 0;
-    unsigned minor = 0;
-    unsigned layout = 0;
-};
-
-[[nodiscard]] inline std::string describe(const Stamp& stamp)
-{
-    std::ostringstream out;
-    out << stamp.major << '.' << stamp.minor << " layout " << stamp.layout;
-    return out.str();
-}
+struct Library;
+using Stamp = native_abi::Stamp<Library>;
+using native_abi::describe;
 
 /// Empty when the library accepts the header's stamp and agrees with it on
 /// major and layout revision; otherwise a message naming both stamps.
@@ -54,9 +44,7 @@ struct Stamp {
                                           const Stamp& library,
                                           bool library_accepts)
 {
-    if (library_accepts && header.major == library.major &&
-        header.layout == library.layout)
-        return {};
+    if (library_accepts && library.sameLayout(header)) return {};
     return "rgmin ABI mismatch: gpridge was built against rgmin.h " +
            describe(header) + " and the loaded rgmin library reports " +
            describe(library) +
@@ -103,18 +91,21 @@ struct Stamp {
            "(-Drgmin:rgmin_features=capi,highs)";
 }
 
+/// The mismatch or missing-HiGHS message for the linked library; empty when
+/// compatible.
+[[nodiscard]] inline std::string linkedLibraryRequirement()
+{
+    std::string failure = linkedLibraryMismatch();
+    if (failure.empty()) failure = missingHighs();
+    return failure;
+}
+
 /// Checks the linked library once, before the first rgmin call. Throws
 /// std::runtime_error on an ABI mismatch or without HiGHS; there is no
 /// fallback.
 inline void requireCompatibleLibrary()
 {
-    static std::once_flag checked;
-    static std::string failure;
-    std::call_once(checked, [] {
-        failure = linkedLibraryMismatch();
-        if (failure.empty()) failure = missingHighs();
-    });
-    if (!failure.empty()) throw std::runtime_error(failure);
+    native_abi::requireCompatible<linkedLibraryRequirement>();
 }
 
 }  // namespace gpr::rgmin_abi

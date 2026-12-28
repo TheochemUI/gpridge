@@ -6045,9 +6045,6 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
     htst::lastSearchHalves() = {};
     gpr::neb::GPNEBConfig neb_cfg;
     apply_c_neb_config(config, neb_cfg);
-    // gpNEB applies its configured factorization process-wide; carry the
-    // one gpr_set_linalg_mode selected.
-    neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     Eigen::VectorXd initial =
         Eigen::Map<const Eigen::VectorXd>(R_initial, n_coords);
     Eigen::VectorXd final_state =
@@ -6307,7 +6304,6 @@ static gpr_neb_t run_configured_local_band(
     const gpr::io::TrainedGpState* seed = nullptr)
 {
     htst::lastSearchHalves() = {};
-    neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     if (box) neb_cfg.cell = gpr::geometry::micLattice(box);
 
     BandLayout layout;
@@ -6971,7 +6967,6 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
 
     gpr::neb::GPNEBConfig neb_cfg;
     apply_c_neb_config(config, neb_cfg);
-    neb_cfg.linalg_mode = gpr::linalg::distributedFactorization();
     neb_cfg.n_atoms = atoms.n_moving;
     neb_cfg.moving_atoms.assign(static_cast<std::size_t>(atoms.n_moving), 1);
     neb_cfg.cell = gpr::geometry::micLattice(box.data());
@@ -7620,42 +7615,12 @@ int gpr_last_status(void)
     return g_last_status;
 }
 
-int gpr_set_linalg_mode(const char* mode)
-{
-    GPR_TRY
-    if (!mode) return fail(GPR_ERR_INVALID_ARG, "linalg mode is NULL");
-    const auto parsed = gpr::linalg::parseDistributedFactorization(mode);
-    if (!parsed) {
-        const std::string message =
-            std::string("linalg mode must be reproducible or library, got ") +
-            mode;
-        return fail(GPR_ERR_INVALID_ARG, message.c_str());
-    }
-    gpr::linalg::configureDistributedFactorization(*parsed);
-    return GPR_SUCCESS;
-    GPR_CATCH
-}
-
-const char* gpr_linalg_mode(void)
-{
-    return gpr::linalg::distributedFactorizationName(
-        gpr::linalg::distributedFactorization());
-}
-
 int gpr_set_linalg_threads(int threads)
 {
     GPR_TRY
     if (threads < 1)
         return fail(GPR_ERR_INVALID_ARG, "linalg threads must be at least 1");
     gpr::linalg::configureLinalgThreads(threads);
-    return GPR_SUCCESS;
-    GPR_CATCH
-}
-
-int gpr_set_library_serial(int enabled)
-{
-    GPR_TRY
-    gpr::linalg::configureLibrarySerialKernels(enabled != 0);
     return GPR_SUCCESS;
     GPR_CATCH
 }

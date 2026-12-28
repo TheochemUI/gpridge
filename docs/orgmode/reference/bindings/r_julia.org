@@ -68,7 +68,7 @@ check accepts a library with the same major and an equal or higher minor.
 | Library version                  | =gpr_version()=           | =version()=                 | =gpr_version=                          |
 | ABI check                        | =abi_check()=             | =abi_check()=               | =gpr_abi_check=                        |
 | Last error text, status name     | =last_error_message()=, =status_name(status)= | =last_error_message()=, =status_name(status)= | =gpr_last_error_message=, =gpr_status_name= |
-| Backend, linear-algebra mode     | =backend_name()=, =linalg_mode()= | =backend_name()=, =linalg_mode()= | =gpr_backend_name=, =gpr_linalg_mode= |
+| Backend and per-rank worker budget | =backend_name()=, =set_linalg_threads(n)= | =backend_name()=, =set_linalg_threads(n)= | =gpr_backend_name=, =gpr_set_linalg_threads= |
 | Atoms descriptor                 | =atoms_simple(n)=, =atoms_create(n_atoms, ...)= | =atoms_simple(n)=, =atoms_create(; n_atoms, ...)= | =gpr_atoms_create_simple=, =gpr_atoms_create= |
 | Atom counts                      | =atoms_n_moving=, =atoms_n_pairtypes= | same names              | =gpr_atoms_n_moving=, =gpr_atoms_n_pairtypes= |
 | GP model                         | =model_create("gp")= or ="tp"=, =model_init=, =model_train= | =model_create(GPR_MODEL_GP)= or =GPR_MODEL_TP=, =model_init=, =model_train= | =gpr_model_create=, =gpr_model_init=, =gpr_model_train= |
