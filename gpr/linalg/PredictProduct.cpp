@@ -27,40 +27,64 @@
 namespace gpr::linalg {
 namespace {
 
-// The kernel_float product lives in a device library that meson does not
-// build (scheme_ii_product.cu). A host without it refuses the mode at
-// selection and reports the loader's reason once; it never aborts.
+constexpr const char* kernelContext = "GPR_PREDICT_SUM=kernel_float";
+constexpr const char* emulatedContext = "GPR_EMULATED_PRODUCT_LIB";
+using ProductLaunch = int (*)(const double*, const double*, int, double*);
+
+void* openProductLibrary(const char* path, const char* context)
+{
+    void* const handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char* reason = dlerror();
+        throw std::runtime_error(std::string(context) + ": " +
+                                 (reason ? reason : path));
+    }
+    return handle;
+}
+
+// Selection probes this optional library. Report a failed probe once.
 void* kernelFloatLibrary()
 {
     static void* const handle = []() -> void* {
         const char* path = std::getenv("GPR_KERNEL_FLOAT_LIB");
         if (path == nullptr || path[0] == '\0')
             path = "libscheme_ii_product.so";
-        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) {
-            std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n",
-                         dlerror());
+        try {
+            return openProductLibrary(path, kernelContext);
+        } catch (const std::runtime_error& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+            return nullptr;
         }
-        return library;
     }();
     return handle;
 }
 
 template <class Launch>
-Launch kernelFloatEntry(const char* name)
+Launch productEntry(void* library, const char* context, const char* name)
 {
-    void* const library = kernelFloatLibrary();
     if (library == nullptr)
-        throw std::runtime_error(
-            "GPR_PREDICT_SUM=kernel_float: the device product library is "
-            "not loadable on this host");
+        throw std::runtime_error(std::string(context) +
+                                 ": the device product library is not "
+                                 "loadable on this host");
     const auto entry = reinterpret_cast<Launch>(dlsym(library, name));
     if (entry == nullptr) {
         const char* reason = dlerror();
-        throw std::runtime_error(std::string("GPR_PREDICT_SUM=kernel_float: ") +
+        throw std::runtime_error(std::string(context) + ": " +
                                  (reason ? reason : name));
     }
     return entry;
+}
+
+double launchProduct(ProductLaunch launch, const char* context,
+                     const char* symbol, const double* left,
+                     const double* right, int length)
+{
+    double total = 0.0;
+    const int status = launch(left, right, length, &total);
+    if (status != 0)
+        throw std::runtime_error(std::string(context) + ": " + symbol +
+                                 " failed (" + std::to_string(status) + ")");
+    return total;
 }
 
 // Nonfinite operands use binary64 exception propagation. An all-zero product
@@ -87,56 +111,30 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
     return true;
 }
 
-void* emulatedProductLibrary()
+double deviceSchemeProduct(ProductMode mode, const char* path,
+                           const double* left, const double* right, int length)
 {
-    static void* const handle = []() -> void* {
-        const char* path = std::getenv("GPR_EMULATED_PRODUCT_LIB");
-        if (path == nullptr || path[0] == '\0') return nullptr;
-        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) {
-            std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
-            std::abort();
-        }
-        return library;
-    }();
-    return handle;
-}
-
-template <class Launch>
-Launch emulatedEntry(const char* name)
-{
-    const auto entry =
-        reinterpret_cast<Launch>(dlsym(emulatedProductLibrary(), name));
-    if (entry == nullptr) {
-        std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
-        std::abort();
+    // Load only the selected scheme. A throwing initializer can be retried.
+    static void* const library = openProductLibrary(path, emulatedContext);
+    if (mode == ProductMode::SchemeI) {
+        constexpr auto name = "scheme_i_product_launch_v1";
+        static const auto launch =
+            productEntry<ProductLaunch>(library, emulatedContext, name);
+        return launchProduct(launch, emulatedContext, name, left, right,
+                             length);
     }
-    return entry;
-}
-
-double deviceSchemeProduct(const char* symbol, const double* left,
-                           const double* right, int length)
-{
-    using Launch = int (*)(const double*, const double*, int, double*);
-    const Launch launch = emulatedEntry<Launch>(symbol);
-    double total = 0.0;
-    if (launch(left, right, length, &total) != 0) {
-        std::fprintf(stderr, "%s: device product failed\n", symbol);
-        std::abort();
-    }
-    return total;
+    constexpr auto name = "scheme_ii_native_launch_v1";
+    static const auto launch =
+        productEntry<ProductLaunch>(library, emulatedContext, name);
+    return launchProduct(launch, emulatedContext, name, left, right, length);
 }
 
 double kernelFloatProduct(const double* left, const double* right, int length)
 {
-    using Launch = int (*)(const double*, const double*, int, double*);
-    static const Launch launch =
-        kernelFloatEntry<Launch>("scheme_ii_product_launch_v2");
-    double total = 0.0;
-    if (launch(left, right, length, &total) != 0)
-        throw std::runtime_error(
-            "GPR_PREDICT_SUM=kernel_float: device product failed");
-    return total;
+    constexpr auto name = "scheme_ii_product_launch_v2";
+    static const auto launch =
+        productEntry<ProductLaunch>(kernelFloatLibrary(), kernelContext, name);
+    return launchProduct(launch, kernelContext, name, left, right, length);
 }
 
 void kernelFloatProducts(const StoredProduct* products, int count,
@@ -145,7 +143,8 @@ void kernelFloatProducts(const StoredProduct* products, int count,
     using Launch = int (*)(const double* const*, const double* const*,
                            const int*, int, double*);
     static const Launch launch =
-        kernelFloatEntry<Launch>("scheme_ii_products_launch_v1");
+        productEntry<Launch>(kernelFloatLibrary(), kernelContext,
+                             "scheme_ii_products_launch_v1");
     std::vector<const double*> left(count), right(count);
     std::vector<int> lengths(count);
     for (int i = 0; i < count; ++i) {
@@ -316,20 +315,14 @@ double evaluateStoredProduct(const double* left, const double* right,
         if (rgsafemath::portable::try_certified_dot(
                 left, right, static_cast<std::size_t>(length), certified))
             return certified;
-        const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
-        const bool on_device =
-            device_library != nullptr && device_library[0] != '\0';
+        const char* path = std::getenv(emulatedContext);
+        if (path != nullptr && path[0] != '\0')
+            return deviceSchemeProduct(mode, path, left, right, length);
         if (mode == ProductMode::SchemeI) {
-            if (on_device)
-                return deviceSchemeProduct("scheme_i_product_launch_v1", left,
-                                           right, length);
             Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
             Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
             return schemeIProduct(left_terms, right_terms);
         }
-        if (on_device)
-            return deviceSchemeProduct("scheme_ii_native_launch_v1", left,
-                                       right, length);
         return schemeIIProductRaw(left, right, length);
     }
     if (mode == ProductMode::KernelFloat)
