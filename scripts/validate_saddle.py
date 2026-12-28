@@ -74,6 +74,7 @@ import argparse
 import hashlib
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -203,6 +204,16 @@ def hessian_columns_from_directions(
     return acted @ coefficients
 
 
+@contextmanager
+def _restore_geometry(atoms: Atoms):
+    """Return every probe to the starting geometry, even on a calculator error."""
+    origin = atoms.get_positions().copy()
+    try:
+        yield origin
+    finally:
+        atoms.set_positions(origin)
+
+
 def central_difference_stencil(
     atoms: Atoms, h: float, directions: np.ndarray | None = None
 ) -> tuple[np.ndarray, float]:
@@ -219,17 +230,16 @@ def central_difference_stencil(
     bound symmetric error. Eigenvalues inside this scale remain unresolved.
     """
     n = len(atoms)
-    pos0 = atoms.get_positions().copy()
     if directions is None:
         directions = np.eye(3 * n)
     actions = np.zeros((3 * n, directions.shape[0]))
-    for k, direction in enumerate(directions):
-        atoms.set_positions(pos0 + h * direction.reshape(n, 3))
-        f_plus = -atoms.get_forces().ravel()
-        atoms.set_positions(pos0 - h * direction.reshape(n, 3))
-        f_minus = -atoms.get_forces().ravel()
-        actions[:, k] = (f_plus - f_minus) / (2.0 * h)
-    atoms.set_positions(pos0)
+    with _restore_geometry(atoms) as pos0:
+        for k, direction in enumerate(directions):
+            atoms.set_positions(pos0 + h * direction.reshape(n, 3))
+            f_plus = -atoms.get_forces().ravel()
+            atoms.set_positions(pos0 - h * direction.reshape(n, 3))
+            f_minus = -atoms.get_forces().ravel()
+            actions[:, k] = (f_plus - f_minus) / (2.0 * h)
     gradient = -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
     H = hessian_columns_from_directions(pos0.ravel(), gradient, directions, actions)
     masses = np.repeat(atoms.get_masses(), 3)
@@ -771,40 +781,38 @@ def analyze_saddle(
     if irc_step > 0.0 and first_order:
         from ase.optimize import LBFGS
 
-        ts_pos = atoms.get_positions().copy()
         ts_mode = modes[:, 0].reshape(-1, 3)
-        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
-            atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
-            opt = LBFGS(atoms, logfile=None)
-            converged = opt.run(fmax=irc_force, steps=200)
-            e = float(atoms.get_potential_energy())
-            report.setdefault("irc", {})[label] = {
-                "energy_eV": e,
-                "delta_eV": e - saddle_energy,
-                "max_force_eV_per_A": float(
-                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
-                ),
-                "steps": int(opt.get_number_of_steps()),
-                "converged": bool(converged),
-                "force_tolerance_eV_per_A": irc_force,
-                "positions_A": atoms.get_positions().tolist(),
-                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
-            }
-        atoms.set_positions(ts_pos)
+        with _restore_geometry(atoms) as ts_pos:
+            for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
+                atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
+                opt = LBFGS(atoms, logfile=None)
+                converged = opt.run(fmax=irc_force, steps=200)
+                e = float(atoms.get_potential_energy())
+                report.setdefault("irc", {})[label] = {
+                    "energy_eV": e,
+                    "delta_eV": e - saddle_energy,
+                    "max_force_eV_per_A": float(
+                        np.max(np.linalg.norm(atoms.get_forces(), axis=1))
+                    ),
+                    "steps": int(opt.get_number_of_steps()),
+                    "converged": bool(converged),
+                    "force_tolerance_eV_per_A": irc_force,
+                    "positions_A": atoms.get_positions().tolist(),
+                    "atomic_numbers": atoms.get_atomic_numbers().tolist(),
+                }
 
     return report
 
 
 def _live_refinement_evaluator(atoms: Atoms):
     """Measure mode probes on the same calculator the coarse stencil used."""
-    center = atoms.positions.copy()
 
     def evaluate(positions):
         gradients = []
-        for point in np.asarray(positions, dtype=float):
-            atoms.set_positions(np.asarray(point, dtype=float).reshape(-1, 3))
-            gradients.append(-atoms.get_forces().ravel().copy())
-        atoms.set_positions(center)
+        with _restore_geometry(atoms):
+            for point in np.asarray(positions, dtype=float):
+                atoms.set_positions(np.asarray(point, dtype=float).reshape(-1, 3))
+                gradients.append(-atoms.get_forces().ravel().copy())
         return np.asarray(gradients, dtype=float)
 
     return evaluate
