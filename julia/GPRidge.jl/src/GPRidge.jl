@@ -20,7 +20,9 @@ const force_u_c = Ref{Ptr{Cvoid}}(C_NULL)
 
 include("types.jl")
 include("library.jl")
-const lib = Ref("")
+# A plain global, not a Ref: from Julia 1.13 the library of a ccall is a name,
+# not an expression.
+global lib::String = ""
 include("capi.jl")
 
 export version, version_components, abi_version, abi_check,
@@ -58,6 +60,8 @@ export version, version_components, abi_version, abi_check,
        ScalarSurrogate, sgp_n_observations, sgp_set_kernel!, sgp_set_mean_basis!,
        sgp_set_hyperparameters!, sgp_hyperparameters, sgp_observe!, sgp_fit!,
        sgp_predict, sgp_noise_reduction,
+       HessianSurrogate, hgp_n_observations, hgp_hyperparameters, hgp_observe!,
+       hgp_fit!, hgp_predict,
        ParameterSearch, psearch_set_allowed_values!, psearch_observe!,
        psearch_propose, psearch_best,
        GPR_PSEARCH_AXIS_LINEAR, GPR_PSEARCH_AXIS_LOG, GPR_PSEARCH_AXIS_INTEGER,
@@ -152,7 +156,7 @@ function __init__()
     force_u_c[] = @cfunction(force_with_uncertainty_trampoline, Cvoid,
                              (Clong, Ptr{Cdouble}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble},
                               Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cvoid}))
-    lib[] = open_library()
+    global lib = open_library()
     abi_check()
     return nothing
 end

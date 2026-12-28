@@ -275,8 +275,7 @@ class Gpridge(MesonPackage, CudaPackage, ROCmPackage):
     )
     conflicts(
         "default_library=static",
-        when="+python",
-        msg="Installed Python bindings require shared libraries",
+        msg="An installed libgpridge has to be a shared library",
     )
     conflicts(
         "blas=openblas",
