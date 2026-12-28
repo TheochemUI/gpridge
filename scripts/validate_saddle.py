@@ -429,8 +429,10 @@ def refined_positive_complement(
     # complementary space. Bound that coupling by the norm of its measured
     # projection plus the Richardson error envelope. The two-block Rayleigh
     # lower bound then covers every linear combination of physical modes.
-    minimum_lower = None
+    minimum_lower = minimum_error = None
+    minimum_comparison = None
     if refine_lowest:
+        minimum_error = float(np.linalg.norm(all_truncation) + allowance)
         lowest = float(
             modes[:, 0] @ all_action[:, 0]
             - abs(modes[:, 0] @ all_truncation[:, 0])
@@ -439,13 +441,22 @@ def refined_positive_complement(
         if dimension == 1:
             minimum_lower = lowest
         else:
-            coupling_norm = float(
-                np.linalg.norm(modes[:, 1:].T @ all_action[:, 0])
-                + np.linalg.norm(modes[:, 1:].T @ all_truncation[:, 0])
-                + allowance
-            )
+            column = modes[:, 1:].T @ all_action[:, 0]
+            error = modes[:, 1:].T @ all_truncation[:, 0]
+            coupling_norm = np.linalg.norm(column) + np.linalg.norm(error) + allowance
             blocks = [[lowest, -coupling_norm], [-coupling_norm, lower]]
             minimum_lower = float(np.linalg.eigvalsh(blocks)[0] - allowance)
+            # Keep the measured component of each coupling. Charging the full
+            # norm to the softest mode can hide a minimum coupled to stiff modes.
+            if minimum_lower <= 0 < lowest:
+                full = np.empty((dimension, dimension))
+                full[0, 0] = lowest
+                full[0, 1:] = full[1:, 0] = -np.abs(column) - np.abs(error)
+                full[1:, 1:] = comparison
+                minimum_comparison = full.tolist()
+                minimum_lower = max(
+                    minimum_lower, float(np.linalg.eigvalsh(full)[0] - allowance)
+                )
     # Symmetric completion supplies the reported frequencies and directions.
     # The separate measured bounds determine whether its index is resolved.
     nominal = np.diag(curvatures)
@@ -490,6 +501,8 @@ def refined_positive_complement(
         "measurements": len(positions),
         "positive_lower_bound": lower,
         "minimum_lower_bound": minimum_lower,
+        "minimum_error": minimum_error,
+        "minimum_comparison_matrix": minimum_comparison,
         "negative_upper_bound": negative_upper,
         "negative_pair_upper_bound": negative_pair_upper,
         "refined_positive_modes": weak,
@@ -542,29 +555,54 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
     )
     rounds = []
     while report is not None:
+        weak = report["refined_positive_modes"]
         rounds.append(
             {
                 "step": step,
-                "refined_positive_modes": report["refined_positive_modes"],
-                "positive_lower_bound": report["positive_lower_bound"],
-                "weak_error": report["weak_error"],
-                "weak_block_lower_bound": report["weak_block_lower_bound"],
-                "weak_block_error": report["weak_block_error"],
+                **{
+                    key: report[key]
+                    for key in (
+                        "refined_positive_modes",
+                        "positive_lower_bound",
+                        "weak_error",
+                        "weak_block_lower_bound",
+                        "weak_block_error",
+                        "minimum_lower_bound",
+                        "minimum_error",
+                        "negative_upper_bound",
+                    )
+                },
             }
         )
-        if (
-            _restriction_resolved(report)
-            or _negative_pair(report)
-            or not report["negative_upper_bound"] < 0
-            or report["weak_block_lower_bound"] is None
-            or report["weak_block_error"] is None
-            or not np.isfinite(report["weak_block_lower_bound"])
-            or not np.isfinite(report["weak_block_error"])
-        ):
+        if _negative_pair(report):
             break
-        weak = report["refined_positive_modes"]
-        smaller_step = report["weak_block_lower_bound"] <= 0
+        if report["negative_upper_bound"] < 0:
+            if _restriction_resolved(report):
+                break
+            block = report["weak_block_lower_bound"]
+            if block is None or not np.isfinite(block):
+                break
+            smaller_step = block <= 0
+            error_key = "weak_block_error"
+        else:
+            # A positive restriction does not establish the sign of the
+            # excluded direction. Reuse the half stencil to resolve that sign.
+            bound = report["minimum_lower_bound"]
+            if bound is None or bound > 0:
+                break
+            smaller_step = True
+            error_key = "minimum_error"
+        error = report[error_key]
+        if error is None or not np.isfinite(error):
+            break
         if smaller_step:
+            if error_key == "minimum_error":
+                # Even removing the measured truncation envelope cannot
+                # close a larger gap. The mirrored coupling block contributes
+                # at most twice its Frobenius norm to the comparison.
+                gap = min(-report["minimum_lower_bound"], report["negative_upper_bound"])
+                if error <= report["roundoff_allowance"] or gap > 2 * error:
+                    break
             next_step = 0.5 * step
             if not next_step > 0 or next_step == step:
                 break
@@ -576,24 +614,12 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
         refined = refined_positive_complement(
             atoms, curvatures, modes, resolution, step, measure, weak
         )
-        if _restriction_resolved(refined) or _negative_pair(refined):
-            report = refined
-            rounds.append(
-                {
-                    "step": step,
-                    "refined_positive_modes": report["refined_positive_modes"],
-                    "positive_lower_bound": report["positive_lower_bound"],
-                    "weak_error": report["weak_error"],
-                    "weak_block_lower_bound": report["weak_block_lower_bound"],
-                    "weak_block_error": report["weak_block_error"],
-                }
-            )
+        if refined is None:
             break
-        if smaller_step and (
-            refined["weak_block_error"] is None
-            or not refined["weak_block_error"] < report["weak_block_error"]
-        ):
-            break
+        if smaller_step:
+            next_error = refined[error_key]
+            if next_error is None or not next_error < error:
+                break
         report = refined
     if report is not None:
         report["measurements"] = len(cache)
