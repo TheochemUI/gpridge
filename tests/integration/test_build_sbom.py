@@ -3224,15 +3224,26 @@ def test_write_if_changed_preserves_generated_mtime(tmp_path: Path) -> None:
     assert output.read_bytes() == b"changed"
 
 
-def test_anneal_pin_is_not_patched() -> None:
+# The one patch of the anneal pin names a reachable rgpot commit in these.
+ANNEAL_PATCHED = ["Cargo.lock", "Cargo.toml", "crates/anneal-python/Cargo.toml"]
+
+
+def test_anneal_pin_is_patched_in_its_cargo_files_only() -> None:
     wrap = (ROOT / "subprojects" / "anneal.wrap").read_text(encoding="utf-8")
-    # The comment names the mechanisms that are not used. Only an
-    # assignment would apply a patch onto the pin.
-    assert re.search(r"(?m)^\s*diff_files\s*=", wrap) is None
+    assert re.findall(r"(?m)^\s*diff_files\s*=\s*(.*?)\s*$", wrap) == [
+        "anneal/rgpot-on-main.patch"
+    ]
     assert re.search(r"(?m)^\s*patch_directory\s*=", wrap) is None
-    assert not (
-        ROOT / "subprojects" / "packagefiles" / "anneal" / "deterministic-archive.patch"
-    ).exists()
+    overlay = ROOT / "subprojects" / "packagefiles" / "anneal"
+    assert [path.name for path in overlay.iterdir()] == ["rgpot-on-main.patch"]
+    patch = (overlay / "rgpot-on-main.patch").read_text(encoding="utf-8")
+    assert re.findall(r"(?m)^\+\+\+ b/(.*)$", patch) == ANNEAL_PATCHED
+    removed = re.findall(r"(?m)^-(?!-- )(.*)$", patch)
+    added = re.findall(r"(?m)^\+(?!\+\+ )(.*)$", patch)
+    assert len(removed) == len(ANNEAL_PATCHED)
+    old = "8efdd246322d1f32bc1bcbd7e5dfdd7a4237960e"
+    new = "66d2f415ec9a9b0714c3aaaace1ccc0c81240625"
+    assert [line.replace(old, new) for line in removed] == added
     build = (ROOT / "meson.build").read_text(encoding="utf-8")
     assert "anneal-deterministic-archive" in build
     assert "--enable-deterministic-archives" in build
@@ -3369,17 +3380,19 @@ def test_anneal_checkout_stays_clean(sbom_build: Path) -> None:
         check=True,
         env=_sbom_environment(),
     )
-    diff = subprocess.run(
-        ["git", "-C", str(anneal), "diff", "--quiet", "HEAD", "--"],
+    changed = subprocess.run(
+        ["git", "-C", str(anneal), "diff", "--name-only", "HEAD", "--"],
+        check=True,
         capture_output=True,
-    )
+        text=True,
+    ).stdout.splitlines()
     status = subprocess.run(
         ["git", "-C", str(anneal), "status", "--short"],
         check=True,
         capture_output=True,
         text=True,
     )
-    assert diff.returncode == 0, status.stdout
+    assert changed == ANNEAL_PATCHED, status.stdout
     assert "meson_cargo_build.py" not in status.stdout
     assert "include/anneal-core.h" not in status.stdout
     assert not (anneal / "include" / "anneal-core.h").exists()

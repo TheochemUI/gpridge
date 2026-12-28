@@ -2,14 +2,19 @@
 directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
-# The pin stays unmodified. A diff_files or patch_directory copy of a
-# tracked file fails the crate's clean-checkout check. The parent build
-# seals the static archive in its own build tree, and redirects the pin's
-# in-tree C header to the build root.
+# The sources of the pin stay unmodified. The parent build seals the
+# static archive in its own build tree, and redirects the pin's in-tree C
+# header to the build root.
+# rgpot-on-main changes one hash in the Cargo files. No branch or tag of
+# rgpot holds the commit that the pin names, 8efdd246. 66d2f415 has the
+# same content and is on main. anneal 0.15.0 takes that crate from
+# crates.io, so a newer pin drops the patch. In a changed checkout the
+# crate skips one test, causal_runner_pairs_shared_and_private_catalog_topologies.
 # Latest --locked-clean commit on origin/develop (v0.12.0+): commits
 # 81e460e9f and 8a62af283 edited Cargo.toml without refreshing Cargo.lock,
 # failing `cargo rustc --locked`.
 revision = 4e20e6b39bd5741df08974f1fcef6421b45bba07
+diff_files = anneal/rgpot-on-main.patch
 
 [provide]
 dependency_names = anneal-core
