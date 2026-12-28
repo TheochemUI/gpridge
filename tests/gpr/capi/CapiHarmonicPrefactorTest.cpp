@@ -1573,6 +1573,11 @@ TEST(CapiHarmonicPrefactor, GpNebReportsAllThreeHalves)
         EXPECT_EQ(p.refined_calls, 6);
     }
     EXPECT_EQ(oracle.calls, default_calls + half_calls);
+    gpr_neb_report_t refined_report{};
+    refined_report.struct_size = sizeof(refined_report);
+    ASSERT_EQ(gpr_neb_result_report(neb, &refined_report), GPR_SUCCESS);
+    EXPECT_EQ(refined_report.oracle_calls, default_calls);
+    EXPECT_EQ(refined_report.callback_calls, oracle.calls);
     gpr_neb_result_destroy(neb);
 
     // A certified band reuses its measured index stencil for the saddle.
