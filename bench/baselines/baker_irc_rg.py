@@ -41,20 +41,26 @@ from ctypes import (
     c_void_p,
 )
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import enum
+if TYPE_CHECKING:
+    import numpy as np
 
-import numpy as np
 
-try:
-    from rgsaddle import ForceGate
-except ImportError:
-    # rgsaddle C ordinals (rgsaddle_force_gate_t). Used when pixi scalapack
-    # has torch+vesin but not the rgsaddle extension.
-    class ForceGate(enum.IntEnum):
-        L2_NORM = 0
-        LINF_NORM = 1
-        MAX_FORCE_ON_ATOM = 2
+def _force_gate():
+    """Load the optional extension only after selecting the C library."""
+    try:
+        from rgsaddle import ForceGate
+    except ImportError:
+        import enum
+
+        # rgsaddle_force_gate_t for environments with only the C library.
+        class ForceGate(enum.IntEnum):
+            L2_NORM = 0
+            LINF_NORM = 1
+            MAX_FORCE_ON_ATOM = 2
+
+    return ForceGate
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -362,6 +368,7 @@ def _con_io():
 
 
 def read_con_positions(path: Path) -> np.ndarray:
+    import numpy as np
     import readcon
 
     return np.asarray(readcon.ConTrajectory(str(path), write_index=False)[0].xyz)
@@ -369,6 +376,8 @@ def read_con_positions(path: Path) -> np.ndarray:
 
 def make_surface(eval_eg, n_calls: dict):
     """eval_eg(pos_n3) -> (energy, grad_3n). n_images is always 1."""
+
+    import numpy as np
 
     def _cb(_user, req_p):
         req = req_p.contents
@@ -396,6 +405,8 @@ def roll(
     max_steps: int,
     from_surface: bool = True,
 ):
+    import numpy as np
+
     x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
     m = np.ascontiguousarray(np.asarray(masses, dtype=np.float64).reshape(-1))
     md = np.ascontiguousarray(np.asarray(seed, dtype=np.float64).reshape(-1))
@@ -450,6 +461,8 @@ def roll(
 
 
 def analytic_well(pos):
+    import numpy as np
+
     t = float(pos[0])
     e = (t * t - 1.0) ** 2
     g = np.zeros_like(pos, dtype=np.float64)
@@ -459,6 +472,9 @@ def analytic_well(pos):
 
 def self_test(lib) -> int:
     """C ABI on the two-atom analytic well. No UMA."""
+    import numpy as np
+
+    ForceGate = _force_gate()
     saddle = np.zeros(6, dtype=np.float64)
     masses = np.array([1.0, 1.0], dtype=np.float64)
     mode = np.zeros(6, dtype=np.float64)
@@ -619,6 +635,7 @@ def load_aoti(path: Path):
 
 def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
     """Fairchem convention: edge_index = [neighbor, center], drop self-loops."""
+    import numpy as np
     import vesin
 
     nl = vesin.NeighborList(cutoff=float(cutoff), full_list=True)
@@ -651,6 +668,7 @@ def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
 
 def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
     """rgpot UmaPot graph: vesin edges + AOTI run. Energy eV, grad eV/A."""
+    import numpy as np
     import torch
 
     model = load_aoti(pt2)
@@ -720,6 +738,8 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
 
 def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
     """RgMinMode Lanczos+LBFGS from the Baker XYZ onto the UMA TS."""
+    import numpy as np
+
     x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
     mode = np.zeros_like(x)
     mode[0] = 1.0
@@ -772,6 +792,8 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
 
 
 def uma_fairchem_eval_fn(atoms):
+    import numpy as np
+
     def eval_eg(pos):
         atoms.set_positions(np.asarray(pos).reshape(-1, 3))
         e = float(atoms.get_potential_energy())
@@ -783,6 +805,8 @@ def uma_fairchem_eval_fn(atoms):
 
 def kabsch_rotate(mobile, target) -> np.ndarray:
     """Rotate `mobile` onto `target` after removing both centroids."""
+    import numpy as np
+
     p = np.asarray(mobile, dtype=float)
     q = np.asarray(target, dtype=float)
     p0 = p - p.mean(axis=0)
@@ -795,6 +819,8 @@ def kabsch_rotate(mobile, target) -> np.ndarray:
 
 def baker_reaction_mode(saddle, reac, prod) -> np.ndarray:
     """Kabsch-aligned product minus reactant, as a 3N kick at the saddle."""
+    import numpy as np
+
     reac_al = kabsch_rotate(reac, saddle)
     prod_al = kabsch_rotate(prod, saddle)
     mode = (prod_al - reac_al).reshape(-1)
@@ -833,6 +859,9 @@ def run_cell(
     refine_steps: int = 0,
     seed_kind: str = "lanczos",
 ):
+    import numpy as np
+
+    ForceGate = _force_gate()
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
     atoms = _con_io().read_structure(saddle_path)
     atoms.info["charge"] = charge

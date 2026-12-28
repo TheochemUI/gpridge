@@ -165,7 +165,6 @@ def _explain_import(source: Path) -> None:
 def spawn(
     source: Path, expected: Path, core: Path | None, pythonpath: str | None
 ) -> None:
-    decoy_dir = Path(tempfile.mkdtemp(prefix="gpr-rgsaddle-decoy-"))
     env = os.environ.copy()
     for name in ("LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "RGSADDLE_LIBRARY"):
         env.pop(name, None)
@@ -182,8 +181,9 @@ def spawn(
     ]
     if core is not None:
         cmd.append(str(core))
-    print("+", " ".join(cmd), f"(cwd={decoy_dir})", flush=True)
-    subprocess.run(cmd, check=True, env=env, cwd=decoy_dir)
+    with tempfile.TemporaryDirectory(prefix="gpr-rgsaddle-decoy-") as decoy_dir:
+        print("+", " ".join(cmd), f"(cwd={decoy_dir})", flush=True)
+        subprocess.run(cmd, check=True, env=env, cwd=decoy_dir)
 
 
 def installed_layout(destdir: Path) -> tuple[Path, Path]:
@@ -224,12 +224,13 @@ def parent(argv: list[str]) -> int:
     core = find_built_core(build)
     print(f"build core {core}")
     spawn(source, saddle, core, None)
-    destdir = Path(tempfile.mkdtemp(prefix="gpr-rgsaddle-inst-"))
-    run([meson, "install", "-C", str(build), "--destdir", str(destdir)])
-    platlib, installed = installed_layout(destdir)
-    print(f"install platlib {platlib}")
-    print(f"install librgsaddle {installed}")
-    spawn(source, installed, None, str(platlib))
+    with tempfile.TemporaryDirectory(prefix="gpr-rgsaddle-inst-") as prefix:
+        destdir = Path(prefix)
+        run([meson, "install", "-C", str(build), "--destdir", str(destdir)])
+        platlib, installed = installed_layout(destdir)
+        print(f"install platlib {platlib}")
+        print(f"install librgsaddle {installed}")
+        spawn(source, installed, None, str(platlib))
     return 0
 
 

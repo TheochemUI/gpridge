@@ -7,17 +7,30 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+DRIVER = ROOT / "bench" / "baselines" / "baker_irc_rg.py"
+
+
+def test_help_without_site_packages(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(DRIVER), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--lib" in result.stdout
 
 
 def load_driver():
-    path = ROOT / "bench" / "baselines" / "baker_irc_rg.py"
-    spec = importlib.util.spec_from_file_location("baker_irc_rg", path)
+    spec = importlib.util.spec_from_file_location("baker_irc_rg", DRIVER)
     driver = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(driver)
     return driver
