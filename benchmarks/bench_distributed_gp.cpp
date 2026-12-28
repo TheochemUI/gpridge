@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/linalg/DistributedState.h"
 #include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/LinalgThreads.h"
@@ -261,14 +262,6 @@ std::string hex(std::uint64_t value)
     char text[19];
     std::snprintf(text, sizeof text, "%016llx",
                   static_cast<unsigned long long>(value));
-    return text;
-}
-
-std::string number(double value)
-{
-    if (!std::isfinite(value)) return "null";
-    char text[40];
-    std::snprintf(text, sizeof text, "%.17g", value);
     return text;
 }
 
@@ -561,63 +554,74 @@ int main(int argc, char** argv)
             const double flop_solve = 2.0 * n * n * o.rhs;
             const double flop_trace = 2.0 * n * n * o.trace_cols;
             if (world_rank == 0) {
-                std::ostringstream line;
-                line << "{\"label\":\"" << o.label << "\",\"host\":\"" << host
-                     << "\",\"n\":" << o.n << ",\"dim\":" << o.dim
-                     << ",\"nb\":" << st.block_size()
-                     << ",\"nprocs\":" << st.nprocs() << ",\"nodes\":" << nodes
-                     << ",\"nprow\":" << st.nprow()
-                     << ",\"npcol\":" << st.npcol()
-                     << ",\"threads\":" << threads << ",\"panel_group\":"
-                     << gpr::linalg::canonical::choleskyPanelGroup().load()
-                     << ",\"arithmetic\":\"rgsafemath\",\"product\":\""
-                     << o.product << "\",\"rhs\":" << o.rhs
-                     << ",\"trace_cols\":" << o.trace_cols
-                     << ",\"t_assemble\":" << number(t_assemble)
-                     << ",\"t_cholesky\":" << number(t_cholesky)
-                     << ",\"t_logdet\":" << number(t_logdet)
-                     << ",\"t_transpose\":" << number(t_transpose)
-                     << ",\"t_solve_first\":" << number(t_solve_first)
-                     << ",\"t_solve\":" << number(t_solve)
-                     << ",\"t_trace\":" << number(t_trace)
-                     << ",\"t_trace_inverse\":" << number(t_trace_inverse)
-                     << ",\"trace_inverse\":" << number(trace_inverse)
-                     << ",\"gflops_cholesky_per_node\":"
-                     << number(flop_cholesky / t_cholesky / 1e9 / nodes)
-                     << ",\"gflops_solve_per_node\":"
-                     << number(flop_solve / t_solve / 1e9 / nodes)
-                     << ",\"gflops_trace_per_node\":"
-                     << number(o.trace_cols > 0
-                                   ? flop_trace / t_trace / 1e9 / nodes
-                                   : std::numeric_limits<double>::quiet_NaN())
-                     << ",\"peak_rss_bytes\":" << number(peak_rss)
-                     << ",\"peak_rss_per_share\":" << number(peak_rss / share)
-                     << ",\"logdet\":" << number(logdet)
-                     << ",\"logdet_bits\":\"" << hex(bitsOf(logdet))
-                     << "\",\"trace\":" << number(trace) << ",\"trace_bits\":\""
-                     << hex(bitsOf(trace)) << "\",\"hash_L\":\"" << hex(hash_l)
-                     << "\",\"hash_X\":\"" << hex(hash_x)
-                     << "\",\"hash_covariance\":\"" << hex(hash_covariance)
-                     << "\",\"hash_rhs\":\"" << hex(hash_rhs)
-                     << "\",\"reference_threads\":" << ref.threads
-                     << ",\"bits_match\":" << (bits_match ? "true" : "false")
-                     << ",\"rel_diff_solution\":" << number(diff_solution)
-                     << ",\"rel_diff_logdet\":" << number(diff_logdet)
-                     << ",\"rel_diff_trace\":" << number(diff_trace)
-                     << ",\"tolerance\":" << number(tolerance)
-                     << ",\"finite_results\":"
-                     << (finite_results ? "true" : "false")
-                     << ",\"rel_diff_trace_inverse\":"
-                     << number(diff_trace_inverse)
-                     << ",\"trace_identity_relative_difference\":"
-                     << number(trace_identity_difference)
-                     << ",\"within_tolerance\":"
-                     << (!numerical_ok ? "false" : (first ? "null" : "true"))
-                     << "}";
-                std::cout << line.str() << std::endl;
+                gpr::track::JsonRecord row;
+                row.add("label", o.label)
+                    .add("host", host)
+                    .add("n", o.n)
+                    .add("dim", o.dim)
+                    .add("nb", st.block_size())
+                    .add("nprocs", st.nprocs())
+                    .add("nodes", nodes)
+                    .add("nprow", st.nprow())
+                    .add("npcol", st.npcol())
+                    .add("threads", threads)
+                    .add("panel_group",
+                         gpr::linalg::canonical::choleskyPanelGroup().load())
+                    .add("arithmetic", "rgsafemath")
+                    .add("product", o.product)
+                    .add("rhs", o.rhs)
+                    .add("trace_cols", o.trace_cols)
+                    .add("t_assemble", t_assemble)
+                    .add("t_cholesky", t_cholesky)
+                    .add("t_logdet", t_logdet)
+                    .add("t_transpose", t_transpose)
+                    .add("t_solve_first", t_solve_first)
+                    .add("t_solve", t_solve)
+                    .add("t_trace", t_trace)
+                    .add("t_trace_inverse", t_trace_inverse)
+                    .add("trace_inverse", trace_inverse)
+                    .add("trace_inverse_bits", hex(bitsOf(trace_inverse)))
+                    .add("gflops_cholesky_per_node",
+                         flop_cholesky / t_cholesky / 1e9 / nodes)
+                    .add("gflops_solve_per_node",
+                         flop_solve / t_solve / 1e9 / nodes)
+                    .add("gflops_trace_per_node",
+                         o.trace_cols > 0
+                             ? flop_trace / t_trace / 1e9 / nodes
+                             : std::numeric_limits<double>::quiet_NaN())
+                    .add("peak_rss_bytes", peak_rss)
+                    .add("peak_rss_per_share", peak_rss / share)
+                    .add("logdet", logdet)
+                    .add("logdet_bits", hex(bitsOf(logdet)))
+                    .add("trace", trace)
+                    .add("trace_bits", hex(bitsOf(trace)))
+                    .add("hash_L", hex(hash_l))
+                    .add("hash_X", hex(hash_x))
+                    .add("hash_covariance", hex(hash_covariance))
+                    .add("hash_rhs", hex(hash_rhs))
+                    .add("reference_threads", ref.threads)
+                    .add("bits_match", bits_match)
+                    .add("rel_diff_solution", diff_solution)
+                    .add("rel_diff_logdet", diff_logdet)
+                    .add("rel_diff_trace", diff_trace)
+                    .add("tolerance", tolerance)
+                    .add("finite_results", finite_results)
+                    .add("rel_diff_trace_inverse", diff_trace_inverse)
+                    .add("trace_identity_relative_difference",
+                         trace_identity_difference);
+                if (first && numerical_ok)
+                    row.addRaw("within_tolerance", "null");
+                else
+                    row.add("within_tolerance", numerical_ok);
+                const auto line = row.str();
+                std::cout << line << std::endl;
                 if (!o.json.empty()) {
                     std::ofstream out(o.json, std::ios::app);
-                    out << line.str() << "\n";
+                    out << line << "\n";
+                    out.close();
+                    if (!out)
+                        throw std::runtime_error("cannot write measurements to " +
+                                                 o.json);
                 }
             }
         }
