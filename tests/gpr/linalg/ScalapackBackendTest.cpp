@@ -946,6 +946,24 @@ TEST(ScalapackBackendTest, CpuShareDividesAnAffinityMaskAmongItsRanks)
 #endif
 
 #ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, SlateFailurePreservesTheScalapackWorkspace)
+{
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    constexpr int n = 3;
+    int desc[9];
+    auto a = st.scatter(make_spd_3x3(), n, n, desc);
+    auto z = st.alloc_local(n, n, desc);
+    const std::vector<double> saved = {3.0, 4.0, 5.0};
+    auto eigenvalues = saved;
+    // One bad descriptor makes every rank fall back. ScaLAPACK needs
+    // exactly n live entries, including on ranks with no local columns.
+    EXPECT_FALSE(gpr::linalg::slate_kernels::heev_lower(
+        a.data(), st.is_root() ? nullptr : desc, n, z.data(), desc, eigenvalues,
+        st));
+    EXPECT_EQ(eigenvalues, saved);
+}
+
 TEST(ScalapackBackendTest, SlateTaskTeamUsesTheConfiguredNumericalBudget)
 {
     using GetThreads = int (*)();
