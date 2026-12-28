@@ -200,6 +200,15 @@ midpoints. If the interval touches a midpoint, an exact accumulator
 settles the rounding. A zero result after cancellation and a product
 outside the certificate's exponent range also take this path.
 
+The Hessian takes Frobenius products of covariance derivatives.
+For two matrices of the same shape, =trace_product(A, B)= sums
+\(A_{ij} B_{ij}\) over both indices, giving \(\mathrm{tr}(A^T B)\).
+For example, a row \((1+2^{-27},-1)\) paired with
+\((1-2^{-27},1)\) gives \(-2^{-54}\). Rounding each term first
+would give zero. The dense backends pass the two host arrays directly
+to =repro_dot=. With a distributed factor, the root computes this scalar
+from the complete operands and broadcasts it to the grid.
+
 The two Ozaki schemes use the same =try_certified_dot= check before
 reconstructing a product. For work split across ranks, a local scalar dot
 would discard low bits. GPRidge merges the accumulator words before the

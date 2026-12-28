@@ -22,7 +22,7 @@ Eigen::MatrixXd hostSolveMatrix(const Eigen::MatrixXd& lower, bool forward,
 /// @brief Form the symmetric inverse from a physical lower factor.
 Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower);
 
-/// @brief Reduce a Frobenius product in a fixed order.
+/// @brief Round the Frobenius product once with rgsafemath.
 double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b);
 
 /// @brief Smallest matrix order for the blocked lower factorization.

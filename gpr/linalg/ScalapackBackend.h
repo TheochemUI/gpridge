@@ -2004,20 +2004,21 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
                             DistributedState& st = DistributedState::instance())
 {
     st.initialize();
+    if (st.nprocs() == 1) return hostTraceProduct(A, B);
 
-    const auto sz = A.size();
-    double sum = 0.0;
-    const double* a = A.data();
-    const double* b = B.data();
-    for (Eigen::Index i = 0; i < sz; ++i)
-        sum += a[i] * b[i];
-
-    if (st.nprocs() == 1) return sum;
-
-    double result = 0.0;
-    if (st.is_root()) result = sum;
-    MPI_Bcast(&result, 1, MPI_DOUBLE, 0, st.world_comm());
-    return result;
+    // The root owns both complete operands. Send shape status with the
+    // scalar so an invalid input reaches every rank in the same broadcast.
+    double result[2] = {};
+    if (st.is_root()) {
+        if (A.rows() == B.rows() && A.cols() == B.cols())
+            result[0] = hostTraceProduct(A, B);
+        else
+            result[1] = 1.0;
+    }
+    MPI_Bcast(result, 2, MPI_DOUBLE, 0, st.world_comm());
+    if (result[1] != 0.0)
+        throw std::invalid_argument("trace product has incompatible shapes");
+    return result[0];
 }
 
 /// @brief Sum the logarithms of the owned diagonal without gathering the

@@ -155,13 +155,10 @@ public:
                                        cublasDiagType_t, int, int,
                                        const double*, const double*, int,
                                        double*, int);
-    using Ddot_t = cublasStatus_t (*)(cublasHandle_t, int, const double*, int,
-                                      const double*, int, double*);
 
     Create_t cublasCreate = nullptr;
     Dtrsv_t cublasDtrsv = nullptr;
     Dtrsm_t cublasDtrsm = nullptr;
-    Ddot_t cublasDdot = nullptr;
 
     static CublasLib& instance()
     {
@@ -185,8 +182,7 @@ private:
         cublasCreate = (Create_t)dlsym(handle_, "cublasCreate_v2");
         cublasDtrsv = (Dtrsv_t)dlsym(handle_, "cublasDtrsv_v2");
         cublasDtrsm = (Dtrsm_t)dlsym(handle_, "cublasDtrsm_v2");
-        cublasDdot = (Ddot_t)dlsym(handle_, "cublasDdot_v2");
-        if (!cublasCreate || !cublasDtrsv || !cublasDtrsm || !cublasDdot)
+        if (!cublasCreate || !cublasDtrsv || !cublasDtrsm)
             throw std::runtime_error("Failed to load libcublas.so");
     }
 };
@@ -327,12 +323,10 @@ struct DeviceState {
     DevBuf d_L;
     DevBuf d_work;
     DevBuf d_x;
-    DevBuf d_b;
     DevInt d_info;
     size_t cap_L = 0;
     size_t cap_work = 0;
     size_t cap_x = 0;
-    size_t cap_b = 0;
 
     static DeviceState& instance()
     {
@@ -376,14 +370,6 @@ struct DeviceState {
         if (count > cap_x) {
             d_x = DevBuf(count);
             cap_x = count;
-        }
-    }
-
-    void ensureB(size_t count)
-    {
-        if (count > cap_b) {
-            d_b = DevBuf(count);
-            cap_b = count;
         }
     }
 
@@ -611,24 +597,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
-    if (A.rows() != B.rows() || A.cols() != B.cols() || A.size() < 0 ||
-        static_cast<std::size_t>(A.size()) > 2147483647u)
-        throw std::runtime_error("trace_product: invalid shape");
-    const int total = static_cast<int>(A.size());
-    auto& state = detail::DeviceState::instance();
-    std::lock_guard<std::mutex> lock(state.mu);
-    state.ensureDevice();
-    auto& cblas = detail::CublasLib::instance();
-    state.ensureX(static_cast<size_t>(total));
-    state.ensureB(static_cast<size_t>(total));
-    detail::h2d(state.d_x, A.data(), static_cast<size_t>(total));
-    detail::h2d(state.d_b, B.data(), static_cast<size_t>(total));
-
-    double result = 0.0;
-    detail::check_cublas(cblas.cublasDdot(detail::cublas_handle(), total,
-                                          state.d_x, 1, state.d_b, 1, &result),
-                         "ddot");
-    return result;
+    // Both operands are on the host. Avoid two device copies per scalar.
+    return hostTraceProduct(A, B);
 }
 
 inline double log_det_cholesky(const EigenMatrix& L)

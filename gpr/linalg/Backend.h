@@ -148,13 +148,14 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L);
 /**
  * @brief Frobenius inner product / trace of matrix product.
  *
- * Computes @f$ \operatorname{tr}(A\,B) = \sum_{ij} A_{ij}\,B_{ij} @f$.
- * Equivalent to the Frobenius inner product when one of the matrices is
- * symmetric.
+ * Computes @f$ \operatorname{tr}(A^T B) = \sum_{ij} A_{ij}\,B_{ij} @f$
+ * with a single final rounding. For square matrices with one symmetric
+ * operand this also equals @f$ \operatorname{tr}(A B) @f$.
  *
  * @param[in] A  First matrix.
  * @param[in] B  Second matrix (same dimensions as @p A).
  * @return The scalar trace-product.
+ * @throws std::invalid_argument if the operands have different shapes.
  */
 double trace_product(const EigenMatrix& A, const EigenMatrix& B);
 

@@ -4,17 +4,10 @@
 
 /**
  * @file StdParBackend.h
- * @brief Direct CBLAS/LAPACKE backend with C++17 parallel algorithms.
+ * @brief CBLAS and LAPACKE operations on column-major Eigen storage.
  *
- * Bypasses Eigen expression templates entirely for the 7 hot-path
- * operations, calling CBLAS and LAPACKE routines directly on the raw
- * column-major data pointers inside @c EigenMatrix.
- *
- * The @c trace_product function uses @c std::transform_reduce with
- * @c std::execution::par_unseq to demonstrate C++17 parallel STL usage.
- * The remaining operations (Cholesky, triangular solves, inverse) are
- * inherently dense linear algebra and delegate to LAPACKE/CBLAS, which
- * are already internally threaded when backed by OpenBLAS or MKL.
+ * The shared Frobenius reduction retains product residuals, including
+ * when the large terms of a Hessian trace cancel.
  *
  * @par Dependencies
  * - CBLAS + LAPACKE (e.g. OpenBLAS, or system BLAS/LAPACK)
@@ -32,16 +25,12 @@
 #include <cblas.h>
 #include <lapacke.h>
 
-#include <algorithm>
-#include <cmath>
-#include <execution>
-#include <numeric>
+#include <utility>
 
 #include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
 #include "ExactSchur.h"
-#include "ExactSum.h"
-#include "LocalExecutor.h"
+#include "TeamFactor.h"
 
 namespace gpr {
 namespace linalg {
@@ -142,28 +131,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 {
-    const auto n = static_cast<std::size_t>(A.size());
-    if (n == 0) return 0.0;
-    constexpr std::size_t kChunk = 256;
-    const std::size_t n_chunks = (n + kChunk - 1) / kChunk;
-    std::vector<ExactAccumulator<2>> chunks(n_chunks);
-    const double* a_ptr = A.data();
-    const double* b_ptr = B.data();
-    LocalExecutor{}.forEach(
-        n_chunks,
-        [&](std::size_t c) {
-            const std::size_t begin = c * kChunk;
-            const std::size_t end = std::min(n, begin + kChunk);
-            ExactAccumulator<2> acc;
-            for (std::size_t i = begin; i < end; ++i)
-                acc.addProduct(a_ptr[i], b_ptr[i]);
-            chunks[c] = acc;
-        },
-        LocalExecutor::Grain::Coarse);
-    ExactAccumulator<2> total;
-    for (std::size_t c = 0; c < n_chunks; ++c)
-        total.merge(chunks[c]);
-    return total.value();
+    return hostTraceProduct(A, B);
 }
 
 inline double log_det_cholesky(const EigenMatrix& L)
