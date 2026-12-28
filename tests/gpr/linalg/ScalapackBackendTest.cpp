@@ -706,13 +706,16 @@ TEST(ScalapackBackendTest, RankLocalSlateValidationFailsCollectively)
     auto eig_local = state.scatter(covariance, n, n, eig_desc);
     const auto eig_original = eig_local;
     auto eig_vectors = eig_local;
-    std::vector<double> eigenvalues{42.0};
-    EXPECT_FALSE(gpr::linalg::slate_kernels::heev_lower(
-        eig_local.data(), eig_desc, n, eig_vectors.data(), invalid, eigenvalues,
-        state));
-    EXPECT_TRUE(eigenvalues.empty());
-    EXPECT_EQ(eig_local, eig_original);
-    EXPECT_EQ(eig_vectors, eig_original);
+    for (const auto& saved:
+         {std::vector<double>{}, std::vector<double>{42.0}}) {
+        auto eigenvalues = saved;
+        EXPECT_FALSE(gpr::linalg::slate_kernels::heev_lower(
+            eig_local.data(), eig_desc, n, eig_vectors.data(), invalid,
+            eigenvalues, state));
+        EXPECT_EQ(eigenvalues, saved);
+        EXPECT_EQ(eig_local, eig_original);
+        EXPECT_EQ(eig_vectors, eig_original);
+    }
 
     ASSERT_TRUE(
         gpr::linalg::slate_kernels::potri_lower(factor.data(), desc, n, state));

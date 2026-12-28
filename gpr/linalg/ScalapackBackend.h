@@ -697,10 +697,13 @@ inline bool distributed_symmetric_eigen(
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
     std::vector<double> Wvec(static_cast<size_t>(n), 0.0);
 
-    auto pdsyev_symmetric_eigen = [&]() {
+    const auto reset_workspace = [&] {
         Aloc = Aloc_input;
         std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        Wvec.assign(static_cast<std::size_t>(n), 0.0);
+    };
+    auto pdsyev_symmetric_eigen = [&]() {
+        reset_workspace();
         int one = 1, info = 0, lwork = -1;
         double wq = 0.0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
@@ -718,9 +721,7 @@ inline bool distributed_symmetric_eigen(
 
     auto pdsyevd_symmetric_eigen = [&]() {
         if (!pdsyevd_available_()) return false;
-        Aloc = Aloc_input;
-        std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        reset_workspace();
         int one = 1, info = 0, lwork = -1, liwork = -1;
         double wq = 0.0;
         int iwq = 0;
@@ -744,9 +745,7 @@ inline bool distributed_symmetric_eigen(
 
     auto pdsyevr_symmetric_eigen = [&]() {
         if (!pdsyevr_available_()) return false;
-        Aloc = Aloc_input;
-        std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        reset_workspace();
         int one = 1, info = 0, lwork = -1, liwork = -1;
         int il = 1, iu = n, m = 0, nz = 0;
         double vl = 0.0, vu = 0.0, wq = 0.0;
@@ -773,11 +772,9 @@ inline bool distributed_symmetric_eigen(
 
     const char* selected_driver = nullptr;
 #ifdef GPR_LINALG_SLATE
-    Aloc = Aloc_input;
-    if (collective_ok(
-            slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                      descZ, Wvec, st),
-            st))
+    // The SLATE wrapper already agrees on success across the grid.
+    if (slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
+                                  Wvec, st))
         selected_driver = "slate_heev_canonical";
 #endif
     // Netlib ScaLAPACK's PDSYEVD can report INFO=0 after PDORMTR rejected its
@@ -792,18 +789,6 @@ inline bool distributed_symmetric_eigen(
     } else if (selected_driver == nullptr && pdsyevd_symmetric_eigen()) {
         selected_driver = "pdsyevd";
     }
-#ifdef GPR_LINALG_SLATE
-    if (selected_driver == nullptr) {
-        Aloc = Aloc_input;
-        if (!collective_ok(
-                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                          descZ, Wvec, st),
-                st)) {
-            return false;
-        }
-        selected_driver = "slate_heev";
-    }
-#endif
     if (selected_driver == nullptr) return false;
 
     if (st.nprocs() > 1)
