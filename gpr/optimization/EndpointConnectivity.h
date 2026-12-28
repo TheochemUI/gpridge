@@ -21,14 +21,11 @@
 #include <utility>
 #include <vector>
 
-#include <rgmin.h>
-
 #include "../auxiliary/CorderoRadii.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
 #include "../linalg/LinalgThreads.h"
-#include "../ml/RgminAbi.h"
 #include "CartesianMasses.h"
 #include "PhysicalCurvatureBasis.h"
 #include "StencilIndex.h"
@@ -1018,10 +1015,6 @@ struct MinimizerState {
     std::function<bool(const Eigen::VectorXd&, double&, Eigen::VectorXd&)>
         oracle;
     Eigen::Index n = 0;
-    Eigen::VectorXd last_x;
-    Eigen::VectorXd last_gradient;
-    double last_energy = 0.0;
-    bool have = false;
     bool failed = false;
     /// The IRC wall fired inside an oracle call. Distinct from a failed
     /// evaluation: the walk is unfinished, not rejected.
@@ -1089,43 +1082,6 @@ struct OracleMemory {
         rows.emplace(Key{position}, Row{energy, gradient});
     }
 };
-
-inline rgmin_status_t minimizerValueGradient(void* user,
-                                             const DLManagedTensorVersioned* x,
-                                             double* value,
-                                             DLManagedTensorVersioned* gradient)
-{
-    auto* state = static_cast<MinimizerState*>(user);
-    if (state->failed || x == nullptr || x->dl_tensor.data == nullptr ||
-        gradient == nullptr || gradient->dl_tensor.data == nullptr ||
-        value == nullptr)
-        return RGMIN_INTERNAL_ERROR;
-    const double* coordinates = reinterpret_cast<const double*>(
-        static_cast<const std::uint8_t*>(x->dl_tensor.data) +
-        static_cast<std::size_t>(x->dl_tensor.byte_offset));
-    Eigen::Map<const Eigen::VectorXd> position(coordinates, state->n);
-    if (!(state->have && state->last_x.size() == state->n &&
-          state->last_x == position)) {
-        double energy = 0.0;
-        Eigen::VectorXd force(state->n);
-        if (!state->oracle(position, energy, force) || !std::isfinite(energy) ||
-            force.size() != state->n || !force.allFinite()) {
-            state->failed = true;
-            return RGMIN_INTERNAL_ERROR;
-        }
-        state->last_x = position;
-        state->last_energy = energy;
-        state->last_gradient = std::move(force);
-        state->have = true;
-    }
-    *value = state->last_energy;
-    auto* destination = reinterpret_cast<double*>(
-        static_cast<std::uint8_t*>(gradient->dl_tensor.data) +
-        static_cast<std::size_t>(gradient->dl_tensor.byte_offset));
-    Eigen::Map<Eigen::VectorXd> out(destination, state->n);
-    out = state->last_gradient;
-    return RGMIN_SUCCESS;
-}
 
 struct RelaxedPoint {
     Eigen::VectorXd position;
@@ -1200,86 +1156,11 @@ inline double descendMode(MinimizerState& state, RelaxedPoint& point,
     return step;
 }
 
-inline RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
-                                   double tolerance, int max_steps,
-                                   double initial_step, double max_move,
-                                   int memory,
-                                   const std::function<bool()>* stop = nullptr)
-{
-    RelaxedPoint out;
-    out.position = x;
-    if (x.size() != state.n || !(tolerance > 0.0) || max_steps <= 0) return out;
-    ::gpr::rgmin_abi::requireCompatibleLibrary();
-    rgmin_control_t control{};
-    control.gtol = 0.0;
-    control.maxiter = 1;
-    control.istep = initial_step > 0.0 ? initial_step : 1.0;
-    control.memory = static_cast<std::size_t>(std::max(memory, 1));
-    control.maxmove = max_move > 0.0 ? max_move : 0.0;
-    rgmin_solver_t* solver = rgmin_solver_create(
-        RGMIN_LBFGS, &control, static_cast<std::size_t>(state.n));
-    if (solver == nullptr) return out;
-    // The endpoint walk delegates the whole step to rgmin. Bound each
-    // atom by the eOn limit (angstrom) and by the local reach.
-    const double cap = max_move > 0.0
-                           ? std::min(max_move, endpointAtomLimit)
-                           : endpointAtomLimit;
-    if (rgmin_solver_set_lbfgs_capped(solver, cap) != 0) {
-        rgmin_solver_free(solver);
-        return out;
-    }
-    DLManagedTensorVersioned* tensor = rgmin_tensor_borrow_cpu_f64(
-        x.data(), static_cast<std::size_t>(state.n));
-    if (tensor == nullptr) {
-        rgmin_solver_free(solver);
-        return out;
-    }
-    double energy = 0.0;
-    Eigen::VectorXd gradient(state.n);
-    if (!state.oracle(x, energy, gradient)) {
-        if (state.stopped)
-            out.stopped = true;
-        else
-            state.failed = true;
-        rgmin_tensor_free(tensor);
-        rgmin_solver_free(solver);
-        return out;
-    }
-    state.have = true;
-    state.last_x = x;
-    state.last_energy = energy;
-    state.last_gradient = gradient;
-    out.max_force =
-        gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
-    for (int step = 0; step < max_steps && !state.failed; ++step) {
-        if (stop != nullptr && (*stop)()) {
-            out.stopped = true;
-            break;
-        }
-        if (out.max_force < tolerance) {
-            out.converged = true;
-            break;
-        }
-        const Eigen::VectorXd previous = x;
-        rgmin_report_t outcome{};
-        const rgmin_status_t status = rgmin_solver_step_fg(
-            solver, minimizerValueGradient, &state, tensor, &outcome);
-        if (status != RGMIN_SUCCESS) break;
-        ++out.steps;
-        if (!(state.have && state.last_x.size() == state.n)) break;
-        x = state.last_x;
-        gradient = state.last_gradient;
-        out.max_force =
-            gpr::forceNorm(gradient, ConvergenceNormType::MAX_FORCE_ON_ATOM);
-        if (x == previous && !(out.max_force < tolerance)) break;
-    }
-    out.position = x;
-    out.energy = state.last_energy;
-    out.converged = out.max_force < tolerance && x.allFinite();
-    rgmin_tensor_free(tensor);
-    rgmin_solver_free(solver);
-    return out;
-}
+/// @brief Polish one Cartesian point to the largest atom force tolerance.
+/// A zero step budget selects the rgsaddle relaxation limit.
+RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
+                            double tolerance, int max_steps,
+                            double initial_step, double max_move, int memory);
 
 }  // namespace endpoint_detail
 
@@ -1444,9 +1325,11 @@ EndpointConnectivityReport reportEndpointConnectivity(
                             int& check, double initial_step) {
         const auto relax = [&](const Eigen::VectorXd& x, double step) {
             call_bucket = &relaxation;
+            // Independent IRC deposits can lie far from a stationary
+            // geometry. The descent window bounds the local probes only.
             return endpoint_detail::relaxWithLbfgs(
-                state, x, polish_tolerance, max_steps, step,
-                std::max(reach, step), vibrational, stop);
+                state, x, polish_tolerance, traced == nullptr ? max_steps : 0,
+                step, std::max(reach, step), vibrational);
         };
         auto point = relax(start, initial_step);
         EndpointSpectrum spec;

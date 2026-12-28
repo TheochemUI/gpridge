@@ -5,8 +5,10 @@
 #include "EndpointConnectivity.h"
 
 #include <array>
+#include <exception>
 
 #include "../neb/RgsaddleClient.h"
+#include "../neb/RgsaddleSurface.h"
 
 namespace gpr::optim::endpoint_detail {
 namespace {
@@ -23,6 +25,70 @@ std::string formatBonds(std::vector<std::string> edges)
 }
 
 }  // namespace
+
+RelaxedPoint relaxWithLbfgs(MinimizerState& state, Eigen::VectorXd x,
+                            double tolerance, int max_steps,
+                            double initial_step, double max_move, int memory)
+{
+    RelaxedPoint point;
+    point.position = std::move(x);
+    point.stopped = state.stopped;
+    if (state.failed || state.stopped || point.position.size() != state.n ||
+        state.n <= 0 || state.n % 3 != 0 || !(tolerance > 0.0) ||
+        !std::isfinite(tolerance) || max_steps < 0)
+        return point;
+
+    neb::RgsaddleClient::requireCompatible();
+    rgsaddle_irc_relax_config_t config{};
+    config.version = RGSADDLE_VERSION_INIT;
+    config.force_tol = tolerance;
+    config.initial_step = initial_step;
+    config.max_atom_move =
+        max_move > 0.0 ? std::min(max_move, endpointAtomLimit) : endpointAtomLimit;
+    config.max_steps = max_steps;
+    config.memory = memory;
+
+    struct Callback {
+        MinimizerState& state;
+        std::exception_ptr error;
+    } callback{state, {}};
+    const auto surface = [](void* context, rgsaddle_surface_request_t* request)
+        noexcept -> rgsaddle_status_t {
+        auto& host = *static_cast<Callback*>(context);
+        return neb::detail::evaluateSurface(
+            request, [&](const auto& positions, Observation& batch) {
+                if (positions.rows() != 1 || positions.cols() != host.state.n)
+                    return RGSADDLE_SHAPE;
+                try {
+                    double energy = 0.0;
+                    Eigen::VectorXd gradient;
+                    if (!host.state.oracle(positions.row(0).transpose(), energy,
+                                           gradient))
+                        return RGSADDLE_SURFACE_FAILED;
+                    batch.E.setConstant(1, 1, energy);
+                    batch.G = gradient.transpose();
+                    return RGSADDLE_OK;
+                } catch (...) {
+                    host.error = std::current_exception();
+                    return RGSADDLE_SURFACE_FAILED;
+                }
+            });
+    };
+    rgsaddle_report_t report{};
+    const auto status = rgsaddle_irc_relax(
+        &config, state.n / 3, point.position.data(), surface, &callback,
+        &point.energy, &report);
+    if (callback.error) std::rethrow_exception(callback.error);
+    if (status != RGSADDLE_OK) {
+        point.stopped = state.stopped;
+        state.failed = !state.stopped;
+        return point;
+    }
+    point.max_force = report.max_force;
+    point.steps = static_cast<int>(report.iteration);
+    point.converged = report.status == RGSADDLE_STATUS_CONVERGED;
+    return point;
+}
 
 bool matchEndpoints(EndpointConnectivityReport& report,
                     const Eigen::VectorXd& reactant,

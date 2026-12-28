@@ -56,7 +56,7 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
           throw std::invalid_argument("nonfinite IRC energy");
         return std::make_pair(energy, pack(gradient));
       } catch (...) {
-        // No Python or C++ exception may cross the rgmin C callback.
+        // No Python or C++ exception may cross the rgsaddle C callback.
         error = std::current_exception();
       }
     }

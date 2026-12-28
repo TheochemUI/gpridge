@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -155,6 +156,43 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
         EXPECT_FALSE(point.converged);
         EXPECT_DOUBLE_EQ(point.max_force, 4.0 - point.position(0));
     }
+}
+
+TEST(EndpointConnectivity, PolishKeepsCallbackFailuresOutsideTheCAbi)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    int calls = 0;
+    state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                       Eigen::VectorXd& gradient) {
+        if (++calls == 3) throw std::runtime_error("oracle unavailable");
+        gradient = x;
+        energy = 0.5 * x.squaredNorm();
+        return true;
+    };
+    EXPECT_THROW(relaxWithLbfgs(state, Eigen::VectorXd::Ones(3), 0.001, 0,
+                                0.1, 0.2, 4),
+                 std::runtime_error);
+    EXPECT_EQ(calls, 3);
+}
+
+TEST(EndpointConnectivity, PolishRejectsAnIncompleteGradient)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    state.oracle = [](const Eigen::VectorXd&, double& energy,
+                      Eigen::VectorXd& gradient) {
+        energy = 0.0;
+        gradient = Eigen::VectorXd::Zero(2);
+        return true;
+    };
+    const Eigen::VectorXd start = Eigen::VectorXd::Ones(3);
+    const auto point = relaxWithLbfgs(state, start, 0.001, 0, 0.1, 0.2, 4);
+    EXPECT_TRUE(state.failed);
+    EXPECT_FALSE(point.converged);
+    EXPECT_EQ(point.position, start);
 }
 
 TEST(EndpointConnectivity, SoftModeBacktracksUntilTheEnergyFalls)
