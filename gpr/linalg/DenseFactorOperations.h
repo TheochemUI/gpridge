@@ -4,6 +4,7 @@
 #ifndef GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 #define GPR_LINALG_DENSE_FACTOR_OPERATIONS_H_
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 
@@ -23,6 +24,16 @@ inline void checkDenseFactor(const EigenMatrix& lower)
         throw std::invalid_argument("expected a square triangular factor");
 }
 
+inline void checkCholeskyPivots(const EigenMatrix& lower)
+{
+    checkDenseFactor(lower);
+    for (Eigen::Index i = 0; i < lower.rows(); ++i) {
+        const double pivot = lower(i, i);
+        if (!(pivot > 0.0) || !std::isfinite(pivot))
+            throw std::runtime_error("expected a positive finite Cholesky pivot");
+    }
+}
+
 template <class Rhs>
 inline Rhs denseSolve(const EigenMatrix& lower, bool forward, const Rhs& rhs)
 {
@@ -30,6 +41,14 @@ inline Rhs denseSolve(const EigenMatrix& lower, bool forward, const Rhs& rhs)
     if (rhs.rows() != lower.rows())
         throw std::invalid_argument("right-hand side does not match factor");
     if (rhs.size() == 0) return rhs;
+#ifdef GPR_LINALG_STDPAR
+    if (lower.rows() > std::numeric_limits<int>::max() ||
+        rhs.cols() > std::numeric_limits<int>::max())
+        throw std::overflow_error("triangular solve exceeds BLAS dimensions");
+    Rhs values = rhs;
+    blasSolve(lower, forward, values);
+    return values;
+#else
 #ifdef GPR_LINALG_CUSOLVER
     if (DenseDeviceDispatch::solve(lower.rows(), rhs.cols())) {
         if (lower.rows() > std::numeric_limits<int>::max() ||
@@ -43,6 +62,7 @@ inline Rhs denseSolve(const EigenMatrix& lower, bool forward, const Rhs& rhs)
         return hostSolveVector(lower, forward, rhs);
     else
         return hostSolveMatrix(lower, forward, rhs);
+#endif
 }
 
 }  // namespace detail
@@ -85,7 +105,13 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
 
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
-    detail::checkDenseFactor(L);
+    detail::checkCholeskyPivots(L);
+    if (L.size() == 0) return L;
+#ifdef GPR_LINALG_STDPAR
+    if (L.rows() > std::numeric_limits<int>::max())
+        throw std::overflow_error("inverse exceeds LAPACK dimensions");
+    return detail::lapackInverse(L);
+#else
 #ifdef GPR_LINALG_CUSOLVER
     if (DenseDeviceDispatch::factor(L.rows())) {
         if (L.rows() > std::numeric_limits<int>::max())
@@ -94,6 +120,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     }
 #endif
     return hostCholeskyInverse(L);
+#endif
 }
 
 inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
@@ -103,10 +130,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
-    detail::checkDenseFactor(L);
-    for (Eigen::Index i = 0; i < L.rows(); ++i)
-        if (!(L(i, i) > 0.0))
-            throw std::runtime_error("log_det_cholesky: nonpositive diagonal");
+    detail::checkCholeskyPivots(L);
     return sumLogDiagonal(L);
 }
 

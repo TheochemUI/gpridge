@@ -25,19 +25,22 @@
 #include <cblas.h>
 #include <lapacke.h>
 
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
-#include "CholeskyReductions.h"
 #include "CovarianceEquilibration.h"
-#include "ExactSchur.h"
-#include "TeamFactor.h"
 
-namespace gpr {
-namespace linalg {
+namespace gpr::linalg {
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
-    if (C.rows() != C.cols()) return false;
+    if (C.rows() != C.cols() || C.rows() > std::numeric_limits<int>::max())
+        return false;
+    if (C.rows() == 0) {
+        L.resize(0, 0);
+        return true;
+    }
     CovarianceEquilibration scaling;
     if (!scaling.compute(C.diagonal())) return false;
     const int n = static_cast<int>(C.rows());
@@ -56,90 +59,38 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     return true;
 }
 
-inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b)
+namespace detail {
+
+template <class Rhs>
+inline void blasSolve(const EigenMatrix& lower, bool forward, Rhs& values)
 {
-    Eigen::VectorXd x = b;
-    const int n = static_cast<int>(L.rows());
-    // Solve L x = b  (Lower, NoTrans, NonUnit)
-    cblas_dtrsv(CblasColMajor, CblasLower, CblasNoTrans, CblasNonUnit, n,
-                L.data(), n, x.data(), 1);
-    return x;
+    const int n = static_cast<int>(lower.rows());
+    const auto trans = forward ? CblasNoTrans : CblasTrans;
+    if constexpr (Rhs::IsVectorAtCompileTime) {
+        cblas_dtrsv(CblasColMajor, CblasLower, trans, CblasNonUnit, n,
+                    lower.data(), n, values.data(), 1);
+    } else {
+        cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, trans, CblasNonUnit,
+                    n, static_cast<int>(values.cols()), 1.0, lower.data(), n,
+                    values.data(), n);
+    }
 }
 
-inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
+inline EigenMatrix lapackInverse(EigenMatrix inverse)
 {
-    Eigen::VectorXd x = b;
-    const int n = static_cast<int>(L.rows());
-    // Solve L^T x = b  (Lower, Trans, NonUnit)
-    cblas_dtrsv(CblasColMajor, CblasLower, CblasTrans, CblasNonUnit, n,
-                L.data(), n, x.data(), 1);
-    return x;
-}
-
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    EigenMatrix X = B;
-    const int m = static_cast<int>(L.rows());
-    const int n = static_cast<int>(B.cols());
-    // Solve L X = B  (Left, Lower, NoTrans, NonUnit)
-    cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans,
-                CblasNonUnit, m, n, 1.0, L.data(), m, X.data(), m);
-    return X;
-}
-
-inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
-{
-    EigenMatrix X = B;
-    const int m = static_cast<int>(L.rows());
-    const int n = static_cast<int>(B.cols());
-    // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
-    cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasTrans, CblasNonUnit,
-                m, n, 1.0, L.data(), m, X.data(), m);
-    return X;
-}
-
-inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
-    const EigenMatrix& L, const EigenMatrix& B)
-{
-    const EigenMatrix X = forward_solve_mat(L, B);
-    return columnSquaredNormsExact(X);
-}
-
-inline Eigen::VectorXd bordered_cholesky_diagonal(const EigenMatrix& L,
-                                                  const EigenMatrix& B,
-                                                  const Eigen::VectorXd& prior)
-{
-    return borderedCholeskyDiagonal(prior, forward_solve_mat(L, B), L);
-}
-
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
-{
-    const int n = static_cast<int>(L.rows());
-    EigenMatrix invC = L;
-    // dpotri computes the inverse from the Cholesky factor in-place.
-    // It fills only the lower triangle.
-    int info = LAPACKE_dpotri(LAPACK_COL_MAJOR, 'L', n, invC.data(), n);
-    (void)info;
-    // Symmetrise: copy lower triangle to upper
+    const int n = static_cast<int>(inverse.rows());
+    const int info =
+        LAPACKE_dpotri(LAPACK_COL_MAJOR, 'L', n, inverse.data(), n);
+    if (info != 0)
+        throw std::runtime_error("cholesky_inverse: LAPACK potri failed");
     for (int j = 0; j < n; ++j)
-        for (int i = 0; i < j; ++i)
-            invC(i, j) = invC(j, i);
-    return invC;
+        for (int i = 0; i < j; ++i) inverse(i, j) = inverse(j, i);
+    return inverse;
 }
 
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
-{
-    return hostTraceProduct(A, B);
-}
+}  // namespace detail
+}  // namespace gpr::linalg
 
-inline double log_det_cholesky(const EigenMatrix& L)
-{
-    return sumLogDiagonal(L);
-}
-
-}  // namespace linalg
-}  // namespace gpr
+#include "DenseFactorOperations.h"
 
 #endif  // GPR_LINALG_STDPARBACKEND_H_
