@@ -30,7 +30,8 @@ inline void checkCholeskyPivots(const EigenMatrix& lower)
     for (Eigen::Index i = 0; i < lower.rows(); ++i) {
         const double pivot = lower(i, i);
         if (!(pivot > 0.0) || !std::isfinite(pivot))
-            throw std::runtime_error("expected a positive finite Cholesky pivot");
+            throw std::runtime_error(
+                "expected a positive finite Cholesky pivot");
     }
 }
 

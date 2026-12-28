@@ -84,7 +84,8 @@ inline EigenMatrix lapackInverse(EigenMatrix inverse)
     if (info != 0)
         throw std::runtime_error("cholesky_inverse: LAPACK potri failed");
     for (int j = 0; j < n; ++j)
-        for (int i = 0; i < j; ++i) inverse(i, j) = inverse(j, i);
+        for (int i = 0; i < j; ++i)
+            inverse(i, j) = inverse(j, i);
     return inverse;
 }
 

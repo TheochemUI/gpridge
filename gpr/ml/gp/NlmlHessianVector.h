@@ -13,7 +13,8 @@
 
 namespace gpr::detail {
 
-/// @brief Contract the two traces and two quadratic forms of a mixed derivative.
+/// @brief Contract the two traces and two quadratic forms of a mixed
+/// derivative.
 ///
 /// A directional curvature uses the same direction for both derivatives.
 /// Apply the weights in one dot product so a small term survives cancellation
@@ -56,10 +57,10 @@ inline double nlmlHessianVectorComponent(
         mixed_second.rows() != n || mixed_second.cols() != n) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    return nlmlDataCurvature(linalg::hostTraceProduct(metric, kernel_derivative),
-                             linalg::hostTraceProduct(inverse, mixed_second),
-                             kernel_derivative * alpha, beta, mixed_second,
-                             alpha);
+    return nlmlDataCurvature(
+        linalg::hostTraceProduct(metric, kernel_derivative),
+        linalg::hostTraceProduct(inverse, mixed_second),
+        kernel_derivative * alpha, beta, mixed_second, alpha);
 }
 
 }  // namespace gpr::detail

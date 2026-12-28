@@ -4,9 +4,8 @@
 
 #include "CusolverInverse.h"
 
-#include <rgsafemath_solve.hpp>
-
 #include <limits>
+#include <rgsafemath_solve.hpp>
 #include <stdexcept>
 
 #include "Backend.h"

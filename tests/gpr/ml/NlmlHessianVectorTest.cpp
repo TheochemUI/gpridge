@@ -111,11 +111,11 @@ TEST(NlmlHessianVector, KeepsSmallTermsInTraceVectorAndFinalSum)
     Eigen::VectorXd diagonal(3);
     diagonal << 0x1p54, 1.0, -0x1p54;
     const Eigen::MatrixXd mixed = diagonal.asDiagonal();
-    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(
-                  identity, zeros, zeros, zero, zero, mixed),
+    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(identity, zeros, zeros,
+                                                      zero, zero, mixed),
               0.5);
-    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(
-                  identity, ones, diagonal, zero, identity, zero),
+    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(identity, ones, diagonal,
+                                                      zero, identity, zero),
               1.0);
 
     // The two mixed terms cancel. Only the middle quadratic survives.

@@ -264,11 +264,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         const Eigen::VectorXd solved_Cp_alpha = solve(Cp_alpha);
         const double trace_adad =
             linalg::hostTraceProduct(CinvCp, CinvCp.transpose());
-        curvature = detail::nlmlDataCurvature(
-                        trace_adad, linalg::hostTrace(CinvCpp), Cp_alpha,
-                        solved_Cp_alpha, Cpp, alpha) -
-                    sexpat_cov_func->calculateDirectionalLogPriorCurvature(
-                        direction);
+        curvature =
+            detail::nlmlDataCurvature(trace_adad, linalg::hostTrace(CinvCpp),
+                                      Cp_alpha, solved_Cp_alpha, Cpp, alpha) -
+            sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         return std::isfinite(curvature);
     }
     EigenMatrix first, second;
@@ -341,7 +340,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             solve_first =
                 inv_noise * (first - Qshrink * (Q.transpose() * first));
             z = inv_noise * (v - Qshrink * (Q.transpose() * v));
-            trace_ae = inv_noise * (linalg::hostTrace(second) - projected_trace);
+            trace_ae =
+                inv_noise * (linalg::hostTrace(second) - projected_trace);
         }
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
@@ -640,9 +640,9 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                 solve_directional, solve_kernel_i.transpose());
             const double trace_second =
                 backend().trace_inverse_times_symmetric(L, mixed);
-            data(i) = detail::nlmlDataCurvature(
-                trace_kernel, trace_second, kernel_i * alpha, beta, mixed,
-                alpha);
+            data(i) =
+                detail::nlmlDataCurvature(trace_kernel, trace_second,
+                                          kernel_i * alpha, beta, mixed, alpha);
 #else
             data(i) = detail::nlmlHessianVectorComponent(
                 inverse, alpha, beta, metric, kernel_i, mixed);
