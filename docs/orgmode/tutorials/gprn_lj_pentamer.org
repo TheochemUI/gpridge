@@ -282,9 +282,11 @@ This audit uses extra oracle evaluations for visualization and does not change t
 
 The plot script declares its dependencies inline.
 =uv= resolves them when the script runs, including the =readcon= import supplied by =readcon-chemfiles=.
+The plot can use a different Python version from the build. Clear
+=PYTHONPATH= for this command so NumPy loads extensions for that interpreter.
 
 #+begin_src bash :needs-bin uv :expect "9 images, barrier 0\\.62"
-MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band.con --output figures
+PYTHONPATH= MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band.con --output figures
 #+end_src
 
 From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.

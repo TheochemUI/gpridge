@@ -21,7 +21,7 @@ The barrier, about 2 eV, is large enough that a straight line between the endpoi
 After [[file:../howto/reproducing.org][fetching the figure records]], draw the landscape from the recorded band and the HDF5 oracle evaluations (pass =--atlas= for the full light/dark plate set, print PDFs and offline viewer).
 
 #+begin_src bash :eval no :why renders the archived observations
-uv run --script examples/plot_neb_rmsd.py paper/jcim/records/band/hcn/band.con \
+PYTHONPATH= uv run --script examples/plot_neb_rmsd.py paper/jcim/records/band/hcn/band.con \
   --system hcn --observations paper/jcim/records/band/hcn/band.h5 --output figures/hcn
 #+end_src
 

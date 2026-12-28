@@ -39,7 +39,7 @@ The plotting script unwraps the moving atoms with the minimum-image convention b
 After [[file:../howto/reproducing.org][fetching the figure records]], run it on the archived band (pass =--atlas= for the full light/dark plate set, print PDFs and offline viewer).
 
 #+begin_src bash :eval no :why renders the archived band and Morse samples
-uv run --script examples/plot_neb_rmsd.py paper/jcim/records/periodic/heptamer/band.con \
+PYTHONPATH= uv run --script examples/plot_neb_rmsd.py paper/jcim/records/periodic/heptamer/band.con \
   --system pt111 --output figures/pt111
 #+end_src
 
