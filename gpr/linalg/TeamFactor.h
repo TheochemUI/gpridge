@@ -70,11 +70,6 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
 [[nodiscard]] double teamFactorWallSeconds();
 void teamFactorWallReset();
 
-/// False. Vendor BLAS already uses the affinity count, so this function
-/// does not start a second team. The flop argument is ignored. There is
-/// no cutoff and no saved clock.
-[[nodiscard]] bool teamParallelPays(double flops);
-
 /// Lower Cholesky of a column-major matrix. Only the lower triangle is read
 /// and written. The factor is Eigen's blocked Cholesky, compiled without a
 /// BLAS kernel. Returns false when a pivot is not positive; the matrix may

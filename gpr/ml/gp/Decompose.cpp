@@ -37,10 +37,8 @@
 #endif
 #endif
 
-#include "../../linalg/TeamFactor.h"
-#if defined(USE_OPENMP)
-#include <omp.h>
-#endif
+#include "../../linalg/CompensatedSum.h"
+#include "../../linalg/LocalExecutor.h"
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
@@ -1248,7 +1246,8 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
-    if (dfeat <= 0 || hssvd_mean_feat_.size() < dfeat ||
+    if (dfeat <= 0 || dfeat > std::numeric_limits<int>::max() ||
+        D > std::numeric_limits<int>::max() || hssvd_mean_feat_.size() < dfeat ||
         !hssvd_l_feat_.allFinite() ||
         !hssvd_mean_feat_.head(dfeat).allFinite() ||
         !(hssvd_l_feat_.array() > 0.0).all()) {
@@ -1262,36 +1261,26 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     std::vector<Eigen::MatrixXd> Jtil(static_cast<std::size_t>(N_im));
     // One image is one test point. Its descriptor and Jacobian do not
     // read another image, so the team writes disjoint rows.
-    // One subtraction and one division per feature, then one division
-    // per feature coordinate. The Jacobian builder is extra work, so this
-    // count is a lower bound taken from the loop that is written here.
-    const double descriptor_flops =
-        static_cast<double>(N_im) *
-        static_cast<double>(std::max<Eigen::Index>(dfeat, 1)) *
-        (2.0 + static_cast<double>(std::max<Eigen::Index>(D, 1)));
-    const bool parallel_images = linalg::teamParallelPays(descriptor_flops);
     std::vector<char> descriptor_bad(static_cast<std::size_t>(N_im), 0);
-#if defined(USE_OPENMP)
-#pragma omp parallel for schedule(static) if (parallel_images)
-#endif
-    for (Eigen::Index i = 0; i < N_im; ++i) {
-        Coord xr = image1.R.row(i);
+    const auto descriptor = [&](std::size_t index) {
+        const auto i = static_cast<Eigen::Index>(index);
+        const Coord xr = image1.R.row(i);
         Eigen::VectorXd q;
-        EigenMatrix J;
+        auto& J = Jtil[index];
         InverseDistanceDescriptor::computeWithJacobian(
             xr, sexpat_cov_func->getConfInfo(), q, J,
             sexpat_cov_func->farFieldRadius());
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D) {
-            descriptor_bad[static_cast<std::size_t>(i)] = 1;
-            continue;
+            descriptor_bad[index] = 1;
+            return;
         }
-        for (Eigen::Index k = 0; k < dfeat; ++k)
+        for (Eigen::Index k = 0; k < dfeat; ++k) {
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
-        Eigen::MatrixXd Js = J;  // dfeat x D
-        for (Eigen::Index k = 0; k < dfeat; ++k)
-            Js.row(k) /= hssvd_l_feat_(k);
-        Jtil[static_cast<std::size_t>(i)] = Js;
-    }
+            J.row(k) /= hssvd_l_feat_(k);
+        }
+    };
+    linalg::LocalExecutor().forEach(Jtil.size(), descriptor,
+                                    linalg::LocalExecutor::Grain::Coarse);
     if (std::find(descriptor_bad.begin(), descriptor_bad.end(), 1) !=
         descriptor_bad.end()) {
         fillUnavailableMean(image1);
@@ -1304,34 +1293,22 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 
     const Eigen::VectorXd muE = hssvd_basis_.predictEnergyAffine(
         Uq, Rq, hssvd_p_);  // N_im (standardized)
-    const Eigen::MatrixXd Gdesc = hssvd_basis_.predictGradientAffine(
+    const FieldMatrixd Gdesc = hssvd_basis_.predictGradientAffine(
         Uq, Rq, hssvd_feature_basis_, hssvd_p_);  // N_im x dfeat
     if (muE.size() != N_im || Gdesc.rows() != N_im || Gdesc.cols() != dfeat) {
         fillUnavailableMean(image1);
         return;
     }
 
-    // Return STANDARDIZED predictions; calculatePotentialDispatched applies the
-    // single un-normalization E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~.
-    // Applying y_scale_ here too double-counted it whenever output
-    // normalization was active (y_scale_ != 1), shrinking the predicted forces
-    // by a factor of y_scale_ and derailing the dimer step / trust geometry.
-    const double force_flops =
-        2.0 * static_cast<double>(N_im) * static_cast<double>(D) *
-        static_cast<double>(std::max<Eigen::Index>(dfeat, 1));
-    const bool parallel_forces = linalg::teamParallelPays(force_flops);
-#if defined(USE_OPENMP)
-#pragma omp parallel for schedule(static) if (parallel_forces)
-#endif
+    // The Cartesian chain rule is J^T times one descriptor-gradient row.
+    // calculatePotentialDispatched restores the physical units once.
+    image1.E = muE.transpose();
+    const auto mode = linalg::productMode();
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        image1.E(0, i) = muE(i);
-        const Eigen::MatrixXd& Js = Jtil[static_cast<std::size_t>(i)];
-        for (Eigen::Index c = 0; c < D; ++c) {
-            double g = 0.0;
-            for (Eigen::Index k = 0; k < dfeat; ++k)
-                g += Gdesc(i, k) * Js(k, c);
-            image1.G(i, c) = g;
-        }
+        const auto& J = Jtil[static_cast<std::size_t>(i)];
+        linalg::contractPredictionMatrix(
+            J.data(), static_cast<int>(dfeat), static_cast<int>(D),
+            Gdesc.row(i).data(), image1.G.row(i).data(), mode);
     }
     ++num_of_potential_calls;
 }
