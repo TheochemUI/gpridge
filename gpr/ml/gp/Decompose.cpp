@@ -37,9 +37,6 @@
 #endif
 #endif
 
-#include "../../linalg/CompensatedSum.h"
-#include "../../linalg/LocalExecutor.h"
-
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/SVD>
@@ -52,6 +49,9 @@
 #include <numeric>
 #include <utility>
 #include <vector>
+
+#include "../../linalg/CompensatedSum.h"
+#include "../../linalg/LocalExecutor.h"
 
 namespace gpr {
 
@@ -1247,8 +1247,8 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     const Eigen::Index D = image1.R.cols();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     if (dfeat <= 0 || dfeat > std::numeric_limits<int>::max() ||
-        D > std::numeric_limits<int>::max() || hssvd_mean_feat_.size() < dfeat ||
-        !hssvd_l_feat_.allFinite() ||
+        D > std::numeric_limits<int>::max() ||
+        hssvd_mean_feat_.size() < dfeat || !hssvd_l_feat_.allFinite() ||
         !hssvd_mean_feat_.head(dfeat).allFinite() ||
         !(hssvd_l_feat_.array() > 0.0).all()) {
         fillUnavailableMean(image1);

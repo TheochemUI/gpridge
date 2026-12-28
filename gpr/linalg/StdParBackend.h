@@ -16,4 +16,3 @@
 #include "EigenBackend.h"
 
 #endif  // GPR_LINALG_STDPARBACKEND_H_
-

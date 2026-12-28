@@ -279,7 +279,7 @@ TEST(CapiCollapsedScaleSignal, ThrowingForceCheckKeepsTheBaseFit)
     GTEST_SKIP() << "the force check does not throw a catchable error here";
 #endif
     const gpr_test::ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
-                            "/nonexistent/libscheme_ii_product.so");
+                                      "/nonexistent/libscheme_ii_product.so");
     if (gpr::linalg::kernelFloatProductAvailable())
         GTEST_SKIP() << "a kernel_float device library is already loaded";
     const gpr_test::ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");

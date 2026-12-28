@@ -86,8 +86,9 @@ TEST(EngineLoaderAbi, NewerMinorCannotServeThisHost)
 TEST(EngineLoaderAbi, DifferentLayoutIsRefused)
 {
     ASSERT_FALSE(probePath().empty());
-    ScopedEnv layout("GPR_ENGINE_PROBE_LAYOUT",
-                  std::to_string(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1).c_str());
+    ScopedEnv layout(
+        "GPR_ENGINE_PROBE_LAYOUT",
+        std::to_string(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1).c_str());
     std::string err;
     EXPECT_EQ(openAt(probePath(), err), nullptr);
     EXPECT_NE(err.find("cannot serve host stamp"), std::string::npos) << err;
@@ -317,7 +318,7 @@ TEST(EngineLoaderAbi, UnloadPolicyNeedsMinor7)
     }
     {
         ScopedEnv minor("GPR_ENGINE_PROBE_MINOR",
-                     std::to_string(RGPOT_ENGINE_ABI_MINOR).c_str());
+                        std::to_string(RGPOT_ENGINE_ABI_MINOR).c_str());
         ScopedEnv policy("GPR_ENGINE_PROBE_UNLOAD", "1");
         std::string err;
         auto engine = openAt(probePath(), err);

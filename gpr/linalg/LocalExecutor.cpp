@@ -42,7 +42,8 @@ LocalExecutor::LocalExecutor(int concurrency) : concurrency_(concurrency)
 {
     if (concurrency < 1 || (concurrency > 1 && !parallelAvailable()))
         throw std::invalid_argument(
-            "kernel threads require a positive count and OpenMP or parallel STL support");
+            "kernel threads require a positive count and OpenMP or parallel "
+            "STL support");
 }
 
 bool LocalExecutor::parallelAvailable() noexcept

@@ -137,9 +137,8 @@ void kernelFloatProducts(const StoredProduct* products, int count,
 {
     using Launch = int (*)(const double* const*, const double* const*,
                            const int*, int, double*);
-    static const Launch launch =
-        productEntry<Launch>(kernelFloatLibrary(), kernelContext,
-                             "scheme_ii_products_launch_v1");
+    static const Launch launch = productEntry<Launch>(
+        kernelFloatLibrary(), kernelContext, "scheme_ii_products_launch_v1");
     std::vector<const double*> left(count), right(count);
     std::vector<int> lengths(count);
     for (int i = 0; i < count; ++i) {

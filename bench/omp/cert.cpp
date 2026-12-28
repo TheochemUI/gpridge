@@ -1,5 +1,6 @@
 // Copyright (c) gpridge developers
-// OpenBLAS factor, the covariance eigensolver, and one library train plus predict.
+// OpenBLAS factor, the covariance eigensolver, and one library train plus
+// predict.
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -382,7 +383,8 @@ int main()
         "wide_gram_res %.3e\n",
         wide.info, wide.factor_res, wide.solve_res, wide.gram_res);
     std::printf(
-        "eigen_ok %d library_eigen %d eigen_blas_threads %d eigen_res %.3e evals",
+        "eigen_ok %d library_eigen %d eigen_blas_threads %d eigen_res %.3e "
+        "evals",
         eigen_ok ? 1 : 0, library_ok ? 1 : 0, eigen_blas_threads, eigen_res);
     if (eigen_ok)
         for (int i = 0; i < n; ++i)
@@ -420,7 +422,7 @@ int main()
     const bool ok = info == 0 && kinfo == 0 && eigen_ok != 0 &&
                     factor_res < 1e-8 && solve_res < 1e-8 && gram_res < 1e-8 &&
                     eigen_res < 1e-8 && std::isfinite(pred) && lib_ok &&
-                    workers == team && lib_blas == 1 && eigen_blas_threads == 1 &&
-                    contract_ok;
+                    workers == team && lib_blas == 1 &&
+                    eigen_blas_threads == 1 && contract_ok;
     return ok ? 0 : 1;
 }

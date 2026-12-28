@@ -124,16 +124,17 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
 } // namespace
 
 void bindTracedIrc(nb::module_ &m) {
-  m.def("assess_traced_irc", &assessIrc, nb::arg("oracle"),
-        nb::arg("atomic_numbers"), nb::arg("masses"), nb::arg("saddle"),
-        nb::arg("reactant"), nb::arg("product"), nb::arg("forward"),
-        nb::arg("reverse"), nb::arg("force_tolerance"),
-        nb::arg("hessian_step") = gpr::optim::defaultStencilStep(),
-        nb::arg("check_minimum") = nb::none(),
-        "Relax and match both ends of a measured IRC to a reactant and product. "
-        "Each geometry has one xyz row per atom in angstrom. The callback "
-        "returns energy in eV and an (N, 3) gradient in eV/angstrom. "
-        "check_minimum(label, xyz, columns) checks the raw Cartesian Hessian. "
-        "A rejection permits one tighter relaxation before assignment. "
-        "Validate the saddle index and the path energies independently.");
+  m.def(
+      "assess_traced_irc", &assessIrc, nb::arg("oracle"),
+      nb::arg("atomic_numbers"), nb::arg("masses"), nb::arg("saddle"),
+      nb::arg("reactant"), nb::arg("product"), nb::arg("forward"),
+      nb::arg("reverse"), nb::arg("force_tolerance"),
+      nb::arg("hessian_step") = gpr::optim::defaultStencilStep(),
+      nb::arg("check_minimum") = nb::none(),
+      "Relax and match both ends of a measured IRC to a reactant and product. "
+      "Each geometry has one xyz row per atom in angstrom. The callback "
+      "returns energy in eV and an (N, 3) gradient in eV/angstrom. "
+      "check_minimum(label, xyz, columns) checks the raw Cartesian Hessian. "
+      "A rejection permits one tighter relaxation before assignment. "
+      "Validate the saddle index and the path energies independently.");
 }

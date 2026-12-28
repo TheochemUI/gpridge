@@ -15,4 +15,3 @@ bool covarianceEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                           Eigen::MatrixXd& evecs);
 
 }  // namespace gpr::linalg
-

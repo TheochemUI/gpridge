@@ -23,8 +23,16 @@ def double_well(x):
 
 def run(oracle, forward, reverse, numbers=(8, 6, 1), **kwargs):
     return assess_traced_irc(
-        oracle, numbers, np.ones(3), geometry(1), geometry(0), geometry(2),
-        forward, reverse, 0.005, **kwargs,
+        oracle,
+        numbers,
+        np.ones(3),
+        geometry(1),
+        geometry(0),
+        geometry(2),
+        forward,
+        reverse,
+        0.005,
+        **kwargs,
     )
 
 
@@ -38,8 +46,18 @@ def test_measured_ends_need_opposite_wells(end):
 
     report = run(wells, geometry(2), geometry(end))
     assert report["connected"] == report["graph_connected"] == (end == 0)
-    assert report["oracle_calls"] == len(requests) == sum(
-        report[key] for key in ("deposit_calls", "forward_calls", "reverse_calls", "energy_calls")
+    assert (
+        report["oracle_calls"]
+        == len(requests)
+        == sum(
+            report[key]
+            for key in (
+                "deposit_calls",
+                "forward_calls",
+                "reverse_calls",
+                "energy_calls",
+            )
+        )
     )
     np.testing.assert_array_equal(report["forward"], geometry(2))
     np.testing.assert_array_equal(report["reverse"], geometry(end))
@@ -90,7 +108,11 @@ def test_independent_stencil_precedes_final_match(approve):
         predicted[6, 6] = 160 * (3 * (x[2, 0] - 1) ** 2 - 1 + 0.01**2)
         np.testing.assert_allclose(columns, predicted, rtol=1.0e-12, atol=0)
     assert report["oracle_calls"] == len(samples) == len(set(samples))
-    assert 0 < report["endpoint_stencil_calls"] <= report["forward_calls"] + report["reverse_calls"]
+    assert (
+        0
+        < report["endpoint_stencil_calls"]
+        <= report["forward_calls"] + report["reverse_calls"]
+    )
     assert report["graph_connected"]
     assert report["connected"] is approve
     assert report["ambiguous"] is not approve
@@ -118,4 +140,3 @@ def test_independent_check_errors_are_not_classified_as_rejections():
         run(double_well, geometry(0), geometry(2), check_minimum=lambda *args: 1)
     with pytest.raises(TypeError, match="must be callable"):
         run(double_well, geometry(0), geometry(2), check_minimum=True)
-

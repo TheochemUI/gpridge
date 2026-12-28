@@ -449,13 +449,16 @@ def test_retained_cartesian_columns_preserve_asymmetry_and_refinement():
     assert reference.report["index_refinement"]["measurements"] > 0
     assert atoms.calc.oracle_calls == 1 + 6 * len(atoms)
     atoms.calc.reset()
-    replay = measure_saddle(atoms, cartesian_columns=columns, refinement_evaluator=measure)
+    replay = measure_saddle(
+        atoms, cartesian_columns=columns, refinement_evaluator=measure
+    )
     assert atoms.calc.oracle_calls == 2 + 6 * len(atoms)
     assert replay.report == reference.report
-    np.testing.assert_array_equal(replay.mass_weighted_modes, reference.mass_weighted_modes)
+    np.testing.assert_array_equal(
+        replay.mass_weighted_modes, reference.mass_weighted_modes
+    )
     with pytest.raises(ValueError, match="cannot also specify directions"):
         measure_saddle(atoms, directions=np.eye(center.size), cartesian_columns=columns)
     for invalid in (columns[:, :-1], np.full_like(columns, np.nan)):
         with pytest.raises(ValueError, match="finite Cartesian"):
             measure_saddle(atoms, cartesian_columns=invalid)
-

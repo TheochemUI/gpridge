@@ -689,7 +689,9 @@ def measure_saddle(
     force_l2 = float(np.linalg.norm(forces))
 
     if cartesian_columns is None:
-        Hmw, stencil_resolution = central_difference_stencil(atoms, displacement, directions)
+        Hmw, stencil_resolution = central_difference_stencil(
+            atoms, displacement, directions
+        )
     else:
         Hmw, stencil_resolution = _weight_columns(atoms, cartesian_columns)
     basis = vibrational_basis(atoms)

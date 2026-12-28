@@ -1335,8 +1335,8 @@ EndpointConnectivityReport reportEndpointConnectivity(
             // Independent IRC deposits can lie far from a stationary
             // geometry. The descent window bounds the local probes only.
             return endpoint_detail::relaxWithLbfgs(
-                state, x, target, traced == nullptr ? max_steps : 0,
-                step, std::max(reach, step), vibrational);
+                state, x, target, traced == nullptr ? max_steps : 0, step,
+                std::max(reach, step), vibrational);
         };
         auto point = relax(start, initial_step);
         EndpointSpectrum spec;
@@ -1351,9 +1351,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
             // test projects and bounds its own antisymmetric residual.
             spec = columns == nullptr
                        ? minimum_at(point.position)
-                       : spectrumAt(point.position, masses, hessian_step,
-                                    gradient_at, std::numeric_limits<double>::infinity(),
-                                    columns);
+                       : spectrumAt(
+                             point.position, masses, hessian_step, gradient_at,
+                             std::numeric_limits<double>::infinity(), columns);
             if (state.stopped) point.stopped = true;
             if (!spec.ok || !(spec.lowest < -spec.resolution) ||
                 pass == vibrational)
@@ -1543,9 +1543,10 @@ EndpointConnectivityReport reportEndpointConnectivity(
             bool rejected = false;
             const auto measure = [&](const Eigen::VectorXd& x, double target) {
                 Eigen::MatrixXd columns;
-                auto [point, spec] = settle(
-                    x, report.calls_polish, report.calls_end_check, hessian_step,
-                    target, traced->check_minimum ? &columns : nullptr);
+                auto [point, spec] =
+                    settle(x, report.calls_polish, report.calls_end_check,
+                           hessian_step, target,
+                           traced->check_minimum ? &columns : nullptr);
                 if (traced->check_minimum && !state.failed && !point.stopped) {
                     if (!point.converged || !spec.ok || columns.rows() != dof ||
                         columns.cols() != dof) {
