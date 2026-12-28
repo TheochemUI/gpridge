@@ -32,42 +32,57 @@ namespace gpr::linalg {
 namespace {
 std::atomic<int> configured_threads{1};
 
-struct SerialEigenThreadState {
-    std::recursive_mutex mutex;
-    int depth = 0;
-    int saved_threads = 1;
+struct ProductThreadState {
+    std::recursive_mutex eigen_owner;
+    std::mutex settings;
+    std::size_t users = 0;
+    int eigen = 1;
+    int blas = 0;
 };
 
 // The state is process-lifetime and is never destroyed. A function-local
 // static would run its destructor during exit, and a later static destructor
 // that fits a model or factors a matrix would then lock a destroyed mutex.
 // The allocation is reclaimed by the operating system at exit.
-SerialEigenThreadState& serialEigenThreadState()
+ProductThreadState& productThreadState()
 {
-    static SerialEigenThreadState& state = *new SerialEigenThreadState;
+    static ProductThreadState& state = *new ProductThreadState;
     return state;
 }
 }  // namespace
 
+ScopedSerialProducts::ScopedSerialProducts()
+{
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (state.users++ != 0) return;
+    state.eigen = Eigen::nbThreads();
+    if (state.eigen != 1) Eigen::setNbThreads(1);
+    state.blas = blasThreadCount();
+#ifdef GPR_HAVE_OPENBLAS
+    if (state.blas > 1) openblas_set_num_threads(1);
+#endif
+}
+
+ScopedSerialProducts::~ScopedSerialProducts()
+{
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (--state.users != 0) return;
+    if (state.eigen != 1) Eigen::setNbThreads(state.eigen);
+#ifdef GPR_HAVE_OPENBLAS
+    if (state.blas > 1) openblas_set_num_threads(state.blas);
+#endif
+}
+
 ScopedSerialEigenThreads::ScopedSerialEigenThreads()
 {
-    auto& state = serialEigenThreadState();
-    state.mutex.lock();
-    if (state.depth == 0) {
-        state.saved_threads = Eigen::nbThreads();
-        if (state.saved_threads != 1) Eigen::setNbThreads(1);
-    }
-    ++state.depth;
+    productThreadState().eigen_owner.lock();
 }
 
 ScopedSerialEigenThreads::~ScopedSerialEigenThreads()
 {
-    auto& state = serialEigenThreadState();
-    --state.depth;
-    if (state.depth == 0 && state.saved_threads != 1) {
-        Eigen::setNbThreads(state.saved_threads);
-    }
-    state.mutex.unlock();
+    productThreadState().eigen_owner.unlock();
 }
 
 int configuredLinalgThreads() noexcept
@@ -96,11 +111,15 @@ void configureLinalgThreads(int threads)
 void configureProductThreads(int threads)
 {
     if (threads < 1) threads = 1;
-    {
-        const std::lock_guard<std::recursive_mutex> lock(
-            serialEigenThreadState().mutex);
-        Eigen::setNbThreads(threads);
+    auto& state = productThreadState();
+    const std::lock_guard lock(state.settings);
+    if (state.users != 0) {
+        // A caller can request a new budget from inside an oracle.
+        // Apply it when the last single-threaded product finishes.
+        state.eigen = state.blas = threads;
+        return;
     }
+    Eigen::setNbThreads(threads);
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(threads);
 #endif

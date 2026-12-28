@@ -21,16 +21,13 @@
 #include <utility>
 #include <vector>
 
-#ifdef GPR_HAVE_OPENBLAS
-extern "C" void openblas_set_num_threads(int);
-#endif
-
 #include <rgmin.h>
 
 #include "../auxiliary/CorderoRadii.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/ForceNorm.h"
 #include "../auxiliary/IRAAlign.h"
+#include "../linalg/LinalgThreads.h"
 #include "../ml/RgminAbi.h"
 #include "CartesianMasses.h"
 #include "PhysicalCurvatureBasis.h"
@@ -1331,16 +1328,9 @@ EndpointConnectivityReport reportEndpointConnectivity(
          !traced->forward.allFinite() || !traced->reverse.allFinite()))
         return report;
 
-    // A replay from the saved saddle must not inherit the search's
-    // BLAS thread count. A threaded GEMM changes the Hessian's
-    // summation order, the imaginary mode moves by a few ulps, and
-    // L-BFGS ends in the same basin at a different point. The mode
-    // sign is fixed below, so the two directions do not swap. L-BFGS
-    // is a new solver on each walk; it does not keep the search's pairs.
-    Eigen::setNbThreads(1);
-#ifdef GPR_HAVE_OPENBLAS
-    openblas_set_num_threads(1);
-#endif
+    // A replay uses one fixed product order, even when an embedding
+    // application has configured a wider team for its own products.
+    const gpr::linalg::ScopedSerialProducts products;
 
     endpoint_detail::MinimizerState state;
     state.n = dof;

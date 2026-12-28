@@ -13,16 +13,13 @@
 #include <omp.h>
 #endif
 
-#ifdef GPR_HAVE_OPENBLAS
-extern "C" int openblas_get_num_threads();
-extern "C" void openblas_set_num_threads(int);
-#endif
-
 #ifdef GPR_USE_STDPAR
 #include <tbb/task_arena.h>
 
 #include <execution>
 #endif
+
+#include "LinalgThreads.h"
 
 namespace gpr::linalg {
 
@@ -67,10 +64,7 @@ public:
                 operation(index);
             return;
         }
-#ifdef GPR_HAVE_OPENBLAS
-        const int saved_blas = openblas_get_num_threads();
-        if (saved_blas > 1) openblas_set_num_threads(1);
-#endif
+        const ScopedSerialProducts products;
 #ifdef GPR_USE_STDPAR
         std::vector<std::size_t> indices(count);
         std::iota(indices.begin(), indices.end(), std::size_t{0});
@@ -104,9 +98,6 @@ public:
 #else
         for (std::size_t index = 0; index < count; ++index)
             operation(index);
-#endif
-#ifdef GPR_HAVE_OPENBLAS
-        if (saved_blas > 1) openblas_set_num_threads(saved_blas);
 #endif
     }
 

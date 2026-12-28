@@ -32,6 +32,17 @@ void configureLinalgThreads(int threads);
 /// thread per independently scheduled tile.
 void configureProductThreads(int threads);
 
+/// @brief Keep Eigen and BLAS products single-threaded during independent work.
+/// Nested and concurrent scopes share the limit. The last scope restores
+/// both counts, including when a worker or an oracle throws.
+class [[nodiscard]] ScopedSerialProducts {
+public:
+    ScopedSerialProducts();
+    ~ScopedSerialProducts();
+    ScopedSerialProducts(const ScopedSerialProducts&) = delete;
+    ScopedSerialProducts& operator=(const ScopedSerialProducts&) = delete;
+};
+
 /// Threads one rank devotes to independent tile products of the canonical
 /// factorization and solves. Each product runs on one thread, so the values
 /// do not depend on this count.
