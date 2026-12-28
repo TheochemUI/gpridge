@@ -4,12 +4,10 @@
 #include <dlfcn.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <limits>
 #include <rgsafemath_exact.hpp>
 #include <stdexcept>
@@ -18,11 +16,7 @@
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
-#include "gpr/linalg/TeamFactor.h"
-
-#if defined(USE_OPENMP)
-#include <omp.h>
-#endif
+#include "gpr/linalg/LocalExecutor.h"
 
 namespace gpr::linalg {
 namespace {
@@ -256,47 +250,22 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
         (cols > 0 && (column_major == nullptr || output == nullptr)) ||
         (rows > 0 && coefficients == nullptr))
         throw std::invalid_argument("invalid prediction contraction");
-        // One column is one energy or one force component of one test point.
-        // Each column is an exact sum of products rounded once, so the column
-        // a thread owns does not depend on the team. Kernel-float launches stay
-        // on the calling thread.
-#if defined(USE_OPENMP)
-    const double flops =
-        2.0 * static_cast<double>(rows) * static_cast<double>(cols);
-    const bool parallel =
-        mode != ProductMode::KernelFloat && teamParallelPays(flops);
-    // GCC calls std::terminate when an exception leaves an OpenMP
-    // structured block, and a false if clause is still that block.
-    // Keep the first exception, skip columns that have not started,
-    // and rethrow once the region has joined.
-    std::exception_ptr failure;
-    std::atomic<int> failed{0};
-#pragma omp parallel for schedule(static) if (parallel)
-#else
-    // The loop below is shared with the OpenMP build, so the same
-    // names have to exist when the guard is false.
-    std::exception_ptr failure;
-    std::atomic<int> failed{0};
-#endif
-    for (int col = 0; col < cols; ++col) {
-        if (failed.load(std::memory_order_relaxed) != 0) continue;
-        try {
-            output[col] = evaluateStoredProduct(
-                column_major + static_cast<std::ptrdiff_t>(col) * rows,
-                coefficients, rows, mode);
-        } catch (...) {
-#if defined(USE_OPENMP)
-#pragma omp critical(gpr_predict_contract_error)
-#endif
-            {
-                if (!failure) {
-                    failure = std::current_exception();
-                    failed.store(1, std::memory_order_relaxed);
-                }
-            }
-        }
+
+    // Each column owns its output and keeps the complete dot product on
+    // one worker. A provider can use the calling thread's device context.
+    const auto contract = [&](std::size_t col) {
+        output[col] = evaluateStoredProduct(column_major + col * rows,
+                                            coefficients, rows, mode);
+    };
+    const char* path = mode == ProductMode::Compensated
+                           ? nullptr
+                           : std::getenv(emulatedContext);
+    if (mode == ProductMode::KernelFloat || (path && *path)) {
+        for (int col = 0; col < cols; ++col)
+            contract(col);
+        return;
     }
-    if (failure) std::rethrow_exception(failure);
+    LocalExecutor().forEach(static_cast<std::size_t>(cols), contract);
 }
 
 double evaluateStoredProduct(const double* left, const double* right,

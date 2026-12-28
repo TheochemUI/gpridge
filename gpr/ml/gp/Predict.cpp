@@ -1058,9 +1058,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     EG_R.resize(KK.cols());
     const auto product_mode = linalg::productMode();
     // Columns are the energy and the force components of each test point.
-    // contractPredictionMatrix runs those dots on the OpenMP team when the
-    // measured fork cost says the team is faster. Each dot keeps its own
-    // ascending index order.
+    // The local executor divides columns among workers. No dot product
+    // crosses a worker boundary.
     linalg::contractPredictionMatrix(KK.data(), static_cast<int>(KK.rows()),
                                      static_cast<int>(KK.cols()), a.data(),
                                      EG_R.data(), product_mode);
