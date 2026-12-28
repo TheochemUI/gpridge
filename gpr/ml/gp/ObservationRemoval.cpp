@@ -57,7 +57,8 @@ double worstBandChange(const EigenMatrix& W, const Eigen::VectorXi& rows,
     double worst = 0.0;
     Eigen::VectorXd w(rows.size());
     for (Eigen::Index i = 0; i < W.rows(); ++i) {
-        for (Eigen::Index r = 0; r < rows.size(); ++r) w(r) = W(i, rows(r));
+        for (Eigen::Index r = 0; r < rows.size(); ++r)
+            w(r) = W(i, rows(r));
         const double shift = safemath::reproDot(w, u);
         const Eigen::VectorXd projected = solver.solve(w);
         const double gain = safemath::reproDot(w, projected);
@@ -280,7 +281,8 @@ bool GaussianProcessRegression::scoreObservationRemoval(
         EigenMatrix covariance;
         evaluateTrainingCovarianceMatrix(
             x, x_ind, covariance, /*serial_per_rank=*/!collective_assembly);
-        if (covariance.rows() != order || covariance.cols() != order) return false;
+        if (covariance.rows() != order || covariance.cols() != order)
+            return false;
         // Channel-major j + b * n_obs maps to j * block + b.
         const auto layout = buildObservationTiledPermutation(x_ind);
         if (layout.perm.size() != static_cast<std::size_t>(order)) return false;
@@ -301,9 +303,8 @@ bool GaussianProcessRegression::scoreObservationRemoval(
                     const double* segment = source + channel * n_obs;
                     // Rows j' block + channel at or below the diagonal.
                     const Eigen::Index first =
-                        dest > channel
-                            ? (dest - channel + block - 1) / block
-                            : 0;
+                        dest > channel ? (dest - channel + block - 1) / block
+                                       : 0;
                     for (Eigen::Index row = first; row < n_obs; ++row)
                         column[row * block + channel] = segment[row];
                 }
@@ -355,7 +356,8 @@ bool GaussianProcessRegression::scoreObservationRemoval(
     if (scores.band) {
         EigenMatrix xq, K_qt;
         Eigen::VectorXd xq_ind;
-        aux_func.assembleMatrixOfRepetitiveCoordinates(*scores.band, xq, xq_ind);
+        aux_func.assembleMatrixOfRepetitiveCoordinates(*scores.band, xq,
+                                                       xq_ind);
         evaluateCovarianceMatrix(xq, x, xq_ind, x_ind, K_qt,
                                  /*serial_per_rank=*/true);
         if (K_qt.rows() != xq.rows() || K_qt.cols() != order) return false;
@@ -442,7 +444,8 @@ bool GaussianProcessRegression::scoreObservationRemoval(
         if (reuse_factor) {
             // The training solver can enter MPI. Call it on the main thread
             // in the same geometry order on every participating rank.
-            for (Eigen::Index j = 0; j < n_obs; ++j) score(j);
+            for (Eigen::Index j = 0; j < n_obs; ++j)
+                score(j);
         } else {
             const auto owned = (n_obs + owners - 1 - owner_rank) / owners;
             linalg::parallelFor(static_cast<long>(owned), [&](long i) {
@@ -483,14 +486,16 @@ bool GaussianProcessRegression::scoreObservationRemoval(
 #endif
         const Eigen::VectorXi idx = geometryRows(j, n_obs, block);
         EigenMatrix rhs = EigenMatrix::Zero(order, block);
-        for (Eigen::Index r = 0; r < block; ++r) rhs(idx(r), r) = 1.0;
+        for (Eigen::Index r = 0; r < block; ++r)
+            rhs(idx(r), r) = 1.0;
         EigenMatrix column = solve(rhs);
         for (const auto& pivot: pivots) {
             const EigenMatrix cross = pivot.column(idx, Eigen::all);
             column.noalias() -=
                 pivot.column * pivot.diagonal.solve(cross.transpose());
         }
-        pivots.push_back({std::move(column), Eigen::LDLT<EigenMatrix>(diagonal)});
+        pivots.push_back(
+            {std::move(column), Eigen::LDLT<EigenMatrix>(diagonal)});
         const auto& pivot = pivots.back();
         const Eigen::VectorXd selected = alpha(idx);
         const Eigen::VectorXd correction = pivot.diagonal.solve(selected);

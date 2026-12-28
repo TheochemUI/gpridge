@@ -61,7 +61,12 @@ def test_worker_budget_does_not_select_arithmetic():
     for workers in (1, 4):
         core.set_linalg_threads(workers)
         assert not hasattr(core.GPNEBConfig(), "linalg_mode")
-        for name in ("LinalgMode", "linalg_mode", "set_linalg_mode", "set_library_serial"):
+        for name in (
+            "LinalgMode",
+            "linalg_mode",
+            "set_linalg_mode",
+            "set_library_serial",
+        ):
             assert not hasattr(core, name)
 
 

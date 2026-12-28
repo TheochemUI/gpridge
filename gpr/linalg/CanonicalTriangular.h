@@ -2125,28 +2125,28 @@ inline bool potrfLowerExactLocal(const schemeii::Context& ctx, double* A,
 
         if (t1 >= tiles) continue;
         const std::size_t after_start = static_cast<std::size_t>(t1) * nb;
-        const std::size_t after_rows = static_cast<std::size_t>(n) - after_start;
+        const std::size_t after_rows =
+            static_cast<std::size_t>(n) - after_start;
         if (after_rows == 0) continue;
         const double* outer_panel =
             A + after_start +
             static_cast<std::size_t>(t0) * nb * static_cast<std::size_t>(lld);
         const schemeii::Plan plan = ctx.plan(width);
-        const schemeii::Operand left = ctx.prepareRows(
-            outer_panel, lld, false, static_cast<std::int64_t>(after_rows),
-            width, plan);
-        const schemeii::Operand right = ctx.prepareColumns(
-            outer_panel, lld, true, width,
-            static_cast<std::int64_t>(after_rows), plan);
+        const schemeii::Operand left =
+            ctx.prepareRows(outer_panel, lld, false,
+                            static_cast<std::int64_t>(after_rows), width, plan);
+        const schemeii::Operand right =
+            ctx.prepareColumns(outer_panel, lld, true, width,
+                               static_cast<std::int64_t>(after_rows), plan);
         std::vector<schemeii::Task> tasks;
         for (int j = t1; j < tiles; ++j) {
             const std::size_t offset = static_cast<std::size_t>(j - t1) * nb;
             const std::size_t index = after_start + offset;
-            tasks.push_back({&left, static_cast<std::int64_t>(offset),
-                             static_cast<std::int64_t>(after_rows - offset),
-                             &right, static_cast<std::int64_t>(offset), span(j),
-                             -1.0, 1.0,
-                             A + index + index * static_cast<std::size_t>(lld),
-                             lld});
+            tasks.push_back(
+                {&left, static_cast<std::int64_t>(offset),
+                 static_cast<std::int64_t>(after_rows - offset), &right,
+                 static_cast<std::int64_t>(offset), span(j), -1.0, 1.0,
+                 A + index + index * static_cast<std::size_t>(lld), lld});
         }
         ctx.run(tasks);
     }

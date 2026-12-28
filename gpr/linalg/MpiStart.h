@@ -71,10 +71,9 @@ inline bool hasTransportToken(std::string_view list,
     std::size_t pos = 0;
     while (pos <= list.size()) {
         const std::size_t comma = list.find(',', pos);
-        const std::string_view item =
-            comma == std::string_view::npos
-                ? list.substr(pos)
-                : list.substr(pos, comma - pos);
+        const std::string_view item = comma == std::string_view::npos
+                                          ? list.substr(pos)
+                                          : list.substr(pos, comma - pos);
         if (item == token) return true;
         if (comma == std::string_view::npos) break;
         pos = comma + 1;
@@ -133,8 +132,7 @@ public:
         }
         if (existing[0] != '^') return;
         try {
-            auto merged =
-                detail::mergeExcludedTransports(existing, transports);
+            auto merged = detail::mergeExcludedTransports(existing, transports);
             if (!merged) return;
             previous_ = std::string(existing);
             if (setenv("OMPI_MCA_btl", merged->c_str(), /*overwrite=*/1) == 0) {

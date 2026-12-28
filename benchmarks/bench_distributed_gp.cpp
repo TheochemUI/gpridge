@@ -83,7 +83,7 @@ struct Options {
         " [--json FILE] [--label TEXT]");
 }
 
-template<class T>
+template <class T>
 T number(const std::string& key, const std::string& text)
 {
     T value{};
@@ -152,10 +152,9 @@ Options parse(int argc, char** argv)
             usage("unknown option " + key);
     }
     if (o.n < 1 || o.dim < 1 || o.nb < 1 || o.rhs < 0 || o.reps < 1 ||
-        o.nprow < 0 || o.trace_cols < -1 ||
-        !(o.noise > 0.0) || !(o.lengthscale > 0.0) ||
-        !std::isfinite(o.lengthscale) || !std::isfinite(o.noise) ||
-        !std::isfinite(o.signal) || o.signal < 0.0)
+        o.nprow < 0 || o.trace_cols < -1 || !(o.noise > 0.0) ||
+        !(o.lengthscale > 0.0) || !std::isfinite(o.lengthscale) ||
+        !std::isfinite(o.noise) || !std::isfinite(o.signal) || o.signal < 0.0)
         usage("invalid option value");
     if (o.trace_cols == -1) o.trace_cols = o.n;
     o.trace_cols = std::min<long>(o.trace_cols, o.n);
@@ -301,8 +300,9 @@ std::vector<double> assemble(DistributedState& st, const Options& o,
                 const int i = globalIndex(il, nb, st.myrow(), st.nprow());
                 if (i < j) continue;
                 const double r2 = (points.col(i) - xj).squaredNorm();
-                column[il] = o.signal * gpr::safemath::expCertified(scale * r2) +
-                             (i == j ? o.noise : 0.0);
+                column[il] =
+                    o.signal * gpr::safemath::expCertified(scale * r2) +
+                    (i == j ? o.noise : 0.0);
             }
         }
     });
@@ -640,8 +640,8 @@ int main(int argc, char** argv)
                     out << line << "\n";
                     out.close();
                     if (!out)
-                        throw std::runtime_error("cannot write measurements to " +
-                                                 o.json);
+                        throw std::runtime_error(
+                            "cannot write measurements to " + o.json);
                 }
             }
         }

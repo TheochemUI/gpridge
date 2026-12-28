@@ -554,7 +554,7 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
     // One rank contributes to each row. Preserve the compensation through
     // communication, then combine rows in their common geometry order.
     linalg::replicate_owned_values(contributions.data(), contributions.size(),
-                              context);
+                                   context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
         CompensatedSum total;
@@ -701,7 +701,7 @@ ManifoldEnergyForceKernel::contractJointLogHyperparameterDerivatives(
         }
     });
     linalg::replicate_owned_values(contributions.data(), contributions.size(),
-                              context);
+                                   context);
     Eigen::Vector2d result;
     for (Eigen::Index parameter = 0; parameter < 2; ++parameter) {
         CompensatedSum total;
