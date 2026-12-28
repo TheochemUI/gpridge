@@ -82,6 +82,36 @@ def test_oracle_exception_survives_native_relaxation():
         run(unavailable, geometry(0), geometry(2))
 
 
+def test_observing_the_stencil_preserves_every_oracle_query():
+    def sample(**options):
+        requests = []
+
+        def oracle(x):
+            requests.append(x.tobytes())
+            return double_well(x)
+
+        report = run(oracle, geometry(2 + 2.0e-6), geometry(0), **options)
+        assert report["connected"]
+        assert report["oracle_calls"] == len(requests)
+        return requests, report
+
+    observed = []
+
+    def accept(label, x, columns):
+        observed.append((label, x.tobytes()))
+        return True
+
+    requests, plain = sample()
+    checked, report = sample(check_minimum=accept)
+    assert observed == [(name, plain[name].tobytes()) for name in ("forward", "reverse")]
+    assert checked == requests
+    for key in plain:
+        if isinstance(plain[key], np.ndarray):
+            assert report[key].tobytes() == plain[key].tobytes()
+        else:
+            assert report[key] == plain[key]
+
+
 @pytest.mark.parametrize("approve", [True, False])
 def test_independent_stencil_precedes_final_match(approve):
     samples = []
