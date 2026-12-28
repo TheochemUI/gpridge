@@ -320,3 +320,51 @@ def test_rotated_envelope_bounds_every_error_and_tail_vertex(scale):
         actual[3, :3] = actual[:3, 3] = np.asarray(signs[6:]) * coupling[0]
         actual[3, 3] = 0.5
         assert bound <= np.linalg.eigvalsh(scale * actual)[0]
+
+@pytest.mark.parametrize("curvature", [-1e-4, 1e-4])
+def test_lowest_mode_refines_its_own_error_before_assigning_the_index(curvature):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    hessian = np.diag([curvature, 1.0, 2.0])
+    seen = set()
+
+    def measure(positions):
+        for point in positions:
+            key = tuple(point)
+            assert key not in seen
+            seen.add(key)
+        gradients = positions @ modes @ hessian @ modes.T
+        gradients[:, 0] += 100 * positions[:, 0] ** 3
+        return gradients
+
+    report = adaptive_positive_complement(
+        atoms, np.array([0.0, 1.0, 2.0]), modes, 0.02, 0.01, measure
+    )
+    assert len(seen) == report["measurements"] == 10
+    assert len(report["refinement_rounds"]) == 4
+    assert (report["minimum_lower_bound"] > 0) == (curvature > 0)
+    assert (report["negative_upper_bound"] < 0) == (curvature < 0)
+    assert report["minimum_lower_bound"] <= curvature <= report["negative_upper_bound"]
+
+
+@pytest.mark.parametrize("coupling", [0.1, 0.35])
+def test_minimum_distinguishes_coupling_to_stiff_and_soft_modes(coupling):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    hessian = np.array([[0.01, 0.0, coupling], [0.0, 0.02, 0.0], [coupling, 0.0, 10.0]])
+    report = adaptive_positive_complement(
+        atoms,
+        np.array([0.0, 0.02, 10.0]),
+        modes,
+        0.03,
+        0.01,
+        lambda positions: positions @ modes @ hessian @ modes.T,
+    )
+    assert report["measurements"] == 8
+    bound = report["minimum_lower_bound"]
+    assert bound <= np.linalg.eigvalsh(hessian)[0]
+    assert (bound > 0) == (coupling == 0.1)
