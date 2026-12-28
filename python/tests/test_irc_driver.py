@@ -36,7 +36,9 @@ def load_driver():
     return driver
 
 
-@pytest.mark.parametrize("version", [(1, 82), (2, 0), (2, 34), (2, 73), (3, 82)])
+@pytest.mark.parametrize(
+    "version", [(1, 82), (2, 0), (2, 34), (2, 73), (2, 74), (2, 83), (3, 82), (3, 84)]
+)
 def test_driver_rejects_incompatible_configs(version):
     driver = load_driver()
     library = SimpleNamespace(
