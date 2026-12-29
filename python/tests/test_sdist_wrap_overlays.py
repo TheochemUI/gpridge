@@ -6,6 +6,7 @@ patch_directory, and meson does not apply a wrap to a directory that is
 already present. The dist hook reapplies those overlays and lists them.
 """
 
+import configparser
 import importlib.util
 import io
 import shutil
@@ -324,6 +325,27 @@ class SdistWrapOverlayTest(unittest.TestCase):
                 "engine_abi_header = files('CppCore/rgpot/engine_c_abi.h')",
                 upstream=True,
             )
+            self._check_rpc_schemas(rgpot)
+
+    def _check_rpc_schemas(self, rgpot):
+        # The protocol ships in both dependencies. A mismatched copy can
+        # silently drop periodicity flags or the engine's result messages.
+        rpc = rgpot / "CppCore" / "rgpot" / "rpc"
+        pin = configparser.ConfigParser(interpolation=None)
+        pin.read(rpc / "schema.pin", encoding="utf-8")
+        wrap = configparser.ConfigParser(interpolation=None)
+        wrap.read(rgpot.parent / "rgconf.wrap", encoding="utf-8")
+        for key in ("url", "revision"):
+            self.assertEqual(pin["rgconf"][key], wrap["wrap-git"][key])
+
+        rgconf = rgpot.parent / "rgconf"
+        if rgconf.is_dir():
+            for key, file in (("schema", "Potentials.capnp"), ("common", "common.capnp")):
+                with self.subTest(file=file):
+                    self.assertEqual(
+                        (rpc / file).read_bytes(),
+                        (rgconf / pin["rgconf"][key]).read_bytes(),
+                    )
 
     def _archive_and_apply(
         self, checkout, wrap_name, package_name, marker_file, marker, *, upstream=False
