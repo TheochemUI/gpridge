@@ -71,6 +71,19 @@ void expectMatchesReference(const Eigen::MatrixXd& sym,
         tol * std::sqrt(static_cast<double>(gram.rows())));
 }
 
+TEST(CusolverEighTest, DispatchAccountsForRightHandSides)
+{
+    using Dispatch = gpr::linalg::DenseDeviceDispatch;
+    EXPECT_FALSE(Dispatch::factor(8));
+    EXPECT_FALSE(Dispatch::solve(12, 12));
+    EXPECT_FALSE(Dispatch::solve(32, 32));
+    EXPECT_TRUE(Dispatch::factor(128));
+    EXPECT_FALSE(Dispatch::solve(128, 4));
+    EXPECT_TRUE(Dispatch::solve(128, 128));
+    EXPECT_TRUE(Dispatch::solve(512, 1));
+    EXPECT_FALSE(Dispatch::solve(512, 0));
+}
+
 TEST(CusolverEighTest, InstanceDoesNotCrash)
 {
     // Constructing the singleton dlopens libcudart / libcusolver (or fails
@@ -122,7 +135,7 @@ TEST(CusolverEighTest, MatchesEigenReference)
     if (!lib.available()) {
         GTEST_SKIP() << "no CUDA device; GPU eigensolve not exercisable here";
     }
-    // Only sizes at or above the GPU dispatch floor (kMinGpuEighN = 128) reach
+    // Only sizes at or above the GPU dispatch floor reach
     // the device path; below it allEigenpairs correctly returns false so the
     // caller routes to CPU, which is the intended contract, not a failure.
     for (int n: {128, 256}) {
@@ -159,7 +172,7 @@ TEST(CusolverEighTest, MatchesEigenReference)
     }
 
     // Rectangular n x k (n != k) syrkAAt: below dispatch floor returns false;
-    // at or above kMinGpuSyrkDim = 128 runs on GPU and matches A * A^T.
+    // at or above the product threshold run on GPU and match A * A^T.
     {
         const Eigen::MatrixXd full = makeSymFixture(256);
         const Eigen::MatrixXd rect_small = full.topLeftCorner(128, 64);

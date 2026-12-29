@@ -235,6 +235,15 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
         return f'("CapnProto", "{version}")' in line
     if name == "tests/integration/test_build_sbom.py":
         return f'{{"nanobind": {{"version": "{version}",' in line
+    if name == "scripts/patches/doxyrest/doxyrest.py":
+        return (
+            re.fullmatch(
+                rf"\s*is_sphinx_tab_aware\s*=\s*sphinx_version\s*>=\s*"
+                rf'version\.parse\("{re.escape(version)}"\)\s*',
+                line,
+            )
+            is not None
+        )
     return False
 
 
@@ -270,9 +279,16 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
                 or text[first:pos].endswith("PET-MAD-S ")
             ):
                 continue
+            if name == "CHANGELOG.md" and re.search(
+                r"`(?:rgmin|rgsaddle|rgsafemath|rgdesc|rgpot|anneal|readcon)` to `?$",
+                text[first:pos],
+            ):
+                continue
             if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
                 continue
-            if text[first:pos].endswith(("Cap'n Proto ", "Kernel Tuner ")):
+            if text[first:pos].endswith(
+                ("Cap'n Proto ", "Kernel Tuner ", "=pycapnp= ", "scalapack ")
+            ):
                 continue
             last = text.find("\n", pos)
             line = text[first : last if last >= 0 else len(text)]

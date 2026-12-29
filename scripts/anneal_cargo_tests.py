@@ -36,6 +36,9 @@ SLOW_BINS = (
     "water_stop_target",  # 8.67s locally, 200_000-step water walks
     "paper_controls",  # 12.86s locally, example harness
     "target_tol_lint",  # 7s locally, source lint
+    "adaptive_record_hold",  # 31.51s on ubuntu-latest, LJ38/LJ75 searches
+    "ledger_parity",  # 10.37s on ubuntu-latest, 36 LJ cluster searches
+    "no_motif_constants",  # 1.10s on ubuntu-latest, source-tree lint
 )
 LIB_NAME = "anneal_core"
 # These two extend the lib harness well past the other unit tests.

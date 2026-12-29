@@ -12,12 +12,46 @@
 #include <thread>
 #include <vector>
 
-#include "RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/linalg/LocalExecutor.h"
 #include "../../../gpr/linalg/TileParallel.h"
+#include "RestoreLinalgThreads.h"
 
 using gpr::linalg::LocalExecutor;
+
+TEST(TilePoolTest, PendingWorkBelongsToItsCallerAndJoinsOnce)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+    for (const int threads: {1, 4}) {
+        SCOPED_TRACE(threads);
+        gpr::linalg::setTileThreads(threads);
+        std::atomic<int> visits{0};
+        gpr::linalg::TileBackground first(6, [&](long) { ++visits; });
+        int other = 0;
+        std::exception_ptr failure;
+        std::thread peer([&] {
+            try {
+                gpr::linalg::TileBackground second(7, [&](long) { ++other; });
+                second.finish();
+            } catch (...) {
+                failure = std::current_exception();
+            }
+        });
+        peer.join();
+        first.finish();
+        EXPECT_FALSE(failure);
+        EXPECT_EQ(visits, 6);
+        EXPECT_EQ(other, 7);
+
+        gpr::linalg::setTileThreads(1);
+        int last = 0;
+        gpr::linalg::TileBackground third(5, [&](long) { ++last; });
+        first.finish();
+        EXPECT_EQ(last, 0);
+        third.finish();
+        EXPECT_EQ(last, 5);
+    }
+}
 
 TEST(TilePoolTest, DecreasingBudgetsBoundSynchronousAndOverlappedCallbacks)
 {
@@ -227,7 +261,8 @@ TEST(LocalExecutorTest, NestedProductsDeferNewLimitsAndRestoreOnThrow)
             executor.forEach(32, [&](std::size_t index) {
                 if (index == 0) {
                     EXPECT_EQ(Eigen::nbThreads(), 1);
-                    EXPECT_EQ(gpr::linalg::blasThreadCount(), std::min(1, blas));
+                    EXPECT_EQ(gpr::linalg::blasThreadCount(),
+                              std::min(1, blas));
                     throw std::domain_error("worker failure");
                 }
             });

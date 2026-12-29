@@ -2666,6 +2666,7 @@ public:
             gpr_neb_result_convergence_status(handle_));
     }
 
+    /// @brief Band oracle evaluations over all ranks, including validation.
     [[nodiscard]] int oracle_calls() const
     {
         return gpr_neb_result_oracle_calls(handle_);

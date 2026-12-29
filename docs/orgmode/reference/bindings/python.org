@@ -138,6 +138,20 @@ Masses have shape =(N,)= in amu. The callback receives one coordinate array
 and returns the energy in eV and the gradient in eV/angstrom. Negate the
 forces once at this boundary. The optional =hessian_step= is in angstrom.
 
+The two traced ends use a full Cartesian stencil to decide whether to
+descend along a remaining negative mode. An approving observer sees
+the same positions and the same oracle calls as a run without one.
+For an independent frequency check, pass =check_minimum(label, xyz, columns)=.
+The label is =forward= or =reverse=. For atom /i/ the entries =3i= to =3i+2=
+are /x/, /y/, /z/ in the flattened gradient. Column /j/ is its central
+difference along coordinate /j/, in eV per square angstrom. The =(3N, 3N)=
+matrix retains the asymmetry needed to assess sign resolution. The callback
+returns a Boolean. A rejection permits one continuation at a tenfold smaller
+force tolerance if the residual force still exceeds that target. A second
+rejection leaves the assignment ambiguous. The saved endpoint is the one
+used for matching. =endpoint_stencil_calls= is a subset of the two branch
+counts. Record calculator calls inside the independent check separately.
+
 The result includes four relaxed geometries, their energies, the bond lists
 and distances used for assignment, and counts for the surface evaluations.
 =connected= requires opposite endpoints under the

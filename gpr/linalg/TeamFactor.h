@@ -22,7 +22,10 @@ Eigen::MatrixXd hostSolveMatrix(const Eigen::MatrixXd& lower, bool forward,
 /// @brief Form the symmetric inverse from a physical lower factor.
 Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower);
 
-/// @brief Reduce a Frobenius product in a fixed order.
+/// @brief Sum the diagonal of a square matrix exactly and round once.
+double hostTrace(const Eigen::MatrixXd& matrix);
+
+/// @brief Round the Frobenius product once with rgsafemath.
 double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b);
 
 /// @brief Smallest matrix order for the blocked lower factorization.
@@ -66,11 +69,6 @@ void teamSymmetricGram(const double* b, std::int64_t ldb, double* c,
 /// the last reset.
 [[nodiscard]] double teamFactorWallSeconds();
 void teamFactorWallReset();
-
-/// False. Vendor BLAS already uses the affinity count, so this function
-/// does not start a second team. The flop argument is ignored. There is
-/// no cutoff and no saved clock.
-[[nodiscard]] bool teamParallelPays(double flops);
 
 /// Lower Cholesky of a column-major matrix. Only the lower triangle is read
 /// and written. The factor is Eigen's blocked Cholesky, compiled without a

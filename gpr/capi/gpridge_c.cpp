@@ -6035,6 +6035,64 @@ static gpr::neb::NEBOracle make_c_neb_oracle(gpr_oracle_fn oracle,
         };
 }
 
+// Record the search only when an HTST estimate needs it. The gradient
+// used to refine the estimate goes through the original counted callback
+// without adding samples to the search record.
+class BandPrefactor {
+public:
+    BandPrefactor(const htst::SearchRequest& request,
+                  gpr::neb::NEBOracle& oracle, Eigen::Index size,
+                  const BandLayout& layout = {})
+        : request_(request)
+    {
+        if (!request.enabled) return;
+        record_ = std::make_shared<htst::EvaluationRecord>();
+        evaluate_ = std::move(oracle);
+        oracle = [evaluate = evaluate_, record = record_, size,
+                  layout](const Eigen::VectorXd& x) {
+            auto value = evaluate(x);
+            if (x.size() == size)
+                record->add(x, value.first, value.second);
+            else
+                record->add(layout.pack(x), value.first,
+                            layout.pack(value.second));
+            return value;
+        };
+    }
+
+    void store(gpr_neb_s& result, const Eigen::VectorXd& initial,
+               const Eigen::VectorXd& final_state,
+               const gpr::InputParameters& params,
+               const gpr::AtomsConfiguration& atoms) const
+    {
+        const auto& neb = result.result;
+        Eigen::VectorXd climbing;
+        if (neb.path && neb.max_energy_image >= 0 &&
+            neb.max_energy_image < neb.path->numImages())
+            climbing = neb.path->image(neb.max_energy_image).positions;
+        const auto gradient = [this](const Eigen::VectorXd& x) {
+            return evaluate_(x).second;
+        };
+        const auto halves = htst::bandHalves(
+            *record_, initial, final_state, climbing, neb.force_stop_positions,
+            neb.force_stop_gradients, neb.force_stop_displacement, params,
+            atoms, gradient, request_);
+        result.prefactor = stored_halves(halves);
+        htst::lastSearchHalves() = halves;
+    }
+
+private:
+    const htst::SearchRequest& request_;
+    gpr::neb::NEBOracle evaluate_;
+    std::shared_ptr<htst::EvaluationRecord> record_;
+};
+
+static gpr_neb_t publish_band(std::unique_ptr<gpr_neb_s> result, long calls)
+{
+    result->callback_calls = calls;
+    return publish_handle(live_handles().neb, std::move(result));
+}
+
 static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
                                   const double* R_initial,
                                   const double* R_final, int n_coords,
@@ -6054,35 +6112,14 @@ static gpr_neb_t run_c_neb_search(gpr::neb::NEBOracle cpp_oracle,
     // runs and stores no halves.
     if (atoms == nullptr) request.enabled = false;
     if (request.enabled) htst::validateSearchRequest(request, *atoms, n_coords);
-    htst::EvaluationRecord record;
-    const auto evaluate = cpp_oracle;
-    if (request.enabled) {
-        cpp_oracle = [evaluate, &record](const Eigen::VectorXd& positions) {
-            const auto evaluated = evaluate(positions);
-            record.add(positions, evaluated.first, evaluated.second);
-            return evaluated;
-        };
-    }
+    BandPrefactor prefactor(request, cpp_oracle, initial.size());
     auto result = std::make_unique<gpr_neb_s>();
     result->result = gpr::neb::gpNEB(std::move(cpp_oracle), initial,
                                      final_state, n_images, neb_cfg);
-    result->callback_calls = *calls;
-    if (request.enabled) {
-        Eigen::VectorXd climbing;
-        const auto& neb = result->result;
-        if (neb.path && neb.max_energy_image >= 0 &&
-            neb.max_energy_image < neb.path->numImages())
-            climbing = neb.path->image(neb.max_energy_image).positions;
-        const htst::SearchHalves halves = htst::bandHalves(
-            record, initial, final_state, climbing, neb.force_stop_positions,
-            neb.force_stop_gradients, neb.force_stop_displacement,
-            htst::searchParameters(), *atoms,
-            [evaluate](const Eigen::VectorXd& x) { return evaluate(x).second; },
-            request);
-        result->prefactor = stored_halves(halves);
-        htst::lastSearchHalves() = halves;
-    }
-    return publish_handle(live_handles().neb, std::move(result));
+    if (request.enabled)
+        prefactor.store(*result, initial, final_state, htst::searchParameters(),
+                        *atoms);
+    return publish_band(std::move(result), *calls);
 }
 
 gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
@@ -6381,22 +6418,7 @@ static gpr_neb_t run_configured_local_band(
             local_prefactor_atoms(atoms, R_initial, n_coords, box);
         htst::validateSearchRequest(request, prefactor_atoms, initial.size());
     }
-    auto record = std::make_shared<htst::EvaluationRecord>();
-    const gpr::neb::NEBOracle evaluate = band_oracle;
-    if (request.enabled) {
-        const Eigen::Index band_size = initial.size();
-        band_oracle = [evaluate, layout, band_size,
-                       record](const Eigen::VectorXd& positions)
-            -> std::pair<double, Eigen::VectorXd> {
-            auto evaluated = evaluate(positions);
-            if (positions.size() == band_size)
-                record->add(positions, evaluated.first, evaluated.second);
-            else
-                record->add(layout.pack(positions), evaluated.first,
-                            layout.pack(evaluated.second));
-            return evaluated;
-        };
-    }
+    BandPrefactor prefactor(request, band_oracle, initial.size(), layout);
 
     auto result = std::make_unique<gpr_neb_s>();
     result->gp_used = true;
@@ -6412,24 +6434,10 @@ static gpr_neb_t run_configured_local_band(
         gpr::neb::gpNEB(std::move(band_oracle), initial, final_state, n_images,
                         neb_cfg, session_ptr);
     result->layout = std::move(layout);
-    result->callback_calls = *calls;
-    if (request.enabled) {
-        const auto gradient = [evaluate](const Eigen::VectorXd& x) {
-            return evaluate(x).second;
-        };
-        const auto& neb = result->result;
-        Eigen::VectorXd climbing;
-        if (neb.path && neb.max_energy_image >= 0 &&
-            neb.max_energy_image < neb.path->numImages())
-            climbing = neb.path->image(neb.max_energy_image).positions;
-        const htst::SearchHalves halves = htst::bandHalves(
-            *record, initial, final_state, climbing, neb.force_stop_positions,
-            neb.force_stop_gradients, neb.force_stop_displacement,
-            htst::searchParameters(), prefactor_atoms, gradient, request);
-        result->prefactor = stored_halves(halves);
-        htst::lastSearchHalves() = halves;
-    }
-    return publish_handle(live_handles().neb, std::move(result));
+    if (request.enabled)
+        prefactor.store(*result, initial, final_state, htst::searchParameters(),
+                        prefactor_atoms);
+    return publish_band(std::move(result), *calls);
 }
 
 static gpr_neb_t run_c_local_band(gpr::neb::NEBOracle full_oracle,
@@ -7029,22 +7037,7 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     const htst::SearchRequest request = htst::takeSearchRequest();
     htst::lastSearchHalves() = {};
     htst::validateSearchRequest(request, gp_atoms, initial.size());
-    auto record = std::make_shared<htst::EvaluationRecord>();
-    const gpr::neb::NEBOracle evaluate = band_oracle;
-    if (request.enabled) {
-        const Eigen::Index band_size = initial.size();
-        band_oracle = [evaluate, layout, band_size,
-                       record](const Eigen::VectorXd& positions)
-            -> std::pair<double, Eigen::VectorXd> {
-            auto evaluated = evaluate(positions);
-            if (positions.size() == band_size)
-                record->add(positions, evaluated.first, evaluated.second);
-            else
-                record->add(layout.pack(positions), evaluated.first,
-                            layout.pack(evaluated.second));
-            return evaluated;
-        };
-    }
+    BandPrefactor prefactor(request, band_oracle, initial.size(), layout);
 
     auto result = std::make_unique<gpr_neb_s>();
     result->gp_used = true;
@@ -7077,24 +7070,9 @@ static gpr_neb_t run_c_gp_neb(gpr::neb::NEBOracle full_oracle,
     result->hssvd_factorizations = static_cast<long>(solver_counts.hssvd);
     result->cholesky_factorizations = static_cast<long>(solver_counts.cholesky);
     result->layout = std::move(layout);
-    result->callback_calls = *calls;
-    if (request.enabled) {
-        const auto gradient = [evaluate](const Eigen::VectorXd& x) {
-            return evaluate(x).second;
-        };
-        const auto& neb = result->result;
-        Eigen::VectorXd climbing;
-        if (neb.path && neb.max_energy_image >= 0 &&
-            neb.max_energy_image < neb.path->numImages())
-            climbing = neb.path->image(neb.max_energy_image).positions;
-        const htst::SearchHalves halves = htst::bandHalves(
-            *record, initial, final_state, climbing, neb.force_stop_positions,
-            neb.force_stop_gradients, neb.force_stop_displacement, gp_params,
-            gp_atoms, gradient, request);
-        result->prefactor = stored_halves(halves);
-        htst::lastSearchHalves() = halves;
-    }
-    return publish_handle(live_handles().neb, std::move(result));
+    if (request.enabled)
+        prefactor.store(*result, initial, final_state, gp_params, gp_atoms);
+    return publish_band(std::move(result), *calls);
 }
 
 // The arguments the GP entry points share: nullptr when they are valid,

@@ -421,6 +421,29 @@ TEST(EigenBackendTest, NoncommutingFactorsRemainIndependentAcrossNestedSolves)
     EXPECT_NEAR(gpr::linalg::log_det_cholesky(lower_a), std::log(16.0), 1e-15);
 }
 
+TEST(EigenBackendTest, OneFactorHandlesNarrowAndWideSolves)
+{
+    // Distinct exact pivots reveal orientation, stale factors and stale RHS.
+    constexpr int n = 128;
+    gpr::EigenMatrix covariance = gpr::EigenMatrix::Identity(n, n);
+    covariance(0, 0) = 4.0;
+    covariance(1, 0) = covariance(0, 1) = 2.0;
+    covariance(1, 1) = 5.0;
+    gpr::EigenMatrix factor;
+    ASSERT_TRUE(gpr::linalg::cholesky(covariance, factor));
+    const gpr::EigenMatrix lower = dense_L_for_test(factor);
+    for (int columns: {4, n, 1}) {
+        const gpr::EigenMatrix rhs = gpr::EigenMatrix::NullaryExpr(
+            n, columns, [](Eigen::Index row, Eigen::Index col) {
+                return static_cast<double>(row - 3 * col + 1);
+            });
+        const auto y = gpr::linalg::forward_solve_mat(lower, rhs);
+        const auto x = gpr::linalg::back_solve_mat(lower, y);
+        EXPECT_EQ((lower * y - rhs).squaredNorm(), 0.0);
+        EXPECT_EQ((covariance * x - rhs).squaredNorm(), 0.0);
+    }
+}
+
 TEST(EigenBackendTest, FailedFactorizationPreservesSuppliedOutput)
 {
     gpr::EigenMatrix output = gpr::EigenMatrix::Constant(3, 2, 17.0);

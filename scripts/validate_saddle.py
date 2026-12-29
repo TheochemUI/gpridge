@@ -74,7 +74,9 @@ import argparse
 import hashlib
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from ase import Atoms
@@ -203,6 +205,16 @@ def hessian_columns_from_directions(
     return acted @ coefficients
 
 
+@contextmanager
+def _restore_geometry(atoms: Atoms):
+    """Return every probe to the starting geometry, even on a calculator error."""
+    origin = atoms.get_positions().copy()
+    try:
+        yield origin
+    finally:
+        atoms.set_positions(origin)
+
+
 def central_difference_stencil(
     atoms: Atoms, h: float, directions: np.ndarray | None = None
 ) -> tuple[np.ndarray, float]:
@@ -219,24 +231,32 @@ def central_difference_stencil(
     bound symmetric error. Eigenvalues inside this scale remain unresolved.
     """
     n = len(atoms)
-    pos0 = atoms.get_positions().copy()
     if directions is None:
         directions = np.eye(3 * n)
     actions = np.zeros((3 * n, directions.shape[0]))
-    for k, direction in enumerate(directions):
-        atoms.set_positions(pos0 + h * direction.reshape(n, 3))
-        f_plus = -atoms.get_forces().ravel()
-        atoms.set_positions(pos0 - h * direction.reshape(n, 3))
-        f_minus = -atoms.get_forces().ravel()
-        actions[:, k] = (f_plus - f_minus) / (2.0 * h)
-    atoms.set_positions(pos0)
+    with _restore_geometry(atoms) as pos0:
+        for k, direction in enumerate(directions):
+            atoms.set_positions(pos0 + h * direction.reshape(n, 3))
+            f_plus = -atoms.get_forces().ravel()
+            atoms.set_positions(pos0 - h * direction.reshape(n, 3))
+            f_minus = -atoms.get_forces().ravel()
+            actions[:, k] = (f_plus - f_minus) / (2.0 * h)
     gradient = -atoms.get_forces().ravel() if directions.shape[0] < 3 * n else None
     H = hessian_columns_from_directions(pos0.ravel(), gradient, directions, actions)
+    return _weight_columns(atoms, H, directions)
+
+
+def _weight_columns(atoms, H, directions=None):
+    """Mass-weight the raw columns before measuring their antisymmetry."""
+    n = len(atoms)
+    H = np.asarray(H, dtype=float)
+    if H.shape != (3 * n, 3 * n) or not np.all(np.isfinite(H)):
+        raise ValueError("expected finite Cartesian Hessian columns of shape (3N, 3N)")
     masses = np.repeat(atoms.get_masses(), 3)
     M_inv_sqrt = 1.0 / np.sqrt(masses)
     weight = np.outer(M_inv_sqrt, M_inv_sqrt)
     antisymmetric = 0.5 * (H - H.T) * weight
-    if directions.shape[0] < 3 * n:
+    if directions is not None and directions.shape[0] < 3 * n:
         block = measured_basis(atoms, directions)
         antisymmetric = block.T @ antisymmetric @ block
     resolution = float(np.linalg.norm(antisymmetric, 2)) if H.size else 0.0
@@ -429,8 +449,10 @@ def refined_positive_complement(
     # complementary space. Bound that coupling by the norm of its measured
     # projection plus the Richardson error envelope. The two-block Rayleigh
     # lower bound then covers every linear combination of physical modes.
-    minimum_lower = None
+    minimum_lower = minimum_error = None
+    minimum_comparison = None
     if refine_lowest:
+        minimum_error = float(np.linalg.norm(all_truncation) + allowance)
         lowest = float(
             modes[:, 0] @ all_action[:, 0]
             - abs(modes[:, 0] @ all_truncation[:, 0])
@@ -439,13 +461,22 @@ def refined_positive_complement(
         if dimension == 1:
             minimum_lower = lowest
         else:
-            coupling_norm = float(
-                np.linalg.norm(modes[:, 1:].T @ all_action[:, 0])
-                + np.linalg.norm(modes[:, 1:].T @ all_truncation[:, 0])
-                + allowance
-            )
+            column = modes[:, 1:].T @ all_action[:, 0]
+            error = modes[:, 1:].T @ all_truncation[:, 0]
+            coupling_norm = np.linalg.norm(column) + np.linalg.norm(error) + allowance
             blocks = [[lowest, -coupling_norm], [-coupling_norm, lower]]
             minimum_lower = float(np.linalg.eigvalsh(blocks)[0] - allowance)
+            # Keep the measured component of each coupling. Charging the full
+            # norm to the softest mode can hide a minimum coupled to stiff modes.
+            if minimum_lower <= 0 < lowest:
+                full = np.empty((dimension, dimension))
+                full[0, 0] = lowest
+                full[0, 1:] = full[1:, 0] = -np.abs(column) - np.abs(error)
+                full[1:, 1:] = comparison
+                minimum_comparison = full.tolist()
+                minimum_lower = max(
+                    minimum_lower, float(np.linalg.eigvalsh(full)[0] - allowance)
+                )
     # Symmetric completion supplies the reported frequencies and directions.
     # The separate measured bounds determine whether its index is resolved.
     nominal = np.diag(curvatures)
@@ -490,6 +521,8 @@ def refined_positive_complement(
         "measurements": len(positions),
         "positive_lower_bound": lower,
         "minimum_lower_bound": minimum_lower,
+        "minimum_error": minimum_error,
+        "minimum_comparison_matrix": minimum_comparison,
         "negative_upper_bound": negative_upper,
         "negative_pair_upper_bound": negative_pair_upper,
         "refined_positive_modes": weak,
@@ -542,29 +575,56 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
     )
     rounds = []
     while report is not None:
+        weak = report["refined_positive_modes"]
         rounds.append(
             {
                 "step": step,
-                "refined_positive_modes": report["refined_positive_modes"],
-                "positive_lower_bound": report["positive_lower_bound"],
-                "weak_error": report["weak_error"],
-                "weak_block_lower_bound": report["weak_block_lower_bound"],
-                "weak_block_error": report["weak_block_error"],
+                **{
+                    key: report[key]
+                    for key in (
+                        "refined_positive_modes",
+                        "positive_lower_bound",
+                        "weak_error",
+                        "weak_block_lower_bound",
+                        "weak_block_error",
+                        "minimum_lower_bound",
+                        "minimum_error",
+                        "negative_upper_bound",
+                    )
+                },
             }
         )
-        if (
-            _restriction_resolved(report)
-            or _negative_pair(report)
-            or not report["negative_upper_bound"] < 0
-            or report["weak_block_lower_bound"] is None
-            or report["weak_block_error"] is None
-            or not np.isfinite(report["weak_block_lower_bound"])
-            or not np.isfinite(report["weak_block_error"])
-        ):
+        if _negative_pair(report):
             break
-        weak = report["refined_positive_modes"]
-        smaller_step = report["weak_block_lower_bound"] <= 0
+        if report["negative_upper_bound"] < 0:
+            if _restriction_resolved(report):
+                break
+            block = report["weak_block_lower_bound"]
+            if block is None or not np.isfinite(block):
+                break
+            smaller_step = block <= 0
+            error_key = "weak_block_error"
+        else:
+            # A positive restriction does not establish the sign of the
+            # excluded direction. Reuse the half stencil to resolve that sign.
+            bound = report["minimum_lower_bound"]
+            if bound is None or bound > 0:
+                break
+            smaller_step = True
+            error_key = "minimum_error"
+        error = report[error_key]
+        if error is None or not np.isfinite(error):
+            break
         if smaller_step:
+            if error_key == "minimum_error":
+                # Even removing the measured truncation envelope cannot
+                # close a larger gap. The mirrored coupling block contributes
+                # at most twice its Frobenius norm to the comparison.
+                gap = min(
+                    -report["minimum_lower_bound"], report["negative_upper_bound"]
+                )
+                if error <= report["roundoff_allowance"] or gap > 2 * error:
+                    break
             next_step = 0.5 * step
             if not next_step > 0 or next_step == step:
                 break
@@ -576,24 +636,12 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
         refined = refined_positive_complement(
             atoms, curvatures, modes, resolution, step, measure, weak
         )
-        if _restriction_resolved(refined) or _negative_pair(refined):
-            report = refined
-            rounds.append(
-                {
-                    "step": step,
-                    "refined_positive_modes": report["refined_positive_modes"],
-                    "positive_lower_bound": report["positive_lower_bound"],
-                    "weak_error": report["weak_error"],
-                    "weak_block_lower_bound": report["weak_block_lower_bound"],
-                    "weak_block_error": report["weak_block_error"],
-                }
-            )
+        if refined is None:
             break
-        if smaller_step and (
-            refined["weak_block_error"] is None
-            or not refined["weak_block_error"] < report["weak_block_error"]
-        ):
-            break
+        if smaller_step:
+            next_error = refined[error_key]
+            if next_error is None or not next_error < error:
+                break
         report = refined
     if report is not None:
         report["measurements"] = len(cache)
@@ -601,28 +649,51 @@ def adaptive_positive_complement(atoms, curvatures, modes, resolution, step, eva
     return report
 
 
-def analyze_saddle(
+class SaddleMeasurement(NamedTuple):
+    """The index report and its underlying force and vibrational spectrum."""
+
+    report: dict
+    forces: np.ndarray
+    curvatures: np.ndarray
+    basis: np.ndarray
+    rotation: np.ndarray
+
+    @property
+    def mass_weighted_modes(self) -> np.ndarray:
+        """One orthonormal row per curvature in the measured vibrational space."""
+        return (self.basis @ self.rotation).T
+
+
+def measure_saddle(
     atoms: Atoms,
     displacement: float = 0.01,
     frequency_tolerance: float = 50.0,
-    irc_step: float = 0.0,
-    irc_force: float = 0.005,
     refinement_evaluator=None,
     directions=None,
-) -> dict:
-    """Evaluate force, projected Cartesian frequencies, and optional basin descents.
+    *,
+    cartesian_columns=None,
+) -> SaddleMeasurement:
+    """Measure the force and the spectrum used to certify the saddle index.
 
     `directions` are the orthonormal rows of a stored stencil; None measures
-    along the Cartesian axes.
+    along the Cartesian axes. For a measured endpoint, `cartesian_columns`
+    holds the unsymmetrized Cartesian gradient differences at these positions
+    divided by twice the displacement, in eV/angstrom squared. The centre
+    and any additional mode probes still come from the calculator.
     """
+    if cartesian_columns is not None and directions is not None:
+        raise ValueError("a full Cartesian stencil cannot also specify directions")
     saddle_energy = float(atoms.get_potential_energy())
     forces = atoms.get_forces()
     max_force = float(np.max(np.linalg.norm(forces, axis=1)))
     force_l2 = float(np.linalg.norm(forces))
 
-    Hmw, stencil_resolution = central_difference_stencil(
-        atoms, displacement, directions
-    )
+    if cartesian_columns is None:
+        Hmw, stencil_resolution = central_difference_stencil(
+            atoms, displacement, directions
+        )
+    else:
+        Hmw, stencil_resolution = _weight_columns(atoms, cartesian_columns)
     basis = vibrational_basis(atoms)
     if directions is not None and directions.shape[0] < 3 * len(atoms):
         # A periodic stencil also measures the rotations; the spectrum
@@ -740,43 +811,61 @@ def analyze_saddle(
     if refinement is not None:
         report["index_refinement"] = refinement
 
-    if irc_step > 0.0 and first_order:
+    return SaddleMeasurement(report, forces, eigvals, basis, eigvecs)
+
+
+def analyze_saddle(
+    atoms: Atoms,
+    displacement: float = 0.01,
+    frequency_tolerance: float = 50.0,
+    irc_step: float = 0.0,
+    irc_force: float = 0.005,
+    refinement_evaluator=None,
+    directions=None,
+) -> dict:
+    """Evaluate force, projected Cartesian frequencies, and optional basin descents.
+
+    `directions` are the orthonormal rows of a stored stencil; None measures
+    along the Cartesian axes.
+    """
+    report = measure_saddle(
+        atoms, displacement, frequency_tolerance, refinement_evaluator, directions
+    ).report
+    if irc_step > 0.0 and report["is_first_order_saddle"]:
         from ase.optimize import LBFGS
 
-        ts_pos = atoms.get_positions().copy()
-        ts_mode = modes[:, 0].reshape(-1, 3)
-        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
-            atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
-            opt = LBFGS(atoms, logfile=None)
-            converged = opt.run(fmax=irc_force, steps=200)
-            e = float(atoms.get_potential_energy())
-            report.setdefault("irc", {})[label] = {
-                "energy_eV": e,
-                "delta_eV": e - saddle_energy,
-                "max_force_eV_per_A": float(
-                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
-                ),
-                "steps": int(opt.get_number_of_steps()),
-                "converged": bool(converged),
-                "force_tolerance_eV_per_A": irc_force,
-                "positions_A": atoms.get_positions().tolist(),
-                "atomic_numbers": atoms.get_atomic_numbers().tolist(),
-            }
-        atoms.set_positions(ts_pos)
+        ts_mode = np.asarray(report["imaginary_modes_cartesian"][0])
+        with _restore_geometry(atoms) as ts_pos:
+            for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
+                atoms.set_positions(ts_pos + direction * irc_step * ts_mode)
+                opt = LBFGS(atoms, logfile=None)
+                converged = opt.run(fmax=irc_force, steps=200)
+                e = float(atoms.get_potential_energy())
+                report.setdefault("irc", {})[label] = {
+                    "energy_eV": e,
+                    "delta_eV": e - report["energy_eV"],
+                    "max_force_eV_per_A": float(
+                        np.max(np.linalg.norm(atoms.get_forces(), axis=1))
+                    ),
+                    "steps": int(opt.get_number_of_steps()),
+                    "converged": bool(converged),
+                    "force_tolerance_eV_per_A": irc_force,
+                    "positions_A": atoms.get_positions().tolist(),
+                    "atomic_numbers": atoms.get_atomic_numbers().tolist(),
+                }
 
     return report
 
 
 def _live_refinement_evaluator(atoms: Atoms):
     """Measure mode probes on the same calculator the coarse stencil used."""
-    center = atoms.positions.copy()
 
     def evaluate(positions):
         gradients = []
-        for point in np.asarray(positions, dtype=float):
-            atoms.set_positions(np.asarray(point, dtype=float).reshape(-1, 3))
-            gradients.append(-atoms.get_forces().ravel().copy())
-        atoms.set_positions(center)
+        with _restore_geometry(atoms):
+            for point in np.asarray(positions, dtype=float):
+                atoms.set_positions(np.asarray(point, dtype=float).reshape(-1, 3))
+                gradients.append(-atoms.get_forces().ravel().copy())
         return np.asarray(gradients, dtype=float)
 
     return evaluate

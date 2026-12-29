@@ -31,7 +31,6 @@
 
 namespace gpr {
 
-using detail::localTraceProduct;
 using detail::priorParametersVector;
 using detail::symmetrizeObservedInformation;
 
@@ -108,9 +107,8 @@ private:
     const Eigen::VectorXd v = sym_first * alpha;
     const Eigen::VectorXd z = kernel_inverse.solve(v);
     const double trace_ae = kernel_inverse.trace_inv_times(sym_second);
-    const double quad = v.dot(z);
-    const double alpha_e_alpha = alpha.dot(sym_second * alpha);
-    return 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha);
+    return detail::nlmlDataCurvature(trace_adad, trace_ae, v, z, sym_second,
+                                     alpha);
 }
 
 /// First and second directional derivative of the charted covariance along
@@ -264,10 +262,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         const EigenMatrix CinvCpp = solve(Cpp);
         const Eigen::VectorXd Cp_alpha = Cp * alpha;
         const Eigen::VectorXd solved_Cp_alpha = solve(Cp_alpha);
+        const double trace_adad =
+            linalg::hostTraceProduct(CinvCp, CinvCp.transpose());
         curvature =
-            0.5 * CinvCpp.trace() -
-            0.5 * (CinvCp.cwiseProduct(CinvCp.transpose())).sum() -
-            0.5 * alpha.dot(Cpp * alpha) + Cp_alpha.dot(solved_Cp_alpha) -
+            detail::nlmlDataCurvature(trace_adad, linalg::hostTrace(CinvCpp),
+                                      Cp_alpha, solved_Cp_alpha, Cpp, alpha) -
             sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         return std::isfinite(curvature);
     }
@@ -325,35 +324,30 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        if (!hssvd_objective_trace_direct_inverse_ && !(inv_noise > 0.0))
+            return false;
+        const Eigen::VectorXd v = first * alpha;
+        const double projected_trace =
+            linalg::hostTraceProduct(Q, second * Qshrink);
         EigenMatrix solve_first;
         Eigen::VectorXd z;
-        double trace_ae = 0.0;
+        double trace_ae;
         if (hssvd_objective_trace_direct_inverse_) {
             solve_first = Qshrink * (Q.transpose() * first);
-            const Eigen::VectorXd v_direct = first * alpha;
-            z = Qshrink * (Q.transpose() * v_direct);
-            trace_ae = (Q.array() * (second * Qshrink).array()).sum();
-        } else if (inv_noise > 0.0) {
+            z = Qshrink * (Q.transpose() * v);
+            trace_ae = projected_trace;
+        } else {
             solve_first =
                 inv_noise * (first - Qshrink * (Q.transpose() * first));
-            const double projected_trace =
-                (Q.array() * (second * Qshrink).array()).sum();
-            trace_ae = inv_noise * (second.trace() - projected_trace);
-        } else {
-            return false;
+            z = inv_noise * (v - Qshrink * (Q.transpose() * v));
+            trace_ae =
+                inv_noise * (linalg::hostTrace(second) - projected_trace);
         }
         const double trace_adad =
             backend().trace_product(solve_first, solve_first.transpose());
-        const Eigen::VectorXd v = first * alpha;
-        if (!hssvd_objective_trace_direct_inverse_) {
-            z = inv_noise * (v - Qshrink * (Q.transpose() * v));
-        }
-        const double quad = v.dot(z);
-        const double alpha_e_alpha = alpha.dot(second * alpha);
-
-        curvature =
-            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
-            prior_curvature;
+        curvature = detail::nlmlDataCurvature(trace_adad, trace_ae, v, z,
+                                              second, alpha) +
+                    prior_curvature;
         return std::isfinite(curvature);
     }
 
@@ -646,10 +640,9 @@ bool GaussianProcessRegression::evaluateNlmlHessianVector(
                 solve_directional, solve_kernel_i.transpose());
             const double trace_second =
                 backend().trace_inverse_times_symmetric(L, mixed);
-            const double quadratic = (kernel_i * alpha).dot(beta);
-            const double second_quadratic = alpha.dot(mixed * alpha);
-            data(i) = -0.5 * trace_kernel + 0.5 * trace_second + quadratic -
-                      0.5 * second_quadratic;
+            data(i) =
+                detail::nlmlDataCurvature(trace_kernel, trace_second,
+                                          kernel_i * alpha, beta, mixed, alpha);
 #else
             data(i) = detail::nlmlHessianVectorComponent(
                 inverse, alpha, beta, metric, kernel_i, mixed);
@@ -892,7 +885,7 @@ bool GaussianProcessRegression::assembleHessianInDirections(
                         noisy_cov.diagonal().array() += jitter_sigma2;
                     }
                     if (use_correction_) {
-                        const double K_sum = noisy_cov.diagonal().sum();
+                        const double K_sum = linalg::hostTrace(noisy_cov);
                         const Eigen::Index n_ind = noisy_cov.rows();
                         const double denom = 1.0 / correction_eps_ -
                                              static_cast<double>(n_ind * n_ind);
@@ -1020,11 +1013,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
 
         const double trace_ae = backend().trace_product(invC, second);
 
-        const double quad = v.dot(z);
-        const double alpha_e_alpha = alpha.dot(second * alpha);
-
         const double curvature =
-            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            detail::nlmlDataCurvature(trace_adad, trace_ae, v, z, second,
+                                      alpha) +
             rigid_curvature + prior_curvature;
         return std::isfinite(curvature)
                    ? curvature
@@ -1127,9 +1118,9 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         const double trace_cross =
             backend().trace_product(solve_u, solve_v.transpose());
         const double trace_second = backend().trace_product(invC, mixed);
-        const double quad =
-            (Du * alpha).dot(trainingSolver().solve(Dv * alpha));
-        const double second_quad = alpha.dot(mixed * alpha);
+        const double kernel_b = detail::nlmlDataCurvature(
+            trace_cross, trace_second, Du * alpha,
+            trainingSolver().solve(Dv * alpha), mixed, alpha);
         double rigid_b = 0.0;
         if (deflated) {
             const auto nu = rigidNoiseDerivatives(us);
@@ -1145,8 +1136,6 @@ bool GaussianProcessRegression::assembleHessianInDirections(
         const double cs =
             sexpat_cov_func->calculateDirectionalLogPriorCurvature(us + vs);
         const double prior_b = -0.5 * (cs - cu - cv);
-        const double kernel_b =
-            -0.5 * trace_cross + 0.5 * trace_second + quad - 0.5 * second_quad;
         const double value = (kernel_b + rigid_b + prior_b) * su * sv;
         return std::isfinite(value) ? value
                                     : std::numeric_limits<double>::quiet_NaN();
@@ -1295,14 +1284,13 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         const EigenMatrix solve_first = solve(first);
         const double trace_adad =
-            localTraceProduct(solve_first, solve_first.transpose());
-        const double trace_ae = localTraceProduct(invC, second);
+            linalg::hostTraceProduct(solve_first, solve_first.transpose());
+        const double trace_ae = linalg::hostTraceProduct(invC, second);
         const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z = solve(v);
-        const double quad = v.dot(z);
-        const double alpha_e_alpha = alpha.dot(second * alpha);
         const double curvature =
-            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            detail::nlmlDataCurvature(trace_adad, trace_ae, v, z, second,
+                                      alpha) +
             prior_curvature;
         return std::isfinite(curvature)
                    ? curvature

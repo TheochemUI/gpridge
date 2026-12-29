@@ -40,6 +40,64 @@ TEST(RayleighRitzTest, JacobiDavidsonCorrectionSolvesKktSystem)
     EXPECT_TRUE(t.allFinite());
 }
 
+TEST(RayleighRitzTest, JacobiDavidsonCorrectionLeavesTheMeasuredSpan)
+{
+    const Eigen::MatrixXd A = rotatedDiagonalMatrix();
+    Eigen::MatrixXd measured(4, 2);
+    measured << 1.0, 0.2, 0.5, 1.0, -0.3, 0.7, 0.1, -0.4;
+    const Eigen::MatrixXd basis =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(measured).householderQ() *
+        Eigen::MatrixXd::Identity(4, 2);
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> ritz(
+        basis.transpose() * A * basis);
+    const double theta = ritz.eigenvalues()(0);
+    const Eigen::VectorXd mode = basis * ritz.eigenvectors().col(0);
+    const Eigen::VectorXd r = A * mode - theta * mode;
+
+    Eigen::Vector2d alpha;
+    Eigen::VectorXd t;
+    ASSERT_TRUE(gpr::linalg::jacobiDavidsonCorrection(A, theta, r, basis, t,
+                                                      alpha.data()));
+    EXPECT_GT(t.norm(), 1.0e-3);
+    EXPECT_NEAR((basis.transpose() * t).norm(), 0.0, 1.0e-12);
+    const Eigen::VectorXd stationarity =
+        (A - theta * Eigen::MatrixXd::Identity(4, 4)) * t + basis * alpha + r;
+    EXPECT_NEAR(stationarity.norm(), 0.0, 1.0e-10);
+
+    // The length of a constraint column does not matter.
+    const Eigen::MatrixXd scaled =
+        basis * Eigen::Vector2d(2.0, 0.5).asDiagonal();
+    Eigen::VectorXd same;
+    ASSERT_TRUE(
+        gpr::linalg::jacobiDavidsonCorrection(A, theta, r, scaled, same));
+    EXPECT_NEAR((same - t).norm(), 0.0, 1.0e-10);
+}
+
+TEST(RayleighRitzTest, OrthonormalComplementSpansTheRest)
+{
+    Eigen::MatrixXd span(5, 2);
+    span << 1.0, 0.2, 0.5, 1.0, -0.3, 0.7, 0.1, -0.4, 2.0, 0.0;
+    const Eigen::MatrixXd rest = gpr::linalg::orthonormalComplement(span);
+    ASSERT_EQ(rest.rows(), 5);
+    ASSERT_EQ(rest.cols(), 3);
+    EXPECT_NEAR(
+        (rest.transpose() * rest - Eigen::MatrixXd::Identity(3, 3)).norm(), 0.0,
+        1.0e-14);
+    EXPECT_NEAR((span.transpose() * rest).norm(), 0.0, 1.0e-14);
+
+    const Eigen::MatrixXd whole =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd(3, 0));
+    EXPECT_EQ(whole, Eigen::MatrixXd::Identity(3, 3));
+    const Eigen::MatrixXd nothing =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd::Identity(3, 3));
+    EXPECT_EQ(nothing.rows(), 3);
+    EXPECT_EQ(nothing.cols(), 0);
+    const Eigen::MatrixXd empty =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd(0, 0));
+    EXPECT_EQ(empty.rows(), 0);
+    EXPECT_EQ(empty.cols(), 0);
+}
+
 TEST(RayleighRitzTest, MatrixFreeSolveMatchesDenseLowestEigenpair)
 {
     const Eigen::MatrixXd A = rotatedDiagonalMatrix();

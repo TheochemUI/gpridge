@@ -145,8 +145,8 @@ AnnealStageReport annealMapStage(
     std::vector<double> wbuf(static_cast<std::size_t>(n));
     Eigen::Map<Eigen::VectorXd>(wbuf.data(), n) = w;
     ::gpr::rgmin_abi::requireCompatibleLibrary();
-    const RgminTensorHandle xt(
-        rgmin_tensor_borrow_cpu_f64(wbuf.data(), wbuf.size()));
+    const rgmin::TensorHandle xt(
+        rgmin::borrow_cpu_f64(wbuf.data(), wbuf.size()));
     if (!xt) {
         report.failed = true;
         return report;

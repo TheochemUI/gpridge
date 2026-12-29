@@ -24,6 +24,7 @@
 #include "gpr/capi/gpridge_testing.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "tests/support/ScopedEnv.h"
 
 namespace {
 
@@ -203,38 +204,12 @@ void expect_recovered(double energy_gap, double force, std::uint64_t g0,
     expect_bits("magn", out.magn, magn);
 }
 
-class ScopedEnv {
-public:
-    ScopedEnv(const char* name, const char* value) : name_(name)
-    {
-        if (const char* old = std::getenv(name)) {
-            had_ = true;
-            old_ = old;
-        }
-        setenv(name, value, 1);
-    }
-    ~ScopedEnv()
-    {
-        if (had_)
-            setenv(name_, old_.c_str(), 1);
-        else
-            unsetenv(name_);
-    }
-    ScopedEnv(const ScopedEnv&) = delete;
-    ScopedEnv& operator=(const ScopedEnv&) = delete;
-
-private:
-    const char* name_;
-    bool had_ = false;
-    std::string old_;
-};
-
 }  // namespace
 
 TEST(CapiCollapsedScaleSignal, LargeForceOnTinyEnergyGap)
 {
-    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598c62eef97ull);
-    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e4ull, 0x3f95d5a5200f82c2ull);
+    expect_recovered(1e-12, 1e4, 0x40c387ffffe0844eull, 0x3f95d598ea9c7d09ull);
+    expect_recovered(1e-12, 3e3, 0x40a76fffffda19e8ull, 0x3f95d5a4e8d6c4b7ull);
 }
 
 TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
@@ -243,7 +218,7 @@ TEST(CapiCollapsedScaleSignal, PredictedFitsStayBitIdentical)
                     0x43c3cf56f75a73f5ull, 0x3d68e10d3a69204bull);
     expect_identity(1e-12, 100.0, 8, 0x4058ffffff82b6e4ull,
                     0x44873ae98771812aull, 0x3d68e10d3a69204bull);
-    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c04ull, 0x3fd960d0b8682098ull,
+    expect_identity(1.0, 1.0, 11, 0x3fefffef7c992c34ull, 0x3fd960d0b868208dull,
                     0x3fe6a09e667f3bcdull);
     expect_identity(0.0, 1e8, 41, 0x4197d783ffffffeaull, 0x4128721710c11232ull,
                     0x3ff0000000000000ull);
@@ -303,11 +278,11 @@ TEST(CapiCollapsedScaleSignal, ThrowingForceCheckKeepsTheBaseFit)
 #if defined(GPR_LINALG_SCALAPACK)
     GTEST_SKIP() << "the force check does not throw a catchable error here";
 #endif
-    const ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
-                            "/nonexistent/libscheme_ii_product.so");
+    const gpr_test::ScopedEnv library("GPR_KERNEL_FLOAT_LIB",
+                                      "/nonexistent/libscheme_ii_product.so");
     if (gpr::linalg::kernelFloatProductAvailable())
         GTEST_SKIP() << "a kernel_float device library is already loaded";
-    const ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");
+    const gpr_test::ScopedEnv mode("GPR_PREDICT_SUM", "kernel_float");
 
     std::vector<double> R, G, E;
     bond(1e-12, 1e4, R, G, E);

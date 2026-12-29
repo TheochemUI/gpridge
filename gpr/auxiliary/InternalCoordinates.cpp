@@ -1871,8 +1871,9 @@ void retractWide(WideRetraction& problem, const SparseWilsonRows& anchor_wilson,
     control.noise_eps_f = problem.scale * resolution * report.residual;
     ::gpr::rgmin_abi::requireCompatibleLibrary();
     Eigen::VectorXd correction = Eigen::VectorXd::Zero(n_active);
-    const funcmin::RgminTensorHandle tensor(rgmin_tensor_borrow_cpu_f64(
+    const rgmin::TensorHandle tensor(rgmin::borrow_cpu_f64(
         correction.data(), static_cast<std::size_t>(n_active)));
+    if (!tensor) throw std::bad_alloc();
     rgmin_report_t outcome{};
     const rgmin_status_t status = rgmin_minimize_hvp_precond(
         WideRetraction::objective, WideRetraction::curvature,

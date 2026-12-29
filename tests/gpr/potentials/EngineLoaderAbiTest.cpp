@@ -20,6 +20,7 @@
 
 #include "gpr/potentials/EnginePotential.h"
 #include "gpr/potentials/rgpot_engine_c_abi.h"
+#include "tests/support/ScopedEnv.h"
 
 static_assert(RGPOT_ENGINE_ABI_VERSION == 1);
 static_assert(RGPOT_ENGINE_ABI_MINOR >= 11);
@@ -36,30 +37,7 @@ static_assert(offsetof(RgpotEngineDerivativeReport, scale) >
 
 namespace {
 
-class EnvVar {
-public:
-    EnvVar(const char* name, const char* value) : name_(name)
-    {
-        const char* existing = std::getenv(name);
-        had_ = existing != nullptr;
-        if (had_) old_ = existing;
-        ::setenv(name, value, 1);
-    }
-    ~EnvVar()
-    {
-        if (had_)
-            ::setenv(name_.c_str(), old_.c_str(), 1);
-        else
-            ::unsetenv(name_.c_str());
-    }
-    EnvVar(const EnvVar&) = delete;
-    EnvVar& operator=(const EnvVar&) = delete;
-
-private:
-    std::string name_;
-    std::string old_;
-    bool had_ = false;
-};
+using gpr_test::ScopedEnv;
 
 std::string probePath()
 {
@@ -92,7 +70,7 @@ TEST(EngineLoaderAbi, NewerMinorCannotServeThisHost)
 {
     ASSERT_FALSE(probePath().empty());
     const std::string minor = std::to_string(RGPOT_ENGINE_ABI_MINOR + 1);
-    EnvVar stamp("GPR_ENGINE_PROBE_MINOR", minor.c_str());
+    ScopedEnv stamp("GPR_ENGINE_PROBE_MINOR", minor.c_str());
     std::string err;
     auto engine = openAt(probePath(), err);
     EXPECT_EQ(engine, nullptr);
@@ -108,8 +86,9 @@ TEST(EngineLoaderAbi, NewerMinorCannotServeThisHost)
 TEST(EngineLoaderAbi, DifferentLayoutIsRefused)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar layout("GPR_ENGINE_PROBE_LAYOUT",
-                  std::to_string(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1).c_str());
+    ScopedEnv layout(
+        "GPR_ENGINE_PROBE_LAYOUT",
+        std::to_string(RGPOT_ENGINE_ABI_LAYOUT_REVISION + 1).c_str());
     std::string err;
     EXPECT_EQ(openAt(probePath(), err), nullptr);
     EXPECT_NE(err.find("cannot serve host stamp"), std::string::npos) << err;
@@ -118,7 +97,7 @@ TEST(EngineLoaderAbi, DifferentLayoutIsRefused)
 TEST(EngineLoaderAbi, MajorMismatchIsRefusedBeforeTheStamp)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar version("GPR_ENGINE_PROBE_ABI_VERSION", "2");
+    ScopedEnv version("GPR_ENGINE_PROBE_ABI_VERSION", "2");
     std::string err;
     EXPECT_EQ(openAt(probePath(), err), nullptr);
     EXPECT_NE(err.find("does not match the host's"), std::string::npos) << err;
@@ -127,7 +106,7 @@ TEST(EngineLoaderAbi, MajorMismatchIsRefusedBeforeTheStamp)
 TEST(EngineLoaderAbi, UnavailableExportIsRefused)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar available("GPR_ENGINE_PROBE_AVAILABLE", "0");
+    ScopedEnv available("GPR_ENGINE_PROBE_AVAILABLE", "0");
     std::string err;
     EXPECT_EQ(openAt(probePath(), err), nullptr);
     EXPECT_NE(err.find("rgpot_engine_available reported"), std::string::npos)
@@ -137,9 +116,9 @@ TEST(EngineLoaderAbi, UnavailableExportIsRefused)
 TEST(EngineLoaderAbi, ShortCapsLeaveJetOrderUnread)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar minor("GPR_ENGINE_PROBE_MINOR", "5");
-    EnvVar short_caps("GPR_ENGINE_PROBE_SHORT_CAPS", "1");
-    EnvVar hvp("GPR_ENGINE_PROBE_HVP", "1");
+    ScopedEnv minor("GPR_ENGINE_PROBE_MINOR", "5");
+    ScopedEnv short_caps("GPR_ENGINE_PROBE_SHORT_CAPS", "1");
+    ScopedEnv hvp("GPR_ENGINE_PROBE_HVP", "1");
     std::string err;
     auto engine = openAt(probePath(), err);
     ASSERT_NE(engine, nullptr) << err;
@@ -163,7 +142,7 @@ TEST(EngineLoaderAbi, ShortCapsLeaveJetOrderUnread)
 TEST(EngineLoaderAbi, HvpWithoutTheCapsBitIsNotCalled)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar hvp("GPR_ENGINE_PROBE_HVP", "0");
+    ScopedEnv hvp("GPR_ENGINE_PROBE_HVP", "0");
     std::string err;
     auto engine = openAt(probePath(), err);
     ASSERT_NE(engine, nullptr) << err;
@@ -222,7 +201,7 @@ TEST(EngineLoaderAbi, TaylorJetHonorsJetOrderAndReportScale)
 TEST(EngineLoaderAbi, NegativeJetScaleIsRejected)
 {
     ASSERT_FALSE(probePath().empty());
-    EnvVar scale("GPR_ENGINE_PROBE_SCALE", "-1");
+    ScopedEnv scale("GPR_ENGINE_PROBE_SCALE", "-1");
     std::string err;
     auto engine = openAt(probePath(), err);
     ASSERT_NE(engine, nullptr) << err;
@@ -273,8 +252,8 @@ TEST(EngineLoaderAbi, ResidentPolicyIsNotUnloaded)
         source, copy, std::filesystem::copy_options::overwrite_existing,
         copy_error);
     ASSERT_FALSE(copy_error) << copy_error.message();
-    EnvVar policy("GPR_ENGINE_PROBE_UNLOAD", "0");
-    EnvVar marker("GPR_ENGINE_PROBE_UNLOAD_MARK", mark.c_str());
+    ScopedEnv policy("GPR_ENGINE_PROBE_UNLOAD", "0");
+    ScopedEnv marker("GPR_ENGINE_PROBE_UNLOAD_MARK", mark.c_str());
     {
         std::string err;
         auto engine = openAt(copy.string(), err);
@@ -330,24 +309,24 @@ TEST(EngineLoaderAbi, UnloadPolicyNeedsMinor7)
 {
     ASSERT_FALSE(probePath().empty());
     {
-        EnvVar minor("GPR_ENGINE_PROBE_MINOR", "5");
-        EnvVar policy("GPR_ENGINE_PROBE_UNLOAD", "1");
+        ScopedEnv minor("GPR_ENGINE_PROBE_MINOR", "5");
+        ScopedEnv policy("GPR_ENGINE_PROBE_UNLOAD", "1");
         std::string err;
         auto engine = openAt(probePath(), err);
         ASSERT_NE(engine, nullptr) << err;
         EXPECT_FALSE(engine->unloadSafe());
     }
     {
-        EnvVar minor("GPR_ENGINE_PROBE_MINOR",
-                     std::to_string(RGPOT_ENGINE_ABI_MINOR).c_str());
-        EnvVar policy("GPR_ENGINE_PROBE_UNLOAD", "1");
+        ScopedEnv minor("GPR_ENGINE_PROBE_MINOR",
+                        std::to_string(RGPOT_ENGINE_ABI_MINOR).c_str());
+        ScopedEnv policy("GPR_ENGINE_PROBE_UNLOAD", "1");
         std::string err;
         auto engine = openAt(probePath(), err);
         ASSERT_NE(engine, nullptr) << err;
         EXPECT_TRUE(engine->unloadSafe());
     }
     {
-        EnvVar policy("GPR_ENGINE_PROBE_UNLOAD", "0");
+        ScopedEnv policy("GPR_ENGINE_PROBE_UNLOAD", "0");
         std::string err;
         auto engine = openAt(probePath(), err);
         ASSERT_NE(engine, nullptr) << err;

@@ -41,20 +41,26 @@ from ctypes import (
     c_void_p,
 )
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import enum
+if TYPE_CHECKING:
+    import numpy as np
 
-import numpy as np
 
-try:
-    from rgsaddle import ForceGate
-except ImportError:
-    # rgsaddle C ordinals (rgsaddle_force_gate_t). Used when pixi scalapack
-    # has torch+vesin but not the rgsaddle extension.
-    class ForceGate(enum.IntEnum):
-        L2_NORM = 0
-        LINF_NORM = 1
-        MAX_FORCE_ON_ATOM = 2
+def _force_gate():
+    """Load the optional extension only after selecting the C library."""
+    try:
+        from rgsaddle import ForceGate
+    except ImportError:
+        import enum
+
+        # rgsaddle_force_gate_t for environments with only the C library.
+        class ForceGate(enum.IntEnum):
+            L2_NORM = 0
+            LINF_NORM = 1
+            MAX_FORCE_ON_ATOM = 2
+
+    return ForceGate
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -73,6 +79,11 @@ def baker_uma_aoti_package_label(label: str) -> str:
 
 
 RGSADDLE_OK = 0
+RGSADDLE_SURFACE_FAILED = -6
+# ABI 2.74 defines the IRC fields through eigen_kind. Configurations
+# before minor 35 interpret kind 0 as the full sphere about the last point.
+RGSADDLE_CONFIG_ABI = (2, 74)
+RGSADDLE_TRACE_MINOR = 84
 RGSADDLE_IRC_GS2 = 0
 RGSADDLE_IRC_MOROKUMA = 1
 RGSADDLE_IRC_FORWARD = 0
@@ -94,6 +105,7 @@ class SurfaceRequest(ctypes.Structure):
         ("positions", POINTER(c_double)),
         ("energies", POINTER(c_double)),
         ("gradients", POINTER(c_double)),
+        ("image", c_int64),
     ]
 
 
@@ -108,6 +120,12 @@ class IrcConfig(ctypes.Structure):
         ("max_inner", c_int64),
         ("kind", c_int32),
         ("direction", c_int32),
+        ("kick", c_double),
+        ("max_step", c_double),
+        ("min_step", c_double),
+        ("dr", c_double),
+        ("krylov_dim", c_int64),
+        ("eigen_kind", c_int32),
     ]
 
 
@@ -123,6 +141,9 @@ class MinModeConfig(ctypes.Structure):
         ("krylov_dim", c_int64),
         ("force_tol", c_double),
         ("max_move", c_double),
+        ("rotation_angle_tol", c_double),
+        ("difference", c_int32),
+        ("reserved", c_int32),
     ]
 
 
@@ -135,7 +156,7 @@ class Report(ctypes.Structure):
         ("version", Version),
         ("flags", c_uint64),
         ("status", c_int32),
-        ("reserved", c_int32),
+        ("evaluations", c_int32),
         ("max_force", c_double),
         ("ci_index", c_int64),
         ("iteration", c_int64),
@@ -145,6 +166,9 @@ class Report(ctypes.Structure):
 
 
 SurfaceFn = CFUNCTYPE(c_int32, c_void_p, POINTER(SurfaceRequest))
+SampleFn = CFUNCTYPE(
+    c_int32, c_void_p, c_int64, POINTER(c_double), c_double, POINTER(Report)
+)
 
 
 def _shared_object_name(stem: str) -> str:
@@ -274,6 +298,7 @@ def load_lib(path: Path):
     lib = ctypes.CDLL(str(path))
     lib.rgsaddle_abi_version.restype = c_int32
     lib.rgsaddle_abi_version.argtypes = []
+    stated_version(lib)
     lib.rgsaddle_irc_create.restype = c_void_p
     lib.rgsaddle_irc_create.argtypes = [
         POINTER(IrcConfig),
@@ -292,14 +317,16 @@ def load_lib(path: Path):
         SurfaceFn,
         c_void_p,
     ]
-    lib.rgsaddle_irc_step.restype = c_int32
-    lib.rgsaddle_irc_step.argtypes = [c_void_p, SurfaceFn, c_void_p, POINTER(Report)]
-    lib.rgsaddle_irc_position.restype = c_int32
-    lib.rgsaddle_irc_position.argtypes = [c_void_p, POINTER(c_double)]
-    lib.rgsaddle_irc_set_direction.restype = c_int32
-    lib.rgsaddle_irc_set_direction.argtypes = [c_void_p, c_int32]
-    lib.rgsaddle_irc_reset.restype = c_int32
-    lib.rgsaddle_irc_reset.argtypes = [c_void_p]
+    lib.rgsaddle_irc_trace.restype = c_int32
+    lib.rgsaddle_irc_trace.argtypes = [
+        c_void_p,
+        SurfaceFn,
+        c_void_p,
+        c_int64,
+        SampleFn,
+        c_void_p,
+    ]
+    lib.rgsaddle_irc_free.restype = None
     lib.rgsaddle_irc_free.argtypes = [c_void_p]
     lib.rgsaddle_minmode_create.restype = c_void_p
     lib.rgsaddle_minmode_create.argtypes = [
@@ -318,18 +345,20 @@ def load_lib(path: Path):
     lib.rgsaddle_minmode_position.restype = c_int32
     lib.rgsaddle_minmode_position.argtypes = [c_void_p, POINTER(c_double)]
     lib.rgsaddle_minmode_free.argtypes = [c_void_p]
+    lib.rgsaddle_minmode_free.restype = None
     return lib
 
 
 def stated_version(lib) -> Version:
-    """The version that a configuration states to ``lib``.
-
-    The library returns no session for a major version other than its own.
-    Minor 0 ends every configuration at the fields declared above. For
-    ``gs2`` it selects the step that the library ran before minor 35: the
-    energy minimum on the sphere of radius ``dx`` about the last point.
-    """
-    return Version(lib.rgsaddle_abi_version() >> 16, 0)
+    """Check the library before passing the layouts declared in this module."""
+    major, minor = divmod(lib.rgsaddle_abi_version(), 1 << 16)
+    expected, minimum = RGSADDLE_CONFIG_ABI
+    if major != expected or minor < RGSADDLE_TRACE_MINOR:
+        raise RuntimeError(
+            f"rgsaddle ABI {major}.{minor} cannot supply IRC samples "
+            f"(requires {expected}.{RGSADDLE_TRACE_MINOR} or newer in major {expected})"
+        )
+    return Version(expected, minimum)
 
 
 def _con_io():
@@ -349,26 +378,58 @@ def _con_io():
 
 
 def read_con_positions(path: Path) -> np.ndarray:
+    import numpy as np
     import readcon
 
     return np.asarray(readcon.ConTrajectory(str(path), write_index=False)[0].xyz)
 
 
-def make_surface(eval_eg, n_calls: dict):
-    """eval_eg(pos_n3) -> (energy, grad_3n). n_images is always 1."""
+def _point(values, n_atoms):
+    """Own a finite Cartesian row before handing any pointer to the library."""
+    import numpy as np
 
-    def _cb(_user, req_p):
-        req = req_p.contents
-        n = int(req.n_atoms)
-        pos = np.ctypeslib.as_array(req.positions, shape=(n * 3,)).copy()
-        e, g = eval_eg(pos)
-        n_calls["n"] = int(n_calls.get("n", 0)) + 1
-        req.energies[0] = float(e)
-        gout = np.ctypeslib.as_array(req.gradients, shape=(n * 3,))
-        gout[:] = np.asarray(g, dtype=np.float64).reshape(-1)
-        return RGSADDLE_OK
+    row = np.ascontiguousarray(values, dtype=np.float64).reshape(-1)
+    if n_atoms < 1 or row.size != 3 * n_atoms or not np.isfinite(row).all():
+        raise ValueError("expected a finite Cartesian triple per atom")
+    return row
 
-    return SurfaceFn(_cb)
+
+class _Surface:
+    """Hold the first exception until execution returns from the C callback."""
+
+    def __init__(self, evaluate, n_atoms):
+        self.evaluate = evaluate
+        self.n_atoms = n_atoms
+        self.calls = 0
+        self.error = None
+
+    def check(self):
+        if self.error is not None:
+            raise self.error
+
+    def __call__(self, _user, request):
+        import numpy as np
+
+        if self.error is not None:
+            return RGSADDLE_SURFACE_FAILED
+        try:
+            req = request.contents
+            if req.n_images != 1 or req.n_atoms != self.n_atoms:
+                raise ValueError("unexpected rgsaddle oracle dimensions")
+            shape = (3 * self.n_atoms,)
+            row = np.ctypeslib.as_array(req.positions, shape=shape)
+            self.calls += 1
+            energy, gradient = self.evaluate(row.copy())
+            if not np.isfinite(energy):
+                raise ValueError("non-finite oracle energy")
+            req.energies[0] = float(energy)
+            np.ctypeslib.as_array(req.gradients, shape=shape)[:] = _point(
+                gradient, self.n_atoms
+            )
+            return RGSADDLE_OK
+        except BaseException as error:
+            self.error = error
+            return RGSADDLE_SURFACE_FAILED
 
 
 def roll(
@@ -383,12 +444,18 @@ def roll(
     max_steps: int,
     from_surface: bool = True,
 ):
-    x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
-    m = np.ascontiguousarray(np.asarray(masses, dtype=np.float64).reshape(-1))
-    md = np.ascontiguousarray(np.asarray(seed, dtype=np.float64).reshape(-1))
+    import numpy as np
+
+    x = _point(saddle, n_atoms)
+    m = np.ascontiguousarray(masses, dtype=np.float64).reshape(-1)
+    md = _point(seed, n_atoms)
+    if m.size != n_atoms or not np.isfinite(m).all() or np.any(m <= 0):
+        raise ValueError("expected a positive finite mass per atom")
+    if not 0 < max_steps < 1 << 63 or direction not in (0, 1):
+        raise ValueError("invalid IRC step limit or direction")
     cfg.direction = direction
-    n_calls = {"n": 0}
-    surf = make_surface(eval_eg, n_calls)
+    surface = _Surface(eval_eg, n_atoms)
+    surf = SurfaceFn(surface)
     if from_surface:
         sess = lib.rgsaddle_irc_create_from_surface(
             ctypes.byref(cfg),
@@ -408,35 +475,59 @@ def roll(
             md.ctypes.data_as(POINTER(c_double)),
         )
     if not sess:
+        surface.check()
         raise RuntimeError("rgsaddle_irc_create returned NULL")
-    report = Report()
+
+    previous = surface.calls
     steps = 0
-    try:
-        for _ in range(max_steps):
-            rc = lib.rgsaddle_irc_step(sess, surf, None, ctypes.byref(report))
-            if rc != RGSADDLE_OK:
-                raise RuntimeError(f"irc_step rc={rc}")
+    last = {}
+
+    @SampleFn
+    def accept(_user, count, coordinates, energy, report_pointer):
+        nonlocal steps, previous
+        try:
+            report = report_pointer.contents
+            if count != n_atoms or report.status not in (0, 1):
+                raise ValueError("invalid rgsaddle IRC sample")
+            if report.evaluations != surface.calls - previous:
+                raise ValueError("rgsaddle IRC surface count mismatch")
+            previous = surface.calls
             steps += 1
-            if report.status == 1:
-                break
-        out = np.zeros(int(n_atoms) * 3, dtype=np.float64)
-        lib.rgsaddle_irc_position(sess, out.ctypes.data_as(POINTER(c_double)))
-        energy, _g = eval_eg(out)
-        return {
-            "positions": out.reshape(int(n_atoms), 3).copy(),
-            "arc": float(report.curvature),
-            "energy": float(energy),
-            "fmax": float(report.max_force),
-            "at_minimum": bool(report.status),
-            "outer_steps": steps,
-            "inner_steps": int(report.iteration),
-            "calls": int(n_calls["n"]) + 1,
-        }
+            row = np.ctypeslib.as_array(coordinates, shape=(count, 3))
+            last.update(
+                positions=row.copy(),
+                arc=report.curvature,
+                energy=energy,
+                fmax=report.max_force,
+                at_minimum=bool(report.status),
+                outer_steps=steps,
+                inner_steps=report.iteration,
+                calls=surface.calls,
+            )
+            return RGSADDLE_OK
+        except BaseException as error:
+            surface.error = error
+            return RGSADDLE_SURFACE_FAILED
+
+    try:
+        rc = lib.rgsaddle_irc_trace(sess, surf, None, max_steps, accept, None)
+        surface.check()
+        if rc != RGSADDLE_OK:
+            raise RuntimeError(f"irc_trace rc={rc}")
+        if (
+            not last
+            or previous != surface.calls
+            or (steps != max_steps and not last["at_minimum"])
+        ):
+            raise RuntimeError("incomplete rgsaddle IRC trace")
+        return last
     finally:
         lib.rgsaddle_irc_free(sess)
 
 
 def analytic_well(pos):
+    import numpy as np
+
     t = float(pos[0])
     e = (t * t - 1.0) ** 2
     g = np.zeros_like(pos, dtype=np.float64)
@@ -446,6 +537,9 @@ def analytic_well(pos):
 
 def self_test(lib) -> int:
     """C ABI on the two-atom analytic well. No UMA."""
+    import numpy as np
+
+    ForceGate = _force_gate()
     saddle = np.zeros(6, dtype=np.float64)
     masses = np.array([1.0, 1.0], dtype=np.float64)
     mode = np.zeros(6, dtype=np.float64)
@@ -606,6 +700,7 @@ def load_aoti(path: Path):
 
 def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
     """Fairchem convention: edge_index = [neighbor, center], drop self-loops."""
+    import numpy as np
     import vesin
 
     nl = vesin.NeighborList(cutoff=float(cutoff), full_list=True)
@@ -638,6 +733,7 @@ def vesin_fairchem_edges(xyz, box, cutoff: float, max_neighbors: int):
 
 def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
     """rgpot UmaPot graph: vesin edges + AOTI run. Energy eV, grad eV/A."""
+    import numpy as np
     import torch
 
     model = load_aoti(pt2)
@@ -707,7 +803,9 @@ def aoti_eval_fn(pt2: Path, numbers, charge: int, spin: int):
 
 def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
     """RgMinMode Lanczos+LBFGS from the Baker XYZ onto the UMA TS."""
-    x = np.ascontiguousarray(np.asarray(saddle, dtype=np.float64).reshape(-1))
+    import numpy as np
+
+    x = _point(saddle, n_atoms)
     mode = np.zeros_like(x)
     mode[0] = 1.0
     cfg = MinModeConfig(
@@ -722,8 +820,8 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
         force_tol=FMAX,
         max_move=0.2,
     )
-    n_calls = {"n": 0}
-    surf = make_surface(eval_eg, n_calls)
+    surface = _Surface(eval_eg, n_atoms)
+    surf = SurfaceFn(surface)
     sess = lib.rgsaddle_minmode_create(
         ctypes.byref(cfg),
         int(n_atoms),
@@ -737,13 +835,16 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
     try:
         for _ in range(max_steps):
             rc = lib.rgsaddle_minmode_step(sess, surf, None, ctypes.byref(report))
+            surface.check()
             if rc != RGSADDLE_OK:
                 raise RuntimeError(f"minmode_step rc={rc}")
             steps += 1
             if report.status == 1:
                 break
         out = np.zeros(int(n_atoms) * 3, dtype=np.float64)
-        lib.rgsaddle_minmode_position(sess, out.ctypes.data_as(POINTER(c_double)))
+        rc = lib.rgsaddle_minmode_position(sess, out.ctypes.data_as(POINTER(c_double)))
+        if rc != RGSADDLE_OK:
+            raise RuntimeError(f"minmode_position rc={rc}")
         energy, g = eval_eg(out)
         return {
             "positions": out.reshape(int(n_atoms), 3).copy(),
@@ -752,13 +853,15 @@ def refine_ts(lib, eval_eg, n_atoms, saddle, max_steps: int):
             "curvature": float(report.curvature),
             "at_saddle": bool(report.status),
             "outer_steps": steps,
-            "calls": int(n_calls["n"]) + 1,
+            "calls": surface.calls + 1,
         }
     finally:
         lib.rgsaddle_minmode_free(sess)
 
 
 def uma_fairchem_eval_fn(atoms):
+    import numpy as np
+
     def eval_eg(pos):
         atoms.set_positions(np.asarray(pos).reshape(-1, 3))
         e = float(atoms.get_potential_energy())
@@ -770,6 +873,8 @@ def uma_fairchem_eval_fn(atoms):
 
 def kabsch_rotate(mobile, target) -> np.ndarray:
     """Rotate `mobile` onto `target` after removing both centroids."""
+    import numpy as np
+
     p = np.asarray(mobile, dtype=float)
     q = np.asarray(target, dtype=float)
     p0 = p - p.mean(axis=0)
@@ -782,6 +887,8 @@ def kabsch_rotate(mobile, target) -> np.ndarray:
 
 def baker_reaction_mode(saddle, reac, prod) -> np.ndarray:
     """Kabsch-aligned product minus reactant, as a 3N kick at the saddle."""
+    import numpy as np
+
     reac_al = kabsch_rotate(reac, saddle)
     prod_al = kabsch_rotate(prod, saddle)
     mode = (prod_al - reac_al).reshape(-1)
@@ -820,6 +927,9 @@ def run_cell(
     refine_steps: int = 0,
     seed_kind: str = "lanczos",
 ):
+    import numpy as np
+
+    ForceGate = _force_gate()
     charge, spin = BAKER_CHARGE_SPIN.get(label, DEFAULT_CHARGE_SPIN)
     atoms = _con_io().read_structure(saddle_path)
     atoms.info["charge"] = charge
@@ -901,6 +1011,15 @@ def run_cell(
         rec = {
             "label": label,
             "kind": kind_name,
+            "irc_config": {
+                "config_abi": [cfg.version.major, cfg.version.minor],
+                "runtime_abi": divmod(lib.rgsaddle_abi_version(), 1 << 16),
+                "kind": cfg.kind,
+                "force_gate": cfg.force_gate,
+                "max_inner": cfg.max_inner,
+                "dx": cfg.dx,
+                "force_tol": cfg.force_tol,
+            },
             "charge": charge,
             "spin": spin,
             "fmax_tol": FMAX,

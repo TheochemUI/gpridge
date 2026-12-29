@@ -1,1 +1,0 @@
-The Linux wheels build again when the vendored lock files name several `zstd-sys` releases that carry the same zstd. The build had stopped with "Expected one vendored zstd-sys crate, found 2". It still stops when the zstd versions differ, and names the crates.

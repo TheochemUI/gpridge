@@ -2218,8 +2218,10 @@ NB_MODULE(_core, m) {
       .def(nb::init<>())
       .def_rw("R", &gpr::Observation::R,
               "Positions in angstroms, shape (n, 3*m)")
-      .def_rw("E", &gpr::Observation::E, "Energies in eV, shape (n, 1) or (1, n)")
-      .def_rw("G", &gpr::Observation::G, "Gradients in eV per angstrom, shape (n, 3*m)")
+      .def_rw("E", &gpr::Observation::E,
+              "Energies in eV, shape (n, 1) or (1, n)")
+      .def_rw("G", &gpr::Observation::G,
+              "Gradients in eV per angstrom, shape (n, 3*m)")
       .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
 
   // --- AtomsConfiguration ---
@@ -7495,8 +7497,7 @@ NB_MODULE(_core, m) {
             const FesRows out = rows.topRows(proposed);
             return out;
           },
-          "q"_a = 1,
-          "Return up to q physical parameter rows to evaluate next.")
+          "q"_a = 1, "Return up to q physical parameter rows to evaluate next.")
       .def("best", [](PyParameterSearch &self) {
         Eigen::VectorXd x(self.dimension);
         double loss = 0.0;

@@ -16,7 +16,7 @@ additions. The layout revision changes when a struct layout changes.
 
 | Library or interface | Build-time check                                                                                           | Run-time check                                                                                                   | Floor defined in                                |
 |----------------------+------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
-| rgmin                | Meson reads =RGMIN_ABI_VERSION_MAJOR= and =_MINOR= from =rgmin.h= and stops below the floor; =static_assert= | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, then that rgmin has HiGHS, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
+| rgmin                | Meson compiles the ABI guard and checks the tensor handle and secant exports | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, then that rgmin has HiGHS, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
 | readcon-core         | =static_assert=                                                                                            | =rkr_abi_version_*= and =rkr_abi_layout_revision()=, once                                                        | =managers/io/ReadconAbi.h=                      |
 | readcon-db           | =static_assert=                                                                                            | =rkrdb_abi_compatible=, =rkrdb_abi_version_*= and the layout revision, once, before an archive or trace corpus opens | =managers/io/ReadconDbAbi.h=                    |
 | rgpot-core           | Meson reads =RGPOT_ABI_VERSION_*= from =rgpot.h=; =static_assert=. Without =rgpot.h= configure warns | =rgpot_abi_compatible= and =rgpot_abi_stamp()=, once, before the first rgpot potential is built                 | =gpr/potentials/RgpotAbi.h=, =meson.build=      |
@@ -29,10 +29,11 @@ additions. The layout revision changes when a struct layout changes.
 
 GPRidge calls the rgmin C ABI of one major version and needs a minimum minor.
 Minor 66 declares =rgmin_minimize_hvp_precond=, the trust-region Newton-CG driver with which =gpr/auxiliary/InternalCoordinates.cpp= retracts an internal step of more than 160 active coordinates.
-Minor 68 is the floor: it adds =noise_eps_f= to =rgmin_control_t=, the rounding level of the value at which that retraction stops.
+Minor 68 adds =noise_eps_f= to =rgmin_control_t=, the rounding level of the value at which that retraction stops.
 Minor 43 declares =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to preserve the caller-computed reciprocal curvature.
-Meson also checks the header for the BFGS and SR1 update exports.
-The bundled rgmin supplies both.
+GPRidge requires ABI 1.77 or newer within major 1. The C++ header
+=rgmin/optimize.hpp= must provide =rgmin::TensorHandle=. This handle
+releases the descriptor while GPRidge retains the coordinate buffer.
 A curvature-floor refusal returns =RGMIN_HESSIAN_CURVATURE_REFUSED= (9).
 =RGMIN_HESSIAN_CURVATURE_FLOOR= is 1e-12 and =RGMIN_SR1_DENOMINATOR_SKIP= is 1e-8.
 BFGS returns that status when =y·s=, or the absolute value of =sᵀ B s=, is at most =RGMIN_HESSIAN_CURVATURE_FLOOR=.
@@ -55,7 +56,7 @@ The revision pinned in
 header is the one source of both numbers, so this page does not copy them;
 the start-up report below prints them for the build at hand.
 
-The Meson check stops configuration with the required and the found version
+The Meson check stops configuration
 when the major differs or the minor is lower. It runs on every build:
 =-Duse_rgmin=disabled= is a configure error. No fallback exists once a run
 has started: a mismatch raises an error that names the header stamp and
@@ -102,8 +103,8 @@ resolves =rgpot_engine_abi_version=, =rgpot_engine_create=,
 =rgpot_engine_abi_stamp()= and accepts the plugin when the major and the layout
 revision equal the header and the plugin minor is at most the header minor. A
 library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.12
-(layout 1) cannot serve host stamp 1.11 (layout 1)", or a different major or
+later optional symbols. A newer minor, for example "engine ABI stamp 1.13
+(layout 1) cannot serve host stamp 1.12 (layout 1)", or a different major or
 layout, is refused. The engine loader of the pinned rgpot-core
 (=EnginePotential::load=) applies that same rule. When the library exports
 =rgpot_engine_available=, the loader calls it before =rgpot_engine_create= and
@@ -184,7 +185,7 @@ An installed dependency can report a different compatible version.
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.79/7 loaded=1.79/7 status=verified
+[startup] abi library=rgmin header=1.83/8 loaded=1.83/8 status=verified
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
@@ -206,7 +207,7 @@ stopped. The Python function =gpridge.check_abi()= raises =ABIError=, a
 | =libgpridge result layout mismatch=             | =gprn= or =gprd= was built against another =GPNEBResult= or =OCINEBResult= than the loaded =libgpridge= | Rebuild the drivers and the library together                              |
 | =gpridge C ABI mismatch: caller compiled against= | =gpr_abi_check= returned =GPR_ERR_ABI=: the major differs, or the caller's minor is above the library's | Rebuild the caller against the installed header, or load a newer library  |
 | =<library>: engine C ABI version N does not match the host's M= | A plugin reports another =rgpot_engine_abi_version()=                 | Rebuild the plugin with the same tree                                     |
-| =rgsaddle requires ABI major 2 and minor 82 or later= | The linked rgsaddle stamp is not major 2, or is older than minor 82      | Rebuild against the pinned rgsaddle wrap                                  |
+| =rgsaddle requires ABI major 2 and minor 85 or later= | The linked rgsaddle stamp is not major 2, or is older than minor 85      | Rebuild against the pinned rgsaddle wrap                                  |
 
 The first, second and fourth messages come from =gpr/ml/RgminAbi.h=,
 =gpr/OptimAbi.h= and =gpr/potentials/EnginePotential.cpp=. The third comes from

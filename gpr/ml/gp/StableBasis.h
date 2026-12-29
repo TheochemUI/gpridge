@@ -390,11 +390,8 @@ public:
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
 #ifdef GPR_LINALG_SCALAPACK
-    // Distributed exact dual-kernel factorization. The order threshold is
-    // kMinDistributedSymmetricEigenOrder (1). At or above that order, with
-    // more than one rank and unconstrained library reductions enabled, the
-    // eigensolve is PDSYEV, then PDSYEVR or PDSYEVD, or SLATE heev. Otherwise
-    // the host path is Eigen's self-adjoint solver.
+    /// @brief Solve the dual kernel on the root and replicate the signed
+    /// eigenbasis. Every rank receives the success flag before either array.
     bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                     double sv_rtol = 1e-13,
                                     double sv_abs_tol = 0.0,

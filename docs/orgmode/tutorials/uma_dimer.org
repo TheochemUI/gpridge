@@ -184,12 +184,12 @@ The two searches end at different force residuals, so they do not agree to the l
 #+begin_export rst
 .. figure:: /_figures/gpridge/hcn/plan-web.png
    :alt: Plan view of the archived UMA energy surface around the HCN to HNC band in RMSD coordinates with relative variance contours and reactant, saddle and product structures.
-   :target: https://gpridge.rgoswami.me/hcn.html
+   :target: https://gpridge.rgoswami.me/viewers/hcn.html
 
    Plan view of the archived UMA landscape around the HCN to HNC band used to
    choose the dimer's starting geometry. The diamond marks highest image 7
    (2.034 eV above reactant) inside the 0.05 relative-variance corridor.
-   `Interactive viewer <https://gpridge.rgoswami.me/hcn.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/hcn.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/hcn/plan.pdf>`__.
 #+end_export
 

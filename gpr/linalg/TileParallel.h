@@ -12,7 +12,12 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#if defined(USE_OPENMP)
+#include <omp.h>
+#endif
 
 namespace gpr {
 namespace linalg {
@@ -57,36 +62,16 @@ public:
     void runWith(int threads, long count, F&& fn)
     {
         if (count <= 0) return;
-        if (threads <= 1 || count == 1 || in_worker()) {
+        std::unique_lock launch(launch_mutex_, std::defer_lock);
+        if (threads <= 1 || count == 1 || in_worker() || !launch.try_lock()) {
             for (long i = 0; i < count; ++i)
                 fn(i);
             return;
         }
-        std::unique_lock<std::mutex> launch(launch_mutex_);
-        ensureWorkers(threads - 1);
         const std::function<void(long)> job = [&fn](long i) { fn(i); };
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            job_ = &job;
-            count_ = count;
-            next_.store(0);
-            error_ = nullptr;
-            // Only as many workers as there are items beyond the caller's own.
-            wanted_ = static_cast<int>(
-                std::min<long>({count - 1, static_cast<long>(workers_.size()),
-                                static_cast<long>(threads - 1)}));
-            busy_ = wanted_;
-            ++generation_;
-        }
-        wake_.notify_all();
-        // Loops nested in an item run serially on the thread that owns it.
+        dispatch(job, count, std::min<long>(threads - 1, count - 1));
         in_worker() = true;
-        drain();
-        in_worker() = false;
-        std::unique_lock<std::mutex> lock(mutex_);
-        idle_.wait(lock, [&] { return busy_ == 0; });
-        job_ = nullptr;
-        if (error_) std::rethrow_exception(error_);
+        join(false);
     }
 
     /**
@@ -95,68 +80,40 @@ public:
      * claimed and waits for the rest. Between the two calls, loops started
      * by the calling thread run serially on it, which leaves it free for
      * communication and for work the items do not touch. fn must stay valid
-     * until finish() returns. With one thread configured, or from inside a
-     * worker, every item runs in finish().
+     * until finish() returns. If another caller owns the pool, a worker
+     * starts the loop, or the budget is one, finish() runs every item.
      */
     template <class F>
     void start(long count, F&& fn)
     {
-        if (started_) throw std::logic_error("TilePool::start while started");
-        started_ = true;
-        pending_ = std::function<void(long)>(std::forward<F>(fn));
-        pending_count_ = count;
+        auto& slot = pending();
+        if (slot) throw std::logic_error("TilePool::start while started");
+        auto work = std::make_unique<Pending>();
+        work->job = std::forward<F>(fn);
+        work->count = count;
+        work->nested = in_worker();
         const int threads = tileThreadCount().load();
-        caller_was_worker_ = in_worker();
-        async_ = threads > 1 && count > 0 && !caller_was_worker_;
-        // Loops of the caller run serially on it until finish(), with or
-        // without workers.
-        in_worker() = true;
-        if (!async_) return;
-        launch_lock_ = std::unique_lock<std::mutex>(launch_mutex_);
-        ensureWorkers(threads - 1);
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            job_ = &pending_;
-            count_ = count;
-            next_.store(0);
-            error_ = nullptr;
-            wanted_ = static_cast<int>(
-                std::min<long>({count, static_cast<long>(workers_.size()),
-                                static_cast<long>(threads - 1)}));
-            busy_ = wanted_;
-            ++generation_;
+        if (threads > 1 && count > 0 && !work->nested) {
+            work->launch = std::unique_lock(launch_mutex_, std::try_to_lock);
+            if (work->launch.owns_lock())
+                dispatch(work->job, count, std::min<long>(threads - 1, count));
         }
-        wake_.notify_all();
+        slot = std::move(work);
+        in_worker() = true;
     }
 
     /// Joins the items of start(); see there.
     void finish()
     {
-        if (!started_) return;
-        started_ = false;
-        if (!async_) {
-            // Restores the caller's state when an item throws, too.
-            struct Restore {
-                bool value;
-                ~Restore()
-                {
-                    in_worker() = value;
-                }
-            } restore{caller_was_worker_};
-            for (long i = 0; i < pending_count_; ++i)
-                pending_(i);
-            pending_ = nullptr;
+        auto work = std::move(pending());
+        if (!work) return;
+        if (work->launch.owns_lock()) {
+            join(work->nested);
             return;
         }
-        drain();
-        in_worker() = caller_was_worker_;
-        std::unique_lock<std::mutex> lock(mutex_);
-        idle_.wait(lock, [&] { return busy_ == 0; });
-        job_ = nullptr;
-        lock.unlock();
-        pending_ = nullptr;
-        launch_lock_.unlock();
-        if (error_) std::rethrow_exception(error_);
+        RestoreWorker restore{work->nested};
+        for (long i = 0; i < work->count; ++i)
+            work->job(i);
     }
 
     ~TilePool()
@@ -183,12 +140,87 @@ private:
         return flag;
     }
 
+    struct RestoreWorker {
+        bool value;
+        ~RestoreWorker()
+        {
+            in_worker() = value;
+        }
+    };
+
+    struct Pending {
+        std::function<void(long)> job;
+        long count;
+        bool nested;
+        std::unique_lock<std::mutex> launch;
+    };
+
+    // A deferred loop belongs to its caller. The worker team is shared.
+    static std::unique_ptr<Pending>& pending()
+    {
+        thread_local std::unique_ptr<Pending> work;
+        return work;
+    }
+
+    void dispatch(const std::function<void(long)>& job, long count, int workers)
+    {
+        ensureWorkers(workers);
+        {
+            std::lock_guard lock(mutex_);
+            job_ = &job;
+            count_ = count;
+            next_.store(0);
+            error_ = nullptr;
+            wanted_ = busy_ = workers;
+            ++generation_;
+        }
+        wake_.notify_all();
+    }
+
+    void join(bool nested)
+    {
+        RestoreWorker restore{nested};
+        drain();
+        std::unique_lock lock(mutex_);
+        idle_.wait(lock, [&] { return busy_ == 0; });
+        job_ = nullptr;
+        if (error_) std::rethrow_exception(error_);
+    }
+
     void ensureWorkers(int wanted)
     {
-        while (static_cast<int>(workers_.size()) < wanted) {
-            const int id = static_cast<int>(workers_.size());
+        const int existing = static_cast<int>(workers_.size());
+        if (wanted <= existing) return;
+        workers_.reserve(wanted);
+        const auto add = [this](int id) {
             workers_.emplace_back([this, id] { workerLoop(id); });
+        };
+#if defined(USE_OPENMP)
+        // A new worker inherits its creator's mask. Start each worker on
+        // the corresponding OpenMP place, leaving place zero to the caller.
+        // Only pool growth enters this region. The ordered section keeps
+        // worker IDs contiguous, including on thread creation failure.
+        if (omp_get_proc_bind() != omp_proc_bind_false && !omp_in_parallel()) {
+            std::exception_ptr failure;
+#pragma omp parallel for ordered schedule(static, 1) num_threads(wanted + 1)
+            for (int lane = 0; lane <= wanted; ++lane) {
+#pragma omp ordered
+                {
+                    if (lane > existing && !failure) {
+                        try {
+                            add(lane - 1);
+                        } catch (...) {
+                            failure = std::current_exception();
+                        }
+                    }
+                }
+            }
+            if (failure) std::rethrow_exception(failure);
+            return;
         }
+#endif
+        for (int id = existing; id < wanted; ++id)
+            add(id);
     }
 
     void drain()
@@ -200,7 +232,10 @@ private:
                 (*job_)(i);
             } catch (...) {
                 std::lock_guard<std::mutex> lock(mutex_);
-                if (!error_) error_ = std::current_exception();
+                if (!error_ || i < failed_index_) {
+                    failed_index_ = i;
+                    error_ = std::current_exception();
+                }
                 next_.store(count_);
             }
         }
@@ -240,12 +275,7 @@ private:
     unsigned long generation_ = 0;
     bool stop_ = false;
     std::exception_ptr error_;
-    std::function<void(long)> pending_;
-    long pending_count_ = 0;
-    bool started_ = false;
-    bool async_ = false;
-    bool caller_was_worker_ = false;
-    std::unique_lock<std::mutex> launch_lock_;
+    long failed_index_ = 0;
 };
 
 /// Items started on the workers by TilePool::start and joined when the
@@ -259,17 +289,20 @@ public:
     }
     void finish()
     {
-        TilePool::instance().finish();
+        if (std::exchange(active_, false)) TilePool::instance().finish();
     }
     ~TileBackground()
     {
         try {
-            TilePool::instance().finish();
+            finish();
         } catch (...) {
         }
     }
     TileBackground(const TileBackground&) = delete;
     TileBackground& operator=(const TileBackground&) = delete;
+
+private:
+    bool active_ = true;
 };
 
 /// parallelFor(count, fn): see TilePool::run.

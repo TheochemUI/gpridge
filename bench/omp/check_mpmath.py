@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) gpridge developers
-"""High-precision checks for the OpenBLAS dot, dsyevr, and a small GP."""
+"""High-precision checks for the OpenBLAS dot, covariance eigenpairs, and a small GP."""
 
 import math
 import sys
@@ -197,7 +197,7 @@ def main():
         f"api_gap {api_gap} lib_bound {lib_bound} "
         f"lib_threads {lib_threads} lib_blas {lib_blas} lib_order {lib_order}"
     )
-    print(f"dsyevr_eval_abs_err {eigen_err} eigen_bound {eigen_bound}")
+    print(f"eigenvalue_abs_err {eigen_err} eigen_bound {eigen_bound}")
     print(f"force_rows {force_rows}")
     print(f"force_gap_abs {worst_force}")
     print(f"force_bar {bar} force_bar_source {bar_source}")
@@ -212,7 +212,7 @@ def main():
         and api_gap <= lib_bound
         and lib_threads == 4
         and lib_blas == 1
-        and int(cert_text[cert_text.index("dsyevr_threads") + 1]) == 1
+        and int(cert_text[cert_text.index("eigen_blas_threads") + 1]) == 1
         and lib_order is not None
         and lib_order > 1
         and eigen_err <= eigen_bound

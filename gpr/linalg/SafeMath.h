@@ -41,15 +41,14 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <rgsafemath.hpp>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#include <rgsafemath.hpp>
-#include <rgsafemath_exact.hpp>
 
 namespace gpr::safemath {
 
@@ -409,8 +408,7 @@ template <typename DerivedA, typename DerivedB>
 }
 
 /// @brief Cancellation-free `1 - sum(probs[0..n))`.
-inline double oneMinusSum(const double* probs,
-                                                   std::size_t n) noexcept
+inline double oneMinusSum(const double* probs, std::size_t n) noexcept
 {
     return rgsafemath_one_minus_sum(probs, n);
 }
@@ -464,11 +462,16 @@ inline double oneMinusSum(const double* probs,
     return rgsafemath_lambert_wm1_certified(z);
 }
 
-/// @brief Cancellation-free harmonic bead phase deficit `u/2 - N *
-/// asinh(u/(2N))`.
+/// @brief Harmonic bead phase deficit `u/2 - N * asinh(u/(2N))`, accurate to
+/// rounding for every `u`.
 ///
-/// Uses an alternating Taylor series for `x = u / (2N) < 1e-2` where direct
-/// subtraction `u/2 - N * asinh(x)` cancels catastrophically.
+/// With `x = u/(2N)` and `t = asinh(x)` the deficit is `N * (sinh(t) - t)`.
+/// The Maclaurin series of the hyperbolic sine (NIST Digital Library of
+/// Mathematical Functions, 4.33.1) gives `t^3/3! + t^5/5! + ...` for the
+/// bracket. Its terms share one sign, while the subtraction `x - asinh(x)`
+/// loses a factor `6/x^2`. For `|x| <= 1` the terms up to `t^17/17!` leave
+/// out less than 1e-17 of the sum. For larger `|x|` the subtraction amplifies
+/// the error of `asinh` by at most 7.5.
 [[nodiscard]] inline double harmonicPhaseDeficit(double u, int beads) noexcept
 {
     if (beads <= 0 || !std::isfinite(u)) {
@@ -476,28 +479,24 @@ inline double oneMinusSum(const double* probs,
     }
     const double N = static_cast<double>(beads);
     const double x = u / (2.0 * N);
-    if (std::abs(x) < 1e-2) {
-        const double x2 = x * x;
-        const double x3 = x2 * x;
-        return N * x3 *
-               (1.0 / 6.0 +
-                x2 * (-3.0 / 40.0 +
-                      x2 * (5.0 / 112.0 +
-                            x2 * (-35.0 / 1152.0 + x2 * (63.0 / 2816.0)))));
+    const double t = std::asinh(x);
+    if (std::abs(x) > 1.0) return N * (x - t);
+    const double t2 = t * t;
+    double sum = 1.0;
+    for (int k = 7; k >= 1; --k) {
+        sum = 1.0 + sum * t2 / ((2.0 * k + 2.0) * (2.0 * k + 3.0));
     }
-    return u / 2.0 - N * std::asinh(x);
+    return N * t * t2 * sum / 6.0;
 }
 
 /// @brief Compensated summation (Ogita-Rump-Oishi Sum2).
-inline double sum2(const double* data,
-                                            std::size_t n) noexcept
+inline double sum2(const double* data, std::size_t n) noexcept
 {
     return rgsafemath::sum2(data, n);
 }
 
 /// @brief Compensated inner product (Ogita-Rump-Oishi Dot2 via FMA TwoProd).
-inline double dot2(const double* a, const double* b,
-                                            std::size_t n) noexcept
+inline double dot2(const double* a, const double* b, std::size_t n) noexcept
 {
     return rgsafemath::dot2(a, b, n);
 }
@@ -574,8 +573,8 @@ namespace reproducible = ::rgsafemath;
 
 /// @brief Kahan cancellation-free real roots of `a*x^2 + b*x + c = 0`, ordered
 /// `r_min <= r_max`. Empty when there are no real roots.
-inline std::optional<std::pair<double, double>>
-solveQuadraticReal(double a, double b, double c) noexcept
+inline std::optional<std::pair<double, double>> solveQuadraticReal(
+    double a, double b, double c) noexcept
 {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -604,9 +603,8 @@ solveQuadraticReal(double a, double b, double c) noexcept
 }
 
 /// @brief Compensated Horner polynomial evaluation (descending powers).
-inline double compHorner(const double* coeffs,
-                                                  std::size_t n_coeffs,
-                                                  double x) noexcept
+inline double compHorner(const double* coeffs, std::size_t n_coeffs,
+                         double x) noexcept
 {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -692,8 +690,8 @@ inline void sincospiSlice(const double* xs, std::size_t n, double* s_out,
 }
 
 /// @brief Overflow-free, shifted log-sum-exp (`Blanchard-Higham-Higham 2021`).
-[[nodiscard]] inline double logSumExp(
-    const double* data, std::size_t n) noexcept
+[[nodiscard]] inline double logSumExp(const double* data,
+                                      std::size_t n) noexcept
 {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -958,8 +956,8 @@ private:
 /// round-trip), and normalizes each weight by the full double-double
 /// denominator using FMA refinement for portable faithful 0.5-ULP rounding.
 /// Returns `false` if the input is empty or has no finite maximum.
-inline bool softmaxWeights(
-    const double* log_weights, std::size_t n, double* out_weights) noexcept
+inline bool softmaxWeights(const double* log_weights, std::size_t n,
+                           double* out_weights) noexcept
 {
     if (log_weights == nullptr || out_weights == nullptr || n == 0) {
         return false;
@@ -1458,8 +1456,9 @@ inline void dispatcherReset() noexcept
 
 /// @brief Move-only ordered binary64 reduction (RGO1 wire format).
 ///
-/// Owns a dyadic tree in an `rgsafemath_ordered_t`. Thus a length-2 node matches IEEE `a+b` / `a*b` / `a-b`
-/// and fragments merge independently of insertion order.
+/// Owns a dyadic tree in an `rgsafemath_ordered_t`. Thus a length-2 node
+/// matches IEEE `a+b` / `a*b` / `a-b` and fragments merge independently of
+/// insertion order.
 class OrderedReduction {
 public:
     OrderedReduction(const OrderedReduction&) = delete;
@@ -1927,7 +1926,8 @@ inline bool matricesOverlap(const Eigen::MatrixXd& lhs,
 /// diag(lambda)`.
 ///
 /// `a` and `b` are symmetric `n x n` matrices; `x` is `n x m` and `lambda` has
-/// length `m`. Delegates to `rgsafemath_sym_gev_exact_residual_cm` for column-major matrices.
+/// length `m`. Delegates to `rgsafemath_sym_gev_exact_residual_cm` for
+/// column-major matrices.
 [[nodiscard]] inline Eigen::MatrixXd symGevExactResidual(
     const Eigen::MatrixXd& a, const Eigen::MatrixXd& b,
     const Eigen::MatrixXd& x, const Eigen::VectorXd& lambda)

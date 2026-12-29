@@ -102,6 +102,29 @@ void buildFixedEnergyForceKernel(FixedKernel<Model>& fixed,
 
 }  // namespace
 
+TEST(NlmlHessianVector, KeepsSmallTermsInTraceVectorAndFinalSum)
+{
+    const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(3, 3);
+    const Eigen::MatrixXd zero = Eigen::MatrixXd::Zero(3, 3);
+    const Eigen::VectorXd zeros = Eigen::VectorXd::Zero(3);
+    const Eigen::VectorXd ones = Eigen::VectorXd::Ones(3);
+    Eigen::VectorXd diagonal(3);
+    diagonal << 0x1p54, 1.0, -0x1p54;
+    const Eigen::MatrixXd mixed = diagonal.asDiagonal();
+    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(identity, zeros, zeros,
+                                                      zero, zero, mixed),
+              0.5);
+    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(identity, ones, diagonal,
+                                                      zero, identity, zero),
+              1.0);
+
+    // The two mixed terms cancel. Only the middle quadratic survives.
+    const Eigen::VectorXd beta = 0.5 * Eigen::VectorXd::Unit(3, 1);
+    EXPECT_EQ(gpr::detail::nlmlHessianVectorComponent(
+                  identity, ones, beta, zero, identity, 0x1p54 * identity),
+              0.5);
+}
+
 TEST(NlmlHessianVector, ComponentMatchesTheRationalFixture)
 {
     // python/tests/test_sympy_nlml_hvp.py::test_component_matches_the_rational_fixture

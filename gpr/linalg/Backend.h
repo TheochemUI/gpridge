@@ -6,7 +6,7 @@
  * @file Backend.h
  * @brief Linear algebra abstraction layer for GPR hot-path operations.
  *
- * Declares 9 free functions in the @c gpr::linalg namespace that wrap every
+ * Declares the free functions in the @c gpr::linalg namespace that wrap every
  * dense linear algebra call on the GPR critical path (Cholesky, triangular
  * solves, inverse, trace-product, log-determinant).  The concrete
  * implementation is selected at compile time via the @c linalg_backend meson
@@ -16,7 +16,7 @@
  * |-------------------------|---------------------|-------------------|
  * | (none / default)        | EigenBackend.h      | Eigen (+ OpenBLAS)|
  * | @c GPR_LINALG_CHOLMOD   | CholmodBackend.h    | CHOLMOD + Eigen   |
- * | @c GPR_LINALG_STDPAR    | StdParBackend.h     | CBLAS/LAPACKE+TBB |
+ * | @c GPR_LINALG_STDPAR    | StdParBackend.h     | Host panels + TBB |
  * | @c GPR_LINALG_KOKKOS    | KokkosBackend.h     | KokkosKernels     |
  * | @c GPR_LINALG_CUSOLVER  | CusolverBackend.h   | cuSOLVER/cuBLAS   |
  * | @c GPR_LINALG_SCALAPACK | ScalapackBackend.h  | MPI + ScaLAPACK   |
@@ -148,13 +148,14 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L);
 /**
  * @brief Frobenius inner product / trace of matrix product.
  *
- * Computes @f$ \operatorname{tr}(A\,B) = \sum_{ij} A_{ij}\,B_{ij} @f$.
- * Equivalent to the Frobenius inner product when one of the matrices is
- * symmetric.
+ * Computes @f$ \operatorname{tr}(A^T B) = \sum_{ij} A_{ij}\,B_{ij} @f$
+ * with a single final rounding. For square matrices with one symmetric
+ * operand this also equals @f$ \operatorname{tr}(A B) @f$.
  *
  * @param[in] A  First matrix.
  * @param[in] B  Second matrix (same dimensions as @p A).
  * @return The scalar trace-product.
+ * @throws std::invalid_argument if the operands have different shapes.
  */
 double trace_product(const EigenMatrix& A, const EigenMatrix& B);
 
