@@ -108,8 +108,8 @@ inline void require_hilbert_bits(uint32_t bits)
 /**
  * @brief Convert a 3D Morton index to a Hilbert index.
  *
- * @param morton Z-order index. The conversion reads one three-bit group per level,
- * starting with the most significant group of the selected grid.
+ * @param morton Z-order index. The conversion reads one three-bit group per
+ * level, starting with the most significant group of the selected grid.
  * @param bits Number of bits per axis, from 1 to 10 inclusive.
  * @return The Hilbert index of the same grid point.
  * @throws std::invalid_argument If bits is outside this range.
