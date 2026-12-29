@@ -40,11 +40,19 @@ dnf_install_with_retry \
 
 # Both Rust archives link the same shared zstd. Build it from the crate
 # carried by the sdist so the C library exports the symbols the crate uses.
+# The lock files may name several zstd-sys releases. One library serves them
+# all when they carry the same zstd, whose version follows "+zstd." in the name.
 project=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 shopt -s nullglob
 zstd_crates=("$project"/subprojects/cargo-home/registry/cache/*/zstd-sys-*.crate)
-if [ "${#zstd_crates[@]}" -ne 1 ]; then
-    printf 'Expected one vendored zstd-sys crate, found %s\n' "${#zstd_crates[@]}" >&2
+if [ "${#zstd_crates[@]}" -eq 0 ]; then
+    printf 'No vendored zstd-sys crate found\n' >&2
+    exit 1
+fi
+zstd_versions=$(printf '%s\n' "${zstd_crates[@]##*+zstd.}" | sort -Vu)
+if [ "$(wc -l <<< "$zstd_versions")" -ne 1 ]; then
+    printf 'The vendored zstd-sys crates carry different zstd versions:\n' >&2
+    printf '  %s\n' "${zstd_crates[@]##*/}" >&2
     exit 1
 fi
 zstd_build=$(mktemp -d)
