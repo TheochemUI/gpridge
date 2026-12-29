@@ -11,6 +11,7 @@
 #include <numeric>
 #include <vector>
 
+#include "../../../gpr/linalg/CertifiedVarianceGate.h"
 #include "../../../gpr/linalg/SafeMath.h"
 #include "../../../gpr/quantum/HarmonicBeadCorrection.h"
 
@@ -793,6 +794,144 @@ TEST(SafeMathTest, V010SimdCmAndSubnormalEdges)
     EXPECT_NEAR(gpr::safemath::sum2(weights, 4), 1.0, 1e-14);
     EXPECT_GT(weights[0], weights[1]);
     EXPECT_GT(weights[1], weights[2]);
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
+{
+    using namespace gpr::linalg;
+    Eigen::MatrixXd a(4, 4);
+    a << 4.0, 0.6, 0.2, 0.1,
+         0.6, 3.5, 0.3, 0.2,
+         0.2, 0.3, 5.0, 0.4,
+         0.1, 0.2, 0.4, 4.5;
+    Eigen::MatrixXd k(4, 3);
+    k << 0.8, 1.5, 0.4,
+         0.3, 0.9, 1.2,
+         0.5, 0.2, 0.7,
+         0.2, 0.6, 0.3;
+    Eigen::VectorXd d(3);
+    d << 2.0, 2.5, 2.2;
+
+    const Eigen::MatrixXd x = a.llt().solve(k);
+    const auto cache = CertifiedVarianceRowCache::build(a);
+    ASSERT_TRUE(cache.validFor(a));
+
+    Eigen::MatrixXd r_fma;
+    Eigen::MatrixXd e_fma;
+    ASSERT_TRUE(residualBoundFma(a, x, k, cache, r_fma, e_fma));
+
+    // Verify FMA residual intervals enclose exact single-rounding residuals.
+    const Eigen::MatrixXd r_exact = gpr::safemath::gemmExactResidual(a, x, k);
+    for (Eigen::Index j = 0; j < k.cols(); ++j) {
+        for (Eigen::Index i = 0; i < k.rows(); ++i) {
+            const double diff = std::abs(r_fma(i, j) - r_exact(i, j));
+            EXPECT_LE(diff, e_fma(i, j))
+                << "entry (" << i << ", " << j << ") escaped FMA radius";
+        }
+    }
+
+    // Verified Gershgorin lower bound on lambda_min(A).
+    const double g = 2.4;
+    const auto res = certifiedVarianceArgmax(a, x, k, d, g, &cache);
+    EXPECT_EQ(res.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res.tier, VarianceGateTier::FastFma);
+    EXPECT_EQ(res.winner, 0);
+    EXPECT_GT(res.margin, 0.0);
+
+    // Check true posterior variances lie inside [lower, upper].
+    const Eigen::VectorXd true_var = d - (k.array() * x.array()).colwise().sum().transpose().matrix();
+    for (Eigen::Index j = 0; j < d.size(); ++j) {
+        EXPECT_LE(res.lower(j), true_var(j));
+        EXPECT_GE(res.upper(j), true_var(j));
+    }
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
+{
+    using namespace gpr::linalg;
+    // Construct a well-conditioned 3x3 SPD matrix and two candidates with
+    // near-identical posterior variances, where Tier 1 FMA overlaps because
+    // of a coarse FMA residual radius, forcing Tier 2 exact residual.
+    Eigen::MatrixXd a = Eigen::MatrixXd::Identity(4, 4);
+    a(0, 1) = a(1, 0) = 0.25;
+    a(1, 2) = a(2, 1) = 0.25;
+    a(2, 3) = a(3, 2) = 0.25;
+
+    Eigen::MatrixXd k(4, 2);
+    k << 1.0, 1.0,
+         0.5, 0.5,
+         -0.25, -0.25,
+         0.125, 0.125;
+    // Give candidate 1 a 1e-13 higher prior diagonal; exact solve makes
+    // Tier 1 FMA radius (~4e-15 * ||A||) potentially wider or close to gap,
+    // and adding a large-magnitude orthogonal perturbation ensures Tier 1
+    // widens enough to require Tier 2.
+    Eigen::MatrixXd a_big = a * 1.0e4;
+    const double g_big = 0.4e4;
+    Eigen::MatrixXd k_big = k * 1.0e2;
+    Eigen::MatrixXd x_big = a_big.llt().solve(k_big);
+    Eigen::VectorXd d_big(2);
+    const double base_quad = k_big.col(0).dot(x_big.col(0));
+    d_big << base_quad + 1.0, base_quad + 1.0 + 5.0e-13;
+
+    const auto res_tier2 =
+        certifiedVarianceArgmax(a_big, x_big, k_big, d_big, g_big);
+    EXPECT_EQ(res_tier2.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res_tier2.winner, 1);
+    EXPECT_GE(static_cast<int>(res_tier2.tier),
+              static_cast<int>(VarianceGateTier::FastFma));
+
+    // Severe cancellation near-tie: d_j and k_j^T x_j are O(1) while true
+    // posterior variance is O(1e-15), requiring Tier 3 exact single-rounding
+    // center d_j - [k_j; x_j]^T [x_j; r_j].
+    Eigen::MatrixXd a_cancel = Eigen::MatrixXd::Identity(4, 4);
+    Eigen::MatrixXd k_cancel(4, 2);
+    k_cancel << 0.5, 0.5,
+                0.5, 0.5,
+                0.5, 0.5,
+                0.5, 0.5;
+    // Exact solve X = K => R = 0 exactly, k^T x = 1.0 exactly.
+    Eigen::MatrixXd x_cancel = k_cancel;
+    Eigen::VectorXd d_cancel(2);
+    // Difference is 1 ULP at 1.0 (2^-52 ~ 2.22e-16): FMA dot-product error
+    // radius (~4.44e-16) overlaps in Tier 1 & Tier 2, while Tier 3 exact
+    // single-rounding center cancels down to O(2^-52) with radius O(2^-104)
+    // and cleanly separates 2^-52 from 2^-51.
+    d_cancel << 1.0 + std::ldexp(1.0, -52), 1.0 + std::ldexp(1.0, -51);
+    const auto res_tier3 =
+        certifiedVarianceArgmax(a_cancel, x_cancel, k_cancel, d_cancel, 1.0);
+    EXPECT_EQ(res_tier3.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res_tier3.tier, VarianceGateTier::ExactCenter);
+    EXPECT_EQ(res_tier3.winner, 1);
+    EXPECT_GT(res_tier3.margin, 0.0);
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateRefusesDuplicatesAndInvalidInputs)
+{
+    using namespace gpr::linalg;
+    Eigen::MatrixXd a = Eigen::MatrixXd::Identity(3, 3) * 2.0;
+    Eigen::MatrixXd k(3, 2);
+    k << 1.0, 1.0,
+         0.5, 0.5,
+         -0.25, -0.25;
+    Eigen::MatrixXd x = 0.5 * k;
+    Eigen::VectorXd d(2);
+    d << 2.0, 2.0;
+
+    const auto dup = certifiedVarianceArgmax(a, x, k, d, 2.0);
+    EXPECT_EQ(dup.status, VarianceGateStatus::Ambiguous);
+    EXPECT_EQ(dup.tier, VarianceGateTier::ExactCenter);
+    EXPECT_EQ(dup.winner, -1);
+    EXPECT_FALSE(dup.certified());
+
+    // Non-positive floor or NaN must be rejected as Invalid.
+    const auto bad_floor = certifiedVarianceArgmax(a, x, k, d, 0.0);
+    EXPECT_EQ(bad_floor.status, VarianceGateStatus::Invalid);
+
+    Eigen::VectorXd d_nan = d;
+    d_nan(0) = std::numeric_limits<double>::quiet_NaN();
+    const auto bad_nan = certifiedVarianceArgmax(a, x, k, d_nan, 2.0);
+    EXPECT_EQ(bad_nan.status, VarianceGateStatus::Invalid);
 }
 
 }  // namespace

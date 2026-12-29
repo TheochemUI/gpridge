@@ -4777,6 +4777,7 @@ if get_option('do_install')
             'BackendInterface.h',
             'CanonicalTriangular.h',
             'CanonicalTileKernels.h',
+            'CertifiedVarianceGate.h',
             'CholeskyPanels.h',
             'CholeskyReductions.h',
             'CholeskyUpdate.h',
