@@ -51,7 +51,9 @@
 #include <vector>
 
 #include "../../linalg/CompensatedSum.h"
+#include "../../linalg/LinalgThreads.h"
 #include "../../linalg/LocalExecutor.h"
+#include "../../linalg/TileParallel.h"
 
 namespace gpr {
 
@@ -3190,8 +3192,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             return cov_dist;
         }
         ScopedPhaseTimer assembly_timer(PhaseTimers::assembly_seconds);
-        EigenMatrix tile_cov;
-        EigenMatrix tile_temp;
         pairlocal::TiledLayoutSource tiles;
         if (use_pair_local_tiles_ && !sexpat_cov_func->usesManifoldChart() &&
             !sexpat_cov_func->usesGeodesicHeatKernel())
@@ -3199,6 +3199,96 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                                 sexpat_cov_func->combineParameters(), x_tiled,
                                 obs_tile_size, tile_ind);
 
+        const bool aligned = st.block_size() == obs_tile_size;
+        const auto scatter_tile = [&](Index_t obs_i, Index_t obs_j,
+                                      const EigenMatrix& tile_cov) {
+            const int row_start = static_cast<int>(obs_i * obs_tile_size);
+            const int col_start = static_cast<int>(obs_j * obs_tile_size);
+            if (aligned) {
+                const int dist_i = st.local_index_for_global(
+                    row_start, st.block_size(), st.myrow(), st.nprow());
+                const int dist_j = st.local_index_for_global(
+                    col_start, st.block_size(), st.mycol(), st.npcol());
+                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                    cov_dist.data() + static_cast<size_t>(dist_i) +
+                        static_cast<size_t>(dist_j) * leading,
+                    obs_tile_size, obs_tile_size,
+                    Eigen::OuterStride<>(leading));
+                target = tile_cov;
+                return;
+            }
+            for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
+                const int global_j = col_start + static_cast<int>(local_j);
+                for (Index_t local_i = 0; local_i < obs_tile_size; ++local_i) {
+                    const int global_i = row_start + static_cast<int>(local_i);
+                    if (!st.owns_global_entry(global_i, global_j)) continue;
+                    const int dist_i = st.local_index_for_global(
+                        global_i, st.block_size(), st.myrow(), st.nprow());
+                    const int dist_j = st.local_index_for_global(
+                        global_j, st.block_size(), st.mycol(), st.npcol());
+                    cov_dist[static_cast<size_t>(dist_i) +
+                             static_cast<size_t>(dist_j) * leading] =
+                        tile_cov(local_i, local_j);
+                }
+            }
+        };
+
+        const int thread_budget = std::max(
+            1, std::max(backend().local().concurrency(),
+                        linalg::tileThreadCount().load()));
+        if (tiles.ready() && thread_budget > 1) {
+            std::vector<std::pair<Index_t, Index_t>> owned_tiles;
+            for (Index_t obs_i = first_obs; obs_i < n_obs; ++obs_i) {
+                const int row_start = static_cast<int>(obs_i * obs_tile_size);
+                for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
+                    const int col_start =
+                        static_cast<int>(obs_j * obs_tile_size);
+                    if (aligned ? !st.owns_global_entry(row_start, col_start)
+                                : !owns_any_entry(row_start, obs_tile_size,
+                                                  col_start, obs_tile_size))
+                        continue;
+                    owned_tiles.emplace_back(obs_i, obs_j);
+                }
+            }
+            const Eigen::VectorXd noise_tiled =
+                lik_gaussian->evaluateTrainingVariance(x_tiled);
+            const std::size_t workers = std::min(
+                owned_tiles.size(), static_cast<std::size_t>(thread_budget));
+            const auto run_worker = [&](long worker) {
+                pairlocal::TileEvaluator evaluator = tiles.makeEvaluator();
+                EigenMatrix tile_cov(obs_tile_size, obs_tile_size);
+                EigenMatrix tile_temp;
+                EigenMatrix scratch;
+                for (std::size_t k = static_cast<std::size_t>(worker);
+                     k < owned_tiles.size(); k += workers) {
+                    const auto [obs_i, obs_j] = owned_tiles[k];
+                    tiles.tileWith(obs_i, obs_j, evaluator, scratch, tile_temp);
+                    tile_cov.setZero();
+                    tile_cov.noalias() += tile_temp;
+                    if (obs_i == obs_j) {
+                        applyKernelNugget(tile_cov, n);
+                        detail::addSeparatedConstantNugget(
+                            const_cov_fun.get(), tile_ind,
+                            kernelNuggetCoefficient(n), tile_cov);
+                        tile_cov.diagonal() += noise_tiled.segment(
+                            obs_i * obs_tile_size, obs_tile_size);
+                    }
+                    scatter_tile(obs_i, obs_j, tile_cov);
+                }
+            };
+            if (workers > 1) {
+                const linalg::ScopedSerialProducts serial_products;
+                linalg::TilePool::instance().runWith(
+                    static_cast<int>(workers), static_cast<long>(workers),
+                    run_worker);
+            } else if (workers == 1) {
+                run_worker(0);
+            }
+            return cov_dist;
+        }
+
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
         for (Index_t obs_i = first_obs; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * obs_tile_size);
             const EigenMatrix x_tile_i =
@@ -3206,10 +3296,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 const int col_start = static_cast<int>(obs_j * obs_tile_size);
-                if (st.block_size() == obs_tile_size
-                        ? !st.owns_global_entry(row_start, col_start)
-                        : !owns_any_entry(row_start, obs_tile_size, col_start,
-                                          obs_tile_size))
+                if (aligned ? !st.owns_global_entry(row_start, col_start)
+                            : !owns_any_entry(row_start, obs_tile_size,
+                                              col_start, obs_tile_size))
                     continue;
 
                 const EigenMatrix x_tile_j =
@@ -3234,38 +3323,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     tile_cov.diagonal() +=
                         lik_gaussian->evaluateTrainingVariance(x_tile_i);
                 }
-
-                if (st.block_size() == obs_tile_size) {
-                    const int dist_i = st.local_index_for_global(
-                        row_start, st.block_size(), st.myrow(), st.nprow());
-                    const int dist_j = st.local_index_for_global(
-                        col_start, st.block_size(), st.mycol(), st.npcol());
-                    Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
-                        cov_dist.data() + static_cast<size_t>(dist_i) +
-                            static_cast<size_t>(dist_j) * leading,
-                        obs_tile_size, obs_tile_size,
-                        Eigen::OuterStride<>(leading));
-                    target = tile_cov;
-                    continue;
-                }
-                for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
-                    const int global_j = col_start + static_cast<int>(local_j);
-                    for (Index_t local_i = 0; local_i < obs_tile_size;
-                         ++local_i) {
-                        const int global_i =
-                            row_start + static_cast<int>(local_i);
-                        if (!st.owns_global_entry(global_i, global_j)) {
-                            continue;
-                        }
-                        const int dist_i = st.local_index_for_global(
-                            global_i, st.block_size(), st.myrow(), st.nprow());
-                        const int dist_j = st.local_index_for_global(
-                            global_j, st.block_size(), st.mycol(), st.npcol());
-                        cov_dist[static_cast<size_t>(dist_i) +
-                                 static_cast<size_t>(dist_j) * leading] =
-                            tile_cov(local_i, local_j);
-                    }
-                }
+                scatter_tile(obs_i, obs_j, tile_cov);
             }
         }
 

@@ -23,7 +23,9 @@
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/MpiCollectives.h"
+#include "gpr/linalg/TileParallel.h"
 #include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -1134,21 +1136,20 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                   context);
                         inverse = observation_inverse.data();
                     }
-                    Eigen::MatrixXd diag, contraction_piece;
-                    Eigen::VectorXd part;
-                    std::vector<int> row_lane, col_lane;
                     if (tile_size > std::numeric_limits<std::int64_t>::max() /
                                         sizeof(double) / tile_size)
                         throw std::length_error(
                             "canonical contraction exceeds addressable "
                             "storage");
-                    const Index_t last_owned_row =
-                        process_row < num_rep
-                            ? process_row +
-                                  ((num_rep - 1 - process_row) / process_rows) *
-                                      process_rows
-                            : -1;
-                    const bool has_pairs = last_owned_row >= process_col;
+                    std::vector<std::pair<Index_t, Index_t>> owned_pairs;
+                    for (Index_t obs_i = process_row; obs_i < num_rep;
+                         obs_i += process_rows) {
+                        for (Index_t obs_j = process_col; obs_j <= obs_i;
+                             obs_j += process_cols) {
+                            owned_pairs.emplace_back(obs_i, obs_j);
+                        }
+                    }
+                    const bool has_pairs = !owned_pairs.empty();
                     const std::int64_t bytes =
                         has_pairs ? static_cast<std::int64_t>(tile_size) *
                                         tile_size * sizeof(double)
@@ -1156,89 +1157,161 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     linalg::canonical::requireWorkspaceBudget(
                         _mpi_st, "canonical contraction block", bytes,
                         linalg::availableHostBudget());
-                    if (has_pairs) {
-                        contraction_piece.resize(tile_size, tile_size);
-                        row_lane.resize(tile_size);
-                        col_lane.resize(tile_size);
-                    }
-                    for (Index_t obs_i = process_row; obs_i < num_rep;
-                         obs_i += process_rows) {
-                        for (Index_t obs_j = process_col; obs_j <= obs_i;
-                             obs_j += process_cols) {
-                            const double* block =
-                                inverse + (obs_i / process_rows) * tile_size +
-                                (obs_j / process_cols) * tile_size * inverse_ld;
-                            evaluator.prepare(obs_i, obs_j);
-                            const double weight = obs_i == obs_j ? 1.0 : 2.0;
-                            const auto accumulate_part = [&] {
-                                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                    const Eigen::Index p =
-                                        pair_parameter_indices
-                                            [static_cast<std::size_t>(elt)];
-                                    if (p >= 0)
-                                        cached_inverse_trace[elt].addProduct(
-                                            weight, part(p));
-                                }
-                            };
-                            // Two logical lanes per axis fix the rounding
-                            // partition of the factor blocks. The physical
-                            // grid moves complete observations; ExactSum
-                            // combines the same rounded pieces on any grid.
-                            const int nb = _mpi_st.block_size();
-                            for (Index_t c = 0; c < tile_size; ++c) {
-                                row_lane[c] =
-                                    ((obs_i * tile_size + c) / nb) % 2;
-                                col_lane[c] =
-                                    ((obs_j * tile_size + c) / nb) % 2;
-                            }
-                            for (int lane_i = 0; lane_i < 2; ++lane_i) {
-                                for (int lane_j = 0; lane_j < 2; ++lane_j) {
-                                    contraction_piece.setZero();
-                                    bool has_entries = false;
-                                    for (Index_t col = 0; col < tile_size;
-                                         ++col) {
-                                        if (col_lane[col] != lane_j) continue;
-                                        const Index_t first =
-                                            obs_i == obs_j ? col : 0;
-                                        for (Index_t row = first;
-                                             row < tile_size; ++row) {
-                                            if (row_lane[row] != lane_i)
-                                                continue;
-                                            contraction_piece(row, col) =
-                                                block[row + col * inverse_ld];
-                                            has_entries = true;
+                    const int nb = _mpi_st.block_size();
+                    const auto contract_range =
+                        [&](pairlocal::TileEvaluator& eval,
+                            std::size_t start_idx, std::size_t stride,
+                            std::vector<linalg::ExactSum>& trace_acc,
+                            linalg::ExactSum* bex_acc) {
+                            Eigen::MatrixXd diag, contraction_piece;
+                            Eigen::VectorXd part;
+                            std::vector<int> row_lane, col_lane;
+                            for (std::size_t k = start_idx;
+                                 k < owned_pairs.size(); k += stride) {
+                                const auto [obs_i, obs_j] = owned_pairs[k];
+                                const double* block =
+                                    inverse +
+                                    (obs_i / process_rows) * tile_size +
+                                    (obs_j / process_cols) * tile_size *
+                                        inverse_ld;
+                                eval.prepare(obs_i, obs_j);
+                                const double weight =
+                                    obs_i == obs_j ? 1.0 : 2.0;
+                                const auto accumulate_part = [&] {
+                                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                        const Eigen::Index p =
+                                            pair_parameter_indices
+                                                [static_cast<std::size_t>(elt)];
+                                        if (p >= 0)
+                                            trace_acc[elt].addProduct(weight,
+                                                                      part(p));
+                                    }
+                                };
+                                // Two logical lanes per axis fix the rounding
+                                // partition of the factor blocks. When a tile
+                                // sits inside one block-cyclic lane on both
+                                // axes, contracting it directly reproduces the
+                                // single non-empty lane piece without copying.
+                                const bool single_row_lane =
+                                    (obs_i * tile_size) / nb ==
+                                    (obs_i * tile_size + tile_size - 1) / nb;
+                                const bool single_col_lane =
+                                    (obs_j * tile_size) / nb ==
+                                    (obs_j * tile_size + tile_size - 1) / nb;
+                                if (single_row_lane && single_col_lane) {
+                                    eval.contract(block, 1, inverse_ld,
+                                                  obs_i == obs_j, part);
+                                    accumulate_part();
+                                } else {
+                                    if (contraction_piece.rows() != tile_size) {
+                                        contraction_piece.resize(tile_size,
+                                                                 tile_size);
+                                        row_lane.resize(tile_size);
+                                        col_lane.resize(tile_size);
+                                    }
+                                    for (Index_t c = 0; c < tile_size; ++c) {
+                                        row_lane[c] =
+                                            ((obs_i * tile_size + c) / nb) % 2;
+                                        col_lane[c] =
+                                            ((obs_j * tile_size + c) / nb) % 2;
+                                    }
+                                    for (int lane_i = 0; lane_i < 2; ++lane_i) {
+                                        for (int lane_j = 0; lane_j < 2;
+                                             ++lane_j) {
+                                            contraction_piece.setZero();
+                                            bool has_entries = false;
+                                            for (Index_t col = 0;
+                                                 col < tile_size; ++col) {
+                                                if (col_lane[col] != lane_j)
+                                                    continue;
+                                                const Index_t first =
+                                                    obs_i == obs_j ? col : 0;
+                                                for (Index_t row = first;
+                                                     row < tile_size; ++row) {
+                                                    if (row_lane[row] != lane_i)
+                                                        continue;
+                                                    contraction_piece(row,
+                                                                      col) =
+                                                        block[row +
+                                                              col * inverse_ld];
+                                                    has_entries = true;
+                                                }
+                                            }
+                                            if (!has_entries) continue;
+                                            eval.contract(
+                                                contraction_piece.data(), 1,
+                                                tile_size, obs_i == obs_j,
+                                                part);
+                                            accumulate_part();
                                         }
                                     }
-                                    if (!has_entries) continue;
-                                    evaluator.contract(contraction_piece.data(),
-                                                       1, tile_size,
-                                                       obs_i == obs_j, part);
-                                    accumulate_part();
+                                }
+                                if (obs_i != obs_j || diagonal_nugget <= 0.0)
+                                    continue;
+                                eval.diagonals(diag);
+                                for (Index_t channel = 0; channel < tile_size;
+                                     ++channel) {
+                                    const int global = static_cast<int>(
+                                        obs_i * tile_size + channel);
+                                    const double alpha = b(global);
+                                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                        const Eigen::Index p =
+                                            pair_parameter_indices
+                                                [static_cast<std::size_t>(elt)];
+                                        if (p < 0) continue;
+                                        const double shift =
+                                            diagonal_nugget * diag(p, channel);
+                                        trace_acc[elt].addProduct(
+                                            block[channel +
+                                                  channel * inverse_ld],
+                                            shift);
+                                        bex_acc[elt].addTripleProduct(
+                                            alpha, shift, alpha);
+                                    }
                                 }
                             }
-                            if (obs_i != obs_j || diagonal_nugget <= 0.0)
-                                continue;
-                            evaluator.diagonals(diag);
-                            for (Index_t channel = 0; channel < tile_size;
-                                 ++channel) {
-                                const int global = static_cast<int>(
-                                    obs_i * tile_size + channel);
-                                const double alpha = b(global);
-                                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                    const Eigen::Index p =
-                                        pair_parameter_indices
-                                            [static_cast<std::size_t>(elt)];
-                                    if (p < 0) continue;
-                                    const double shift =
-                                        diagonal_nugget * diag(p, channel);
-                                    cached_inverse_trace[elt].addProduct(
-                                        block[channel + channel * inverse_ld],
-                                        shift);
-                                    Bex[elt].addTripleProduct(alpha, shift,
-                                                              alpha);
-                                }
+                        };
+                    const int thread_budget = std::max(
+                        1, std::max(backend().local().concurrency(),
+                                    linalg::tileThreadCount().load()));
+                    const std::size_t workers = std::min(
+                        owned_pairs.size(),
+                        static_cast<std::size_t>(thread_budget));
+                    if (workers > 1) {
+                        std::vector<std::vector<linalg::ExactSum>> worker_trace(
+                            workers, std::vector<linalg::ExactSum>(n_hp));
+                        std::vector<std::vector<linalg::ExactSum>> worker_bex(
+                            diagonal_nugget > 0.0 ? workers : 0,
+                            std::vector<linalg::ExactSum>(n_hp));
+                        {
+                            const linalg::ScopedSerialProducts serial_products;
+                            linalg::TilePool::instance().runWith(
+                                static_cast<int>(workers),
+                                static_cast<long>(workers), [&](long worker) {
+                                    const auto w =
+                                        static_cast<std::size_t>(worker);
+                                    pairlocal::TileEvaluator local_evaluator(
+                                        grad_geom_handle->pair_local, weights,
+                                        pair_derivative_groups);
+                                    contract_range(
+                                        local_evaluator, w, workers,
+                                        worker_trace[w],
+                                        diagonal_nugget > 0.0
+                                            ? worker_bex[w].data()
+                                            : nullptr);
+                                });
+                        }
+                        for (std::size_t w = 0; w < workers; ++w) {
+                            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                cached_inverse_trace[elt].merge(
+                                    worker_trace[w][elt]);
+                                if (diagonal_nugget > 0.0)
+                                    Bex[elt].merge(worker_bex[w][elt]);
                             }
                         }
+                    } else if (has_pairs) {
+                        contract_range(evaluator, 0, 1, cached_inverse_trace,
+                                       Bex);
                     }
                     pair_non_tile_trace_done = true;
                 }
@@ -1525,8 +1598,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             return pair_parameter_indices
                                 [static_cast<std::size_t>(elt)];
                         };
-                        Eigen::VectorXd part;
-                        EigenMatrix diag;
+                        std::vector<std::pair<Index_t, Index_t>> owned_pairs;
                         for (const Index_t obs_i: owned_obs_rows) {
                             for (const Index_t obs_j: owned_obs_cols) {
                                 if (obs_j > obs_i) continue;
@@ -1537,44 +1609,119 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 if (!_mpi_st.owns_global_entry(global_row,
                                                                global_col))
                                     continue;
-                                int lld = 0;
-                                const double* W = _mpi_st.cached_inv_block(
-                                    global_row, global_col, lld);
-                                evaluator.prepare(obs_i, obs_j);
-                                evaluator.contract(
-                                    W, 1, lld,
-                                    /*lower_only=*/obs_i == obs_j, part);
-                                const double weight =
-                                    obs_i == obs_j ? 1.0 : 2.0;
-                                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                    const Eigen::Index p = parameter_of(elt);
-                                    if (p >= 0)
-                                        cached_inverse_trace[elt].addProduct(
-                                            weight, part(p));
-                                }
-                                if (obs_i == obs_j && diagonal_nugget > 0.0) {
-                                    evaluator.diagonals(diag);
+                                owned_pairs.emplace_back(obs_i, obs_j);
+                            }
+                        }
+                        const auto contract_range =
+                            [&](pairlocal::TileEvaluator& eval,
+                                std::size_t start_idx, std::size_t stride,
+                                std::vector<linalg::ExactSum>& trace_acc,
+                                linalg::ExactSum* bex_acc) {
+                                Eigen::VectorXd part;
+                                EigenMatrix diag;
+                                for (std::size_t k = start_idx;
+                                     k < owned_pairs.size(); k += stride) {
+                                    const auto [obs_i, obs_j] = owned_pairs[k];
+                                    const int global_row =
+                                        static_cast<int>(obs_i * tile_size);
+                                    const int global_col =
+                                        static_cast<int>(obs_j * tile_size);
+                                    int lld = 0;
+                                    const double* W =
+                                        _mpi_st.cached_inv_block(global_row,
+                                                                 global_col,
+                                                                 lld);
+                                    eval.prepare(obs_i, obs_j);
+                                    eval.contract(
+                                        W, 1, lld,
+                                        /*lower_only=*/obs_i == obs_j, part);
+                                    const double weight =
+                                        obs_i == obs_j ? 1.0 : 2.0;
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
                                         const Eigen::Index p =
                                             parameter_of(elt);
-                                        if (p < 0) continue;
-                                        for (Index_t c = 0; c < tile_size;
-                                             ++c) {
-                                            const double value =
-                                                diagonal_nugget * diag(p, c);
-                                            cached_inverse_trace[elt]
-                                                .addProduct(W[c + c * lld],
-                                                            value);
-                                            if (!alpha_k_quadratic.empty()) {
-                                                const double bc =
-                                                    b(global_row + c);
-                                                Bex[elt].addTripleProduct(
-                                                    bc, value, bc);
+                                        if (p >= 0)
+                                            trace_acc[elt].addProduct(weight,
+                                                                      part(p));
+                                    }
+                                    if (obs_i == obs_j &&
+                                        diagonal_nugget > 0.0) {
+                                        eval.diagonals(diag);
+                                        for (Index_t elt = 0; elt < n_hp;
+                                             ++elt) {
+                                            const Eigen::Index p =
+                                                parameter_of(elt);
+                                            if (p < 0) continue;
+                                            for (Index_t c = 0; c < tile_size;
+                                                 ++c) {
+                                                const double value =
+                                                    diagonal_nugget *
+                                                    diag(p, c);
+                                                trace_acc[elt].addProduct(
+                                                    W[c + c * lld], value);
+                                                if (!alpha_k_quadratic
+                                                         .empty()) {
+                                                    const double bc =
+                                                        b(global_row + c);
+                                                    bex_acc[elt]
+                                                        .addTripleProduct(
+                                                            bc, value, bc);
+                                                }
                                             }
                                         }
                                     }
                                 }
+                            };
+                        const int thread_budget = std::max(
+                            1, std::max(backend().local().concurrency(),
+                                        linalg::tileThreadCount().load()));
+                        const std::size_t workers = std::min(
+                            owned_pairs.size(),
+                            static_cast<std::size_t>(thread_budget));
+                        if (workers > 1) {
+                            const bool track_bex =
+                                diagonal_nugget > 0.0 &&
+                                !alpha_k_quadratic.empty();
+                            std::vector<std::vector<linalg::ExactSum>>
+                                worker_trace(
+                                    workers,
+                                    std::vector<linalg::ExactSum>(n_hp));
+                            std::vector<std::vector<linalg::ExactSum>>
+                                worker_bex(
+                                    track_bex ? workers : 0,
+                                    std::vector<linalg::ExactSum>(n_hp));
+                            {
+                                const linalg::ScopedSerialProducts
+                                    serial_products;
+                                linalg::TilePool::instance().runWith(
+                                    static_cast<int>(workers),
+                                    static_cast<long>(workers),
+                                    [&](long worker) {
+                                        const auto w =
+                                            static_cast<std::size_t>(worker);
+                                        pairlocal::TileEvaluator
+                                            local_evaluator(
+                                                grad_geom_handle->pair_local,
+                                                weights,
+                                                pair_derivative_groups);
+                                        contract_range(
+                                            local_evaluator, w, workers,
+                                            worker_trace[w],
+                                            track_bex ? worker_bex[w].data()
+                                                      : nullptr);
+                                    });
                             }
+                            for (std::size_t w = 0; w < workers; ++w) {
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    cached_inverse_trace[elt].merge(
+                                        worker_trace[w][elt]);
+                                    if (track_bex)
+                                        Bex[elt].merge(worker_bex[w][elt]);
+                                }
+                            }
+                        } else if (!owned_pairs.empty()) {
+                            contract_range(evaluator, 0, 1,
+                                           cached_inverse_trace, Bex);
                         }
                         pair_local_trace_done = true;
                     }
