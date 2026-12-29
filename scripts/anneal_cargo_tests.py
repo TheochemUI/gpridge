@@ -18,10 +18,11 @@ import sys
 import time
 from pathlib import Path
 
-# Harnesses kept out of the 60 second run. Seconds are from ubuntu-latest
-# run 47154168110, or from a local run when that job never reached the
-# binary.
+# Keep the expensive integration harnesses in the fully checked slow suite.
+# Each binary belongs to exactly one selection.
 SLOW_BINS = (
+    "adaptive_record_hold",  # full adaptive LJ75 hold search
+    "ledger_parity",  # replay and compare the evaluation ledgers
     "package_contract",  # 681.60s, nested cargo package
     "compile_contracts",  # 35.62s, rustc compile-fail probes
     "replica_ladder",  # 9.99s
