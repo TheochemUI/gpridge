@@ -20,7 +20,7 @@ title: "GPRidge: shared-observation Gaussian-process searches from reaction path
 version: 2.1.0
 # [[[end]]]
 license: MIT
-date-released: 2026-12-28
+date-released: 2026-12-29
 abstract: |
   A C++ library for Gaussian-process-accelerated minimum-energy paths and
   first-order saddle searches. It coordinates GP-NEB path search and GP-dimer

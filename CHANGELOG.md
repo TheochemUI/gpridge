@@ -21,7 +21,7 @@ changelog management.
 ### Developer
 
 - Build the band and dimer clients with the rgsaddle endpoint matcher and
-  capped relaxation. Use rgsafemath 0.17.0 for certified dot products and
+  capped relaxation. Require rgsafemath 0.17.0 or later for certified dot products and
   verify independent solve rows and eigenpairs with the configured workers.
 - The MPFR and mpmath prediction checks link the library used by the drivers.
   They exercise its executor and product implementation directly.
@@ -47,7 +47,7 @@ changelog management.
   handle. Meson checks the same declarations for bundled and installed
   libraries. A rejected curvature update leaves the reference point in
   place, while an identical BFGS pair advances it.
-- GPRidge uses rgsafemath 0.16 to certify prediction products and round
+- GPRidge uses rgsafemath 0.18 to certify prediction products and round
   exact dots. The Ozaki kernels keep their reconstruction paths for
   products that need them.
 - GPRidge uses the rgsaddle endpoint relaxer for deposited structures and both IRC ends. A traced path uses the shared relaxation budget. The returned energy and maximum force describe the accepted geometry even when the optimizer stops at the step limit.
@@ -100,6 +100,7 @@ changelog management.
   of a Morton index to a Hilbert index. An example shows both indices for
   one point on a four by four by four grid.
 - The Linux wheels build again when the vendored lock files name several `zstd-sys` releases that carry the same zstd. The build had stopped with "Expected one vendored zstd-sys crate, found 2". It still stops when the zstd versions differ, and names the crates.
+  Because of this error, 2.0.0 and 2.0.1 are not on PyPI.
 - The NEB callback count includes requested harmonic prefactor evaluations
   on the calling rank. The band and dimer counts keep their separate budgets.
 - The RMSD plotting examples clear the caller's `PYTHONPATH` for the plotting command. This keeps NumPy extensions from the build interpreter out of the script environment.
