@@ -43,16 +43,6 @@ struct TeamRunner {
 // not a cache size, a core count, or a training-grid order.
 constexpr int kAlgoBlock = 32;
 
-// Vendor BLAS already holds the requested count. A second OpenMP fork
-// around that work is not started. There is no flop cutoff and no saved
-// timing. The argument stays so callers can pass a count without a
-// second policy living in the caller.
-bool parallelPays(double flops)
-{
-    (void)flops;
-    return false;
-}
-
 double& solveWallSeconds()
 {
     static double seconds = 0.0;
@@ -112,11 +102,6 @@ double teamFactorWallSeconds()
 void teamFactorWallReset()
 {
     factorWallSeconds() = 0.0;
-}
-
-bool teamParallelPays(double flops)
-{
-    return parallelPays(flops);
 }
 
 KernelWall::KernelWall(Kind kind) noexcept
@@ -214,6 +199,16 @@ Eigen::MatrixXd hostCholeskyInverse(const Eigen::MatrixXd& lower)
     teamSymmetricGram(inverse.data(), inverse.outerStride(), gram.data(),
                       gram.outerStride(), n);
     return gram;
+}
+
+double hostTrace(const Eigen::MatrixXd& matrix)
+{
+    if (matrix.rows() != matrix.cols())
+        throw std::invalid_argument("trace needs a square matrix");
+    rgsafemath::ExactAccumulator<1> trace;
+    for (Eigen::Index i = 0; i < matrix.rows(); ++i)
+        trace.add(matrix(i, i));
+    return trace.value();
 }
 
 double hostTraceProduct(const Eigen::MatrixXd& a, const Eigen::MatrixXd& b)

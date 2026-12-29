@@ -18,7 +18,7 @@ class Rgpot(MesonPackage):
     """Potential-energy backends used by the gprd and gprn drivers.
 
     This recipe builds OmniPotentRPC/rgpot
-    eb3576308e9d31df8ebfc573c206ebe3da69805d (Meson project 3.7.0) with five
+    eafe6c7ad4f24bda096486625962ba43d73ab701 (Meson project 3.7.0) with five
     patches of its own. The gpridge Meson wrap pins a revision that
     exports the engine ABI header directly. gpridge calls subproject()
     unconditionally, so an installed rgpot is not used.
@@ -32,10 +32,10 @@ class Rgpot(MesonPackage):
 
     version(
         "3.7.0",
-        sha256="299feefd889f1b57f028e0bc2bcf75345c8be898cc326d5393887f804da81fc5",
+        sha256="14aeb73cceb62eed5e9f68fe033a4756faf8d9c281e22fca81bd182ba144feb9",
         url=(
             "https://github.com/OmniPotentRPC/rgpot/archive/"
-            "eb3576308e9d31df8ebfc573c206ebe3da69805d.tar.gz"
+            "eafe6c7ad4f24bda096486625962ba43d73ab701.tar.gz"
         ),
     )
 

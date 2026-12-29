@@ -18,40 +18,40 @@ Machine-readable snapshot (including longitudinal history): [[https://gpridge.rg
      - Value
      - Scope
    * - **Total Downloads**
-     - **290**
+     - **308**
      - GitHub + Zenodo
    * - **GitHub Community**
      - **2 stars | 0 forks**
-     - 3 releases (arXiv_2505.12519v1)
+     - 6 releases (arXiv_2505.12519v1)
    * - **Scholarly Citations**
-     - **23**
+     - **28**
      - 3 tracked DOI(s)
    * - **Docs Traffic (30d)**
-     - **3,526 views**
-     - 1,561 visitor-days (Antics)
+     - **4,139 views**
+     - 2,142 visitor-days (Antics)
 
 .. figure:: /_static/adoption_summary.svg
    :alt: Bar chart of GPRidge cumulative downloads by distribution channel
    :align: center
    :width: 100%
 
-   Cumulative tracked downloads as of 2026-12-21 UTC (updated weekly via GitHub Actions).
+   Cumulative tracked downloads as of 2026-12-29 UTC (updated weekly via GitHub Actions).
 #+end_export
 
 * Package Registries & Releases
 
 | Channel | Package / Artifact | Latest | Total Downloads | Recent / Notes |
 |---------+--------------------+--------+-----------------+----------------|
-| [[https://github.com/TheochemUI/gpridge/releases][GitHub Releases]] | =Release assets & installers= | =arXiv_2505.12519v1= | 2 | 3 tagged releases |
+| [[https://github.com/TheochemUI/gpridge/releases][GitHub Releases]] | =Release assets & installers= | =arXiv_2505.12519v1= | 2 | 6 tagged releases |
 
 * Scholarly Impact & Reproducibility Archives
 
 | Source | Identifier | Citations / Downloads | Views / Notes |
 |--------+------------+-----------------------+---------------|
-| GPRidge (2026) | [[https://doi.org/10.48550/arXiv.2611.20591][doi:10.48550/arXiv.2611.20591]] | 0 (Crossref) / 1 (OpenAlex) | paper |
-| GPR-Dimer (2025) | [[https://doi.org/10.1021/acs.jctc.5c00866][doi:10.1021/acs.jctc.5c00866]] | 8 (Crossref) / 13 (OpenAlex) | paper |
-| GPR Adaptive Pruning (2026) | [[https://doi.org/10.1002/cphc.202500730][doi:10.1002/cphc.202500730]] | 2 (Crossref) / 9 (OpenAlex) | paper |
-| Zenodo Reproducibility Dataset | [[https://doi.org/10.5281/zenodo.23776354][doi:10.5281/zenodo.23776354]] | 288 unique downloads | 112 unique views (2026.10.29) |
+| GPRidge (2026) | [[https://doi.org/10.48550/arXiv.2611.20591][doi:10.48550/arXiv.2611.20591]] | 0 (Crossref) / 2 (OpenAlex) | paper |
+| GPR-Dimer (2025) | [[https://doi.org/10.1021/acs.jctc.5c00866][doi:10.1021/acs.jctc.5c00866]] | 8 (Crossref) / 15 (OpenAlex) | paper |
+| GPR Adaptive Pruning (2026) | [[https://doi.org/10.1002/cphc.202500730][doi:10.1002/cphc.202500730]] | 2 (Crossref) / 11 (OpenAlex) | paper |
+| Zenodo Reproducibility Dataset | [[https://doi.org/10.5281/zenodo.23776354][doi:10.5281/zenodo.23776354]] | 306 unique downloads | 125 unique views (2026.10.29) |
 
 * Documentation Traffic
 
@@ -59,18 +59,18 @@ Documentation pages on =gpridge.rgoswami.me= use cookieless, privacy-respecting 
 
 | Metric (30d snapshot) | Count |
 |---+---|
-| Visitor-days | 1,561 |
-| Pageviews | 3,526 |
+| Visitor-days | 2,142 |
+| Pageviews | 4,139 |
 
 | Top Documentation Pages | Visitor-days | Pageviews |
 |---+---+---|
-| =/= | 52 | 136 |
+| =/api-cpp/autoapi= | 275 | 294 |
+| =/= | 58 | 145 |
 | =/autoapi/gpridge= | 42 | 133 |
+| =/api-cpp/explanation= | 116 | 116 |
 | =/tutorials/first_gp_dimer= | 44 | 108 |
-| =/gpr/ml= | 92 | 93 |
-| =/explanation/verification= | 20 | 58 |
 
 * Updating These Statistics
 
 This page and =docs/source/_static/stats.json= are regenerated automatically each week by =.github/workflows/update_stats.yml= using =TurtleTech-ehf/meerkat=.
-Last updated: *2026-12-21T13:46:54Z*.
+Last updated: *2026-12-29T00:25:57Z*.

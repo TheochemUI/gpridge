@@ -8,6 +8,120 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.1.0 - 2026-12-29
+
+### Added
+
+- The saddle validator exposes the force and signed curvatures behind each
+  index report. An IRC launch can reuse the refined mass-weighted modes
+  without measuring the stencil again.
+- The three reaction path figures now open inside the manual with instructions
+  for reading the energy surface. Each page offers the original offline viewer.
+
+### Developer
+
+- Build the band and dimer clients with the rgsaddle endpoint matcher and
+  capped relaxation. Use rgsafemath 0.17.0 for certified dot products and
+  verify independent solve rows and eigenpairs with the configured workers.
+- The MPFR and mpmath prediction checks link the library used by the drivers.
+  They exercise its executor and product implementation directly.
+- The backend guide distinguishes the host factorization from parallel task scheduling and the separately built environment kernel.
+- The collapsed-scale and LJ hop checks pin the rgsafemath contractions
+  in the likelihood Hessian. The hop also compares the public evaluation
+  count with the number of calls the potential receives.
+- The distributed backend guide maps Cartesian observations to tiles and distinguishes the GP basis from direct distributed eigensolves.
+- The independent frequency check accepts the measured Cartesian gradient
+  differences for a branch end. It computes the mass-weighted sign resolution
+  from the unsymmetrized columns and measures any extra mode probes.
+- The prediction benchmark times columns of energy and force observations and compares every result with an exact sum of products.
+- The stable basis, CPU dispatch check and high-precision benchmark use one
+  host covariance solver with the same ordering and column signs. The benchmark
+  reports the BLAS thread count as `eigen_blas_threads`.
+
+### Changed
+
+- An independent endpoint check can read the unsymmetrized Cartesian
+  stencil in `assess_traced_irc`. A rejected end gets at most one tighter
+  relaxation before rgsaddle matches the two final geometries.
+- GPRidge requires rgmin C ABI 1.77 or later in major 1 and the C++ tensor
+  handle. Meson checks the same declarations for bundled and installed
+  libraries. A rejected curvature update leaves the reference point in
+  place, while an identical BFGS pair advances it.
+- GPRidge uses rgsafemath 0.16 to certify prediction products and round
+  exact dots. The Ozaki kernels keep their reconstruction paths for
+  products that need them.
+- GPRidge uses the rgsaddle endpoint relaxer for deposited structures and both IRC ends. A traced path uses the shared relaxation budget. The returned energy and maximum force describe the accepted geometry even when the optimizer stops at the step limit.
+- Prediction budgets workers by the number of scalar products in a block.
+  A small number of long force columns can use the available workers without
+  splitting a dot product across threads.
+- Prediction distributes independent host columns through the local executor. Each energy or force component still uses one complete dot product. Device launches stay on the calling thread.
+- The Baker driver takes the endpoint energy and geometry from the same
+  accepted rgsaddle sample. It counts surface calls, including the initial
+  mode estimate, and propagates exceptions raised in the energy callback.
+  The native library requires rgsaddle 3.6.0 (ABI 2.85 or later in major 2)
+  for accepted samples and the bounded IRC launch correction.
+- The HS-SVD chain rule uses the same prediction contractions as the dense
+  model. Independent images write their scaled descriptor Jacobians directly
+  into the buffers consumed by the force calculation.
+- The bundled rgsaddle can compute a bounded correction to the launch point of both IRC branches from the measured force and vibrational spectrum. The search result stays unchanged.
+- The cuSOLVER backend uses the shared host kernels for small factors and
+  narrow triangular solves. Dense benchmarks identify the path taken for
+  each operation. Explicit device inverses still use cuSOLVER for the
+  factor and every correction.
+- The fit, dimer and internal coordinate solvers borrow their buffers through
+  rgmin's C++ tensor handle. The rgmin subproject reports whether its build
+  includes HiGHS, so GPRidge no longer patches the dependency.
+
+### Fixed
+
+- A failed SLATE eigensolve preserves the eigenvalue buffer for ScaLAPACK. Each driver gets a fresh copy of the input and runs at most once.
+- All dense backends use the same rgsafemath inner product for Hessian traces.
+  The GPU driver avoids two matrix transfers per trace. A distributed search
+  computes the trace once and shares the rounded result across ranks.
+- Concurrent callers of the tile pool keep their own pending operations.
+  A busy pool leaves the second caller's work on that thread. Repeated joins
+  on a completed operation cannot join another caller's work.
+- Endpoint checks use rgsaddle's capped relaxation and reject incomplete
+  force callbacks. The Anneal build preserves unchanged library outputs.
+- Installing an endpoint observer that accepts both minima preserves
+  the relaxation path and every oracle query in `assess_traced_irc`.
+- OpenMP builds use the application's thread places for kernel loops and
+  persistent tile workers, including when TBB is also linked. A bound primary
+  thread no longer confines those workers to one core.
+- Prediction reports device library, entry point and launch failures to its caller. A failed library load can be retried without restarting the process.
+- Saddle validation restores the input coordinates when a force evaluation
+  or descent fails. The calculator error reaches the caller unchanged.
+- StdPar builds use the LAPACK declarations from the configured headers. The host covariance solver needs no Fortran `dsyevr` declaration.
+- The Baker IRC benchmark requests the Gonzalez and Schlegel half-step pivot for GS2 and records the rgsaddle configuration and runtime versions with each result. A library with an incompatible configuration fails before the first surface call.
+- The Baker IRC driver resolves librgsaddle and prints help in an isolated Python
+  environment. It loads NumPy and the optional rgsaddle bindings when the
+  calculation starts.
+- The C++ reference separates the grid resolution check from the conversion
+  of a Morton index to a Hilbert index. An example shows both indices for
+  one point on a four by four by four grid.
+- The Linux wheels build again when the vendored lock files name several `zstd-sys` releases that carry the same zstd. The build had stopped with "Expected one vendored zstd-sys crate, found 2". It still stops when the zstd versions differ, and names the crates.
+- The NEB callback count includes requested harmonic prefactor evaluations
+  on the calling rank. The band and dimer counts keep their separate budgets.
+- The RMSD plotting examples clear the caller's `PYTHONPATH` for the plotting command. This keeps NumPy extensions from the build interpreter out of the script environment.
+- The StdPar backend checks factor and right-hand side dimensions before
+  calling BLAS, and reports a failed LAPACK inverse. The local dense backends
+  reject singular or nonfinite Cholesky pivots before computing an inverse or
+  a log determinant.
+- The StdPar backend shares the host factorization, solves and inverse
+  with Eigen. TBB still schedules independent kernel blocks. This keeps
+  OpenBLAS CPU dispatch from changing the covariance arithmetic.
+- The dimer reports only calls made to the potential during an index check.
+  A refused stencil costs zero calls. An invalid energy or gradient stops
+  the check before the dimer can reuse that observation.
+- The installed dense backends include their device selection rules without importing the private solver loader.
+- The likelihood Hessian uses the same rgsafemath contractions for local and distributed probes. Small curvature terms survive cancellation between traces and quadratic forms.
+- Update the rgpot engine C ABI stamp documentation and the `docs/orgmode/howto/ase_eon.org` ctypes verification example to match the pinned rgpot engine ABI 1.12 (layout revision 1).
+- `gpr::linalg::orthonormalComplement` returns the zero-column complement before indexing trailing rows, avoiding undefined null-pointer arithmetic when the input already spans the space.
+- `gpr::quantum::beadcorrection::harmonic` and `gpr::safemath::harmonicPhaseDeficit` are accurate to rounding for every mode and number of beads. The correction was the difference of two nearly equal logarithms, and above `u/(2N) = 0.01` the deficit was a difference too. A soft mode with `u = 1e-3` on 32 beads got a correction that was wrong by 3e-7 of its value, and with `u = 1e-6` it had no correct digit.
+- gpridge configures again as a Meson subproject. It looked for its wraps below its own directory, replaced a `cargo` that the parent project had already looked up, and needed an rgpot with its own patches. The parent can also bring a minimage of headers only. An rgpot older than 3.8.0 now stops the configure step with its version. The SBOM describes a whole build, so a subproject writes none. A subproject no longer installs its `liblinkcell.so` and `libminimage.so` over those of a parent that has a linkcell or minimage of its own; the new option `rgpot_neighbour_libs` changes that.
+- gpridge configures with the `libzstd-dev` package of Ubuntu 26.04. Its `libzstd.pc` names the directory that also holds a static library without position-independent code, and configure stopped there with `readcon-db` and `anneal` both on. The build now takes the shared library beside it.
+
+
 ## 2.0.1 - 2026-12-28
 
 ### Fixed

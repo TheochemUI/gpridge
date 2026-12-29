@@ -6,10 +6,12 @@
 #include <Eigen/Eigenvalues>
 #include <limits>
 
+#include "CanonicalEigen.h"
+
 namespace gpr::linalg {
 
-bool teamDivideConquerEigen(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
-                            Eigen::MatrixXd& evecs)
+bool covarianceEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                          Eigen::MatrixXd& evecs)
 {
     if (sym.rows() != sym.cols()) return false;
     if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
@@ -27,6 +29,7 @@ bool teamDivideConquerEigen(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
     if (solver.info() != Eigen::Success) return false;
     evals = solver.eigenvalues();
     evecs = solver.eigenvectors();
+    canonicalizeEigenpairs(evals, evecs);
     return true;
 }
 

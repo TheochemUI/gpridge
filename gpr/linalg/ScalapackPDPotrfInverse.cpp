@@ -274,12 +274,12 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 }
 
 void ScalapackPDPotrfInverse::solveInPlace(double* rhs, const int* desc,
-                                          int columns) const
+                                           int columns) const
 {
     auto& st = state();
     prepareDistributedTiles(st);
-    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(), L_desc_,
-                                      rhs, desc, n_, columns);
+    canonical::solveLowerFactorCached(st, substitution_, L_dist_.data(),
+                                      L_desc_, rhs, desc, n_, columns);
 }
 
 Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const

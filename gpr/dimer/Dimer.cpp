@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <rgmin/optimize.hpp>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -363,12 +364,10 @@ Dimer::RotationStepResult Dimer::rotateWithRgminDimer(
     };
     Eigen::VectorXd center = R.row(0).transpose();
     Eigen::VectorXd mode(n);
-    using Tensor =
-        std::unique_ptr<DLManagedTensorVersioned, decltype(&rgmin_tensor_free)>;
     ::gpr::rgmin_abi::requireCompatibleLibrary();
-    Tensor xt(rgmin_tensor_borrow_cpu_f64(center.data(), n), rgmin_tensor_free);
-    Tensor st(rgmin_tensor_borrow_cpu_f64(seed.data(), n), rgmin_tensor_free);
-    Tensor mt(rgmin_tensor_borrow_cpu_f64(mode.data(), n), rgmin_tensor_free);
+    const rgmin::TensorHandle xt(rgmin::borrow_cpu_f64(center.data(), n));
+    const rgmin::TensorHandle st(rgmin::borrow_cpu_f64(seed.data(), n));
+    const rgmin::TensorHandle mt(rgmin::borrow_cpu_f64(mode.data(), n));
     if (!xt || !st || !mt) return RotationStepResult::EvaluationFailed;
 
     // The caller owns rotation convergence; rgmin owns each plane solve.

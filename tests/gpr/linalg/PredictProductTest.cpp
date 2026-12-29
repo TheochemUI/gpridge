@@ -2,6 +2,8 @@
 // Copyright (c) gpridge developers
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -10,16 +12,18 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <vector>
 
-#include "../../../gpr/linalg/CertifiedProduct.h"
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/ExactSum.h"
 #include "../../../gpr/linalg/OzakiScheme.h"
 #include "../../../gpr/linalg/OzakiSchemeII.h"
 #include "gpr/auxiliary/PairCutoff.h"
 #include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/LocalExecutor.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 
 namespace {
@@ -370,7 +374,7 @@ TEST(PredictProduct, RoundingCertificateAcceptsAnInteriorResult)
     const double a[] = {0x1.0000000000001p0, 1.0};
     const double b[] = {0x1.ffffffffffffep-1, 1.0};
     double result = -123.0;
-    ASSERT_TRUE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    ASSERT_TRUE(rgsafemath::portable::try_certified_dot(a, b, 2, result));
     EXPECT_EQ(result, 2.0);
 }
 
@@ -379,7 +383,7 @@ TEST(PredictProduct, RoundingCertificateLeavesMidpointsToExactReconstruction)
     const double a[] = {0x1.0000000000001p0, 1.5};
     const double b[] = {0x1.0000000000001p0, 2.0};
     double result = -123.0;
-    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 2, result));
+    EXPECT_FALSE(rgsafemath::portable::try_certified_dot(a, b, 2, result));
     EXPECT_EQ(result, -123.0);
     for (auto mode: {gpr::linalg::ProductMode::SchemeI,
                      gpr::linalg::ProductMode::SchemeII})
@@ -392,7 +396,7 @@ TEST(PredictProduct, RoundingCertificateRejectsWideExponents)
     const double a[] = {0x1p1023, -0x1p1023, 0x1p-537, 0x1p-537};
     const double b[] = {0x1p1023, 0x1p1023, 0x1p-538, 0x1p-538};
     double result = -123.0;
-    EXPECT_FALSE(gpr::linalg::tryCertifiedProduct(a, b, 4, result));
+    EXPECT_FALSE(rgsafemath::portable::try_certified_dot(a, b, 4, result));
     EXPECT_EQ(result, -123.0);
     for (auto mode: {gpr::linalg::ProductMode::SchemeI,
                      gpr::linalg::ProductMode::SchemeII})
@@ -513,6 +517,45 @@ TEST(PredictProduct, EmptyKernelFloatBatchIsZero)
     EXPECT_EQ(values[0], 0.0);
     std::cout << "empty_kernel_float=" << stored << " together=" << values[0]
               << std::endl;
+}
+
+TEST(PredictProduct, CompleteColumnsKeepEveryBitAcrossWorkerCounts)
+{
+    using namespace gpr::linalg;
+    constexpr int rows = 127;
+    constexpr int cols = 83;
+    std::vector<double> matrix(rows * cols), weights(rows, 1.0);
+    std::vector<double> expected(cols), result(cols);
+    for (int j = 0; j < cols; ++j) {
+        auto* data = matrix.data() + rows * j;
+        data[0] = 0x1p55;
+        data[1] = std::ldexp(j - 41.0, -7);
+        data[2] = -0x1p55;
+        for (int i = 3; i < rows; ++i)
+            data[i] = std::ldexp(i - j, -5 * (i % 17));
+        ExactSum sum;
+        for (int i = 0; i < rows; ++i)
+            sum.addProduct(data[i], weights[i]);
+        expected[j] = sum.value();
+    }
+
+    const int saved = configuredLinalgThreads();
+    for (int team: {1, 2, 4, 8}) {
+        if (team > 1 && !LocalExecutor::parallelAvailable()) break;
+        configureLinalgThreads(team);
+        for (auto mode: {ProductMode::Compensated, ProductMode::SchemeI,
+                         ProductMode::SchemeII}) {
+            std::fill(result.begin(), result.end(),
+                      std::numeric_limits<double>::quiet_NaN());
+            contractPredictionMatrix(matrix.data(), rows, cols, weights.data(),
+                                     result.data(), mode);
+            for (int j = 0; j < cols; ++j)
+                EXPECT_EQ(std::bit_cast<std::uint64_t>(result[j]),
+                          std::bit_cast<std::uint64_t>(expected[j]))
+                    << "team " << team << " column " << j;
+        }
+    }
+    configureLinalgThreads(saved);
 }
 
 TEST(PredictProduct, CompensatedProductKeepsCancelledResiduals)

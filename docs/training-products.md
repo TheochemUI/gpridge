@@ -184,17 +184,18 @@ oneDNN, then the portable kernel, and the startup log names the one in use:
 [training-product] scheme2 int8 provider=mkl libgpr_scheme2_mkl.so bits=56 moduli=16 chunk=256 log2M=125.375636
 ```
 
-With `--linalg-mode reproducible` (the default) a CPU engine also carries
-the products of the distributed tile kernels: the Cholesky factor, its
-incremental extension, the triangular solves with at least 32 right-hand
-sides, the inverse and the Gram products. Diagonal tiles, panel solves and
-the updates inside an outer block of 512 rows use fixed-order scalar
-kernels; each outer block applies one exact product to the rest of the
-trailing matrix. Narrow solves use the fixed-order kernel for their
-updates. The factor and solves give the same bits at every rank count,
-process grid and thread count that share the block size. Without an engine
-the tile kernels keep their aligned-copy dense products. With
-`--linalg-mode library` the ScaLAPACK routines run unchanged.
+A loaded Scheme II CPU engine also computes products for the distributed
+Cholesky factor, its extension, the inverse and Gram matrices. Triangular
+solves select the exact update at 32 or more global right-hand sides.
+A change in grid shape cannot change that count.
+
+The diagonal tiles, panel solves and updates within an outer block use
+fixed-order kernels. Each outer block (512 rows by default) contributes
+one exact product to the remaining trailing matrix. Narrow solves use
+fixed-order updates. Without a Scheme II engine the tile kernels use
+aligned dense products. Compare rank counts with the same engine, tile
+size and outer width. The driver reports `arithmetic=rgsafemath` for
+both ScaLAPACK and SLATE builds.
 
 Workspace per rank for one outer block of width W with R local rows and C
 local columns below it is W (R + C) (8 + N s) bytes for the panel copies and

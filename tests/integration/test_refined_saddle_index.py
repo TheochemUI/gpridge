@@ -145,6 +145,66 @@ class QuarticModeCalculator(Calculator):
         self.oracle_calls += 1
 
 
+@pytest.mark.parametrize("stage", ["stencil", "mode", "descent"])
+def test_oracle_failure_restores_the_callers_geometry(monkeypatch, stage):
+    from ase.optimize import LBFGS
+    from validate_saddle import _live_refinement_evaluator, central_difference_stencil
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.5)
+    atoms.calc.cross = 0.0
+    origin = atoms.positions.copy()
+    error = RuntimeError("oracle rejected the displaced geometry")
+
+    def reject(*args, **kwargs):
+        assert not np.array_equal(atoms.positions, origin)
+        raise error
+
+    with pytest.raises(RuntimeError) as caught:
+        if stage == "descent":
+            monkeypatch.setattr(LBFGS, "run", reject)
+            analyze_saddle(atoms, irc_step=0.1)
+        else:
+            monkeypatch.setattr(atoms, "get_forces", reject)
+            if stage == "stencil":
+                central_difference_stencil(atoms, 0.01)
+            else:
+                evaluate = _live_refinement_evaluator(atoms)
+                evaluate([(origin + 0.01).ravel()])
+    assert caught.value is error
+    np.testing.assert_array_equal(atoms.positions, origin)
+
+
+def test_launch_measurement_includes_the_refined_spectrum_without_replaying():
+    from validate_saddle import EV_PER_ANG2_AMU_TO_INV_CM, measure_saddle
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.01)
+    probes = []
+
+    def measure(points):
+        probes.extend(points)
+        return np.array([atoms.calc.energy_gradient(p)[1] for p in points])
+
+    measured = measure_saddle(atoms, refinement_evaluator=measure)
+    report = measured.report
+    assert report["is_first_order_saddle"]
+    assert len(probes) == report["index_refinement"]["measurements"] > 0
+    np.testing.assert_array_equal(measured.forces, np.zeros((3, 3)))
+    np.testing.assert_array_equal(
+        measured.curvatures, report["index_refinement"]["refined_curvatures"]
+    )
+    modes = measured.mass_weighted_modes
+    np.testing.assert_allclose(modes @ modes.T, np.eye(3), rtol=0, atol=1e-14)
+    direction = np.asarray(report["imaginary_modes_cartesian"][0])
+    q = direction.ravel() * np.sqrt(np.repeat(atoms.get_masses(), 3))
+    assert abs(modes[0] @ (q / np.linalg.norm(q))) == pytest.approx(1.0, abs=1e-14)
+    assert report["imaginary_frequencies_cm_inv"][0] == (
+        -np.sqrt(-measured.curvatures[0]) * EV_PER_ANG2_AMU_TO_INV_CM
+    )
+    assert atoms.calc.oracle_calls == 1 + 6 * len(atoms)
+
+
 @pytest.mark.parametrize("species", ["H3", "HCO"])
 @pytest.mark.parametrize("weak", [-0.01, 0.0, 0.01])
 def test_refinement_resolves_only_the_complete_positive_restriction(species, weak):
@@ -320,3 +380,85 @@ def test_rotated_envelope_bounds_every_error_and_tail_vertex(scale):
         actual[3, :3] = actual[:3, 3] = np.asarray(signs[6:]) * coupling[0]
         actual[3, 3] = 0.5
         assert bound <= np.linalg.eigvalsh(scale * actual)[0]
+
+
+@pytest.mark.parametrize("curvature", [-1e-4, 1e-4])
+def test_lowest_mode_refines_its_own_error_before_assigning_the_index(curvature):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    hessian = np.diag([curvature, 1.0, 2.0])
+    seen = set()
+
+    def measure(positions):
+        for point in positions:
+            key = tuple(point)
+            assert key not in seen
+            seen.add(key)
+        gradients = positions @ modes @ hessian @ modes.T
+        gradients[:, 0] += 100 * positions[:, 0] ** 3
+        return gradients
+
+    report = adaptive_positive_complement(
+        atoms, np.array([0.0, 1.0, 2.0]), modes, 0.02, 0.01, measure
+    )
+    assert len(seen) == report["measurements"] == 10
+    assert len(report["refinement_rounds"]) == 4
+    assert (report["minimum_lower_bound"] > 0) == (curvature > 0)
+    assert (report["negative_upper_bound"] < 0) == (curvature < 0)
+    assert report["minimum_lower_bound"] <= curvature <= report["negative_upper_bound"]
+
+
+@pytest.mark.parametrize("coupling", [0.1, 0.35])
+def test_minimum_distinguishes_coupling_to_stiff_and_soft_modes(coupling):
+    from validate_saddle import adaptive_positive_complement
+
+    atoms = Atoms("H3", positions=np.zeros((3, 3)), masses=np.ones(3))
+    modes = np.eye(9, 3)
+    hessian = np.array([[0.01, 0.0, coupling], [0.0, 0.02, 0.0], [coupling, 0.0, 10.0]])
+    report = adaptive_positive_complement(
+        atoms,
+        np.array([0.0, 0.02, 10.0]),
+        modes,
+        0.03,
+        0.01,
+        lambda positions: positions @ modes @ hessian @ modes.T,
+    )
+    assert report["measurements"] == 8
+    bound = report["minimum_lower_bound"]
+    assert bound <= np.linalg.eigvalsh(hessian)[0]
+    assert (bound > 0) == (coupling == 0.1)
+
+
+def test_retained_cartesian_columns_preserve_asymmetry_and_refinement():
+    from validate_saddle import measure_saddle
+
+    atoms = Atoms("HCO", positions=[[0, 0, 0], [1, 0, 0], [0.2, 0.9, 0]])
+    atoms.calc = QuarticModeCalculator(atoms, 0.01)
+    center = atoms.positions.ravel()
+    step = 0.01
+
+    def measure(points):
+        return np.array([atoms.calc.energy_gradient(p)[1] for p in points])
+
+    delta = np.eye(center.size) * step
+    columns = ((measure(center + delta) - measure(center - delta)) / (2 * step)).T
+    assert not np.array_equal(columns, columns.T)
+    reference = measure_saddle(atoms, refinement_evaluator=measure)
+    assert reference.report["index_refinement"]["measurements"] > 0
+    assert atoms.calc.oracle_calls == 1 + 6 * len(atoms)
+    atoms.calc.reset()
+    replay = measure_saddle(
+        atoms, cartesian_columns=columns, refinement_evaluator=measure
+    )
+    assert atoms.calc.oracle_calls == 2 + 6 * len(atoms)
+    assert replay.report == reference.report
+    np.testing.assert_array_equal(
+        replay.mass_weighted_modes, reference.mass_weighted_modes
+    )
+    with pytest.raises(ValueError, match="cannot also specify directions"):
+        measure_saddle(atoms, directions=np.eye(center.size), cartesian_columns=columns)
+    for invalid in (columns[:, :-1], np.full_like(columns, np.nan)):
+        with pytest.raises(ValueError, match="finite Cartesian"):
+            measure_saddle(atoms, cartesian_columns=invalid)

@@ -20,6 +20,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "DenseDeviceDispatch.h"
+
 namespace gpr {
 namespace linalg {
 

@@ -99,8 +99,11 @@ installed backend:
   =meson_options.txt= records a 12 % wall-time reduction at one MPI rank
   in a five-trial median of the PET-MAD d016 maximum-a-posteriori (MAP)
   benchmark.
-- =-Dlinalg_backend=stdpar= runs independent kernel blocks through
-  parallel C++ standard-library algorithms on the host with Intel oneTBB.
+- =-Dlinalg_backend=stdpar= uses the same ordered Cholesky panels and
+  triangular solves as the Eigen backend. With =-Duse_stdpar=enabled=,
+  =LocalExecutor= runs independent kernel blocks through oneTBB on the
+  host. This executor works with any linear algebra backend. The
+  =nvc++= environment kernel has its own build option.
 - =-Dlinalg_backend=kokkos= runs on the execution space that the installed
   Kokkos was built for. The [[file:kokkos.org][Kokkos build guide]] gives the CPU, CUDA and
   HIP dependencies and checks. Record that execution space with the build.

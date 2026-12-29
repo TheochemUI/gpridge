@@ -1779,6 +1779,10 @@ test_array = [  #
     ['test_ozaki_scheme', files('gpr/linalg/OzakiSchemeTest.cpp')],
     ['test_ozaki_scheme_ii', files('gpr/linalg/OzakiSchemeIITest.cpp')],
     ['test_predict_product', files('gpr/linalg/PredictProductTest.cpp')],
+    [
+        'test_device_product_failure',
+        files('gpr/linalg/DeviceProductFailureTest.cpp'),
+    ],
     ['test_training_product', files('gpr/linalg/TrainingProductTest.cpp')],
     [
         'test_scheme_ii',
@@ -1854,6 +1858,14 @@ test_array = [  #
         files('gpr/potentials/EngineLoaderAbiTest.cpp'),
     ],
 ]
+if linalg_backend in ['eigen', 'cholmod', 'cusolver', 'stdpar']
+    test_array += [
+        [
+            'test_dense_factor_operations',
+            files('gpr/linalg/DenseFactorOperationsTest.cpp'),
+        ],
+    ]
+endif
 if linalg_backend == 'kokkos'
     test_array += [
         ['test_kokkos_backend', files('gpr/linalg/KokkosBackendTest.cpp')],
@@ -2529,15 +2541,10 @@ endif
 
 predict_residual_gate = executable(
     'test_predict_residual_gate',
-    files(
-        'gpr/linalg/PredictProductResidualGate.cpp',
-        '../gpr/linalg/PredictProduct.cpp',
-        '../gpr/linalg/OzakiScheme.cpp',
-    ),
+    'gpr/linalg/PredictProductResidualGate.cpp',
     include_directories: gpridge_incdirs,
-    dependencies: predict_residual_deps + [dependency('eigen3')],
+    dependencies: predict_residual_deps + [gpridge_dep],
     cpp_args: predict_residual_cpp_args,
-    link_args: ['-ldl'],
     link_language: 'cpp',
 )
 test(
@@ -2600,6 +2607,12 @@ fake_engine = shared_library(
 )
 test_env.set('GPR_FAKE_ENGINE_LIBRARY', fake_engine.full_path())
 test_env.set('GPR_ENGINE_LIBRARY', libgpr_engine.full_path())
+product_probe = shared_library(
+    'device_product_probe',
+    'gpr/linalg/DeviceProductProbe.cpp',
+    install: false,
+)
+test_env.set('GPR_TEST_PRODUCT_PROBE', product_probe.full_path())
 engine_abi_probe = shared_library(
     'engine_abi_probe',
     'gpr/potentials/EngineAbiProbe.cpp',
@@ -2652,7 +2665,7 @@ test(
     timeout: 120,
 )
 if not is_disabler(cpmd_engine_lib)
-    rgpot_host_loader_manifest = meson.project_source_root() / 'subprojects/rgpot/rgpot-core/Cargo.toml'
+    rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
     rgpot_host_loader_env.set(
@@ -2707,6 +2720,8 @@ foreach test : test_array
         runtime_dependencies += libgpr_engine
     elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
         runtime_dependencies += fake_engine
+    elif test.get(0) == 'test_device_product_failure'
+        runtime_dependencies += product_probe
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif

@@ -222,6 +222,30 @@ IllConditionedSchur subsetOfCase(const IllConditionedSchur& all,
 }
 #endif
 
+TEST(CholeskySchurTolerance, TraceRoundsAfterCancellation)
+{
+    gpr::linalg::BackendContext backend;
+    Eigen::MatrixXd a(3, 1), b = Eigen::MatrixXd::Ones(3, 1);
+    a << 0x1p54, 1.0, -0x1p54;
+    EXPECT_EQ(backend.trace_product(a, b), 1.0);
+
+    // Rounding each product before summation would discard the residual.
+    a << 1.0 + 0x1p-27, -1.0, 0.0;
+    b(0) = 1.0 - 0x1p-27;
+    EXPECT_EQ(backend.trace_product(a, b), -0x1p-54);
+}
+
+TEST(CholeskySchurTolerance, TraceRejectsDifferentShapesWithEqualSize)
+{
+    gpr::linalg::BackendContext backend;
+    const Eigen::MatrixXd a = Eigen::MatrixXd::Ones(2, 3);
+    const Eigen::MatrixXd b = a.transpose();
+    EXPECT_THROW((void)backend.trace_product(a, b), std::invalid_argument);
+    const Eigen::MatrixXd empty(0, 3);
+    EXPECT_EQ(backend.trace_product(empty, empty), 0.0);
+    EXPECT_EQ(backend.trace_product(a, a), 6.0);
+}
+
 TEST(CholeskySchurTolerance, IllConditionedSolveRoundoffIsNotANegativeVariance)
 {
     const IllConditionedSchur& data = illConditionedCase();

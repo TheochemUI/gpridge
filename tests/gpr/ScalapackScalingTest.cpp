@@ -10,7 +10,6 @@
 //   mpirun -np 1 ./test_scalapack_scaling
 //   mpirun -np 4 ./test_scalapack_scaling
 
-#include "linalg/RestoreLinalgThreads.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -30,6 +29,7 @@
 #include "../../gpr/ml/LaplaceINLA.h"
 #include "../../gpr/ml/RgminOpt.h"
 #include "../../structures/Structures.h"
+#include "linalg/RestoreLinalgThreads.h"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -2773,8 +2773,9 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesShareOrderedTiles)
 
     ASSERT_EQ(single.size(), team.size());
     ASSERT_GT(single.size(), 0);
-    EXPECT_EQ(std::memcmp(single.data(), team.data(),
-                          single.size() * sizeof(double)), 0);
+    EXPECT_EQ(
+        std::memcmp(single.data(), team.data(), single.size() * sizeof(double)),
+        0);
     EXPECT_LE((single - team).norm(), 1e-8 * single.norm())
         << "max |single - team| = " << (single - team).cwiseAbs().maxCoeff();
 #endif

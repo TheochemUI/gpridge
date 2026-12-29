@@ -5,8 +5,6 @@
 #ifndef GPR_ML_RGMIN_OBJECTIVE_H_
 #define GPR_ML_RGMIN_OBJECTIVE_H_
 
-#include <rgmin.h>
-
 #include <Eigen/Core>
 #include <cmath>
 #include <concepts>
@@ -16,7 +14,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
-#include <memory>
+#include <rgmin/optimize.hpp>
 #include <stdexcept>
 #include <utility>
 
@@ -27,14 +25,6 @@
 #include "RgminAbi.h"
 
 namespace funcmin {
-
-/// Owns the tensor descriptor; the referenced coordinate storage is borrowed
-/// and must outlive the handle. Destruction releases the descriptor only.
-struct RgminTensorDeleter {
-    void operator()(DLManagedTensorVersioned* tensor) const noexcept;
-};
-using RgminTensorHandle =
-    std::unique_ptr<DLManagedTensorVersioned, RgminTensorDeleter>;
 
 /// Captures the first callback exception without unwinding through the C ABI.
 /// A failed context rejects every subsequent callback in the same fit.

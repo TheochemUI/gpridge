@@ -558,7 +558,8 @@ inline bool factorDistributedLower(DistributedState& st, double* data,
     return canonical::potrfLower(st, data, desc, n);
 }
 
-/// @brief Equilibrate, factor and restore the physical factor in its original layout.
+/// @brief Equilibrate, factor and restore the physical factor in its original
+/// layout.
 inline bool cholesky_distributed(
     std::vector<double> buffer, const int* desc, int n, EigenMatrix& L,
     DistributedState& st = DistributedState::instance())
@@ -665,9 +666,8 @@ inline bool distributed_thin_svd(
     return true;
 }
 
-// Every multi-rank eigensolve must enter a collective driver. A size floor
-// used to turn the common dimer orders into a rank-0 serial fallback, hiding
-// both regressions and process-grid dependence.
+// The direct distributed solver accepts every positive order. The GP
+// basis separately replicates a single signed spectrum.
 inline constexpr Eigen::Index kMinDistributedSymmetricEigenOrder = 1;
 
 inline bool distributed_symmetric_eigen(
@@ -697,10 +697,13 @@ inline bool distributed_symmetric_eigen(
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
     std::vector<double> Wvec(static_cast<size_t>(n), 0.0);
 
-    auto pdsyev_symmetric_eigen = [&]() {
+    const auto reset_workspace = [&] {
         Aloc = Aloc_input;
         std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        Wvec.assign(static_cast<std::size_t>(n), 0.0);
+    };
+    auto pdsyev_symmetric_eigen = [&]() {
+        reset_workspace();
         int one = 1, info = 0, lwork = -1;
         double wq = 0.0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
@@ -718,9 +721,7 @@ inline bool distributed_symmetric_eigen(
 
     auto pdsyevd_symmetric_eigen = [&]() {
         if (!pdsyevd_available_()) return false;
-        Aloc = Aloc_input;
-        std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        reset_workspace();
         int one = 1, info = 0, lwork = -1, liwork = -1;
         double wq = 0.0;
         int iwq = 0;
@@ -744,9 +745,7 @@ inline bool distributed_symmetric_eigen(
 
     auto pdsyevr_symmetric_eigen = [&]() {
         if (!pdsyevr_available_()) return false;
-        Aloc = Aloc_input;
-        std::fill(Zloc.begin(), Zloc.end(), 0.0);
-        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        reset_workspace();
         int one = 1, info = 0, lwork = -1, liwork = -1;
         int il = 1, iu = n, m = 0, nz = 0;
         double vl = 0.0, vu = 0.0, wq = 0.0;
@@ -773,11 +772,9 @@ inline bool distributed_symmetric_eigen(
 
     const char* selected_driver = nullptr;
 #ifdef GPR_LINALG_SLATE
-    Aloc = Aloc_input;
-    if (collective_ok(
-            slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                      descZ, Wvec, st),
-            st))
+    // The SLATE wrapper already agrees on success across the grid.
+    if (slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
+                                  Wvec, st))
         selected_driver = "slate_heev_canonical";
 #endif
     // Netlib ScaLAPACK's PDSYEVD can report INFO=0 after PDORMTR rejected its
@@ -792,18 +789,6 @@ inline bool distributed_symmetric_eigen(
     } else if (selected_driver == nullptr && pdsyevd_symmetric_eigen()) {
         selected_driver = "pdsyevd";
     }
-#ifdef GPR_LINALG_SLATE
-    if (selected_driver == nullptr) {
-        Aloc = Aloc_input;
-        if (!collective_ok(
-                slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
-                                          descZ, Wvec, st),
-                st)) {
-            return false;
-        }
-        selected_driver = "slate_heev";
-    }
-#endif
     if (selected_driver == nullptr) return false;
 
     if (st.nprocs() > 1)
@@ -1512,19 +1497,16 @@ inline Eigen::VectorXd cholesky_inverse_diagonal_distributed(
         static_cast<std::size_t>(descriptor[8]) * st.local_cols(order);
     std::vector<double> work(std::max<std::size_t>(1, count), 0.0);
     {
-        const canonical::TileGeometry g =
-            canonical::geometryOf(st, descriptor);
+        const canonical::TileGeometry g = canonical::geometryOf(st, descriptor);
         for (int k = 0; k < g.tiles(order); ++k) {
-            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol)
-                continue;
+            if (g.ownerRow(k) != g.myrow || g.ownerCol(k) != g.mycol) continue;
             const int bk = g.span(k, order);
             canonical::tileAt(work.data(), descriptor[8], g, k, k, bk, bk)
                 .setIdentity();
         }
     }
-    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(),
-                    descriptor, work.data(), descriptor, order, order,
-                    true);
+    canonical::trsm(st, canonical::Triangle::Lower, st.cached_L(), descriptor,
+                    work.data(), descriptor, order, order, true);
     return columnSquaredNormsExact(work, descriptor, order, order, st);
 }
 
@@ -2004,20 +1986,21 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B,
                             DistributedState& st = DistributedState::instance())
 {
     st.initialize();
+    if (st.nprocs() == 1) return hostTraceProduct(A, B);
 
-    const auto sz = A.size();
-    double sum = 0.0;
-    const double* a = A.data();
-    const double* b = B.data();
-    for (Eigen::Index i = 0; i < sz; ++i)
-        sum += a[i] * b[i];
-
-    if (st.nprocs() == 1) return sum;
-
-    double result = 0.0;
-    if (st.is_root()) result = sum;
-    MPI_Bcast(&result, 1, MPI_DOUBLE, 0, st.world_comm());
-    return result;
+    // The root owns both complete operands. Send shape status with the
+    // scalar so an invalid input reaches every rank in the same broadcast.
+    double result[2] = {};
+    if (st.is_root()) {
+        if (A.rows() == B.rows() && A.cols() == B.cols())
+            result[0] = hostTraceProduct(A, B);
+        else
+            result[1] = 1.0;
+    }
+    MPI_Bcast(result, 2, MPI_DOUBLE, 0, st.world_comm());
+    if (result[1] != 0.0)
+        throw std::invalid_argument("trace product has incompatible shapes");
+    return result[0];
 }
 
 /// @brief Sum the logarithms of the owned diagonal without gathering the

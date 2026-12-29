@@ -8,14 +8,14 @@ You write the two endpoints, run one GP-accelerated band and one band on the ora
 #+begin_export rst
 .. figure:: /_figures/gpridge/lj5/height-web.png
    :alt: Lennard-Jones pentamer pseudorotation in RMSD progress and deviation coordinates, pairing the contour plan with a 3D energy relief and three cluster structures.
-   :target: https://gpridge.rgoswami.me/lj5.html
+   :target: https://gpridge.rgoswami.me/viewers/lj5.html
 
    The white band crosses the square-pyramidal climbing image (image 4,
    0.623 eV) on the fitted Matérn energy surface in plan view and 3D relief.
    Dashed contours mark relative variances of 0.05, 0.50 and 0.95 around the
    81 Lennard-Jones samples. The strip shows the reactant, highest image and
    product coloured by site index.
-   `Interactive viewer <https://gpridge.rgoswami.me/lj5.html>`__ ·
+   `Interactive viewer <https://gpridge.rgoswami.me/viewers/lj5.html>`__ ·
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/lj5/height.pdf>`__.
 #+end_export
 
@@ -282,9 +282,11 @@ This audit uses extra oracle evaluations for visualization and does not change t
 
 The plot script declares its dependencies inline.
 =uv= resolves them when the script runs, including the =readcon= import supplied by =readcon-chemfiles=.
+The plot can use a different Python version from the build. Clear
+=PYTHONPATH= for this command so NumPy loads extensions for that interpreter.
 
 #+begin_src bash :needs-bin uv :expect "9 images, barrier 0\\.62"
-MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band.con --output figures
+PYTHONPATH= MPLBACKEND=Agg uv run --script "$GPRIDGE_ROOT/examples/plot_neb_rmsd.py" gp/band.con --output figures
 #+end_src
 
 From any of the four binding examples, pass =gp.dat= in place of =gp/band.con=.

@@ -17,13 +17,13 @@
 #endif
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
-#include "../linalg/CutlassGemm.h"
 #include "../linalg/CusolverInverse.h"
+#include "../linalg/CutlassGemm.h"
 #include "../linalg/DenseLLTInverse.h"
-#include "../linalg/SafeMath.h"
 #include "../linalg/ExactSum.h"
 #include "../linalg/MpiCollectives.h"
 #include "../linalg/MpiCommunicator.h"
+#include "../linalg/SafeMath.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/DistributedState.h"
 #include "../linalg/ScalapackPDPotrfInverse.h"
@@ -519,9 +519,9 @@ namespace {
 double marginalVariance(const EigenMatrix& features, const EigenMatrix& solved,
                         Eigen::Index col)
 {
-    const double value = safemath::reproDot(
-        features.col(col).data(), solved.col(col).data(),
-        static_cast<std::size_t>(features.rows()));
+    const double value =
+        safemath::reproDot(features.col(col).data(), solved.col(col).data(),
+                           static_cast<std::size_t>(features.rows()));
     if (!std::isfinite(value))
         throw std::runtime_error("RFFModel: non-finite variance");
     return value;
@@ -534,8 +534,8 @@ void RFFModel::projectObservation(const Coord& point, EigenMatrix& features,
 {
     Eigen::VectorXd phi;
     EigenMatrix jacobian;
-    InverseDistanceDescriptor::computeWithJacobian(
-        point, conf_info_, phi, jacobian, far_field_radius_);
+    InverseDistanceDescriptor::computeWithJacobian(point, conf_info_, phi,
+                                                   jacobian, far_field_radius_);
     if (phi.size() != W_.cols() || jacobian.rows() != phi.size() ||
         jacobian.cols() != point.cols())
         throw std::logic_error("RFFModel: descriptor shape");
@@ -612,7 +612,8 @@ void RFFModel::calculateObservationCovariance(const EigenMatrix& positions,
     for (Eigen::Index j = 0; j < channels; ++j) {
         covariance(j, j) = marginalVariance(features, solved, j);
         for (Eigen::Index i = 0; i < j; ++i) {
-            const double mean = std::midpoint(covariance(i, j), covariance(j, i));
+            const double mean =
+                std::midpoint(covariance(i, j), covariance(j, i));
             covariance(i, j) = mean;
             covariance(j, i) = mean;
         }

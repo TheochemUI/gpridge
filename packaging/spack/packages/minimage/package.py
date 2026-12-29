@@ -19,9 +19,9 @@ class Minimage(MesonPackage):
     """Minimum-image distances with a C ABI.
 
     This recipe builds lode-org/minimage
-    78246fa3e9bdd1c392560674125189de790eaa1a
-    (crate 0.2.0). The gpridge Meson wrap pins a different revision,
-    a65d6ff7963abb1332b3b06b79c461b1da64865b, with its own patch. gpridge
+    e2f7742117aafef0488ddb1c60c3fb1f9aceaa6a
+    (release 0.3.0). The gpridge Meson wrap pins a different revision,
+    3c451b170e8e916a5986337cf81d0dd479a012bd, with its own patch. gpridge
     builds that wrap during configure and does not depend on this package,
     because an installed copy would skip the wrap pin.
     """
@@ -33,11 +33,11 @@ class Minimage(MesonPackage):
     license("MIT", checked_by="HaoZeke")
 
     version(
-        "0.2.0",
-        sha256="df80fb9b02d51dc8b7b60b6095ae6432aaa3dbdf7fc9ebfc1354fed30246a584",
+        "0.3.0",
+        sha256="4ee99749fb55294100c677a848baee37a5d2137589e41309481bd425d028223a",
         url=(
             "https://github.com/lode-org/minimage/archive/"
-            "78246fa3e9bdd1c392560674125189de790eaa1a.tar.gz"
+            "e2f7742117aafef0488ddb1c60c3fb1f9aceaa6a.tar.gz"
         ),
     )
 

@@ -1,5 +1,6 @@
 // Copyright (c) gpridge developers
-// OpenBLAS factor, the library dsyevr, and one library train plus predict.
+// OpenBLAS factor, the covariance eigensolver, and one library train plus
+// predict.
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -237,7 +238,7 @@ int main()
         return 1;
     }
     const int workers = gpr_omp_max_threads();
-    const int dsyevr_threads = openblas_get_num_threads();
+    const int eigen_blas_threads = openblas_get_num_threads();
     int eigen_pipe[2];
     if (pipe(eigen_pipe) != 0) return 1;
     const pid_t eigen_child = fork();
@@ -256,7 +257,7 @@ int main()
         Eigen::VectorXd child_evals;
         Eigen::MatrixXd child_evecs;
         const bool child_ok =
-            gpr::linalg::covarianceDsyevr(sym, child_evals, child_evecs);
+            gpr::linalg::covarianceEigenpairs(sym, child_evals, child_evecs);
         double child_res = 0;
         int child_n = 0;
         if (child_ok && child_evals.size() == n && child_evecs.rows() == n &&
@@ -382,8 +383,9 @@ int main()
         "wide_gram_res %.3e\n",
         wide.info, wide.factor_res, wide.solve_res, wide.gram_res);
     std::printf(
-        "dsyevr_ok %d library_dsyevr %d dsyevr_threads %d eigen_res %.3e evals",
-        eigen_ok ? 1 : 0, library_ok ? 1 : 0, dsyevr_threads, eigen_res);
+        "eigen_ok %d library_eigen %d eigen_blas_threads %d eigen_res %.3e "
+        "evals",
+        eigen_ok ? 1 : 0, library_ok ? 1 : 0, eigen_blas_threads, eigen_res);
     if (eigen_ok)
         for (int i = 0; i < n; ++i)
             std::printf(" %.17g", evals[static_cast<std::size_t>(i)]);
@@ -406,8 +408,8 @@ int main()
         "lib_train_ok %d lib_threads %d lib_blas %d lib_n %d "
         "predict_api %.17g factor_api %.17g ozaki_pred %.17g exact_pred %.17g "
         "lib_pred %.17g\n",
-        lib_ok ? 1 : 0, workers, lib_blas, lib_n, lib_pred, factor_api, ozaki_pred,
-        exact_pred, lib_pred);
+        lib_ok ? 1 : 0, workers, lib_blas, lib_n, lib_pred, factor_api,
+        ozaki_pred, exact_pred, lib_pred);
     std::printf(
         "lib_scale %.17g lib_mean %.17g lib_contract %.17g lib_order %d\n",
         lib_scale, lib_mean, contract, contract_n);
@@ -420,7 +422,7 @@ int main()
     const bool ok = info == 0 && kinfo == 0 && eigen_ok != 0 &&
                     factor_res < 1e-8 && solve_res < 1e-8 && gram_res < 1e-8 &&
                     eigen_res < 1e-8 && std::isfinite(pred) && lib_ok &&
-                    workers == team && lib_blas == 1 && dsyevr_threads == 1 &&
-                    contract_ok;
+                    workers == team && lib_blas == 1 &&
+                    eigen_blas_threads == 1 && contract_ok;
     return ok ? 0 : 1;
 }

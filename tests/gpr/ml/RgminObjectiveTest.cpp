@@ -65,10 +65,10 @@ CallbackSample request(Ctx& context, Eigen::VectorXd theta)
 {
     CallbackSample sample;
     sample.gradient.resize(theta.size());
-    const funcmin::RgminTensorHandle point(
-        rgmin_tensor_borrow_cpu_f64(theta.data(), theta.size()));
-    const funcmin::RgminTensorHandle gradient(rgmin_tensor_borrow_cpu_f64(
-        sample.gradient.data(), sample.gradient.size()));
+    const rgmin::TensorHandle point(
+        rgmin::borrow_cpu_f64(theta.data(), theta.size()));
+    const rgmin::TensorHandle gradient(
+        rgmin::borrow_cpu_f64(sample.gradient.data(), sample.gradient.size()));
     if (!point || !gradient)
         throw std::runtime_error("cannot borrow objective test tensors");
     sample.value_status =

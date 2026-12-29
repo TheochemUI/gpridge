@@ -915,11 +915,18 @@ force tolerance from one that stopped at the resolution of its model.
 =gpr_neb_result_image_positions= and =gpr_neb_result_image_energy= return
 the positions and the energy of one image, and =gpr_neb_result_all_energies=
 returns every image energy. =gpr_neb_result_report= fills a =gpr_neb_report_t=
-from any NEB result:
-convergence, whether a GP ran (=gp_used=), the band's oracle calls with and
-without the validation pass, every callback evaluation (=callback_calls=),
-hyperparameter refits, both barriers, the OCINEB dimer accounting and, from
-ABI 1.6, the index certificate (=certified=, =index=, =n_certificate_calls=).
+with convergence, whether a GP ran (=gp_used=), hyperparameter refits, both
+barriers and the index certificate (=certified=, =index=, =n_certificate_calls=).
+
+Use =gpr_neb_result_oracle_calls= or =report.oracle_calls= for the whole
+band across MPI ranks. This includes the final validation. Use
+=report.oracle_calls_to_convergence= for the work through convergence.
+OCINEB records the dimer bursts separately in =report.dimer_oracle_calls=.
+For example, a band with 71 evaluations and a burst with 3 costs 74
+evaluations. =report.callback_calls= counts the calls on this rank,
+including any extra evaluations requested for harmonic prefactors.
+A rank that owns part of a band sees only its own callbacks.
+
 ABI 1.25 appends =prior_observations=, the rows loaded from a seed. They are
 not part of =oracle_calls=. A caller that sets =struct_size= from an older
 header still receives the fields that fit.

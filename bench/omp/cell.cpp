@@ -121,8 +121,7 @@ int main(int argc, char** argv)
         return 1;
     }
     const int blas_now = openblas_get_num_threads();
-    std::fprintf(stderr, "workers %d blas %d\n", threads,
-                 blas_now);
+    std::fprintf(stderr, "workers %d blas %d\n", threads, blas_now);
     if (blas_now != threads) {
         std::printf("status 1 fail blas\n");
         return 1;
@@ -201,8 +200,8 @@ int main(int argc, char** argv)
             "setup %.9f cache %.9f descriptor %.9f posterior %.9f subset %.9f "
             "coverage %.9f "
             "iters %d reason %s blas %d affinity %d pred_e %.17g g",
-            status, n, threads, converged ? 1 : 0, operation, init,
-            train, predict, solve, factor, eigen, kernel, gradient, curvature,
+            status, n, threads, converged ? 1 : 0, operation, init, train,
+            predict, solve, factor, eigen, kernel, gradient, curvature,
             energy_s, schedule, setup, cache, descriptor, posterior, subset,
             coverage, iters, reason != nullptr ? reason : "unset",
             openblas_get_num_threads(), affinityCpus(), pred_e);

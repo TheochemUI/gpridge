@@ -21,10 +21,10 @@
 #include <thread>
 #include <vector>
 
-#include "../linalg/RestoreLinalgThreads.h"
 #include "../../../gpr/linalg/LinalgThreads.h"
 #include "../../../gpr/ml/AtomicInducingPosterior.h"
 #include "../../../managers/MpiLifetime.h"
+#include "../linalg/RestoreLinalgThreads.h"
 
 namespace {
 using gpr::AtomicEnvironments;

@@ -4,64 +4,82 @@
 #include <dlfcn.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <limits>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <string>
 
-#include "gpr/linalg/CertifiedProduct.h"
 #include "gpr/linalg/CompensatedSum.h"
-#include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/LocalExecutor.h"
 #include "gpr/linalg/OzakiScheme.h"
 #include "gpr/linalg/OzakiSchemeII.h"
-#include "gpr/linalg/TeamFactor.h"
-
-#if defined(USE_OPENMP)
-#include <omp.h>
-#endif
 
 namespace gpr::linalg {
 namespace {
 
-// The kernel_float product lives in a device library that meson does not
-// build (scheme_ii_product.cu). A host without it refuses the mode at
-// selection and reports the loader's reason once; it never aborts.
+constexpr const char* kernelContext = "GPR_PREDICT_SUM=kernel_float";
+constexpr const char* emulatedContext = "GPR_EMULATED_PRODUCT_LIB";
+using ProductLaunch = int (*)(const double*, const double*, int, double*);
+
+void* openProductLibrary(const char* path, const char* context)
+{
+    void* const handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (handle == nullptr) {
+        const char* reason = dlerror();
+        throw std::runtime_error(std::string(context) + ": " +
+                                 (reason ? reason : path));
+    }
+    return handle;
+}
+
+// Selection probes this optional library. Report a failed probe once.
 void* kernelFloatLibrary()
 {
     static void* const handle = []() -> void* {
         const char* path = std::getenv("GPR_KERNEL_FLOAT_LIB");
         if (path == nullptr || path[0] == '\0')
             path = "libscheme_ii_product.so";
-        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) {
-            std::fprintf(stderr, "GPR_PREDICT_SUM=kernel_float: %s\n",
-                         dlerror());
+        try {
+            return openProductLibrary(path, kernelContext);
+        } catch (const std::runtime_error& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+            return nullptr;
         }
-        return library;
     }();
     return handle;
 }
 
 template <class Launch>
-Launch kernelFloatEntry(const char* name)
+Launch productEntry(void* library, const char* context, const char* name)
 {
-    void* const library = kernelFloatLibrary();
     if (library == nullptr)
-        throw std::runtime_error(
-            "GPR_PREDICT_SUM=kernel_float: the device product library is "
-            "not loadable on this host");
+        throw std::runtime_error(std::string(context) +
+                                 ": the device product library is not "
+                                 "loadable on this host");
     const auto entry = reinterpret_cast<Launch>(dlsym(library, name));
     if (entry == nullptr) {
         const char* reason = dlerror();
-        throw std::runtime_error(std::string("GPR_PREDICT_SUM=kernel_float: ") +
+        throw std::runtime_error(std::string(context) + ": " +
                                  (reason ? reason : name));
     }
     return entry;
+}
+
+double launchProduct(ProductLaunch launch, const char* context,
+                     const char* symbol, const double* left,
+                     const double* right, int length)
+{
+    double total = 0.0;
+    const int status = launch(left, right, length, &total);
+    if (status != 0)
+        throw std::runtime_error(std::string(context) + ": " + symbol +
+                                 " failed (" + std::to_string(status) + ")");
+    return total;
 }
 
 // Nonfinite operands use binary64 exception propagation. An all-zero product
@@ -88,56 +106,30 @@ bool nativeBinary64Fallback(const double* left, const double* right, int length,
     return true;
 }
 
-void* emulatedProductLibrary()
+double deviceSchemeProduct(ProductMode mode, const char* path,
+                           const double* left, const double* right, int length)
 {
-    static void* const handle = []() -> void* {
-        const char* path = std::getenv("GPR_EMULATED_PRODUCT_LIB");
-        if (path == nullptr || path[0] == '\0') return nullptr;
-        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (library == nullptr) {
-            std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
-            std::abort();
-        }
-        return library;
-    }();
-    return handle;
-}
-
-template <class Launch>
-Launch emulatedEntry(const char* name)
-{
-    const auto entry =
-        reinterpret_cast<Launch>(dlsym(emulatedProductLibrary(), name));
-    if (entry == nullptr) {
-        std::fprintf(stderr, "GPR_EMULATED_PRODUCT_LIB: %s\n", dlerror());
-        std::abort();
+    // Load only the selected scheme. A throwing initializer can be retried.
+    static void* const library = openProductLibrary(path, emulatedContext);
+    if (mode == ProductMode::SchemeI) {
+        constexpr auto name = "scheme_i_product_launch_v1";
+        static const auto launch =
+            productEntry<ProductLaunch>(library, emulatedContext, name);
+        return launchProduct(launch, emulatedContext, name, left, right,
+                             length);
     }
-    return entry;
-}
-
-double deviceSchemeProduct(const char* symbol, const double* left,
-                           const double* right, int length)
-{
-    using Launch = int (*)(const double*, const double*, int, double*);
-    const Launch launch = emulatedEntry<Launch>(symbol);
-    double total = 0.0;
-    if (launch(left, right, length, &total) != 0) {
-        std::fprintf(stderr, "%s: device product failed\n", symbol);
-        std::abort();
-    }
-    return total;
+    constexpr auto name = "scheme_ii_native_launch_v1";
+    static const auto launch =
+        productEntry<ProductLaunch>(library, emulatedContext, name);
+    return launchProduct(launch, emulatedContext, name, left, right, length);
 }
 
 double kernelFloatProduct(const double* left, const double* right, int length)
 {
-    using Launch = int (*)(const double*, const double*, int, double*);
-    static const Launch launch =
-        kernelFloatEntry<Launch>("scheme_ii_product_launch_v2");
-    double total = 0.0;
-    if (launch(left, right, length, &total) != 0)
-        throw std::runtime_error(
-            "GPR_PREDICT_SUM=kernel_float: device product failed");
-    return total;
+    constexpr auto name = "scheme_ii_product_launch_v2";
+    static const auto launch =
+        productEntry<ProductLaunch>(kernelFloatLibrary(), kernelContext, name);
+    return launchProduct(launch, kernelContext, name, left, right, length);
 }
 
 void kernelFloatProducts(const StoredProduct* products, int count,
@@ -145,8 +137,8 @@ void kernelFloatProducts(const StoredProduct* products, int count,
 {
     using Launch = int (*)(const double* const*, const double* const*,
                            const int*, int, double*);
-    static const Launch launch =
-        kernelFloatEntry<Launch>("scheme_ii_products_launch_v1");
+    static const Launch launch = productEntry<Launch>(
+        kernelFloatLibrary(), kernelContext, "scheme_ii_products_launch_v1");
     std::vector<const double*> left(count), right(count);
     std::vector<int> lengths(count);
     for (int i = 0; i < count; ++i) {
@@ -258,47 +250,30 @@ void contractPredictionMatrix(const double* column_major, int rows, int cols,
         (cols > 0 && (column_major == nullptr || output == nullptr)) ||
         (rows > 0 && coefficients == nullptr))
         throw std::invalid_argument("invalid prediction contraction");
-        // One column is one energy or one force component of one test point.
-        // Each column is an exact sum of products rounded once, so the column
-        // a thread owns does not depend on the team. Kernel-float launches stay
-        // on the calling thread.
-#if defined(USE_OPENMP)
-    const double flops =
-        2.0 * static_cast<double>(rows) * static_cast<double>(cols);
-    const bool parallel =
-        mode != ProductMode::KernelFloat && teamParallelPays(flops);
-    // GCC calls std::terminate when an exception leaves an OpenMP
-    // structured block, and a false if clause is still that block.
-    // Keep the first exception, skip columns that have not started,
-    // and rethrow once the region has joined.
-    std::exception_ptr failure;
-    std::atomic<int> failed{0};
-#pragma omp parallel for schedule(static) if (parallel)
-#else
-    // The loop below is shared with the OpenMP build, so the same
-    // names have to exist when the guard is false.
-    std::exception_ptr failure;
-    std::atomic<int> failed{0};
-#endif
-    for (int col = 0; col < cols; ++col) {
-        if (failed.load(std::memory_order_relaxed) != 0) continue;
-        try {
-            output[col] = evaluateStoredProduct(
-                column_major + static_cast<std::ptrdiff_t>(col) * rows,
-                coefficients, rows, mode);
-        } catch (...) {
-#if defined(USE_OPENMP)
-#pragma omp critical(gpr_predict_contract_error)
-#endif
-            {
-                if (!failure) {
-                    failure = std::current_exception();
-                    failed.store(1, std::memory_order_relaxed);
-                }
-            }
-        }
+
+    // Each column owns its output and keeps the complete dot product on
+    // one worker. A provider can use the calling thread's device context.
+    const auto contract = [&](std::size_t col) {
+        output[col] = evaluateStoredProduct(column_major + col * rows,
+                                            coefficients, rows, mode);
+    };
+    const char* path = mode == ProductMode::Compensated
+                           ? nullptr
+                           : std::getenv(emulatedContext);
+    if (mode == ProductMode::KernelFloat || (path && *path)) {
+        for (int col = 0; col < cols; ++col)
+            contract(col);
+        return;
     }
-    if (failure) std::rethrow_exception(failure);
+    // Count scalar products, not columns alone. A tall block of seven
+    // columns can occupy seven workers while a short wide block stays local.
+    constexpr std::int64_t productsPerWorker = 2048;
+    const auto work = static_cast<std::int64_t>(rows) * cols;
+    const auto workers = std::min<std::int64_t>(
+        {LocalExecutor().concurrency(), cols, work / productsPerWorker});
+    LocalExecutor(static_cast<int>(std::max<std::int64_t>(workers, 1)))
+        .forEach(static_cast<std::size_t>(cols), contract,
+                 LocalExecutor::Grain::Coarse);
 }
 
 double evaluateStoredProduct(const double* left, const double* right,
@@ -314,34 +289,23 @@ double evaluateStoredProduct(const double* left, const double* right,
     }
     if (mode == ProductMode::SchemeI || mode == ProductMode::SchemeII) {
         double certified;
-        if (tryCertifiedProduct(left, right, length, certified))
+        if (rgsafemath::portable::try_certified_dot(
+                left, right, static_cast<std::size_t>(length), certified))
             return certified;
-        const char* device_library = std::getenv("GPR_EMULATED_PRODUCT_LIB");
-        const bool on_device =
-            device_library != nullptr && device_library[0] != '\0';
+        const char* path = std::getenv(emulatedContext);
+        if (path != nullptr && path[0] != '\0')
+            return deviceSchemeProduct(mode, path, left, right, length);
         if (mode == ProductMode::SchemeI) {
-            if (on_device)
-                return deviceSchemeProduct("scheme_i_product_launch_v1", left,
-                                           right, length);
             Eigen::Map<const Eigen::VectorXd> left_terms(left, length);
             Eigen::Map<const Eigen::VectorXd> right_terms(right, length);
             return schemeIProduct(left_terms, right_terms);
         }
-        if (on_device)
-            return deviceSchemeProduct("scheme_ii_native_launch_v1", left,
-                                       right, length);
         return schemeIIProductRaw(left, right, length);
     }
     if (mode == ProductMode::KernelFloat)
         return kernelFloatProduct(left, right, length);
-    // Eigen KK'*a and cutoff Sexpat energy. ExactSum stores the
-    // TwoProductFMA split and value() rounds once. CompensatedSum::addProduct
-    // sums that split with Neumaier, which returns 0 for the Ozaki window
-    // residual 2^-300 and moves the alternating-pi dots off the cell.
-    ExactSum sum;
-    for (int i = 0; i < length; ++i)
-        sum.addProduct(left[i], right[i]);
-    return sum.value();
+    return rgsafemath::portable::repro_dot(left, right,
+                                           static_cast<std::size_t>(length));
 }
 
 }  // namespace gpr::linalg

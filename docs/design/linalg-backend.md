@@ -1,11 +1,9 @@
 # Swappable dense linear algebra: inventory, backend concept, residency
 
-Measured against develop `749c0c58d` (rc.21 `3cf696765`, the Kokkos GPU
-factorization and device-compilation commits up to `448f203cd`, the
-retained-factor workspace and combined covariance solves, the immutable
-`KokkosFactor`, and the device-owned dense and molecular posteriors with
-joint-kernel assembly that follow). The default build's arithmetic is not
-touched by anything described as "implemented" below.
+The build selects the backend. For the mapping from observations to
+distributed tiles, see [SLATE and the training matrix](../orgmode/development/design/slate_backend.org).
+The tables distinguish operations a caller can request directly from the
+ones used by GP training.
 
 ## 1. What already exists
 
@@ -16,7 +14,7 @@ selected backend header defines at compile time (`-Dlinalg_backend=`):
 |----------------------------|----------------------|---------------------------------|----------|
 | eigen (default)            | `EigenBackend.h` + `DenseFactorOperations.h` | Eigen kernels, `TrainingCholesky` panels, OpenMP `TeamFactor` | host `EigenMatrix` |
 | cholmod `GPR_LINALG_CHOLMOD`   | `CholmodBackend.h`   | CHOLMOD + Eigen            | host |
-| stdpar `GPR_LINALG_STDPAR`     | `StdParBackend.h`    | LAPACKE/CBLAS + TBB        | host |
+| stdpar `GPR_LINALG_STDPAR`     | `StdParBackend.h`    | `EigenBackend.h` and `DenseFactorOperations.h` for the factor and solves, TBB for independent blocks | host |
 | kokkos `GPR_LINALG_KOKKOS`     | `KokkosBackend.h` (declarations), `KokkosBackend.cpp` (`.cu` twin on CUDA), `KokkosFactor.h` | Kokkos, KokkosKernels BLAS, cuSOLVER/rocSOLVER potrf | host in, host out for the free functions; `KokkosWorkspace` (one per `BackendContext`) and the immutable `KokkosFactor` keep the physical factor in execution memory between solves; `KokkosMolecularPosterior` keeps descriptors, covariance, factor and coefficients in execution memory |
 | cusolver `GPR_LINALG_CUSOLVER` | `CusolverBackend.h`  | cuSOLVER/cuBLAS via gpulite (`dlopen` CUDA 13/12/11, grow-only pooled scratch) | host in, host out |
 | scalapack `GPR_LINALG_SCALAPACK` | `ScalapackBackend.h` + `DistributedState.h` | MPI, BLACS, ScaLAPACK, canonical tile kernels | block-cyclic host buffers |
@@ -74,7 +72,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 | Factor, distributed | `Decompose.cpp: decomposeCovarianceMatrixScalapack` (2274), `cholesky_distributed`, canonical tile `potrfLower` | BLACS buffers, `DistributedState::cache_L` host `std::vector<double>` | via backend (scalapack/slate) |
 | Rank-one update | `BackendContext::cholesky_rank_update` -> `CholeskyUpdate.h` Givens `rank_one_update_lower`; `EnergyGradient.cpp:751,935`, `Decompose.cpp:2724` | `EigenMatrix`, `std::fma` | via backend |
 | Border append (serial) | `Decompose.cpp: try_serial_append` (~2948-3074), `trainingFactorAppendable` (2782): Eigen `solveInPlace` of the border, `long double` Schur accumulation | Eigen | bypass |
-| Block append (distributed) | `Decompose.cpp attempt_append` (2528-2690): canonical tile extension or `slate_kernels::rank_block_cholesky_append_lower` or `pdpotrf_` | BLACS buffers | via scalapack/slate |
+| Block append (distributed) | `Decompose.cpp` checks the cached prefix collectively and extends it with `canonical::potrfLower` | BLACS buffers | ScaLAPACK and SLATE |
 | Local small factors | `neb/LocalGP.cpp:219,356`, `neb/GPNEB.cpp` (far-field `LLT`, 18037+), `neb/SubstrateFactor.h`, `AtomicDimer.cpp:3126` | `Eigen::LLT` | bypass |
 
 ### 2.3 Triangular solves, GEMM/GEMV, inverse, trace, log determinant
@@ -85,7 +83,7 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 | Matrix RHS | `Variance.cpp:38 subtractCholeskyCrossCovariance` (47-58), `ActivePosterior.cpp:819` (824-835), `Optimize.cpp:4016,4024`, `LaplaceINLA.cpp:366` | via `BackendContext` |
 | Solve in place | `Variance.cpp:1457`, `Optimize.cpp:4018,4031,4094`, `Decompose.cpp:2260,3033`, `ConditionedKernel.cpp:102,629`, `ConditionalPosterior.h:375` | bypass |
 | Inverse, diagonal of C^-1 | `cholesky_inverse`; `Hessian.cpp:271,532` pass `invC` | via backend; distributed `cholesky_inverse_diagonal_distributed`, cached inverse in `DistributedState` |
-| Trace products | `Hessian.cpp:210,259,271,527,532` (`trace_product`) | via backend |
+| Trace products | `hostTraceProduct` computes the Frobenius inner product with rgsafemath | The distributed backend broadcasts the root result and shape status |
 | Log determinant | `StudentTProcessRegression.cpp:43`, evidence code | via backend |
 | GEMM/GEMV | Eigen `*`, `noalias()`: SexpatCF (15), LaplacePosterior (14), SpeciesEnvironmentKernel (12), Variance (11), Decompose (11), CovarianceAssembly (11), PairLocalKernel (9), AtomicInducingPosterior (7); `linalg/TileProduct.h`, `CutlassGemm`, Ozaki/Scheme II/`gemmul8` for training products | bypass, except distributed `distributed_gemm_nn` |
 
@@ -95,8 +93,8 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 |---|---|---|---|
 | HS-SVD of the stable basis | `ml/gp/StableBasis.cpp`: `BDCSVD` at 679, 726, 1496, 1656, 1962, 2067, 2169, 2329; randomized path (StableBasis.h:254) | `Eigen::MatrixXd` | bypass |
 | Distributed SVD | `distributed_thin_svd`, `_colblock`, `_tsqr` (BackendContext) | BLACS | scalapack/slate |
-| Large symmetric eigen (HS-SVD kernel, N x N) | `StableBasis.cpp` host path `teamDivideConquerEigen` (`TeamEigen.cpp`, driver `eigen_selfadjoint`); cuSOLVER at one rank in library mode when a GPU is present; `distributed_symmetric_eigen` (`pdsyev`, then `pdsyevr` or `pdsyevd`, or SLATE `heev`) from order `kMinDistributedSymmetricEigenOrder` (1) when unconstrained reductions are enabled | Eigen, cuSOLVER, ScaLAPACK, SLATE | bypass (own dispatch) |
-| Distributed eigen | `distributed_symmetric_eigen` (pdsyevd or `slate_kernels::heev_lower`) | BLACS | scalapack/slate |
+| GP kernel eigensystem | `StableBasis.cpp` orders and signs the columns. `replicateSpectrum` broadcasts the root status and, on success, both arrays. | Host solver or a certified device result | GP basis |
+| Direct distributed eigen | `distributed_symmetric_eigen` tries SLATE `heev` where built, then `pdsyev`, `pdsyevr` and `pdsyevd` where available | BLACS | ScaLAPACK and SLATE |
 | Small dense (k x k, 3N x 3N) | `RayleighRitz.h:163`, `ArrowheadEigen.cpp:341`, `optimization/*Curvature*`, `quantum/*`, `neb/VibrationalIndexGate`, `ml/LaplaceINLA.cpp:92,260`, `BayesianModelAveraging.cpp:82`, `ARDGridSearch.cpp:95`, `IterGP.cpp:64` | `Eigen::SelfAdjointEigenSolver` | bypass, host by design |
 
 ### 2.5 Variance, HVP, hyperparameter gradients
@@ -111,17 +109,11 @@ Eigen or LAPACK is called directly and a backend swap does not reach it.
 
 ### 2.6 Summary of coupling
 
-About 30 sites call a backend operation outside `gpr/linalg`; `BackendContext`
-wraps the same set. The GP core also holds roughly 200 `GPR_LINALG_SCALAPACK`
-blocks (SLATE agent's count) and 55 `distributed()` calls. Everything else
-dense is Eigen or direct LAPACK. A backend interface that covers only the ten
-free functions reaches the factor, the matrix-RHS solves, the trace products
-and the log determinant. It does not reach assembly, GEMM, HS-SVD, the large
-eigensolvers, or the serial append.
-### 2.7 Independent survey of assembly, spectral code and the backend layer
+The free functions cover the factor, matrix solves, trace products and
+log determinant. The assembly kernels, general matrix products, HS-SVD
+and serial append also call numerical routines directly.
 
-Three read-only surveys, written after the inventory above, agree with it and
-add the detail below.
+### 2.7 Assembly, spectral code and the backend layer
 
 Assembly orchestration and kernels (all host unless stated; one owner per
 block, so `disjoint_sum_bcast` replicates the matrix under MPI):
@@ -133,7 +125,7 @@ block, so `disjoint_sum_bcast` replicates the matrix under MPI):
 | `KernelOperator` compositions | `SexpatOperator` (long double accumulation), `ManifoldEnergyForceKernel::visitJointEnergyGradientCovariance`, `AdditivePairKernel::configurationPairBlocks`, `SpeciesEnvironmentKernel::environmentBlocks` and `assemblePairs`, `ConditionedKernel` (Schur through ScaLAPACK or Cholesky) | virtual `covarianceBlock`, chart evaluation, species hash maps stay on the host |
 | Pair-local tiles | `PairLocalKernel.cpp: TileEvaluator::prepare, tile, directional, contract` | `(dof+1)^2` tiles from a pair list and weights; `exp(-s_t)` and outer products; the cheapest next device port |
 | Geometry | `auxiliary/Distance.cpp` (OpenMP above 4096 rows, Highway inner loops), `Gradient.cpp`, `InternalCoordinates.cpp` charts | pair enumeration, PBC, rotations and charts are host preprocessing |
-| Parallel runtimes | `LocalExecutor.h` (`std::execution::par` or OpenMP), `TileParallel.h` (work stealing, disjoint writes), `EnvironmentGpuExecutor` (dlopen stdpar), `StdParBackend.h` | every one writes disjoint output, which is why none changes a bit with the thread count |
+| Parallel runtimes | `LocalExecutor.h` (`std::execution::par` or OpenMP), `TileParallel.h` (work stealing, disjoint writes), `EnvironmentGpuExecutor` (dlopen stdpar) | Scheduling assigns disjoint output blocks. The host panel order and the reduction order stay fixed. |
 
 Port order by isolation: (1) `EnvironmentKernelWork` (done in
 `EnvironmentKokkosAssembly`); (2) `TileEvaluator::tile` on structure-of-arrays
@@ -147,7 +139,7 @@ HS-SVD, eigendecomposition and SVD, by size:
 | Size | Sites | Solver | Route |
 |---|---|---|---|
 | Thin SVD of the design, `nobs x N` | `StableBasis1D::factorize`, `StableBasisND::factorizeGPCartesian`, the randomized range finder, `factorizeKernelAppend`, `affineSpanBasis` | `BDCSVD`, `HouseholderQR` | bypass; `factorizeGPCartesianDistributed` goes through `distributed_thin_svd_tsqr` (`pdgesvd_` variants exist and the TSQR path is the one used) |
-| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `TeamEigen` (`eigen_selfadjoint`) on the host, `CusolverEigh` at one rank in library mode when a GPU is present, `pdsyev*` or SLATE `heev` from order 1 across ranks when unconstrained reductions are enabled | own dispatch chain (`fastAllEigenpairs`, `dispatchAllEigenpairs`) |
+| Dual-kernel eigen, order n | `factorizeKernel`, `factorizeKernelDistributed`, `factorizeKernelLapackRrr`, `factorizeNoisyKernel*`, `factorizeKernelAppend` | `TeamEigen` on the host or a candidate from `CusolverEigh` checked by rgsafemath | `fastAllEigenpairs`, `dispatchAllEigenpairs` and root replication |
 | Hyperparameter and Laplace spectra | `Optimize.cpp`, `LaplaceINLA.cpp`, `ARDGridSearch.cpp`, `BayesianModelAveraging.cpp`, `IterGP.cpp` | `SelfAdjointEigenSolver` | bypass |
 | Iterative | `linop/Krylov.*` (Lanczos variance cache, stochastic Lanczos quadrature), `quantum/SpectralDeterminant.h` | matvec plus a small `SelfAdjointEigenSolver` on the tridiagonal | linop; host |
 | 3N x 3N, k x k, 3 x 3 | IRC, dimer, NEB, `AtomicDimer.cpp` (`RayleighRitz.h`), curvature spectra, Kabsch | `SelfAdjointEigenSolver`, `JacobiSVD`, `GeneralizedSelfAdjointEigenSolver` (one site) | bypass; host by design |
@@ -164,13 +156,10 @@ each define the full operation set; ScaLAPACK defines it plus the
 SLATE adds `potrf_lower`, `potri_lower`, `trsm_left_lower`, `heev_lower`,
 `rank_block_cholesky_append_lower` and `gram_lower` behind the same states.
 
-Routing at the GP core: `trainingSolver()`, `backend().cholesky`, the solves,
-`trace_*` and the log determinant reach the selected backend. These do not:
-`Eigen::LLT` and `triangularView().solve` in the local energy path, the Laplace
-slice, the serial append Schur complement and the PCG preconditioner; raw
-`pdpotrf`, `pdtrsm`, `pdsyrk`, the canonical tile Cholesky and the SLATE
-append; the Gram assembly; `trainingProduct`, CUTLASS and Scheme II products;
-and the HS-SVD spectral predict and variance paths.
+The GP core routes the training factor, triangular solves, trace and log
+determinant through the backend. Local energy, Laplace, the serial append
+and the PCG preconditioner also call Eigen directly. The distributed
+append extends the same tiles as a complete factorization.
 
 ## 3. Backend concept
 
@@ -195,10 +184,9 @@ Three layers, one seam each (`gpr/linalg/BackendInterface.h`).
 3. **Distributed kernel provider.** `DistributedKernelProvider` (abstract):
    `potrf_lower`, `potri_lower`, `trsm_left_lower`, `heev_lower`,
    `rank_block_cholesky_append_lower`, `gram_lower`, on `TileView` operands
-   that carry the buffer, the descriptor and the `MemoryKind`. ScaLAPACK,
-   SLATE (host or devices) and the canonical tile kernels implement it. The
-   choice is made at run time by the existing `DistributedFactorization`
-   selection, extended with the provider.
+   that carry the buffer, the descriptor and the `MemoryKind`. The concrete
+   backends share descriptors. Training uses a fixed tile order and the
+   direct distributed eigensolve chooses among available drivers.
 
 Contracts shared by all providers: every rank issues the same provider call
 sequence (no cache-hit shortcut on one rank), a declared `ArithmeticClass`
@@ -316,10 +304,11 @@ allocation.
 
 ## 7. Validation of a non-default backend
 
-Bitwise equality is a property only of `SerialEqual` backends. The Kokkos
-backend is `Unconstrained`; it should be validated against the default
-arithmetic to rounding-error bounds, not constants. The bounds, with
-`gamma_k = k u / (1 - k u)` and `u = eps/2`:
+Use the arithmetic class of the operation under test. `SerialEqual`
+requires the serial Eigen bits. `GridInvariant` requires the same bits for
+a fixed backend across grids. For an operation without either guarantee,
+check residuals against its numerical error bound. Here
+`gamma_k = k u / (1 - k u)` and `u = eps/2`.
 
 * Cholesky: `|C - L L^T| <= gamma_{n+1} |L||L^T|` entrywise
   (Higham, thm 10.3).
@@ -341,15 +330,7 @@ ties to the analytic blocks.
 Kokkos device spaces: CUDA/HIP are compile-checked only on machines without
 the hardware; Serial and OpenMP run the tests.
 
-## 8. Coordination
+## 8. Interface boundary
 
-* SLATE (bc-7b3e5760, PR 237, `docs/orgmode/development/design/slate_backend.org`):
-  layers 2 and 3 above are its requirements. The provider interface and the
-  traits are in `BackendInterface.h`; the SLATE work implements
-  `DistributedKernelProvider` and moves the 200 `GPR_LINALG_SCALAPACK` blocks
-  behind `BackendContext` members.
-* Per-evaluation overhead (bc-40bf4850): the serial append (section 2.2) is
-  the call a backend `cholesky_extend` would mirror; keep its change in
-  `try_serial_append` and expose it as a backend operation after it lands.
-* ABI 1.13 (bc-5d9fab68): nothing here touches the C ABI. The backend name
-  string reported by `gpr_backend_name()` is unchanged.
+`gpr_backend_name()` identifies the selected backend. The C ABI exposes
+neither BLACS descriptors nor device pointers for the training factor.

@@ -85,8 +85,8 @@ public:
     }
 
 private:
-    Eigen::VectorXd D_;     // eigenvalues of K_XX
-    Eigen::VectorXd UTY_;   // (U^T y)  -- projected targets
+    Eigen::VectorXd D_;    // eigenvalues of K_XX
+    Eigen::VectorXd UTY_;  // (U^T y)  -- projected targets
     Eigen::Index n_ = 0;
 
     // Compute D_n = D + noise and S = sum(UTY^2 / D_n)

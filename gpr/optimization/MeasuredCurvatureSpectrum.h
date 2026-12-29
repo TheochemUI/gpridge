@@ -4,10 +4,11 @@
 #pragma once
 
 #include <Eigen/Eigenvalues>
-#include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
+#include "../linalg/RayleighRitz.h"
 
 namespace gpr::optim {
 
@@ -400,10 +401,7 @@ inline CompletedSecondMode completedAdditionalNegativeMode(
     const double floor = 64.0 * std::numeric_limits<double>::epsilon() *
                          dimension * symmetric.norm();
     if (!(pivot < -floor)) return out;
-    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(axis);
-    const Eigen::MatrixXd orthogonal =
-        qr.householderQ() * Eigen::MatrixXd::Identity(dimension, dimension);
-    const Eigen::MatrixXd complement = orthogonal.rightCols(dimension - 1);
+    const Eigen::MatrixXd complement = linalg::orthonormalComplement(axis);
     const Eigen::VectorXd coupling = complement.transpose() * action;
     Eigen::MatrixXd schur = complement.transpose() * symmetric * complement;
     schur.noalias() -= (coupling / pivot) * coupling.transpose();

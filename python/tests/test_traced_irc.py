@@ -12,10 +12,27 @@ def geometry(q):
     return np.array([[0.0, 0.0, 0.0], [0.0, 1.5, 0.0], [q, 0.0, 0.0]])
 
 
-def run(oracle, forward, reverse, numbers=(8, 6, 1)):
+def double_well(x):
+    q = x[2, 0]
+    f = q * (q - 2)
+    delta = x - geometry(q)
+    grad = 40 * delta
+    grad[2, 0] = 160 * f * (q - 1)
+    return 20 * np.sum(delta**2) + 40 * f**2, grad
+
+
+def run(oracle, forward, reverse, numbers=(8, 6, 1), **kwargs):
     return assess_traced_irc(
-        oracle, numbers, np.ones(3), geometry(1), geometry(0), geometry(2),
-        forward, reverse, 0.005,
+        oracle,
+        numbers,
+        np.ones(3),
+        geometry(1),
+        geometry(0),
+        geometry(2),
+        forward,
+        reverse,
+        0.005,
+        **kwargs,
     )
 
 
@@ -25,17 +42,22 @@ def test_measured_ends_need_opposite_wells(end):
 
     def wells(x):
         requests.append(x)
-        q = x[2, 0]
-        f = q * (q - 2)
-        delta = x - geometry(q)
-        grad = 40 * delta
-        grad[2, 0] = 160 * f * (q - 1)
-        return 20 * np.sum(delta**2) + 40 * f**2, grad
+        return double_well(x)
 
     report = run(wells, geometry(2), geometry(end))
     assert report["connected"] == report["graph_connected"] == (end == 0)
-    assert report["oracle_calls"] == len(requests) == sum(
-        report[key] for key in ("deposit_calls", "forward_calls", "reverse_calls", "energy_calls")
+    assert (
+        report["oracle_calls"]
+        == len(requests)
+        == sum(
+            report[key]
+            for key in (
+                "deposit_calls",
+                "forward_calls",
+                "reverse_calls",
+                "energy_calls",
+            )
+        )
     )
     np.testing.assert_array_equal(report["forward"], geometry(2))
     np.testing.assert_array_equal(report["reverse"], geometry(end))
@@ -58,3 +80,95 @@ def test_oracle_exception_survives_native_relaxation():
 
     with pytest.raises(LookupError, match="surface unavailable"):
         run(unavailable, geometry(0), geometry(2))
+
+
+def test_observing_the_stencil_preserves_every_oracle_query():
+    def sample(**options):
+        requests = []
+
+        def oracle(x):
+            requests.append(x.tobytes())
+            return double_well(x)
+
+        report = run(oracle, geometry(2 + 2.0e-6), geometry(0), **options)
+        assert report["connected"]
+        assert report["oracle_calls"] == len(requests)
+        return requests, report
+
+    observed = []
+
+    def accept(label, x, columns):
+        observed.append((label, x.tobytes()))
+        return True
+
+    requests, plain = sample()
+    checked, report = sample(check_minimum=accept)
+    assert observed == [
+        (name, plain[name].tobytes()) for name in ("forward", "reverse")
+    ]
+    assert checked == requests
+    for key in plain:
+        if isinstance(plain[key], np.ndarray):
+            assert report[key].tobytes() == plain[key].tobytes()
+        else:
+            assert report[key] == plain[key]
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_independent_stencil_precedes_final_match(approve):
+    samples = []
+    checks = []
+
+    def oracle(x):
+        samples.append(x.tobytes())
+        return double_well(x)
+
+    def check(label, x, columns):
+        checks.append((label, x, columns))
+        return label == "reverse" or len(checks) == 2 and approve
+
+    start = geometry(2 + 2.0e-6)
+    report = run(oracle, start, geometry(0), check_minimum=check)
+    assert [label for label, _, _ in checks] == ["forward", "forward", "reverse"]
+    np.testing.assert_array_equal(checks[0][1], start)
+    assert not np.array_equal(start, report["forward"])
+    assert abs(double_well(report["forward"])[1][2, 0]) <= 1.0e-4
+    np.testing.assert_array_equal(checks[1][1], report["forward"])
+    np.testing.assert_array_equal(checks[2][1], report["reverse"])
+    for _, x, columns in checks:
+        predicted = 40 * np.eye(9)
+        predicted[6, 6] = 160 * (3 * (x[2, 0] - 1) ** 2 - 1 + 0.01**2)
+        np.testing.assert_allclose(columns, predicted, rtol=1.0e-12, atol=0)
+    assert report["oracle_calls"] == len(samples) == len(set(samples))
+    assert (
+        0
+        < report["endpoint_stencil_calls"]
+        <= report["forward_calls"] + report["reverse_calls"]
+    )
+    assert report["graph_connected"]
+    assert report["connected"] is approve
+    assert report["ambiguous"] is not approve
+
+
+def test_stationary_rejection_is_not_measured_twice():
+    checks = []
+
+    def reject(label, x, columns):
+        checks.append(label)
+        return False
+
+    report = run(double_well, geometry(0), geometry(2), check_minimum=reject)
+    assert checks == ["forward", "reverse"]
+    assert report["ambiguous"] and not report["connected"]
+
+
+def test_independent_check_errors_are_not_classified_as_rejections():
+    def unavailable(*args):
+        raise LookupError("certificate unavailable")
+
+    with pytest.raises(LookupError, match="certificate unavailable"):
+        run(double_well, geometry(0), geometry(2), check_minimum=unavailable)
+    with pytest.raises(TypeError, match="must return a bool"):
+        run(double_well, geometry(0), geometry(2), check_minimum=lambda *args: 1)
+    with pytest.raises(TypeError, match="must be callable"):
+        run(double_well, geometry(0), geometry(2), check_minimum=True)

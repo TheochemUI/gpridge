@@ -4,17 +4,17 @@
 
 #include "CusolverEigh.h"
 
-#include "LocalExecutor.h"
-
-#include <rgsafemath_eigensystem.hpp>
-
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <mutex>
+#include <rgsafemath_eigensystem.hpp>
+
+#include "LocalExecutor.h"
 
 namespace gpr {
 namespace linalg {
@@ -31,8 +31,8 @@ constexpr int kCudaSuccess = 0;
 constexpr int kCudaMemcpyHostToDevice = 1;
 constexpr int kCudaMemcpyDeviceToHost = 2;
 constexpr int kCusolverStatusSuccess = 0;
-constexpr int kCusolverEigModeVector = 1;    // CUSOLVER_EIG_MODE_VECTOR
-constexpr int kCublasFillModeLower = 0;      // CUBLAS_FILL_MODE_LOWER
+constexpr int kCusolverEigModeVector = 1;  // CUSOLVER_EIG_MODE_VECTOR
+constexpr int kCublasFillModeLower = 0;    // CUBLAS_FILL_MODE_LOWER
 
 // cudart entry points.
 using cudaMalloc_t = cudaError_t (*)(void**, std::size_t);
@@ -372,16 +372,8 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         evecs.resize(0, 0);
         return true;
     }
-    // GPU dispatch floor: below this size the PCIe roundtrip dwarfs the
-    // O(n^3) work and the CPU dsyevd is faster outright, so tiny solves
-    // (the CuH2 dimer's n=14 covariances) never leave the host. This
-    // also keeps small-system runs off a layout-and-timing-sensitive
-    // crash in the dlopen'd cuSOLVER interop observed only when the
-    // device path engages at small n (bisect-confirmed unreachable-code
-    // trigger commit, valgrind-clean, CUDA_VISIBLE_DEVICES=""
-    // discriminates); the interop defect is tracked separately.
-    constexpr int kMinGpuEighN = 128;
-    if (n < kMinGpuEighN) return false;
+    // The host already owns both operands for small dense problems.
+    if (n < DenseDeviceDispatch::minProductOrder) return false;
 
     Impl& d = *impl_;
     std::unique_lock<std::mutex> lock(d.mu);
@@ -424,9 +416,10 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
         d_a = d.eig_a.ptr;
         d_w = d.eig_w.ptr;
         d_info = reinterpret_cast<int*>(d.eig_info.ptr);
-        if (!chk("cudaMemcpy(A,HtoD)",
-                 d.cudaMemcpy(d_a, sym.data(), bytes_a, kCudaMemcpyHostToDevice),
-                 kCudaSuccess))
+        if (!chk(
+                "cudaMemcpy(A,HtoD)",
+                d.cudaMemcpy(d_a, sym.data(), bytes_a, kCudaMemcpyHostToDevice),
+                kCudaSuccess))
             break;
 
         int lwork = 0;
@@ -497,14 +490,10 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
 
     // The device estimates are private until every eigenpair passes.
     // Release the device while independent columns use the host team.
-    const LocalExecutor team;
     const auto order = static_cast<std::size_t>(n);
     const auto status = rgsafemath::rounded_symmetric_eigen_cm(
         {sym.data(), order * order}, {values.data(), order},
-        {vectors.data(), order * order},
-        [&](std::size_t count, auto work) {
-            team.forEach(count, work, LocalExecutor::Grain::Coarse);
-        });
+        {vectors.data(), order * order}, LocalExecutor().coarseTasks());
     if (status != rgsafemath::SolveStatus::certified) {
         if (g_cusolver_eigh_verbose)
             std::fprintf(stderr,
@@ -543,8 +532,7 @@ bool CusolverEighLib::choleskyLower(const Eigen::MatrixXd& sym,
     if (sym.rows() > static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
         return false;
     const int n = static_cast<int>(sym.rows());
-    constexpr int kMinGpuCholN = 128;
-    if (n < kMinGpuCholN) return false;
+    if (!DenseDeviceDispatch::factor(n)) return false;
 
     Impl& d = *impl_;
     std::lock_guard<std::mutex> lock(d.mu);
@@ -643,8 +631,9 @@ bool CusolverEighLib::syrkAAt(const Eigen::MatrixXd& A,
     constexpr Eigen::Index kIntMax =
         static_cast<Eigen::Index>(std::numeric_limits<int>::max());
     if (n64 > kIntMax || k64 > kIntMax) return false;
-    constexpr Eigen::Index kMinGpuSyrkDim = 128;
-    if (n64 < kMinGpuSyrkDim || k64 < kMinGpuSyrkDim) return false;
+    if (n64 < DenseDeviceDispatch::minProductOrder ||
+        k64 < DenseDeviceDispatch::minProductOrder)
+        return false;
 
     const int n = static_cast<int>(n64);
     const int k = static_cast<int>(k64);
@@ -734,10 +723,7 @@ bool CusolverEighLib::gemmNN(const Eigen::MatrixXd& A, const Eigen::MatrixXd& B,
     constexpr Eigen::Index kIntMax =
         static_cast<Eigen::Index>(std::numeric_limits<int>::max());
     if (m64 > kIntMax || k64 > kIntMax || n64 > kIntMax) return false;
-    // Dispatch floor mirrors the eigensolve's: below it the PCIe roundtrip
-    // dwarfs the O(mnk) work and the host product wins outright.
-    constexpr int kMinGpuGemmDim = 128;
-    if (m64 < kMinGpuGemmDim || k64 < kMinGpuGemmDim || n64 < kMinGpuGemmDim)
+    if (std::min({m64, k64, n64}) < DenseDeviceDispatch::minProductOrder)
         return false;
     const int m = static_cast<int>(m64);
     const int k = static_cast<int>(k64);
@@ -839,8 +825,8 @@ bool CusolverEighLib::trsmLowerResident(std::uint64_t epoch,
         static_cast<Eigen::Index>(std::numeric_limits<int>::max());
     if (L.rows() > kIntMax || B.cols() > kIntMax) return false;
     // Below this order the solve is cheaper than the round trip.
-    constexpr Eigen::Index kMinGpuTrsmOrder = 512;
-    if (L.rows() < kMinGpuTrsmOrder || B.cols() == 0) return false;
+    if (L.rows() < DenseDeviceDispatch::minNarrowOrder || B.cols() == 0)
+        return false;
     const int n = static_cast<int>(L.rows());
     const int m = static_cast<int>(B.cols());
     Impl& d = *impl_;

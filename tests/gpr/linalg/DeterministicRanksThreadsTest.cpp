@@ -19,10 +19,10 @@
 #include <utility>
 #include <vector>
 
+#include "RestoreLinalgThreads.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
-#include "RestoreLinalgThreads.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -732,7 +732,6 @@ TEST(DeterministicRanksThreadsTest,
                                         "append " + tag);
         }
     }
-
 }
 #endif
 
@@ -1004,5 +1003,4 @@ TEST(
             }
         }
     }
-
 }

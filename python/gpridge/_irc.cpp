@@ -26,12 +26,11 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
                    const Eigen::VectorXd &masses, const Geometry &saddle,
                    const Geometry &reactant, const Geometry &product,
                    const Geometry &forward, const Geometry &reverse,
-                   double tolerance, double step) {
+                   double tolerance, double step, nb::object check_minimum) {
   const Eigen::Index n = masses.size();
   if (n < 2 || static_cast<std::size_t>(n) != numbers.size() ||
-      !masses.allFinite() || (masses.array() <= 0).any() ||
-      !(tolerance > 0) || !std::isfinite(tolerance) || !(step > 0) ||
-      !std::isfinite(step))
+      !masses.allFinite() || (masses.array() <= 0).any() || !(tolerance > 0) ||
+      !std::isfinite(tolerance) || !(step > 0) || !std::isfinite(step))
     throw std::invalid_argument("invalid IRC masses, atom count or tolerance");
   for (int number : numbers)
     if (gpr::geometry::covalentRadiusOr(number, 0.0) <= 0.0)
@@ -56,16 +55,29 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
           throw std::invalid_argument("nonfinite IRC energy");
         return std::make_pair(energy, pack(gradient));
       } catch (...) {
-        // No Python or C++ exception may cross the rgmin C callback.
+        // No Python or C++ exception may cross the rgsaddle C callback.
         error = std::current_exception();
       }
     }
     return std::pair<double, Eigen::VectorXd>{};
   };
+  gpr::optim::TracedIrcEnds ends{pack(forward), pack(reverse)};
+  if (!check_minimum.is_none()) {
+    if (!PyCallable_Check(check_minimum.ptr()))
+      throw nb::type_error("check_minimum must be callable");
+    ends.check_minimum = [&](const char *name, const Eigen::VectorXd &x,
+                             const Eigen::MatrixXd &columns) {
+      // The caller may keep the first stencil while checking a refined end.
+      auto result = check_minimum(name, unpack(x), Eigen::MatrixXd(columns));
+      if (!PyBool_Check(result.ptr()))
+        throw nb::type_error("check_minimum must return a bool");
+      return nb::cast<bool>(result);
+    };
+  }
   gpr::optim::RelaxedEndpointCache deposits;
   const auto report = gpr::optim::assessTracedIrc(
       pack(saddle), masses, tolerance, pack(reactant), pack(product), numbers,
-      {pack(forward), pack(reverse)}, evaluate, deposits, step);
+      ends, evaluate, deposits, step);
   if (error)
     std::rethrow_exception(error);
   if (!report.reported || !deposits.ready)
@@ -104,19 +116,24 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
   result["deposit_calls"] = report.calls_deposit + report.calls_endpoint_check;
   result["forward_calls"] = report.forward_calls;
   result["reverse_calls"] = report.reverse_calls;
+  result["endpoint_stencil_calls"] = report.calls_end_check;
   result["energy_calls"] = report.calls_energy;
   return result;
 }
 } // namespace
 
 void bindTracedIrc(nb::module_ &m) {
-  m.def("assess_traced_irc", &assessIrc, nb::arg("oracle"),
-        nb::arg("atomic_numbers"), nb::arg("masses"), nb::arg("saddle"),
-        nb::arg("reactant"), nb::arg("product"), nb::arg("forward"),
-        nb::arg("reverse"), nb::arg("force_tolerance"),
-        nb::arg("hessian_step") = gpr::optim::defaultStencilStep(),
-        "Relax and match both ends of a measured IRC to a reactant and product. "
-        "Each geometry has one xyz row per atom in angstrom. The callback "
-        "returns energy in eV and an (N, 3) gradient in eV/angstrom. "
-        "Validate the saddle index and the path energies independently.");
+  m.def(
+      "assess_traced_irc", &assessIrc, nb::arg("oracle"),
+      nb::arg("atomic_numbers"), nb::arg("masses"), nb::arg("saddle"),
+      nb::arg("reactant"), nb::arg("product"), nb::arg("forward"),
+      nb::arg("reverse"), nb::arg("force_tolerance"),
+      nb::arg("hessian_step") = gpr::optim::defaultStencilStep(),
+      nb::arg("check_minimum") = nb::none(),
+      "Relax and match both ends of a measured IRC to a reactant and product. "
+      "Each geometry has one xyz row per atom in angstrom. The callback "
+      "returns energy in eV and an (N, 3) gradient in eV/angstrom. "
+      "check_minimum(label, xyz, columns) checks the raw Cartesian Hessian. "
+      "A rejection permits one tighter relaxation before assignment. "
+      "Validate the saddle index and the path energies independently.");
 }

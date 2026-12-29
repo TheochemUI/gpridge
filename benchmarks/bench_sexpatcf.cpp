@@ -211,4 +211,14 @@ BENCHMARK(BM_predictMeanAlphaK)
 
 }  // anonymous namespace
 
-BENCHMARK_MAIN();
+// Skip BENCHMARK_MAIN(), whose ASLR re-exec runs after libgomp's constructor
+// pins place 0 under OMP_PROC_BIND and inherits that single-core mask across
+// execv.
+int main(int argc, char** argv)
+{
+    benchmark::Initialize(&argc, argv);
+    if (benchmark::ReportUnrecognizedArguments(argc, argv)) return 1;
+    benchmark::RunSpecifiedBenchmarks();
+    benchmark::Shutdown();
+    return 0;
+}

@@ -4,13 +4,14 @@
 
 #include "CusolverInverse.h"
 
-#include <rgsafemath_solve.hpp>
-
 #include <limits>
+#include <rgsafemath_solve.hpp>
 #include <stdexcept>
 
 #include "Backend.h"
 #include "DenseLLTInverse.h"
+#include "LocalExecutor.h"
+#include "TeamFactor.h"
 
 namespace gpr::linalg {
 
@@ -38,6 +39,12 @@ bool CusolverInverse::factorise(const EigenMatrix& K)
     if (!factor->original.allFinite()) return false;
 #if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     if (!factor->local.factorise(factor->original)) return false;
+#elif defined(GPR_LINALG_CUSOLVER)
+    // A requested device inverse keeps its POTRF/POTRS pair on the device.
+    CovarianceEquilibration scaling;
+    if (!scaling.compute(factor->original.diagonal()) ||
+        !detail::deviceCholesky(factor->original, factor->lower, scaling))
+        return false;
 #else
     if (!cholesky(factor->original, factor->lower)) return false;
 #endif
@@ -101,11 +108,13 @@ EigenMatrix CusolverInverse::solve_mat(const EigenMatrix& B) const
 #endif
     const auto status = rgsafemath::rounded_spd_solve_cm(
         {K.data(), static_cast<std::size_t>(K.size())},
-        static_cast<std::size_t>(n), {B.data(), size}, {X.data(), size}, apply);
+        static_cast<std::size_t>(n), {B.data(), size}, {X.data(), size}, apply,
+        LocalExecutor().coarseTasks());
     if (status == rgsafemath::SolveStatus::solver_failed)
         throw std::runtime_error("CusolverInverse: factor solve failed");
     if (status != rgsafemath::SolveStatus::certified)
-        throw std::runtime_error("CusolverInverse: cannot prove solve rounding");
+        throw std::runtime_error(
+            "CusolverInverse: cannot prove solve rounding");
     return X;
 }
 
@@ -125,11 +134,10 @@ double CusolverInverse::trace_inv_times(const EigenMatrix& A) const
     if (!factor_)
         throw std::logic_error("CusolverInverse: trace before factorise");
     if (A.rows() != A.cols())
-        throw std::invalid_argument("CusolverInverse: trace needs a square RHS");
+        throw std::invalid_argument(
+            "CusolverInverse: trace needs a square RHS");
     const EigenMatrix X = solve_mat(A);
-    rgsafemath::ExactAccumulator<1> trace;
-    for (Eigen::Index i = 0; i < X.rows(); ++i) trace.add(X(i, i));
-    return trace.value();
+    return hostTrace(X);
 }
 
 }  // namespace gpr::linalg

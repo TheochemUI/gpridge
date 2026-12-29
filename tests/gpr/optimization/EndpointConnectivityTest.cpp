@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -22,7 +23,7 @@ namespace {
 
 // Independent references for the labelled edges and strict ball boundary.
 std::string referenceBonds(const Eigen::VectorXd& positions,
-                             const std::vector<int>& atomic_numbers)
+                           const std::vector<int>& atomic_numbers)
 {
     std::vector<std::string> edges;
     if (positions.size() <= 0 || positions.size() % 3 != 0 ||
@@ -56,8 +57,7 @@ std::string referenceBonds(const Eigen::VectorXd& positions,
     return out.str();
 }
 
-bool insideEndpointBall(double to_this, double to_other,
-                               double ball) noexcept
+bool insideEndpointBall(double to_this, double to_other, double ball) noexcept
 {
     return std::isfinite(to_this) && std::isfinite(to_other) &&
            std::isfinite(ball) && ball > 0.0 && to_this < to_other &&
@@ -157,6 +157,43 @@ TEST(EndpointConnectivity, PolishBoundsTheFirstStepByReachAndAtomLimit)
     }
 }
 
+TEST(EndpointConnectivity, PolishKeepsCallbackFailuresOutsideTheCAbi)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    int calls = 0;
+    state.oracle = [&](const Eigen::VectorXd& x, double& energy,
+                       Eigen::VectorXd& gradient) {
+        if (++calls == 3) throw std::runtime_error("oracle unavailable");
+        gradient = x;
+        energy = 0.5 * x.squaredNorm();
+        return true;
+    };
+    EXPECT_THROW(
+        relaxWithLbfgs(state, Eigen::VectorXd::Ones(3), 0.001, 0, 0.1, 0.2, 4),
+        std::runtime_error);
+    EXPECT_EQ(calls, 3);
+}
+
+TEST(EndpointConnectivity, PolishRejectsAnIncompleteGradient)
+{
+    using namespace gpr::optim::endpoint_detail;
+    MinimizerState state;
+    state.n = 3;
+    state.oracle = [](const Eigen::VectorXd&, double& energy,
+                      Eigen::VectorXd& gradient) {
+        energy = 0.0;
+        gradient = Eigen::VectorXd::Zero(2);
+        return true;
+    };
+    const Eigen::VectorXd start = Eigen::VectorXd::Ones(3);
+    const auto point = relaxWithLbfgs(state, start, 0.001, 0, 0.1, 0.2, 4);
+    EXPECT_TRUE(state.failed);
+    EXPECT_FALSE(point.converged);
+    EXPECT_EQ(point.position, start);
+}
+
 TEST(EndpointConnectivity, SoftModeBacktracksUntilTheEnergyFalls)
 {
     using namespace gpr::optim::endpoint_detail;
@@ -232,8 +269,7 @@ TEST(EndpointConnectivity, DepositCacheTracksMassesAndStencil)
         return gpr::optim::assessTracedIrc(
             surface.geometry(1.0), surface.masses, 0.005, left, right,
             surface.numbers, {right, left},
-            [&](const Eigen::VectorXd& x) { return surface(x); }, cache,
-            step);
+            [&](const Eigen::VectorXd& x) { return surface(x); }, cache, step);
     };
     const auto measured = assess(0.01);
     ASSERT_TRUE(measured.connected);
@@ -658,8 +694,7 @@ TEST(EndpointConnectivity, SameGraphRotamerLetsTheBallDecide)
     const Eigen::VectorXd product = surface.geometry(surface.right);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(reactant_bonds, product_bonds);
 
@@ -756,8 +791,7 @@ TEST(EndpointConnectivity, DegenerateLabelSwapUsesFixedAtomLabels)
     const Eigen::VectorXd product = surface.geometry(1);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_NE(reactant_bonds, product_bonds);
     const double permuted =
@@ -846,10 +880,9 @@ TEST(EndpointConnectivity, ConformerOutsideTheBallKeepsTheGraph)
     const Eigen::VectorXd product = surface.geometry(surface.product);
     const std::string reactant_bonds =
         referenceBonds(reactant, surface.numbers);
-    const std::string product_bonds =
-        referenceBonds(product, surface.numbers);
-    const std::string conformer_bonds = referenceBonds(
-        surface.geometry(surface.conformer), surface.numbers);
+    const std::string product_bonds = referenceBonds(product, surface.numbers);
+    const std::string conformer_bonds =
+        referenceBonds(surface.geometry(surface.conformer), surface.numbers);
     ASSERT_FALSE(reactant_bonds.empty());
     ASSERT_EQ(conformer_bonds, reactant_bonds);
     ASSERT_NE(reactant_bonds, product_bonds);

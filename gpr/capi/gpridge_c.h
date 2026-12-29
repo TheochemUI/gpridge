@@ -4202,7 +4202,8 @@ typedef enum {
 /** @brief gpr_neb_status_t of the result; GPR_NEB_NOT_CONVERGED for NULL. */
 int gpr_neb_result_convergence_status(gpr_neb_t result);
 
-/** @brief Total oracle evaluations. */
+/** @brief Band oracle evaluations over all ranks, including validation.
+ * See gpr_neb_result_report for dimer bursts and this rank's callbacks. */
 int gpr_neb_result_oracle_calls(gpr_neb_t result);
 
 /** @brief Number of outer iterations performed. */
@@ -4271,8 +4272,8 @@ typedef struct {
                                  acquisitions, validation) */
     long oracle_calls_to_convergence; /**< oracle_calls without the
                                            post-convergence validation */
-    long callback_calls;              /**< Every oracle evaluation the run made,
-                                           band and dimer bursts together */
+    long callback_calls;              /**< Calls on this rank, including dimer
+                                           bursts and requested prefactors */
     long outer_iterations;            /**< Outer iterations */
     long hyperparameter_refits;       /**< GP hyperparameter optimizations */
     double barrier;                   /**< E(max image) - E(image 0) */
@@ -4508,7 +4509,8 @@ void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
  * @{
  */
 
-/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one thread. */
+/** @brief Tile and panel workers per rank (>= 1). Each BLAS call uses one
+ * thread. */
 int gpr_set_linalg_threads(int threads);
 
 /**

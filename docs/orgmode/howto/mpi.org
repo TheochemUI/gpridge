@@ -201,8 +201,8 @@ investigate, and keep both logs.
 
 | Flag | Default | Effect |
 |------+---------+--------|
-| =--linalg-threads N= | 1 | Threads per rank. Eigen and BLAS products stay on one thread. The count sets the thread team of the kernel and Hessian assembly in a build with parallel STL, and runs independent tiles of the factorization and the solves in parallel. |
-| =--kernel-threads N= | 1 | Independent kernel-block threads per rank. Needs a build with parallel STL (TBB, the =use_stdpar= option) and =--linalg-threads 1=. |
+| =--linalg-threads N= | 1 | Threads per rank. Eigen and BLAS products stay on one thread. The count sets the thread team of the kernel and Hessian assembly in a build with OpenMP or parallel STL, and runs independent tiles of the factorization and the solves in parallel. |
+| =--kernel-threads N= | 1 | Independent kernel-block threads per rank. Use =--linalg-threads 1= and build with OpenMP or parallel STL (TBB, the =use_stdpar= option). |
 | =--oracle-batch-chunk K= | 0 | With 0, each rank evaluates all the points it owns in one call. With K, a step is cut into contiguous chunks of K points, and a chunk is the unit of ownership and of the batch call. Set K to the batch size that an engine was traced at when its batched forward depends on the batch composition. |
 | =--scalapack-block-size N= | 0 | ScaLAPACK block size. 0 uses the backend default. |
 | =--scalapack-nprow N= | 0 | Rows of the ScaLAPACK process grid. 0 uses the backend default. |
@@ -220,6 +220,13 @@ from the two flags above. =gprn= and =gprd= set =OPENBLAS_NUM_THREADS=,
 =MKL_NUM_THREADS=, =OMP_NUM_THREADS= and =RAYON_NUM_THREADS= to 1 when they
 are unset, and keep the values that you export. Keep ranks times threads
 within the cores of the allocation.
+
+For a local build with both runtimes, OpenMP places the kernel workers.
+Each persistent tile worker starts on the place of its OpenMP thread. With
+=OMP_PLACES= set to =cores=, =OMP_PROC_BIND= set to =close= packs the team
+on adjacent places. For a TBB build without project-wide OpenMP, bind the
+rank to its complete set of cores at launch and leave OpenMP binding off.
+A single-core mask on the calling thread can confine its entire worker pool.
 
 Two checks of these options run without MPI. =--dump-cli-args= prints the
 parsed options and the startup lines, then exits with status 0. The line
@@ -250,7 +257,7 @@ cat threads.log
 |--------------------+------------------|
 | =distributed execution requires MPI_THREAD_FUNNELED thread support= or =SLATE requires MPI_THREAD_MULTIPLE thread support= | The MPI library started the process with a lower thread level (=gpr/linalg/MpiThreading.h=). Use an MPI library built with thread support, and run =test_mpi_thread_support_native_np4=. |
 | =parallel kernel blocks require --linalg-threads 1= | Both thread flags are above 1. Set one of them to 1. |
-| =kernel threads require a positive count and parallel STL support= | =--kernel-threads= is above 1 on a build without TBB. Leave it at 1, or rebuild with TBB (=-Duse_stdpar=enabled=). |
+| =kernel threads require a positive count and OpenMP or parallel STL support= | =--kernel-threads= is above 1 on a build without either runtime. Leave it at 1, or rebuild with TBB (=-Duse_stdpar=enabled=). |
 | =gprn: error: ...= on one rank, then the whole job ends | An exception on any rank ends the job through =MPI_Abort=, with status 1 (=reportFatal= in =managers/MpiLifetime.h=). Read the first =error:= line in the output of every rank. |
 | Four copies of every log line, or the output files overwritten | The binary has no MPI (check it with =ldd=), or its MPI library cannot join the launch: Open MPI 5 needs =mpirun= or =srun --mpi=pmix=. |
 | The launcher reports too few slots under Slurm | The step's task count is lower than =-np=. See [[file:hpc.org][Run on an HPC cluster]]. |

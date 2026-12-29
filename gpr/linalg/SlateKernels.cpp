@@ -267,8 +267,7 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
             st.world_comm());
         slate::TriangularMatrix<double> L(
             slate::Uplo::Lower, slate::Diag::NonUnit, n, l_nb,
-            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
-            st.world_comm());
+            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol, st.world_comm());
         L.insertLocalTiles(slate::Target::HostTask);
         copy_lower_tiles(L_view, L);
 
@@ -300,10 +299,10 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
                 const DistributedState& st)
 {
     if (!collective_success(desc_a != nullptr && desc_z != nullptr && n > 0,
-                            st)) {
-        eigenvalues.clear();
+                            st))
         return false;
-    }
+    // The next driver needs n live entries on every rank if SLATE fails.
+    std::vector<double> values;
     bool success = false;
     try {
         configure_nested_blas_threading(st);
@@ -333,18 +332,17 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
                                     z_grid.npcol, st.world_comm());
         Z_col.insertLocalTiles(slate::Target::HostTask);
 
-        eigenvalues.clear();
-        slate::heev(A_herm, eigenvalues, Z_col, host_task_options());
+        slate::heev(A_herm, values, Z_col, host_task_options());
         slate::redistribute(Z_col, Z_row, host_task_options());
-        success = static_cast<int>(eigenvalues.size()) == n;
+        success = values.size() == static_cast<std::size_t>(n);
     } catch (const std::exception& e) {
         if (st.is_root()) {
             std::fprintf(stderr, "[gpr::linalg::slate_heev] %s\n", e.what());
         }
     }
-    success = collective_success(success, st);
-    if (!success) eigenvalues.clear();
-    return success;
+    if (!collective_success(success, st)) return false;
+    eigenvalues.swap(values);
+    return true;
 }
 
 bool gram_lower(double* local_b, const int* desc_b, int rows, int columns,
