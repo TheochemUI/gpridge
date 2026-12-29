@@ -3,7 +3,7 @@ directory = anneal
 url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
 # The pin generates the C header and a deterministic localized archive.
-revision = 740fec6d4fea98b233afe8e3615f10099afa74df
+revision = 4cffd29bc149152ec91a0b0f3370e8d71bb27461
 
 [provide]
 dependency_names = anneal-core
