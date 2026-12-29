@@ -92,6 +92,10 @@ TEST(RayleighRitzTest, OrthonormalComplementSpansTheRest)
         gpr::linalg::orthonormalComplement(Eigen::MatrixXd::Identity(3, 3));
     EXPECT_EQ(nothing.rows(), 3);
     EXPECT_EQ(nothing.cols(), 0);
+    const Eigen::MatrixXd empty =
+        gpr::linalg::orthonormalComplement(Eigen::MatrixXd(0, 0));
+    EXPECT_EQ(empty.rows(), 0);
+    EXPECT_EQ(empty.cols(), 0);
 }
 
 TEST(RayleighRitzTest, MatrixFreeSolveMatchesDenseLowestEigenpair)

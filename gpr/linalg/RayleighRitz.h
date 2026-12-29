@@ -62,8 +62,9 @@ inline Eigen::MatrixXd orthonormalComplement(const Eigen::MatrixXd& span)
     const Eigen::Index rest =
         std::max<Eigen::Index>(span.rows() - span.cols(), 0);
     Eigen::MatrixXd complement = Eigen::MatrixXd::Zero(span.rows(), rest);
+    if (rest == 0) return complement;
     complement.bottomRows(rest).setIdentity();
-    if (span.cols() == 0 || rest == 0) return complement;
+    if (span.cols() == 0) return complement;
     const Eigen::HouseholderQR<Eigen::MatrixXd> qr(span);
     return qr.householderQ() * complement;
 }
