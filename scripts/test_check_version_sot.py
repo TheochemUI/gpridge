@@ -56,3 +56,32 @@ def test_kernel_tuner_version_in_prose_is_not_a_project_copy() -> None:
     hits = cvs.stray_copies(texts, ver)
     assert len(hits) == 1
     assert hits[0].startswith("docs/orgmode/howto/gpu.org:2:")
+
+
+def test_external_dependency_versions_matching_release_are_allowed() -> None:
+    ver = ".".join(("2", "1", "0"))
+    texts = {
+        cvs.ROOT / "CHANGELOG.md": (
+            f"- Bump `rgsaddle` to `v{ver}` (`c6a9f097`).\n"
+            f"- Mention gpridge `v{ver}` in prose.\n"
+        ),
+        cvs.ROOT / "docs/orgmode/howto/ase_eon.org": (
+            f"That script needs =pycapnp= {ver}, =tomli= and =rich=.\n"
+            f"That script needs =gpridge= {ver}.\n"
+        ),
+        cvs.ROOT / "gpr/linalg/ScalapackLib.h": (
+            f"// conda-forge scalapack {ver} bundles BLACS.\n"
+            f"// gpridge {ver} fallback.\n"
+        ),
+        cvs.ROOT / "scripts/patches/doxyrest/doxyrest.py": (
+            f'is_sphinx_tab_aware = sphinx_version >= version.parse("{ver}")\n'
+            f'gpridge_version = "{ver}"\n'
+        ),
+    }
+    hits = cvs.stray_copies(texts, ver)
+    assert [hit.rsplit(": ", 1)[0] for hit in hits] == [
+        "CHANGELOG.md:2",
+        "docs/orgmode/howto/ase_eon.org:2",
+        "gpr/linalg/ScalapackLib.h:2",
+        "scripts/patches/doxyrest/doxyrest.py:2",
+    ]
