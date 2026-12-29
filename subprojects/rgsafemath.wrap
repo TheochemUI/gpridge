@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgsafemath.git
-revision = ba58e4df14e4f24f779d9c944dd24dc9a15ed2cd
+revision = 86285201a824c68f0b64cdae4c4486bab2daba12
 depth = 1
 
 [provide]
