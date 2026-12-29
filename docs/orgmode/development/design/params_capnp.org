@@ -75,7 +75,7 @@ The top-level =InputParameters= holds the run setup (=potential=, =model=,
 | =gpr=                   | =GprModel=             | GP model settings |
 | =optimizer=             | =HyperparameterOptimization= | hyperparameter fit, objective, length-scale priors |
 | =hsSvd=                 | =HsSvd=                | HS-SVD stable-basis solver options |
-| =linearAlgebra=         | =LinearAlgebra=        | linear algebra mode, threads, ScaLAPACK layout |
+| =linearAlgebra=         | =LinearAlgebra=        | workers per rank, ScaLAPACK layout and product provider |
 | =uncertainty=           | =Uncertainty=          | uncertainty mode and variance arm |
 | =trace=                 | =Trace=                | what to record |
 | =pruning=, =debug=, =earlyStopping=, =runSelector= | their own structs | ancillary controls |

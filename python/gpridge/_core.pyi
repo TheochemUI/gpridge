@@ -2736,10 +2736,11 @@ class AtomicDimer:
 __version__: str
 
 def set_linalg_threads(threads: int) -> None:
-    """Set the dense linear-algebra thread count (``gprn --linalg-threads``).
+    """Set the worker budget per rank (``gprn --linalg-threads``).
 
-    Call it before building models. It also sets the OpenMP team. A value
-    below 1 raises ``InvalidArgumentError``.
+    Call this before constructing models. Workers share tiles and panels.
+    Each Eigen or OpenBLAS product uses one thread. This also sets the
+    OpenMP team size. A value below 1 raises ``InvalidArgumentError``.
     """
     ...
 
