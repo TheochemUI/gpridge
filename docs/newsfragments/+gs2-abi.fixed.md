@@ -1,1 +1,0 @@
-The Baker IRC benchmark requests the Gonzalez and Schlegel half-step pivot for GS2 and records the rgsaddle configuration and runtime versions with each result. A library with an incompatible configuration fails before the first surface call.

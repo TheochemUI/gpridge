@@ -1,1 +1,0 @@
-GPRidge uses the rgsaddle endpoint relaxer for deposited structures and both IRC ends. A traced path uses the shared relaxation budget. The returned energy and maximum force describe the accepted geometry even when the optimizer stops at the step limit.
