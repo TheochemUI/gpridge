@@ -39,16 +39,21 @@ struct Pair {
     Eigen::Index type = -1;    ///< pair type (length-scale index)
 };
 
+using RowMatrixXd =
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+
 /// Radial features of every active pair per configuration and the gradient
 /// of each with respect to its first atom. Compact features are zero beyond
 /// their cutoff; the fixed pair ordering also covers cross covariances.
+/// Row-major storage keeps every configuration's features and 3D pair
+/// gradients contiguous for the inner pair loops of TileEvaluator.
 struct Geometry {
     Eigen::Index n_conf = 0;
     Eigen::Index dof = 0;  ///< 3 x moving atoms
     Eigen::Index n_pt = 0;
     std::vector<Pair> pairs;
-    Eigen::MatrixXd q;     ///< n_conf x F
-    Eigen::MatrixXd grad;  ///< n_conf x 3F
+    RowMatrixXd q;     ///< n_conf x F
+    RowMatrixXd grad;  ///< n_conf x 3F
     bool valid = false;
 };
 
@@ -141,18 +146,25 @@ public:
     void diagonals(Eigen::MatrixXd& out) const;
 
 private:
+    struct PreparedPair {
+        Eigen::Index first_off = 0;    ///< 3 * pair.first
+        Eigen::Index second_off = -1;  ///< 3 * pair.second, or -1 if frozen
+        Eigen::Index group = 0;        ///< derivative group index
+        double weight = 0.0;           ///< weights_.inverse_square(pair.type)
+    };
     const Geometry& geometry_;  ///< the left (row) configurations
     const Geometry& right_;     ///< the right (column) configurations
     const Weights& weights_;
     Eigen::Index length_count_ = 0;
     std::vector<Eigen::Index> derivative_groups_;
+    std::vector<PreparedPair> prepared_pairs_;
     Eigen::Index i_ = -1;
     Eigen::Index j_ = -1;
     double kernel_ = 0.0;
-    Eigen::VectorXd s_t_;      ///< per derivative group: sum w_f d_f^2
-    Eigen::VectorXd coef_;     ///< per pair: 2 w_f d_f
-    Eigen::VectorXd g_, h_;    ///< dof
-    Eigen::MatrixXd gt_, ht_;  ///< derivative groups x dof
+    Eigen::VectorXd s_t_;    ///< per derivative group: sum w_f d_f^2
+    Eigen::VectorXd coef_;   ///< per pair: 2 w_f d_f
+    Eigen::VectorXd g_, h_;  ///< dof
+    RowMatrixXd gt_, ht_;    ///< derivative groups x dof
     [[nodiscard]] Eigen::Index groupIndex(Eigen::Index type) const noexcept
     {
         return derivative_groups_.empty()
@@ -191,6 +203,13 @@ public:
     {
         return evaluator_.has_value();
     }
+    /// Constructs a thread-local evaluator sharing this source's immutable
+    /// geometry and weights for concurrent tile assembly.
+    [[nodiscard]] TileEvaluator makeEvaluator() const;
+    /// Thread-safe tile evaluation using a caller-owned evaluator and scratch
+    /// buffer.
+    void tileWith(Eigen::Index i, Eigen::Index j, TileEvaluator& evaluator,
+                  Eigen::MatrixXd& scratch, Eigen::MatrixXd& out) const;
     /// The covariance tile between left observation i and right
     /// observation j in the layouts' channel orders.
     void tile(Eigen::Index i, Eigen::Index j, Eigen::MatrixXd& out);
@@ -209,6 +228,7 @@ private:
     std::optional<TileEvaluator> evaluator_;
     std::vector<Eigen::Index> left_order_;
     std::vector<Eigen::Index> right_order_;
+    bool identity_order_ = false;
     Eigen::MatrixXd block_;
 };
 
