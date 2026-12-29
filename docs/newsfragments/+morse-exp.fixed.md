@@ -1,0 +1,1 @@
+Use the same rgsafemath exponential for the Morse and embedded atom potentials in rgpot 4.1.0. The package check verifies the UMA archive reader and its stack flag handling against the pinned sources.
