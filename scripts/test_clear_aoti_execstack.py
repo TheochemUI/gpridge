@@ -76,7 +76,7 @@ def main() -> int:
     subprojects = Path(__file__).resolve().parents[1] / "subprojects"
     pin = configparser.ConfigParser(interpolation=None)
     pin.read(subprojects / "rgpot.wrap", encoding="utf-8")
-    revision = "dedbb623b7f4ec34d7736c63a98c2e77a93f5c5c"
+    revision = "d618a38b7ebbc024c02d3929c15285943c0e9f14"
     if pin.get("wrap-git", "revision", fallback=None) != revision:
         print(f"expected the verified rgpot revision {revision}", file=sys.stderr)
         return 1
