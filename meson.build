@@ -824,7 +824,7 @@ if openblas_archive != ''
     )
 endif
 
-if get_option('use_openblas')
+if get_option('use_openblas') or openblas_archive != ''
     gpridge_args += ['-DGPR_HAVE_OPENBLAS']
 endif
 

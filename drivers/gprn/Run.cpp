@@ -101,6 +101,10 @@ int runGprn(int argc, char** argv)
     setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("RAYON_NUM_THREADS", "1", /*overwrite=*/0);
+    // Passive OpenMP wait policy prevents libgomp busy-spinning from starving
+    // engine BLAS worker threads on pinned CPU allocations when libgomp loads
+    // dynamically later.
+    gpr::linalg::preferPassiveOpenMPWait();
 
     gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();

@@ -43,6 +43,13 @@ public:
     ScopedSerialProducts& operator=(const ScopedSerialProducts&) = delete;
 };
 
+/// @brief Default libgomp to passive waiting when it is not yet loaded.
+///
+/// Leaves the environment unchanged once `libgomp.so.1` is already resident
+/// so callers that inspect `GOMP_SPINCOUNT` / `OMP_WAIT_POLICY` after
+/// startup still observe the policy libgomp initialized with.
+void preferPassiveOpenMPWait() noexcept;
+
 /// Threads one rank devotes to independent tile products of the canonical
 /// factorization and solves. Each product runs on one thread, so the values
 /// do not depend on this count.
