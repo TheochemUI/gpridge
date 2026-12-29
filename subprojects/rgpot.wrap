@@ -1,5 +1,5 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = 4edbdb140c3e61e6d74a3309544c61c677fa30ae
+revision = c17c38e1688765d86c93033f11881e051b3373a2
 # The engine ABI header is exported by rgpot. The EAM table is part of
 # rgsafemath. Match rgconf to CppCore/rgpot/rpc/schema.pin.
