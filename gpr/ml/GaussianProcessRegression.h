@@ -5218,6 +5218,20 @@ private:
     // descriptor coordinates for the HS-SVD dual Hessian-vector path.
     Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
     SexpatCF::PreparedAlphaK hssvd_dual_alpha_k_prepared_;
+    struct AlphaKPredictCache {
+        bool valid = false;
+        Eigen::Index num_train_pts = 0;
+        Eigen::Index dof = 0;
+        int mpi_np = 1;
+        int mpi_rank = 0;
+        double far_field_radius = 0.0;
+        AtomsConfiguration conf_info;
+        Eigen::VectorXd theta;
+        Eigen::VectorXd alpha;
+        EigenMatrix x_train;
+        std::vector<SexpatCF::PreparedAlphaK> chunks;
+    };
+    mutable AlphaKPredictCache alpha_k_predict_cache_;
     bool hssvd_dual_kernel_ = false;
     int hssvd_local_active_set_size_ = 0;
     int hssvd_local_posterior_active_set_size_ = 0;

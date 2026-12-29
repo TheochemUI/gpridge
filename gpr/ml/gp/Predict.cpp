@@ -22,6 +22,7 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
+#include "KernelGeometryIdentity.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -42,6 +43,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <utility>
 #include <vector>
@@ -919,12 +921,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                           Eigen::RowMajor>
                 mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::RowMajor>::Zero(N_im, D);
-            const auto predict_full_training_set = [&]() {
-                sexpat_cov_func->predictMeanAlphaK(
-                    R_matrix.topRows(num_train_pts), image1.R,
-                    a_unpermuted.head(num_train_pts), a_unpermuted, mu_E_out,
-                    mu_G_out);
-            };
 
             // The training points are contracted in chunks of a fixed size
             // that does not depend on the rank count. A chunk is evaluated
@@ -937,16 +933,106 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             constexpr Eigen::Index kAlphaKChunk = 64;
             const Eigen::Index chunks =
                 (num_train_pts + kAlphaKChunk - 1) / kAlphaKChunk;
-            if (chunks <= 1) {
-                predict_full_training_set();
-            } else {
-                int mpi_np = 1, mpi_rank = 0;
-                if (scalapack_state_->training_cholesky_is_distributed) {
-                    auto& alpha_st = backend().distributed();
-                    alpha_st.initialize();
-                    mpi_np = alpha_st.nprocs();
-                    mpi_rank = alpha_st.myrank();
+            int mpi_np = 1, mpi_rank = 0;
+            if (chunks > 1 &&
+                scalapack_state_->training_cholesky_is_distributed) {
+                auto& alpha_st = backend().distributed();
+                alpha_st.initialize();
+                mpi_np = alpha_st.nprocs();
+                mpi_rank = alpha_st.myrank();
+            }
+
+            // Cache PreparedAlphaK across inner GP surface evaluations that
+            // reuse identical training rows, weights, and kernel parameters.
+            const Eigen::VectorXd current_theta =
+                sexpat_cov_func->combineParameters();
+            const AtomsConfiguration& current_conf =
+                sexpat_cov_func->getConfInfo();
+            const double current_far_radius = sexpat_cov_func->farFieldRadius();
+            const EigenMatrix current_x_train = R_matrix.topRows(num_train_pts);
+            const auto same_bytes = [](const auto& lhs, const auto& rhs) {
+                return lhs.rows() == rhs.rows() && lhs.cols() == rhs.cols() &&
+                       (lhs.size() == 0 ||
+                        std::memcmp(
+                            lhs.data(), rhs.data(),
+                            static_cast<std::size_t>(lhs.size()) *
+                                sizeof(typename std::decay_t<
+                                       decltype(lhs)>::Scalar)) == 0);
+            };
+            auto& cache = alpha_k_predict_cache_;
+            const bool cache_hit =
+                cache.valid && cache.num_train_pts == num_train_pts &&
+                cache.dof == D && cache.mpi_np == mpi_np &&
+                cache.mpi_rank == mpi_rank &&
+                detail::sameSexpatGeometry(cache.conf_info, current_conf,
+                                           cache.far_field_radius,
+                                           current_far_radius) &&
+                same_bytes(cache.theta, current_theta) &&
+                same_bytes(cache.alpha, a_unpermuted) &&
+                same_bytes(cache.x_train, current_x_train);
+
+            if (!cache_hit) {
+                cache.valid = false;
+                cache.chunks.clear();
+                if (chunks <= 1) {
+                    SexpatCF::PreparedAlphaK prepared;
+                    (void)sexpat_cov_func->prepareAlphaK(
+                        current_x_train, a_unpermuted.head(num_train_pts),
+                        a_unpermuted, prepared);
+                    cache.chunks.push_back(std::move(prepared));
+                } else {
+                    Eigen::VectorXd alpha_G_flat_slice;
+                    for (Eigen::Index chunk = mpi_rank; chunk < chunks;
+                         chunk += mpi_np) {
+                        const Eigen::Index slice_start = chunk * kAlphaKChunk;
+                        const Eigen::Index slice_count = std::min<Eigen::Index>(
+                            kAlphaKChunk, num_train_pts - slice_start);
+                        const EigenMatrix x_train_slice =
+                            R_matrix.middleRows(slice_start, slice_count);
+                        const Eigen::VectorXd alpha_E_slice =
+                            a_unpermuted.segment(slice_start, slice_count);
+                        // Re-pack alpha_G_flat for the train-slice layout
+                        // predictMeanAlphaK expects: entry
+                        // [d * slice_count + i] = full alpha
+                        // [d * num_train_full + (slice_start + i)].
+                        alpha_G_flat_slice.resize(slice_count * (D + 1));
+                        for (Eigen::Index d = 0; d <= D; ++d) {
+                            alpha_G_flat_slice.segment(d * slice_count,
+                                                       slice_count) =
+                                a_unpermuted.segment(
+                                    d * num_train_pts + slice_start,
+                                    slice_count);
+                        }
+                        SexpatCF::PreparedAlphaK prepared;
+                        (void)sexpat_cov_func->prepareAlphaK(
+                            x_train_slice, alpha_E_slice, alpha_G_flat_slice,
+                            prepared);
+                        cache.chunks.push_back(std::move(prepared));
+                    }
                 }
+                cache.num_train_pts = num_train_pts;
+                cache.dof = D;
+                cache.mpi_np = mpi_np;
+                cache.mpi_rank = mpi_rank;
+                cache.far_field_radius = current_far_radius;
+                cache.conf_info = current_conf;
+                cache.theta = current_theta;
+                cache.alpha = a_unpermuted;
+                cache.x_train = current_x_train;
+                cache.valid = true;
+            }
+
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            if (chunks <= 1) {
+                const auto& prepared = cache.chunks.front();
+                if (!prepared.valid) {
+                    mu_E_out.setConstant(nan);
+                    mu_G_out.setConstant(nan);
+                } else {
+                    sexpat_cov_func->predictMeanAlphaKPrepared(
+                        prepared, image1.R, mu_E_out, mu_G_out);
+                }
+            } else {
                 // Reduce energy and gradient channels together. The chunk
                 // boundaries and the order within each channel stay fixed.
                 std::vector<linalg::ExactAccumulator<1>> means(
@@ -958,32 +1044,16 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
                     mu_G_chunk(N_im, D);
-                Eigen::VectorXd alpha_G_flat_slice;
-                for (Eigen::Index chunk = mpi_rank; chunk < chunks;
-                     chunk += mpi_np) {
-                    const Eigen::Index slice_start = chunk * kAlphaKChunk;
-                    const Eigen::Index slice_count = std::min<Eigen::Index>(
-                        kAlphaKChunk, num_train_pts - slice_start);
-                    const EigenMatrix x_train_slice =
-                        R_matrix.middleRows(slice_start, slice_count);
-                    const Eigen::VectorXd alpha_E_slice =
-                        a_unpermuted.segment(slice_start, slice_count);
-                    // Re-pack alpha_G_flat for the train-slice layout
-                    // predictMeanAlphaK expects: entry
-                    // [d * slice_count + i] = full alpha
-                    // [d * num_train_full + (slice_start + i)].
-                    alpha_G_flat_slice.resize(slice_count * (D + 1));
-                    for (Eigen::Index d = 0; d <= D; ++d) {
-                        alpha_G_flat_slice.segment(d * slice_count,
-                                                   slice_count) =
-                            a_unpermuted.segment(
-                                d * num_train_pts + slice_start, slice_count);
+                for (const auto& prepared_chunk: cache.chunks) {
+                    if (!prepared_chunk.valid) {
+                        mu_E_chunk.setConstant(nan);
+                        mu_G_chunk.setConstant(nan);
+                    } else {
+                        mu_E_chunk.setZero();
+                        mu_G_chunk.setZero();
+                        sexpat_cov_func->predictMeanAlphaKPrepared(
+                            prepared_chunk, image1.R, mu_E_chunk, mu_G_chunk);
                     }
-                    mu_E_chunk.setZero();
-                    mu_G_chunk.setZero();
-                    sexpat_cov_func->predictMeanAlphaK(
-                        x_train_slice, image1.R, alpha_E_slice,
-                        alpha_G_flat_slice, mu_E_chunk, mu_G_chunk);
                     for (Eigen::Index m = 0; m < N_im; ++m) {
                         mean_E[static_cast<std::size_t>(m)].add(mu_E_chunk(m));
                         for (Eigen::Index d = 0; d < D; ++d)
