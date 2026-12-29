@@ -340,7 +340,10 @@ class SdistWrapOverlayTest(unittest.TestCase):
 
         rgconf = rgpot.parent / "rgconf"
         if rgconf.is_dir():
-            for key, file in (("schema", "Potentials.capnp"), ("common", "common.capnp")):
+            for key, file in (
+                ("schema", "Potentials.capnp"),
+                ("common", "common.capnp"),
+            ):
                 with self.subTest(file=file):
                     self.assertEqual(
                         (rpc / file).read_bytes(),
