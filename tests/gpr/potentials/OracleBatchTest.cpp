@@ -108,6 +108,31 @@ TEST(OracleBatch, GroupsPartitionThePointsOnceAcrossRanks)
     }
 }
 
+TEST(OracleBatch, RotatedGroupsMatchAnIndependentScan)
+{
+    constexpr auto limit = std::numeric_limits<int>::max();
+    const Eigen::Index wide = std::numeric_limits<Eigen::Index>::max();
+    for (int offset: {std::numeric_limits<int>::min(), -8, -1, 0, 9, limit})
+        for (Eigen::Index chunk: {Eigen::Index{0}, Eigen::Index{4}, wide})
+            for (int rank = 0; rank < 5; ++rank) {
+                const auto layout = layoutOf(rank, 5, chunk, offset);
+                std::vector<std::vector<Eigen::Index>> expected;
+                for (Eigen::Index point = 0; point < 37; ++point) {
+                    const auto unit = chunk ? point / chunk : point;
+                    const auto owner = (unit + offset % 5 + 5) % 5;
+                    EXPECT_EQ(pot::oracleBatchOwner(point, 37, layout), owner);
+                    if (rank != owner) continue;
+                    if (expected.empty() || (chunk && point % chunk == 0))
+                        expected.emplace_back();
+                    expected.back().push_back(point);
+                }
+                EXPECT_EQ(pot::ownedOracleGroups(37, layout), expected);
+            }
+    EXPECT_EQ(pot::oracleBatchOwner(wide - 1, wide, layoutOf(0, 5, 0, 4)),
+              ((wide - 1) % 5 + 4) % 5);
+    EXPECT_EQ(pot::oracleBatchOwner(1, 2, layoutOf(0, limit, 0, limit - 1)), 0);
+}
+
 TEST(OracleBatch, ChunksAreContiguousAndInPointOrder)
 {
     const auto groups = pot::ownedOracleGroups(11, layoutOf(1, 3, 4));
@@ -208,6 +233,35 @@ TEST(OracleBatch, CollectivePreservesSignedZeroAndExtremeFiniteValues)
             EXPECT_EQ(bits(gradient(i, j)),
                       bits(reference[(i + j) % reference.size()]))
                 << i << ',' << j;
+    }
+}
+
+TEST(OracleBatch, JoinedAndInPlaceRowsPreserveTheOwnersBits)
+{
+    initializeMpi();
+    const auto layout = pot::OracleBatchLayout::world(0, -1);
+    for (const int rows: {0, 1, 512, 513, 43691}) {
+        std::vector<double> energy(rows, 0.0);
+        std::vector<char> accepted(rows, 0);
+        Eigen::MatrixXd gradients = Eigen::MatrixXd::Zero(rows, 3);
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        for (int i = 0; i < rows; ++i) {
+            if (pot::oracleBatchOwner(i, rows, layout) != layout.rank) continue;
+            energy[i] = -0.0;
+            gradients.row(i) << static_cast<double>(i), -tiny, -0.0;
+            accepted[i] = static_cast<char>(i % 2);
+        }
+        pot::allreduceOwnedOracleValues(energy, gradients, layout);
+        pot::allreduceOwnedOracleMask(accepted, layout);
+        for (int i = 0; i < rows; ++i) {
+            EXPECT_EQ(energy[i], 0.);
+            EXPECT_TRUE(std::signbit(energy[i]));
+            EXPECT_EQ(gradients(i, 0), static_cast<double>(i));
+            EXPECT_EQ(gradients(i, 1), -tiny);
+            EXPECT_EQ(gradients(i, 2), 0.);
+            EXPECT_TRUE(std::signbit(gradients(i, 2)));
+            EXPECT_EQ(accepted[i], i % 2);
+        }
     }
 }
 
