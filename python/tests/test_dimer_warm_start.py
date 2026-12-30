@@ -128,3 +128,33 @@ def test_warm_dimer_vibrational_stencil_counts_the_bond_stretch():
         assert np.allclose(delta.sum(axis=0), 0.0, atol=1e-12)
         assert np.allclose(np.cross(delta, bond), 0.0, atol=1e-12)
     assert np.allclose(displacements[0], -displacements[1], atol=1e-12)
+
+
+def test_warm_dimer_use_sella_internal_flag_converges():
+    from gpridge import GPDimer
+    from gpridge._core import AtomicDimer
+
+    raw_dimer = AtomicDimer()
+    assert not raw_dimer.get_use_sella_internal()
+    raw_dimer.set_use_sella_internal(True)
+    assert raw_dimer.get_use_sella_internal()
+
+    fmax = 0.05
+    gp, _band = _warm_band(fmax)
+
+    oracle = RecordingDoubleWell()
+    displaced = _pair(1.42)
+    dimer = GPDimer(
+        displaced,
+        oracle=oracle,
+        gp=gp,
+        verbose=False,
+        use_sella_internal=True,
+        vibrational_stencil="vibrational",
+    )
+    assert dimer.run(fmax=fmax, steps=100)
+    assert dimer.termination_reason == "force_converged"
+    final_distance = float(
+        np.linalg.norm(dimer.atoms.positions[1] - dimer.atoms.positions[0])
+    )
+    assert abs(final_distance - 1.5) < 0.05

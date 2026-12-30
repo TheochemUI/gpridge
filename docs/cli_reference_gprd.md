@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 152 options.
+The page lists 153 options.
 
 ## Build and invoke
 
@@ -84,6 +84,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-pre-oracle-emd-near-skip [<BOOL>]` | bool | `false` | Use the GP mean for midpoint candidates inside the EMD admission reject band instead of an accurate oracle call whose row cannot enter the observation set. The final convergence certificate still calls the accurate potential when the GP midpoint satisfies the force threshold. |
 | `--dimer-rgmin-translation <BOOL>` | bool | unset | Deprecated. The dimer translation always takes a bounded rgmin step, and false is an error. |
 | `--dimer-hssvd-analytic-curvature [<BOOL>]` | bool | unset | Use analytic GP curvature in the dimer independently of the covariance solver. Unset follows `--gp-hssvd`. |
+| `--use-sella-internal [<BOOL>]` | bool | `false` | Use automatic redundant-internal Sella partitioned-RFO with analytic GP HVP for surrogate relaxation. |
 | `--eval-image1-each-phase <BOOL>` | bool | unset | Evaluate image 1 of the dimer on the oracle in every phase, which gives a companion force observation that constrains the learned curvature. Unset: true when `--gp-hssvd` is true, otherwise the dimer's own default of false. |
 | `--convergence-force-norm <NORM>` | string | `auto` | Force norm compared with the convergence threshold. auto keeps the norm of this search; l2, linf and max_force_on_atom select one. Default auto. |
 | `--converged-force <EV_PER_A>` | float | `0.0` | true-PES force norm that ends the search, in eV/A; overrides T_dimer. |

@@ -149,6 +149,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     // are both on.
     assume_many_iterations = parameters.islarge_num_iter.value > 0;
     evaluate_image1_each_phase_ = parameters.eval_image1.value != 0;
+    use_sella_internal_ = parameters.use_sella_internal.value;
 
     dimer_sep = parameters.dimer_sep.value;
     ratio_at_limit = parameters.ratio_at_limit.value;

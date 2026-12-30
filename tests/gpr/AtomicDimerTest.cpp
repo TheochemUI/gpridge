@@ -36,6 +36,7 @@
 #include "gpr/dimer/Dimer.h"
 #include "gpr/linalg/ExactSchur.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/RgSellaSaddle.h"
 #include "gpr/optimization/ConsistentForceModel.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/RestrictedPartitionedRfo.h"
@@ -16381,6 +16382,99 @@ TEST_F(AtomicDimerTest, FullStencilRejectionEnablesMeasuredIndexRecovery)
 TEST_F(AtomicDimerTest, HigherOrderRestartUsesThePhysicalMassMetric)
 {
     verifyMeasuredFallbackConsumesFittedCurvature(true, true, true);
+}
+
+void AtomicDimerTest::verifySellaInternalRelaxationWithAnalyticHvp()
+{
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    const PairSpringSurface surface(reference, {-0.05, 0.05, 0.05});
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    const gpr::Observation training = surface.stencilTraining(reference);
+    setObservedDataAndFitGPR(training);
+    dimer.markGPRModelOptimizedForObservedData();
+    dimer.E_zero_level = gpr::FieldMatrixd::Zero(1, 1);
+    dimer.early_params._threshold = 1.0;
+    dimer.early_params._use_adaptive_threshold = false;
+    dimer.max_iter_new_pairs.inner = 10;
+    dimer.setUseSellaInternal(true);
+    EXPECT_TRUE(dimer.useSellaInternal());
+
+    gpr::Coord start = reference;
+    start(0, 3) += 0.04;
+    start(0, 6) -= 0.04;
+    {
+        gpr::neb::RgSellaSaddle probe_session;
+        auto& client = dimer.saddleClient();
+        const Eigen::VectorXd start_vec = start.row(0).transpose();
+        const Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+        ASSERT_TRUE(dimer.bindOrderOneSellaSession(probe_session, client, 3,
+                                                   start_vec, masses, 1e-5));
+        EXPECT_TRUE(probe_session.isInternal());
+    }
+    gpr::Observation middle_point;
+    middle_point.R = start;
+    gpr::Coord orient = gpr::Coord::Zero(1, reference.cols());
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient.normalize();
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    bool require_midpoint_oracle = false;
+    atmd::DimerSurrogateActionCertificate first_action;
+    const auto hvp_calls_before = dimer.gp_predict_mean_calls_;
+
+    const double curvature = dimer.performRotationAndTranslationWithGPR(
+        1e-5, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0,
+        require_midpoint_oracle, &first_action);
+
+    ASSERT_NE(dimer.kappa_dimer_client_, nullptr);
+    EXPECT_EQ(dimer.kappa_dimer_client_->orderOneSessionKind(), 1);
+    EXPECT_TRUE(std::isfinite(curvature));
+    EXPECT_GT((middle_point.R - start).norm(), 0.0);
+    EXPECT_GT(dimer.gp_predict_mean_calls_, hvp_calls_before);
+    EXPECT_TRUE(first_action.valid);
+}
+
+void AtomicDimerTest::verifySellaInternalSubsystemFallsBackToCartesian()
+{
+    const gpr::Coord reference = triatomicReference();
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    auto& atoms = dimer.atoms_config;
+    atoms.is_frozen(0, 2) = FROZEN_ATOM;
+    atoms.atoms_mov.resize(2);
+    atoms.atoms_mov.positions = reference.leftCols(6);
+    atoms.atoms_mov.type = atoms.type.leftCols(2);
+    atoms.atoms_froz_active.resize(1);
+    atoms.atoms_froz_active.positions = reference.rightCols(3);
+    atoms.atoms_froz_active.type = atoms.type.rightCols(1);
+
+    gpr::neb::RgSellaSaddle session;
+    auto& client = dimer.saddleClient();
+    const Eigen::VectorXd start = reference.leftCols(6).transpose();
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(2);
+    ASSERT_TRUE(dimer.bindOrderOneSellaSession(session, client, 2, start,
+                                               masses, 1e-3));
+    EXPECT_FALSE(session.isInternal());
+    EXPECT_EQ(client.orderOneSessionKind(), 1);
+}
+
+TEST_F(AtomicDimerTest, SellaInternalRelaxationUsesAutoInternalAndAnalyticHvp)
+{
+    verifySellaInternalRelaxationWithAnalyticHvp();
+}
+
+TEST_F(AtomicDimerTest, SellaInternalSubsystemFallsBackToCartesian)
+{
+    verifySellaInternalSubsystemFallsBackToCartesian();
 }
 
 } /* namespace tests */

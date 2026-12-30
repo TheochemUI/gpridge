@@ -426,6 +426,12 @@ struct InputParameters {
     KeyValuePair<double> dimer_sep = {"dimer_sep", 0.};
 
     /**
+     * Use automatic redundant-internal Sella partitioned-RFO with analytic
+     * GP Hessian-vector products for surrogate relaxation inside AtomicDimer.
+     */
+    KeyValuePair<bool> use_sella_internal = {"use_sella_internal", false};
+
+    /**
      * A function defining the rotation step.
      */
     KeyValuePair<std::string> method_rot = {"method_rot", "none"};
@@ -697,6 +703,8 @@ struct InputParameters {
                 << dist_sp.value[3] << "\n";
         log_man << actdist_fro.key << " : " << actdist_fro.value << "\n";
         log_man << dimer_sep.key << " : " << dimer_sep.value << "\n";
+        log_man << use_sella_internal.key << " : " << use_sella_internal.value
+                << "\n";
         log_man << method_rot.key << " : " << method_rot.value << "\n";
         log_man << method_trans.key << " : " << method_trans.value << "\n";
         log_man << param_trans.key << " : " << param_trans.value[0] << " "

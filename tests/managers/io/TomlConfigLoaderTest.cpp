@@ -1421,24 +1421,25 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
         EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
     }
 
-    // A v8 message (newer than currentSchemaVersion 7) must be rejected.
+    // A message newer than currentSchemaVersion must be rejected.
     {
-        capnp::MallocMessageBuilder v8_msg;
-        auto v8_root = v8_msg.initRoot<gpr::schema::InputParameters>();
-        v8_root.setSchemaVersion(8u);
-        v8_root.getMethod().initNeb();
-        const auto words = capnp::messageToFlatArray(v8_msg);
+        capnp::MallocMessageBuilder future_msg;
+        auto future_root = future_msg.initRoot<gpr::schema::InputParameters>();
+        future_root.setSchemaVersion(
+            static_cast<uint16_t>(gpr::schema::CURRENT_SCHEMA_VERSION + 1u));
+        future_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(future_msg);
         const auto bytes = words.asBytes();
-        const auto v8_path = writeTempToml("");
+        const auto future_path = writeTempToml("");
         {
-            std::ofstream out(v8_path, std::ios::binary);
+            std::ofstream out(future_path, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.begin()),
                       bytes.size());
             ASSERT_TRUE(out);
         }
-        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v8_path},
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{future_path},
                      std::runtime_error);
-        std::remove(v8_path.c_str());
+        std::remove(future_path.c_str());
     }
 }
 

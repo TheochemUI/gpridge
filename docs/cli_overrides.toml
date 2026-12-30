@@ -340,6 +340,7 @@ flags = [
   "--dimer-pre-oracle-emd-near-skip",
   "--dimer-rgmin-translation",
   "--dimer-hssvd-analytic-curvature",
+  "--use-sella-internal",
   "--eval-image1-each-phase",
   "--convergence-force-norm",
   "--converged-force",

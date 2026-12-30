@@ -58,9 +58,10 @@ $Cxx.namespace("gpr::schema");
 # initialization rejects a non-positive nu or s2 by name.
 # 6, Uncertainty.stablePosteriorVariance and GprModel.useRigidNullDeflation.
 # 7, InputParameters.gpInit.
+# 8, DimerParams.useSellaInternal and VibrationalStencil.lanczos.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 7;
+const currentSchemaVersion :UInt16 = 8;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -502,6 +503,10 @@ struct DimerParams {
   # Oracle Hessian stencil. Default full reproduces the stencil that
   # measures every Cartesian coordinate.
   vibrationalStencil @15 :VibrationalStencil = full; # --vibrational-stencil
+
+  # Surrogate saddle relaxation with rgsaddle automatic redundant-internal
+  # Sella P-RFO and analytic GP Hessian-vector products.
+  useSellaInternal @16 :Bool = false; # --use-sella-internal
 }
 
 # L-BFGS controls for the NEB inner relaxation. Maps to the

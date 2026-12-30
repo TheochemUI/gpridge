@@ -793,6 +793,17 @@ CliArgs parseCli(int argc, char** argv)
                            !v ||
                            parseCliBool("--dimer-hssvd-analytic-curvature", *v);
                    }));
+    parser.add(
+        Option("--use-sella-internal")
+            .argName("[BOOL]")
+            .help("use automatic redundant-internal Sella partitioned-RFO with "
+                  "analytic GP HVP for surrogate relaxation [true|false] "
+                  "(bare=true, default false)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_sella_internal =
+                    !v || parseCliBool("--use-sella-internal", *v);
+                args.use_sella_internal_set = true;
+            }));
 
     parser.add(Option("--eval-image1-each-phase")
                    .argName("BOOL")

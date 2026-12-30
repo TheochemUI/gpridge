@@ -354,6 +354,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
+    if (cli.use_sella_internal_set)
+        dimer.setUseSellaInternal(cli.use_sella_internal);
     // A requested Cartesian stencil owns terminal index recovery. Its full
     // Hessian and weak-mode refinements decide acceptance in execute_search;
     // measuring a projected Hessian first duplicates oracle evaluations.

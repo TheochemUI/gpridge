@@ -880,6 +880,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.profile_gradient_split.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_dimer_times") {
       p.profile_dimer_times.value = cast_param<bool>(key, val_obj, "bool");
+    } else if (key == "use_sella_internal") {
+      p.use_sella_internal.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_training_geometry") {
       p.log_training_geometry.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_rank_block_cholesky") {
@@ -2801,6 +2803,13 @@ NB_MODULE(_core, m) {
            "enabled"_a, "Enable dimer phase timing output.")
       .def("get_profile_dimer_times", &atmd::AtomicDimer::getProfileDimerTimes,
            "Return whether dimer phase timing output is enabled.")
+      .def("set_use_sella_internal", &atmd::AtomicDimer::setUseSellaInternal,
+           "enabled"_a,
+           "Use automatic redundant-internal Sella partitioned-RFO with "
+           "analytic GP HVP for surrogate relaxation.")
+      .def("get_use_sella_internal", &atmd::AtomicDimer::useSellaInternal,
+           "Return whether automatic internal Sella surrogate relaxation is "
+           "enabled.")
       .def("get_active_set_change_count",
            &atmd::AtomicDimer::activeSetChangeCount,
            "Number of times activateFrozenAtoms grew the active frozen set\n"

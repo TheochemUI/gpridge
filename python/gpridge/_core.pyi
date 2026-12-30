@@ -2721,6 +2721,14 @@ class AtomicDimer:
     def get_profile_dimer_times(self) -> bool:
         """Return whether dimer phase timing output is enabled."""
         ...
+    def set_use_sella_internal(self, enabled: bool) -> None:
+        """Use automatic redundant-internal Sella partitioned-RFO with analytic
+        GP HVP for surrogate relaxation."""
+        ...
+    def get_use_sella_internal(self) -> bool:
+        """Return whether automatic internal Sella surrogate relaxation is
+        enabled."""
+        ...
     def get_active_set_change_count(self) -> int:
         """Number of times activateFrozenAtoms grew the active frozen set (the
         bloat / stale-history stressor; CuH2-step demonstrator).

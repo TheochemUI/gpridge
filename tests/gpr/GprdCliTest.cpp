@@ -2987,6 +2987,7 @@ TEST(GprdCliTest, NoCiteFlagIsParsedAndSuppressesCitations)
     }
 }
 
+<<<<<<< HEAD
 namespace {
 
 struct NamedRgminMethod {
@@ -3123,4 +3124,51 @@ TEST(GprdCliTest, RgminMethodHonorsViewLengthAndRefusesNul)
     text.push_back('\0');
     text.push_back('x');
     expectRefusedRgminMethod(text);
+}
+
+TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)
+{
+    std::array<char*, 3> default_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    const auto default_cli = parseCli(default_argv.size(), default_argv.data());
+    EXPECT_FALSE(default_cli.use_sella_internal);
+    EXPECT_FALSE(default_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer preserved;
+    configureSeedKernelDimer(preserved);
+    preserved.setUseSellaInternal(true);
+    applyDimerCliOptions(default_cli, preserved);
+    EXPECT_TRUE(preserved.useSellaInternal());
+
+    std::array<char*, 4> bare_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto bare_cli = parseCli(bare_argv.size(), bare_argv.data());
+    EXPECT_TRUE(bare_cli.use_sella_internal);
+    EXPECT_TRUE(bare_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer enabled;
+    configureSeedKernelDimer(enabled);
+    applyDimerCliOptions(bare_cli, enabled);
+    EXPECT_TRUE(enabled.useSellaInternal());
+
+    std::array<char*, 5> false_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--use-sella-internal"),
+        const_cast<char*>("false"),
+    };
+    const auto false_cli = parseCli(false_argv.size(), false_argv.data());
+    EXPECT_FALSE(false_cli.use_sella_internal);
+    EXPECT_TRUE(false_cli.use_sella_internal_set);
+
+    applyDimerCliOptions(false_cli, enabled);
+    EXPECT_FALSE(enabled.useSellaInternal());
 }

@@ -2079,6 +2079,7 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    bool use_sella_internal_ = false;
     /// The inexact-curvature note is one line per search, not one line per
     /// inner rotation.
     bool inexact_curvature_logged_ = false;
@@ -2102,6 +2103,23 @@ private:
                                        gpr::Observation& recovery);
     static rgsaddle_status_t orderOneSurface(
         void* user, gpr_rgsaddle_surface_request_t* request);
+    static int orderOneHvp(void* user, int64_t n_dof, const double* position,
+                           const double* vector, double* action);
+    [[nodiscard]] std::vector<std::uint8_t> movingAtomicElements(
+        Eigen::Index n_atoms) const;
+    bool bindOrderOneSellaSession(
+        gpr::neb::RgSellaSaddle& session, gpr::neb::RgsaddleClient& client,
+        Eigen::Index n_atoms, const Eigen::VectorXd& start,
+        const Eigen::VectorXd& masses, double force_tol,
+        const Eigen::VectorXd* mode_seed = nullptr,
+        double curvature_seed = std::numeric_limits<double>::quiet_NaN());
+    std::optional<double> performSellaInternalRelaxationWithGPR(
+        const double stop_dimer_gp, gpr::Observation& middle_point,
+        gpr::Coord& orient, gpr::Coord& R_previous, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+        DimerSurrogateActionCertificate* action_sink,
+        bool stop_after_first_action);
     /// Cartesian Hessian of the last refused midpoint: measured columns
     /// completed by the scaled model. Consumed by the order-one escape.
     Eigen::MatrixXd escape_hessian_;
@@ -2630,6 +2648,18 @@ public:
     [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
     {
         return use_hssvd_analytic_curvature_;
+    }
+    /// @brief Use automatic redundant-internal Sella partitioned-RFO with
+    /// analytic GP HVP for surrogate relaxation inside the dimer search.
+    void setUseSellaInternal(bool enabled) noexcept
+    {
+        use_sella_internal_ = enabled;
+    }
+    /// @brief Return whether automatic internal Sella surrogate relaxation is
+    /// enabled.
+    [[nodiscard]] bool useSellaInternal() const noexcept
+    {
+        return use_sella_internal_;
     }
     void setHssvdModeSelectionPolicy(HssvdModeSelectionPolicy policy) noexcept
     {

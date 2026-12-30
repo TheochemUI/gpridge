@@ -263,6 +263,8 @@ public:
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool external = false, bool unequal_masses = false);
     void verifyTraceFrameKeepsTheCrystallographicCell();
+    void verifySellaInternalRelaxationWithAnalyticHvp();
+    void verifySellaInternalSubsystemFallsBackToCartesian();
 
     atmd::AtomicDimer dimer;
 

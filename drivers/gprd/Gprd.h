@@ -480,6 +480,8 @@ struct CliArgs {
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
+    bool use_sella_internal = false;  // --use-sella-internal [true|false]
+    bool use_sella_internal_set = false;
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
     // ChemPhysChem 27 (2025), doi:10.1002/cphc.202500730). It lives
     // in selectOptimizationSubset / fps_history: keep the two latest

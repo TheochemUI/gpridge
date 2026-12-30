@@ -401,6 +401,7 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.convergence_force_norm.value = static_cast<int>(
         decodeForceNorm(dimer.getConvergenceForceNorm(),
                         "Unknown convergence force norm in configuration"));
+    parameters.use_sella_internal.value = dimer.getUseSellaInternal();
 
     const auto run = params.getRunSelector();
     parameters.i_dist.value = run.getIDist();
