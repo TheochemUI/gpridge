@@ -37,11 +37,12 @@ thread_local bool sexpat_local_oracle_active = false;
 
 }  // namespace gpr
 
+#include <rgsafemath_exp.h>
+
 #include <algorithm>
 #include <cfloat>
 #include <limits>
 #include <memory>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <utility>
 
@@ -1493,7 +1494,8 @@ void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
         const Eigen::Index begin = c * kChunk;
         const Eigen::Index len = std::min(kChunk, size - begin);
         double* const chunk = data + begin;
-        for (Eigen::Index k = 0; k < len; ++k) chunk[k] *= -0.5;
+        for (Eigen::Index k = 0; k < len; ++k)
+            chunk[k] *= -0.5;
         rgsafemath_exp_array(chunk, chunk, static_cast<std::size_t>(len));
         for (Eigen::Index k = 0; k < len; ++k)
             chunk[k] = product_annihilating_zero(magnitude, chunk[k]);
@@ -1509,9 +1511,11 @@ void scaledExpOfNegHalf(const FieldMatrixd& quad, double factor,
     const double* const src = quad.data();
     double* const dst = out.data();
     const double scale = -0.5 * factor;
-    for (Eigen::Index k = 0; k < size; ++k) dst[k] = scale * src[k];
+    for (Eigen::Index k = 0; k < size; ++k)
+        dst[k] = scale * src[k];
     rgsafemath_exp_array(dst, dst, static_cast<std::size_t>(size));
-    for (Eigen::Index k = 0; k < size; ++k) dst[k] *= magnitude;
+    for (Eigen::Index k = 0; k < size; ++k)
+        dst[k] *= magnitude;
 }
 
 void expOfHalfNegative(
@@ -1523,7 +1527,8 @@ void expOfHalfNegative(
     if (size <= 0) return;
     const double* const src = dist.data();
     double* const dst = out.data();
-    for (Eigen::Index k = 0; k < size; ++k) dst[k] = -0.5 * src[k];
+    for (Eigen::Index k = 0; k < size; ++k)
+        dst[k] = -0.5 * src[k];
     rgsafemath_exp_array(dst, dst, static_cast<std::size_t>(size));
 }
 

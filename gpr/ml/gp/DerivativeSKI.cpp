@@ -3,10 +3,11 @@
 
 #include "gpr/ml/gp/DerivativeSKI.h"
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 
 namespace gpr {

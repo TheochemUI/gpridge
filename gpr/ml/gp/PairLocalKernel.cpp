@@ -573,8 +573,7 @@ void TileEvaluator::contract(const double* W, Eigen::Index row_stride,
                 for (Eigen::Index e = 0; e < 3; ++e) {
                     const Eigen::Index ac = (a + e) * col_stride;
                     const Eigen::Index bc = (b + e) * col_stride;
-                    const double weight =
-                        ra[ac] + (rb[bc] - ra[bc] - rb[ac]);
+                    const double weight = ra[ac] + (rb[bc] - ra[bc] - rb[ac]);
                     sigma += weight * gid * gj[e];
                 }
             }

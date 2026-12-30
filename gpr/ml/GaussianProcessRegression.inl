@@ -1271,12 +1271,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 }
                             }
                         };
-                    const int thread_budget = std::max(
-                        1, std::max(backend().local().concurrency(),
-                                    linalg::tileThreadCount().load()));
-                    const std::size_t workers = std::min(
-                        owned_pairs.size(),
-                        static_cast<std::size_t>(thread_budget));
+                    const int thread_budget =
+                        std::max(1, std::max(backend().local().concurrency(),
+                                             linalg::tileThreadCount().load()));
+                    const std::size_t workers =
+                        std::min(owned_pairs.size(),
+                                 static_cast<std::size_t>(thread_budget));
                     if (workers > 1) {
                         std::vector<std::vector<linalg::ExactSum>> worker_trace(
                             workers, std::vector<linalg::ExactSum>(n_hp));
@@ -1293,12 +1293,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     pairlocal::TileEvaluator local_evaluator(
                                         grad_geom_handle->pair_local, weights,
                                         pair_derivative_groups);
-                                    contract_range(
-                                        local_evaluator, w, workers,
-                                        worker_trace[w],
-                                        diagonal_nugget > 0.0
-                                            ? worker_bex[w].data()
-                                            : nullptr);
+                                    contract_range(local_evaluator, w, workers,
+                                                   worker_trace[w],
+                                                   diagonal_nugget > 0.0
+                                                       ? worker_bex[w].data()
+                                                       : nullptr);
                                 });
                         }
                         for (std::size_t w = 0; w < workers; ++w) {
@@ -1627,14 +1626,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     const int global_col =
                                         static_cast<int>(obs_j * tile_size);
                                     int lld = 0;
-                                    const double* W =
-                                        _mpi_st.cached_inv_block(global_row,
-                                                                 global_col,
-                                                                 lld);
+                                    const double* W = _mpi_st.cached_inv_block(
+                                        global_row, global_col, lld);
                                     eval.prepare(obs_i, obs_j);
-                                    eval.contract(
-                                        W, 1, lld,
-                                        /*lower_only=*/obs_i == obs_j, part);
+                                    eval.contract(W, 1, lld,
+                                                  /*lower_only=*/obs_i == obs_j,
+                                                  part);
                                     const double weight =
                                         obs_i == obs_j ? 1.0 : 2.0;
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
@@ -1675,21 +1672,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         const int thread_budget = std::max(
                             1, std::max(backend().local().concurrency(),
                                         linalg::tileThreadCount().load()));
-                        const std::size_t workers = std::min(
-                            owned_pairs.size(),
-                            static_cast<std::size_t>(thread_budget));
+                        const std::size_t workers =
+                            std::min(owned_pairs.size(),
+                                     static_cast<std::size_t>(thread_budget));
                         if (workers > 1) {
-                            const bool track_bex =
-                                diagonal_nugget > 0.0 &&
-                                !alpha_k_quadratic.empty();
+                            const bool track_bex = diagonal_nugget > 0.0 &&
+                                                   !alpha_k_quadratic.empty();
                             std::vector<std::vector<linalg::ExactSum>>
                                 worker_trace(
                                     workers,
                                     std::vector<linalg::ExactSum>(n_hp));
                             std::vector<std::vector<linalg::ExactSum>>
-                                worker_bex(
-                                    track_bex ? workers : 0,
-                                    std::vector<linalg::ExactSum>(n_hp));
+                                worker_bex(track_bex ? workers : 0,
+                                           std::vector<linalg::ExactSum>(n_hp));
                             {
                                 const linalg::ScopedSerialProducts
                                     serial_products;

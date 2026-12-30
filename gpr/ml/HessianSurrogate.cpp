@@ -4,11 +4,12 @@
 
 #include "HessianSurrogate.h"
 
+#include <rgsafemath_exp.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>

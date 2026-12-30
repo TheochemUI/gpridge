@@ -315,4 +315,3 @@ companion host/device utilities tailored for GP covariance assembly:
   standalone GPU-resident blocked Cholesky benchmarks for the `1/r` `SexpatCF`
   energy-and-force covariance matrix, combining INT8 MMA trailing updates with
   fused Q16.112 CRT recovery and explicit round-to-nearest diagonal panels.
-

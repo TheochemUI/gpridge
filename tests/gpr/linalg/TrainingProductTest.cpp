@@ -193,12 +193,12 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     auto out_cancel = out_store.topRows(2);
     std::uint64_t undecided = 999;
     if (gpr::linalg::trainingProductHasCertifiedGram()) {
-        ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(
-            x_cancel, out_cancel, true, &undecided));
+        ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(x_cancel, out_cancel,
+                                                          true, &undecided));
         EXPECT_EQ(undecided, 2u);
     } else {
-        EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(
-            x_cancel, out_cancel, true, &undecided));
+        EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(x_cancel, out_cancel,
+                                                           true, &undecided));
         out_cancel =
             gpr::linalg::certifiedTrainingGram(x_cancel, true, &undecided);
         EXPECT_EQ(undecided, 4u);
@@ -221,7 +221,8 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     for (int j = 0; j < 17; ++j) {
         for (int i = j; i < 17; ++i) {
             gpr::linalg::ExactAccumulator<2> ref;
-            for (int t = 0; t < 13; ++t) ref.addProduct(f(i, t), f(j, t));
+            for (int t = 0; t < 13; ++t)
+                ref.addProduct(f(i, t), f(j, t));
             EXPECT_DOUBLE_EQ(gram(i, j), ref.value());
             EXPECT_DOUBLE_EQ(gram(j, i), ref.value());
         }
@@ -238,9 +239,8 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     EXPECT_EQ(empty_undecided, 0u);
 
     Eigen::MatrixXd bad_out(3, 2);
-    EXPECT_THROW(
-        gpr::linalg::tryCertifiedTrainingGram(x_cancel, bad_out, true),
-        std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::tryCertifiedTrainingGram(x_cancel, bad_out, true),
+                 std::invalid_argument);
     Eigen::MatrixXd sq = fixture(3, 3, 0.9);
     EXPECT_THROW(gpr::linalg::tryCertifiedTrainingGram(sq, sq, true),
                  std::invalid_argument);

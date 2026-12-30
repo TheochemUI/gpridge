@@ -6,8 +6,9 @@
 // decomposeCovarianceMatrixScalapack assembles the training kernel
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
-#include <cstdio>
 #include <rgsafemath_exp.h>
+
+#include <cstdio>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
@@ -3234,9 +3235,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             }
         };
 
-        const int thread_budget = std::max(
-            1, std::max(backend().local().concurrency(),
-                        linalg::tileThreadCount().load()));
+        const int thread_budget =
+            std::max(1, std::max(backend().local().concurrency(),
+                                 linalg::tileThreadCount().load()));
         if (tiles.ready() && thread_budget > 1) {
             std::vector<std::pair<Index_t, Index_t>> owned_tiles;
             for (Index_t obs_i = first_obs; obs_i < n_obs; ++obs_i) {
@@ -3279,9 +3280,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             };
             if (workers > 1) {
                 const linalg::ScopedSerialProducts serial_products;
-                linalg::TilePool::instance().runWith(
-                    static_cast<int>(workers), static_cast<long>(workers),
-                    run_worker);
+                linalg::TilePool::instance().runWith(static_cast<int>(workers),
+                                                     static_cast<long>(workers),
+                                                     run_worker);
             } else if (workers == 1) {
                 run_worker(0);
             }

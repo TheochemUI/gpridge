@@ -366,9 +366,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             pairlocal::TileEvaluator(local, weights).parameterCount();
         for (const auto parameter: *derivative_indices)
             if (parameter <= 0 || parameter >= parameter_count) return false;
-        const int thread_budget = std::max(
-            1, std::max(workspace.local().concurrency(),
-                        linalg::tileThreadCount().load()));
+        const int thread_budget =
+            std::max(1, std::max(workspace.local().concurrency(),
+                                 linalg::tileThreadCount().load()));
         const std::size_t workers =
             std::min(owned, static_cast<std::size_t>(thread_budget));
         // Each pair owns two columns, retaining the direct and transposed
@@ -463,9 +463,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         covariance_derivatives->assign(1 + derivative_parameters.size(),
                                        EigenMatrix::Zero(n, n));
     }
-    const int thread_budget = std::max(
-        1, std::max(workspace.local().concurrency(),
-                    linalg::tileThreadCount().load()));
+    const int thread_budget =
+        std::max(1, std::max(workspace.local().concurrency(),
+                             linalg::tileThreadCount().load()));
     const std::size_t workers =
         std::min(owned, static_cast<std::size_t>(thread_budget));
     const auto run_tile_worker = [&](long worker) {
@@ -2286,17 +2286,17 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
     }
     const Eigen::VectorXd channels =
         Eigen::VectorXd::LinSpaced(tile, 0.0, static_cast<double>(tile - 1));
-    const int thread_budget = std::max(
-        1, std::max(backend().local().concurrency(),
-                    linalg::tileThreadCount().load()));
+    const int thread_budget =
+        std::max(1, std::max(backend().local().concurrency(),
+                             linalg::tileThreadCount().load()));
     const std::size_t workers =
         std::min(owned.size(), static_cast<std::size_t>(thread_budget));
     const auto run_distributed_worker = [&](long worker) {
         pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
         Eigen::MatrixXd block;
         EigenMatrix values(tile, tile);
-        for (std::size_t k = static_cast<std::size_t>(worker);
-             k < owned.size(); k += workers) {
+        for (std::size_t k = static_cast<std::size_t>(worker); k < owned.size();
+             k += workers) {
             const auto [i, j] = owned[k];
             evaluator.prepare(i, j);
             evaluator.tile(0, block);
@@ -2814,9 +2814,9 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             }
         }
     };
-    const int thread_budget = std::max(
-        1, std::max(backend().local().concurrency(),
-                    linalg::tileThreadCount().load()));
+    const int thread_budget =
+        std::max(1, std::max(backend().local().concurrency(),
+                             linalg::tileThreadCount().load()));
     if (tiles.ready() && thread_budget > 1) {
         std::vector<std::pair<Index_t, Index_t>> owned_tiles;
         for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
@@ -2824,10 +2824,9 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
                 if (lower_only && obs_j > obs_i) break;
                 const int col_start = static_cast<int>(obs_j * obs_tile_size2);
-                if (whole_tiles
-                        ? !st.owns_global_entry(row_start, col_start)
-                        : !owns_any_entry(row_start, obs_tile_size1, col_start,
-                                          obs_tile_size2))
+                if (whole_tiles ? !st.owns_global_entry(row_start, col_start)
+                                : !owns_any_entry(row_start, obs_tile_size1,
+                                                  col_start, obs_tile_size2))
                     continue;
                 owned_tiles.emplace_back(obs_i, obs_j);
             }

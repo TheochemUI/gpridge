@@ -8,6 +8,8 @@
 
 #include "StableBasis.h"
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
@@ -18,7 +20,6 @@
 #include <cstdlib>
 #include <limits>
 #include <random>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <vector>
 

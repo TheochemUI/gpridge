@@ -133,12 +133,12 @@ extern "C" __attribute__((visibility("default"))) int rgsafemath_gram_filter_v1(
             !gpr::linalg::schemeii::columnMajorSpanFits(n, n, ldout))
             throw std::invalid_argument(
                 "invalid rgsafemath_gram_filter_v1 storage layout");
-        const auto x_span = static_cast<std::size_t>(k - 1) *
-                                static_cast<std::size_t>(ldx) +
-                            static_cast<std::size_t>(n);
-        const auto out_span = static_cast<std::size_t>(n - 1) *
-                                  static_cast<std::size_t>(ldout) +
-                              static_cast<std::size_t>(n);
+        const auto x_span =
+            static_cast<std::size_t>(k - 1) * static_cast<std::size_t>(ldx) +
+            static_cast<std::size_t>(n);
+        const auto out_span =
+            static_cast<std::size_t>(n - 1) * static_cast<std::size_t>(ldout) +
+            static_cast<std::size_t>(n);
         std::less<const double*> less;
         if (less(x, out + out_span) && less(out, x + x_span))
             throw std::invalid_argument(

@@ -953,11 +953,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             const auto same_bytes = [](const auto& lhs, const auto& rhs) {
                 return lhs.rows() == rhs.rows() && lhs.cols() == rhs.cols() &&
                        (lhs.size() == 0 ||
-                        std::memcmp(
-                            lhs.data(), rhs.data(),
-                            static_cast<std::size_t>(lhs.size()) *
-                                sizeof(typename std::decay_t<
-                                       decltype(lhs)>::Scalar)) == 0);
+                        std::memcmp(lhs.data(), rhs.data(),
+                                    static_cast<std::size_t>(lhs.size()) *
+                                        sizeof(typename std::decay_t<
+                                               decltype(lhs)>::Scalar)) == 0);
             };
             auto& cache = alpha_k_predict_cache_;
             const bool cache_hit =
