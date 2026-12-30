@@ -2630,8 +2630,9 @@ inline void trsmDot2Cm(bool upper, bool unit_diag, bool transpose,
     return rgsafemath_place_local(buf, n) == 1;
 }
 
-/// @brief Compensated CSR residual `out_r = b - A * x` and `out_abs = |A| |x| + |b|`
-/// (row-major `m x rhs_cols` for `b`, `out_r`, `out_abs`; `n_cols x rhs_cols` for `x`).
+/// @brief Compensated CSR residual `out_r = b - A * x` and optional
+/// `out_abs = |A| |x|` (row-major `m x rhs_cols` for `b`, `out_r`, `out_abs`;
+/// `n_cols x rhs_cols` for `x`).
 inline void csrDot2Residual(const std::size_t* indptr,
                             const std::size_t* indices, const double* data,
                             std::size_t nnz, const double* x, const double* b,

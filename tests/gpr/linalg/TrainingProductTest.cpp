@@ -171,16 +171,21 @@ TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
 
 TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
 {
-    // Exact cancellation: rows 0 and 1 have dot product 1*1 + 1*(-1) + 2^-118,
-    // which underflows standard binary64 accumulation to 0.0.
+    // Exact cancellation with nonzero TwoProd residuals: rows 0 and 1 have
+    // dot product a*a - a*a + 2^-118 where a = 1 + 2^-52 has TwoProd residual
+    // 2^-104, forcing rgsafemath_gram_filter_v1 to leave (0, 1) and (1, 0)
+    // undecided for host ExactAccumulator<2> completion while certifying the
+    // diagonal entries.
+    const double a = 1.0 + std::ldexp(1.0, -52);
     const double tiny = std::ldexp(1.0, -59);
+    const double exact_diag = 2.0 + std::ldexp(1.0, -50);
     const double exact_offdiag = std::ldexp(1.0, -118);
     Eigen::MatrixXd x_store = Eigen::MatrixXd::Constant(5, 3, 77.0);
-    x_store(0, 0) = 1.0;
-    x_store(0, 1) = 1.0;
+    x_store(0, 0) = a;
+    x_store(0, 1) = a;
     x_store(0, 2) = tiny;
-    x_store(1, 0) = 1.0;
-    x_store(1, 1) = -1.0;
+    x_store(1, 0) = a;
+    x_store(1, 1) = -a;
     x_store(1, 2) = tiny;
     const auto x_cancel = x_store.topRows(2);
 
@@ -190,7 +195,7 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     if (gpr::linalg::trainingProductHasCertifiedGram()) {
         ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(
             x_cancel, out_cancel, true, &undecided));
-        EXPECT_GE(undecided, 2u);
+        EXPECT_EQ(undecided, 2u);
     } else {
         EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(
             x_cancel, out_cancel, true, &undecided));
@@ -200,8 +205,8 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     }
     EXPECT_EQ(out_store.bottomRows(3).minCoeff(), 19.0);
     EXPECT_EQ(out_store.bottomRows(3).maxCoeff(), 19.0);
-    EXPECT_DOUBLE_EQ(out_cancel(0, 0), 2.0);
-    EXPECT_DOUBLE_EQ(out_cancel(1, 1), 2.0);
+    EXPECT_DOUBLE_EQ(out_cancel(0, 0), exact_diag);
+    EXPECT_DOUBLE_EQ(out_cancel(1, 1), exact_diag);
     EXPECT_DOUBLE_EQ(out_cancel(0, 1), exact_offdiag);
     EXPECT_DOUBLE_EQ(out_cancel(1, 0), exact_offdiag);
 

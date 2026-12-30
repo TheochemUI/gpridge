@@ -1246,8 +1246,8 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
                     abs_vec);
     EXPECT_DOUBLE_EQ(r_vec[0], 0.75);
     EXPECT_DOUBLE_EQ(r_vec[1], 3.5);
-    EXPECT_GT(abs_vec[0], 2.0e16);
-    EXPECT_GT(abs_vec[1], 6.0e8);
+    EXPECT_DOUBLE_EQ(abs_vec[0], 2.0e16 + 3.25);
+    EXPECT_DOUBLE_EQ(abs_vec[1], 3.0e8 + 6.5);
 
     // Subtraction-free dense GTH front elimination and forward/adjoint solves.
     double low[6] = {0.0, 2.0, 1.0, 3.0, 0.0, 4.0};
