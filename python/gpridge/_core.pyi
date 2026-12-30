@@ -23,8 +23,8 @@ def assess_traced_irc(
     saddle: NDArray[np.float64],
     reactant: NDArray[np.float64],
     product: NDArray[np.float64],
-    forward: NDArray[np.float64],
-    reverse: NDArray[np.float64],
+    forward: NDArray[np.float64] | Observation,
+    reverse: NDArray[np.float64] | Observation,
     force_tolerance: float,
     hessian_step: float = 0.01,
     check_minimum: Callable[[str, NDArray[np.float64], NDArray[np.float64]], bool]

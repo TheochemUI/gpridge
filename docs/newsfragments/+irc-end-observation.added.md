@@ -1,0 +1,1 @@
+Pass the last measured row of each IRC branch to `assess_traced_irc` as an `Observation`. Relaxation reuses the energy and gradient only at identical coordinates. The minimum checks still run on both ends.

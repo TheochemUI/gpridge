@@ -138,6 +138,17 @@ Masses have shape =(N,)= in amu. The callback receives one coordinate array
 and returns the energy in eV and the gradient in eV/angstrom. Negate the
 forces once at this boundary. The optional =hessian_step= is in angstrom.
 
+If the walker already evaluated an end, pass that end as one
+=Observation= from the same surface. For a three-atom reaction, put
+=(x0, y0, z0, x1, y1, z1, x2, y2, z2)= in =R[0]=, its energy in
+=E[0, 0]= and the nine gradient components in =G[0]=. Both =R= and
+=G= have shape =(1, 9)=. Keep the atom order, cell, charge, spin and
+potential fixed between measuring a row and using it. Only a coordinate
+match down to the last bit reuses the row. Two measurements at identical
+coordinates must agree. The independent minimum check still evaluates
+its own centre. Count the original measurement in the walk and the
+remaining calls in the relaxation.
+
 The two traced ends use a full Cartesian stencil to decide whether to
 descend along a remaining negative mode. An approving observer sees
 the same positions and the same oracle calls as a run without one.
