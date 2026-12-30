@@ -82,11 +82,29 @@ def test_ldd_parses_absolute_needed() -> None:
     )
 
 
+def test_archive_exports() -> None:
+    import check_openblas_hidden as chk
+
+    private = {"sgemm_", "dgemm_", "ddot_", "dgesvd_"}
+    dyn = """00001 T sgemm_
+00002 T gpridge_blas_dgemm_
+00003 W ddot_@@LAPACK
+00004 t dgemm_
+      U dgesvd_
+"""
+    assert chk._exports(dyn, private) == {"sgemm_", "ddot_"}
+    assert chk.dynamic_symbols(dyn) == (
+        {"dgesvd_"},
+        {"sgemm_", "gpridge_blas_dgemm_", "ddot_"},
+    )
+
+
 def main() -> int:
     test_usage()
     test_missing_file()
     test_nm_failure_is_not_clean()
     test_ldd_parses_absolute_needed()
+    test_archive_exports()
     print("test_check_openblas_hidden: ok")
     return 0
 

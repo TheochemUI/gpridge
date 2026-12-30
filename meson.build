@@ -718,7 +718,7 @@ openblas_uma_link_depends = []
 # inner_small_matrix_thread SIGSEGVs at 0x160 on the first UmaPot force.
 # A DT_NEEDED libopenblas is enough, whichever option put it there: a
 # conda or pixi liblapack.so is libopenblas under another name. Such a
-# build static-includes the archive by path and hides cblas_* from
+# build static-includes the archive by path and hides its symbols from
 # .dynsym so libtorch_cpu keeps its own batch GEMM.
 torch_in_process = get_option('use_rgpot_uma') or get_option(
     'use_rgpot_metatomic',
@@ -783,15 +783,28 @@ if get_option('eigen_use_blas') and torch_in_process
         'eigen_use_blas=true with ' + ' and '.join(_torch_opts) + ' links liblapacke. liblapacke loads libopenblas.so through libblas.so.3 and brings the shared cblas_sgemm_batch load back. Leave eigen_use_blas false on that build.',
     )
 endif
-# Do not pass --exclude-libs,libopenblas.a: that hides dgesvd_/dgemm_ as
-# well, and those Fortran LAPACK symbols are referenced by
-# libgpridge.so. Hide only the CBLAS entries torch AOTI binds.
+# A model loaded later must bind both CBLAS and Fortran calls to its own
+# BLAS. The archive also contains CPU-specific symbol names.
 openblas_static_dep = disabler()
+openblas_check_args = []
 if openblas_archive != ''
-    openblas_uma_link_depends = files('scripts/hide-openblas-cblas.map')
+    _openblas_map = configure_file(
+        input: [openblas_archive, 'scripts/hide-openblas-cblas.map'],
+        output: 'openblas-private.map',
+        command: [
+            find_program('python3'),
+            files('scripts/openblas_symbols.py'),
+            '--archive',
+            '@INPUT0@',
+            '@OUTPUT@',
+            '@INPUT1@',
+        ],
+    )
+    openblas_check_args = ['--archive', openblas_archive]
+    openblas_uma_link_depends = [_openblas_map]
     _openblas_static_link = [
         openblas_archive,
-        '-Wl,--version-script=' + meson.current_source_dir() / 'scripts' / 'hide-openblas-cblas.map',
+        '-Wl,--version-script=' + _openblas_map.full_path(),
     ]
     _openblas_static_deps = []
     # OpenMP-built static OpenBLAS (e.g. EESSI foss/2026.1) references
@@ -856,12 +869,7 @@ kokkos_links_openmp = false
 distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 scalapack_stripped_dir = ''
 scalapack_stripped_so = ''
-openblas_undef_link_args = []
-if openblas_archive != '' and get_option('with_ira')
-    # Stripped libira.so drops DT_NEEDED libopenblas; export its two Fortran
-    # LAPACK entry points from the static archive inside libgpridge.
-    openblas_undef_link_args += ['-Wl,-u,dgeev_', '-Wl,-u,dgesvd_']
-endif
+openblas_responses = []
 if distributed_linalg_backend
     # MPI is found for C, so the deprecated C++ bindings mpi.h declares
     # would need a libmpi_cxx that is not linked.
@@ -1087,6 +1095,16 @@ elif linalg_backend == 'stdpar'
 elif linalg_backend == 'scalapack'
     gpridge_args += ['-DGPR_LINALG_SCALAPACK']
     gpridge_deps += dependency('mpi', language: 'c', required: true)
+elif linalg_backend == 'slate'
+    gpridge_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
+    slate_kernel_deps = []
+    mpi_dep = dependency('mpi', language: 'c', required: true)
+    slate_dep = dependency('slate', method: 'cmake', required: true)
+    gpridge_deps += [mpi_dep, slate_dep]
+    slate_kernel_deps += [mpi_dep, slate_dep]
+endif
+
+if distributed_linalg_backend
     scalapack_dep = disabler()
     if openblas_archive != ''
         # When torch is in process with static libopenblas.a, CMake's
@@ -1094,8 +1112,8 @@ elif linalg_backend == 'scalapack'
         # which resolves to conda's shared libopenblas.so.0 (SIGSEGV at 0x160
         # in inner_small_matrix_thread). Conda libscalapack.so itself also
         # DT_NEEDs libblas.so.3/liblapack.so.3 -> libopenblasp-*.so. Copy and
-        # strip those OpenBLAS-backed NEEDED entries and export the referenced
-        # Fortran BLAS/LAPACK symbols from static libopenblas.a in libgpridge.
+        # replace only the OpenBLAS-backed dependencies with private
+        # aliases shared by the ScaLAPACK and SLATE configurations.
         _sc_search_dirs = []
         if env_libdir != ''
             _sc_search_dirs += [env_libdir]
@@ -1139,9 +1157,7 @@ elif linalg_backend == 'scalapack'
             endif
             scalapack_stripped_dir = _sc_patch_dir
             scalapack_stripped_so = _sc_patch_so
-            if fs.is_file(_sc_undef_rsp) and fs.size(_sc_undef_rsp) > 0
-                openblas_undef_link_args += ['-Wl,@' + _sc_undef_rsp]
-            endif
+            openblas_responses += [_sc_undef_rsp]
             scalapack_dep = declare_dependency(
                 link_args: ['-L' + scalapack_stripped_dir, '-lscalapack'],
             )
@@ -1170,88 +1186,8 @@ elif linalg_backend == 'scalapack'
         endif
     endif
     gpridge_deps += scalapack_dep
-elif linalg_backend == 'slate'
-    gpridge_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
-    slate_kernel_deps = []
-    mpi_dep = dependency('mpi', language: 'c', required: true)
-    slate_dep = dependency('slate', method: 'cmake', required: true)
-    gpridge_deps += [mpi_dep, slate_dep]
-    slate_kernel_deps += [mpi_dep, slate_dep]
-    scalapack_dep = disabler()
-    if openblas_archive != ''
-        _sc_search_dirs = []
-        if env_libdir != ''
-            _sc_search_dirs += [env_libdir]
-        else
-            _eb_sc = run_command('printenv', 'EBROOTSCALAPACK', check: false).stdout().strip()
-            if _eb_sc != ''
-                _sc_search_dirs += [_eb_sc / 'lib', _eb_sc / 'lib64']
-            endif
-            _sc_search_dirs += [
-                '/usr/lib',
-                '/usr/lib64',
-                '/usr/lib/x86_64-linux-gnu',
-            ]
-        endif
-        _sc_so = ''
-        foreach _dir : _sc_search_dirs
-            if _sc_so == '' and fs.is_file(_dir / 'libscalapack.so')
-                _sc_so = _dir / 'libscalapack.so'
-            endif
-        endforeach
-        if _sc_so != ''
-            _sc_patch_dir = meson.project_build_root() / 'subprojects' / 'scalapack_stripped'
-            _sc_patch_so = _sc_patch_dir / 'libscalapack.so'
-            _sc_undef_rsp = _sc_patch_dir / 'scalapack_openblas_undefs.rsp'
-            _sc_strip = run_command(
-                find_program('python3'),
-                meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
-                '--archive',
-                openblas_archive,
-                '--write-undef-rsp',
-                _sc_undef_rsp,
-                _sc_so,
-                _sc_patch_so,
-                env_libdir,
-                check: false,
-            )
-            if _sc_strip.returncode() != 0
-                error(
-                    'SLATE/ScaLAPACK with UMA/metatomic and static libopenblas.a cannot strip OpenBLAS DT_NEEDED from ' + _sc_so + ': ' + _sc_strip.stderr().strip(),
-                )
-            endif
-            scalapack_stripped_dir = _sc_patch_dir
-            scalapack_stripped_so = _sc_patch_so
-            if fs.is_file(_sc_undef_rsp) and fs.size(_sc_undef_rsp) > 0
-                openblas_undef_link_args += ['-Wl,@' + _sc_undef_rsp]
-            endif
-            scalapack_dep = declare_dependency(
-                link_args: ['-L' + scalapack_stripped_dir, '-lscalapack'],
-            )
-        else
-            _scalapack_link = ['-lscalapack']
-            if env_libdir != ''
-                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
-            endif
-            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
-                error('scalapack library not found')
-            endif
-            scalapack_dep = declare_dependency(link_args: _scalapack_link)
-        endif
-    else
-        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
-        if not scalapack_dep.found()
-            _scalapack_link = ['-lscalapack']
-            if env_libdir != ''
-                _scalapack_link = ['-L' + env_libdir] + _scalapack_link
-            endif
-            if not cpp_compiler.has_multi_link_arguments(_scalapack_link)
-                error('scalapack library not found')
-            endif
-            scalapack_dep = declare_dependency(link_args: _scalapack_link)
-        endif
-    endif
-    gpridge_deps += scalapack_dep
+endif
+if linalg_backend == 'slate'
     slate_kernel_deps += [
         eigen_dep,
         scalapack_dep,
@@ -3303,236 +3239,6 @@ else
 endif
 gpridge_sources += gpr_sbom_digest_h
 
-libgpridge_openblas_undefs = []
-if openblas_undef_link_args.length() > 0
-    libgpridge_openblas_undefs = [
-        declare_dependency(link_args: openblas_undef_link_args),
-    ]
-endif
-
-libgpridge = library(
-    'gpridge',
-    gpridge_sources,
-    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep,
-    cpp_args: gpridge_args,
-    cuda_args: gpridge_cuda_args,
-    link_with: gpridge_link_with,
-    link_whole: [core_math_project.get_variable('core_math_lib')] + gpridge_link_whole,
-    link_language: 'cpp',
-    link_depends: openblas_uma_link_depends + rgpot_neighbour_link_depends,
-    build_rpath: rgsaddle_build_rpath,
-    install_rpath: rgsaddle_install_rpath,
-    install: get_option('do_install'),
-)
-
-# The v1 training-product C ABI over the CPU Scheme II engines, for programs
-# that load a product library by path (--training-product-library PATH, with
-# GPR_SCHEME2 selecting the engine). In-process runs pass a scheme2:...
-# specification instead and do not load it.
-libgpr_scheme2_product = shared_library(
-    'gpr_scheme2_product',
-    files(
-        'gpr/linalg/schemeii/SchemeII.cpp',
-        'gpr/linalg/schemeii/TrainingProductAbi.cpp',
-    ),
-    dependencies: gpridge_deps,
-    cpp_args: gpridge_args,
-    include_directories: gpridge_incdirs,
-    link_language: 'cpp',
-    link_depends: openblas_uma_link_depends,
-    build_rpath: env_libdir,
-    install_rpath: env_libdir,
-    gnu_symbol_visibility: 'hidden',
-    install: get_option('do_install'),
-)
-
-# MKL reaches the INT8 Scheme II engine only through this shim: its MKL
-# dependencies stay in the shim's local symbol scope (see SchemeII.cpp).
-scheme2_mkl_shim = []
-if get_option('mkl_libdir') != ''
-    _mkl_dir = get_option('mkl_libdir')
-    scheme2_mkl_shim = shared_library(
-        'gpr_scheme2_mkl',
-        files('gpr/linalg/schemeii/MklShim.c'),
-        link_args: [
-            '-L' + _mkl_dir,
-            '-Wl,--no-as-needed',
-            '-lmkl_intel_lp64',
-            '-lmkl_sequential',
-            '-lmkl_core',
-            '-Wl,--as-needed',
-        ],
-        build_rpath: _mkl_dir,
-        install_rpath: _mkl_dir,
-        install: get_option('do_install'),
-    )
-endif
-
-# Device half of the INT8 Scheme II engine (gpr/linalg/schemeii/CudaEngine.h).
-# -fmad=false keeps the reconstruction free of contracted multiply-adds, as
-# -ffp-contract=off does on the host, so the device returns the host bits.
-scheme2_cuda_lib = []
-if get_option('scheme2_cuda')
-    add_languages('cuda', native: false, required: true)
-    scheme2_cuda_dep = dependency(
-        'cuda',
-        version: '>=11',
-        modules: ['cudart', 'cublas'],
-        required: true,
-    )
-    scheme2_cuda_args = ['-std=c++17', '-fmad=false', '-Xcompiler=-fPIC']
-    _arches = get_option('scheme2_cuda_arch').split(',')
-    foreach arch : _arches
-        scheme2_cuda_args += [
-            '-gencode=arch=compute_' + arch + ',code=sm_' + arch,
-        ]
-    endforeach
-    scheme2_cuda_args += [
-        '-gencode=arch=compute_' + _arches[-1] + ',code=compute_' + _arches[-1],
-    ]
-    scheme2_cuda_lib = shared_library(
-        'gpr_scheme2_cuda',
-        files('gpr/linalg/schemeii/CudaEngine.cu'),
-        cuda_args: scheme2_cuda_args,
-        dependencies: [scheme2_cuda_dep],
-        link_language: 'cpp',
-        gnu_symbol_visibility: 'hidden',
-        build_rpath: env_libdir,
-        install_rpath: env_libdir,
-        install: get_option('do_install'),
-    )
-endif
-
-gpridge_dep = declare_dependency(
-    link_with: libgpridge,
-    include_directories: gpridge_incdirs,
-    # Public templates and Eigen objects share the library's configuration.
-    compile_args: gpridge_args,
-    dependencies: gpridge_deps,
-)
-
-# libgpr_engine.so: the learning GP behind the generic rgpot engine C
-# ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
-# the surrogate as an ordinary potential.
-# The engine's PotentialSpec schema is carried by rgpot's dependency.
-gpr_engine_deps = gpridge_deps
-
-libgpr_engine = shared_library(
-    'gpr_engine',
-    files('gpr/potentials/GprEngineAbi.cpp') + rgpot_engine_abi_stamp_source,
-    dependencies: gpr_engine_deps,
-    cpp_args: gpridge_args,
-    build_rpath: env_libdir,
-    install_rpath: gpr_wheel_libs ? gpr_wheel_rpath : env_libdir,
-    link_with: [libgpridge] + gpridge_link_with,
-    link_language: 'cpp',
-    link_depends: openblas_uma_link_depends,
-    gnu_symbol_visibility: 'hidden',
-    install: get_option('do_install') or gpr_wheel_libs,
-    install_dir: gpr_wheel_libdir,
-)
-
-engine_abi_stamp_libraries = [libgpr_engine]
-foreach engine : [cpmd_engine_lib, cp2k_engine_lib, lammps_engine_lib]
-    if not is_disabler(engine)
-        engine_abi_stamp_libraries += engine
-    endif
-endforeach
-
-if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
-    _lib_hidden_cblas_args = [
-        meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
-        libgpridge,
-    ]
-    if scalapack_stripped_so != ''
-        _lib_hidden_cblas_args += [scalapack_stripped_so]
-    endif
-    test(
-        'openblas_cblas_hidden',
-        find_program('python3'),
-        args: _lib_hidden_cblas_args,
-    )
-endif
-
-if get_option('with_python')
-    subdir('python')
-endif
-
-if get_option('use_capnp')
-    subdir('schema')
-    # Always the wrap's toml++, never an installed one: no release has the
-    # parser fixes that the wrap pins.
-    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
-        'tomlplusplus_dep',
-    )
-    # The legacy TOML profile needs bool_to_mmf_mode and auto_as_unset.
-    rgconf_dep = dependency(
-        'rgconf',
-        version: '>=0.6.0',
-        fallback: ['rgconf', 'rgconf_dep'],
-    )
-    nlohmann_json_dep = dependency(
-        'nlohmann_json',
-        fallback: ['nlohmann_json', 'nlohmann_json_dep'],
-    )
-    rgconf_link_dep = rgconf_dep
-    if rgconf_dep.type_name() == 'internal'
-        # Copy the cargo cdylib into the build root so DT_NEEDED is the bare
-        # filename (no subprojects/rgconf/ path that bypasses DT_RUNPATH when
-        # tests run from source_root) and install it beside libcapnp_fileloader.
-        _rgconf_sub = subproject('rgconf')
-        _rgconf_cargo = _rgconf_sub.get_variable('rgconf_cargo')
-        if host_machine.system() == 'darwin'
-            _rgconf_so_name = 'librgconf_c_abi.dylib'
-        elif host_machine.system() == 'windows'
-            _rgconf_so_name = 'rgconf_c_abi.dll'
-        else
-            _rgconf_so_name = 'librgconf_c_abi.so'
-        endif
-        rgconf_shared_lib = custom_target(
-            'rgconf-shared-lib',
-            input: _rgconf_cargo[0],
-            output: _rgconf_so_name,
-            command: [
-                find_program('python3', required: true),
-                '-c',
-                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
-                '@INPUT@',
-                '@OUTPUT@',
-            ],
-            build_by_default: true,
-            # rgconf's own meson.build already installs librgconf_c_abi into libdir
-            # when do_install=true; only copy to the Python wheel dir here.
-            install: gpr_wheel_libs,
-            install_dir: gpr_wheel_libdir,
-        )
-        rgconf_link_dep = declare_dependency(
-            dependencies: [rgconf_dep.partial_dependency(includes: true)],
-            link_with: rgconf_shared_lib,
-            version: rgconf_dep.version(),
-        )
-    endif
-    capnp_fileloader = library(
-        'capnp_fileloader',
-        'managers/io/CapnProtoManager.cpp',
-        'managers/io/CapnProtoNebLoader.cpp',
-        'managers/io/TomlConfigLoader.cpp',
-        'managers/io/UnifiedConfigMessage.cpp',
-        dependencies: [
-            gpridge_deps,
-            capnp_rpc_dep,
-            gpridge_dep,
-            tomlplusplus_dep,
-            rgconf_link_dep,
-            nlohmann_json_dep,
-        ],
-        cpp_args: gpridge_args,
-        link_with: param_capnp,
-        link_language: 'cpp',
-        install: get_option('do_install'),
-    )
-endif
-
 # Command-line drivers. gprd (dimer) and gprn (NEB) are installed
 # products: they link the library dependency set only, never gtest, and
 # build for a top-level project with or without the test suite.
@@ -3728,11 +3434,9 @@ if build_drivers
             )
         endif
         ira_enabled = true
-        # Campaign libira.so DT_NEEDs libopenblas.so.0. That maps
-        # cblas_sgemm_batch into gprn after libgpridge static-includes
-        # the archive, and torch AOTI SIGSEGVs at 0x160. Copy into the
-        # build dir and drop that NEEDED; dgemm_ resolves from the
-        # static-included archive in libgpridge (cblas_* stay hidden).
+        # IRA shares the private BLAS aliases with ScaLAPACK. Read its
+        # imports from the selected library, including a subproject built
+        # by Ninja, before linking libgpridge.
         if ira_needs_blas_isolation
             if not is_disabler(ira_native_library)
                 if not ira_native_library.full_path().endswith('.so')
@@ -3748,19 +3452,26 @@ if build_drivers
                         'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas without patchelf and readelf.',
                     )
                 endif
-                ira_generated_library = custom_target(
+                _ira_copy = custom_target(
                     'ira-without-openblas-needed',
                     input: ira_native_library,
-                    output: 'libira.so',
+                    output: ['libira.so', 'ira_openblas_undefs.rsp'],
+                    depend_files: files('scripts/openblas_symbols.py'),
                     command: [
                         find_program('python3'),
                         files('scripts/strip_openblas_needed.py'),
+                        '--archive',
+                        openblas_archive,
+                        '--write-undef-rsp',
+                        '@OUTPUT1@',
                         '@INPUT@',
-                        '@OUTPUT@',
+                        '@OUTPUT0@',
                         env_libdir,
                     ],
                     build_by_default: true,
                 )
+                ira_generated_library = _ira_copy[0]
+                openblas_responses += [_ira_copy[1]]
                 ira_dep = declare_dependency(
                     dependencies: ira_dep.partial_dependency(
                         includes: true,
@@ -3783,9 +3494,14 @@ if build_drivers
                 endif
                 _ira_patch_dir = meson.project_build_root() / 'subprojects' / 'ira_stripped'
                 _ira_patch_so = _ira_patch_dir / 'libira.so'
+                _ira_rsp = _ira_patch_dir / 'ira_openblas_undefs.rsp'
                 _ira_strip = run_command(
                     find_program('python3'),
                     meson.project_source_root() / 'scripts' / 'strip_openblas_needed.py',
+                    '--archive',
+                    openblas_archive,
+                    '--write-undef-rsp',
+                    _ira_rsp,
                     _ira_so,
                     _ira_patch_so,
                     env_libdir,
@@ -3796,6 +3512,7 @@ if build_drivers
                         'use_openblas=true with UMA/IRA cannot drop libira ' + 'DT_NEEDED libopenblas (shared OpenBLAS SIGSEGVs at ' + '0x160 in inner_small_matrix_thread). ' + _ira_strip.stderr().strip() + ' Keep use_openblas=false.',
                     )
                 endif
+                openblas_responses += [_ira_rsp]
                 ira_libdir_used = _ira_patch_dir
                 ira_lib = cpp_compiler.find_library(
                     'ira',
@@ -3809,7 +3526,251 @@ if build_drivers
             endif
         endif
     endif
+endif
 
+libgpridge_openblas_undefs = []
+openblas_alias_inputs = []
+if openblas_responses.length() > 0
+    _aliases = custom_target(
+        'openblas-private-aliases',
+        input: openblas_responses,
+        output: 'openblas-private.rsp',
+        command: [
+            find_program('python3'),
+            files('scripts/openblas_symbols.py'),
+            '@OUTPUT@',
+            '@INPUT@',
+        ],
+    )
+    openblas_alias_inputs += [_aliases]
+    libgpridge_openblas_undefs = [
+        declare_dependency(link_args: ['-Wl,@' + _aliases.full_path()]),
+    ]
+endif
+
+libgpridge = library(
+    'gpridge',
+    gpridge_sources,
+    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep,
+    cpp_args: gpridge_args,
+    cuda_args: gpridge_cuda_args,
+    link_with: gpridge_link_with,
+    link_whole: [core_math_project.get_variable('core_math_lib')] + gpridge_link_whole,
+    link_language: 'cpp',
+    link_depends: openblas_uma_link_depends + openblas_alias_inputs + rgpot_neighbour_link_depends,
+    build_rpath: rgsaddle_build_rpath,
+    install_rpath: rgsaddle_install_rpath,
+    install: get_option('do_install'),
+)
+
+# The v1 training-product C ABI over the CPU Scheme II engines, for programs
+# that load a product library by path (--training-product-library PATH, with
+# GPR_SCHEME2 selecting the engine). In-process runs pass a scheme2:...
+# specification instead and do not load it.
+libgpr_scheme2_product = shared_library(
+    'gpr_scheme2_product',
+    files(
+        'gpr/linalg/schemeii/SchemeII.cpp',
+        'gpr/linalg/schemeii/TrainingProductAbi.cpp',
+    ),
+    dependencies: gpridge_deps,
+    cpp_args: gpridge_args,
+    include_directories: gpridge_incdirs,
+    link_language: 'cpp',
+    link_depends: openblas_uma_link_depends,
+    build_rpath: env_libdir,
+    install_rpath: env_libdir,
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install'),
+)
+
+# MKL reaches the INT8 Scheme II engine only through this shim: its MKL
+# dependencies stay in the shim's local symbol scope (see SchemeII.cpp).
+scheme2_mkl_shim = []
+if get_option('mkl_libdir') != ''
+    _mkl_dir = get_option('mkl_libdir')
+    scheme2_mkl_shim = shared_library(
+        'gpr_scheme2_mkl',
+        files('gpr/linalg/schemeii/MklShim.c'),
+        link_args: [
+            '-L' + _mkl_dir,
+            '-Wl,--no-as-needed',
+            '-lmkl_intel_lp64',
+            '-lmkl_sequential',
+            '-lmkl_core',
+            '-Wl,--as-needed',
+        ],
+        build_rpath: _mkl_dir,
+        install_rpath: _mkl_dir,
+        install: get_option('do_install'),
+    )
+endif
+
+# Device half of the INT8 Scheme II engine (gpr/linalg/schemeii/CudaEngine.h).
+# -fmad=false keeps the reconstruction free of contracted multiply-adds, as
+# -ffp-contract=off does on the host, so the device returns the host bits.
+scheme2_cuda_lib = []
+if get_option('scheme2_cuda')
+    add_languages('cuda', native: false, required: true)
+    scheme2_cuda_dep = dependency(
+        'cuda',
+        version: '>=11',
+        modules: ['cudart', 'cublas'],
+        required: true,
+    )
+    scheme2_cuda_args = ['-std=c++17', '-fmad=false', '-Xcompiler=-fPIC']
+    _arches = get_option('scheme2_cuda_arch').split(',')
+    foreach arch : _arches
+        scheme2_cuda_args += [
+            '-gencode=arch=compute_' + arch + ',code=sm_' + arch,
+        ]
+    endforeach
+    scheme2_cuda_args += [
+        '-gencode=arch=compute_' + _arches[-1] + ',code=compute_' + _arches[-1],
+    ]
+    scheme2_cuda_lib = shared_library(
+        'gpr_scheme2_cuda',
+        files('gpr/linalg/schemeii/CudaEngine.cu'),
+        cuda_args: scheme2_cuda_args,
+        dependencies: [scheme2_cuda_dep],
+        link_language: 'cpp',
+        gnu_symbol_visibility: 'hidden',
+        build_rpath: env_libdir,
+        install_rpath: env_libdir,
+        install: get_option('do_install'),
+    )
+endif
+
+gpridge_dep = declare_dependency(
+    link_with: libgpridge,
+    include_directories: gpridge_incdirs,
+    # Public templates and Eigen objects share the library's configuration.
+    compile_args: gpridge_args,
+    dependencies: gpridge_deps,
+)
+
+# libgpr_engine.so: the learning GP behind the generic rgpot engine C
+# ABI, so eOn (GenericEngineLoader) and ASE (rgpot bindings) can hold
+# the surrogate as an ordinary potential.
+# The engine's PotentialSpec schema is carried by rgpot's dependency.
+gpr_engine_deps = gpridge_deps
+
+libgpr_engine = shared_library(
+    'gpr_engine',
+    files('gpr/potentials/GprEngineAbi.cpp') + rgpot_engine_abi_stamp_source,
+    dependencies: gpr_engine_deps,
+    cpp_args: gpridge_args,
+    build_rpath: env_libdir,
+    install_rpath: gpr_wheel_libs ? gpr_wheel_rpath : env_libdir,
+    link_with: [libgpridge] + gpridge_link_with,
+    link_language: 'cpp',
+    link_depends: openblas_uma_link_depends,
+    gnu_symbol_visibility: 'hidden',
+    install: get_option('do_install') or gpr_wheel_libs,
+    install_dir: gpr_wheel_libdir,
+)
+
+engine_abi_stamp_libraries = [libgpr_engine]
+foreach engine : [cpmd_engine_lib, cp2k_engine_lib, lammps_engine_lib]
+    if not is_disabler(engine)
+        engine_abi_stamp_libraries += engine
+    endif
+endforeach
+
+if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
+    _lib_hidden_cblas_args = [
+        meson.current_source_dir() / 'scripts' / 'check_openblas_hidden.py',
+    ] + openblas_check_args + [libgpridge]
+    if scalapack_stripped_so != ''
+        _lib_hidden_cblas_args += [scalapack_stripped_so]
+    endif
+    test(
+        'openblas_cblas_hidden',
+        find_program('python3'),
+        args: _lib_hidden_cblas_args,
+    )
+endif
+
+if get_option('with_python')
+    subdir('python')
+endif
+
+if get_option('use_capnp')
+    subdir('schema')
+    # Always the wrap's toml++, never an installed one: no release has the
+    # parser fixes that the wrap pins.
+    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
+        'tomlplusplus_dep',
+    )
+    # The legacy TOML profile needs bool_to_mmf_mode and auto_as_unset.
+    rgconf_dep = dependency(
+        'rgconf',
+        version: '>=0.6.0',
+        fallback: ['rgconf', 'rgconf_dep'],
+    )
+    nlohmann_json_dep = dependency(
+        'nlohmann_json',
+        fallback: ['nlohmann_json', 'nlohmann_json_dep'],
+    )
+    rgconf_link_dep = rgconf_dep
+    if rgconf_dep.type_name() == 'internal'
+        # Copy the cargo cdylib into the build root so DT_NEEDED is the bare
+        # filename (no subprojects/rgconf/ path that bypasses DT_RUNPATH when
+        # tests run from source_root) and install it beside libcapnp_fileloader.
+        _rgconf_sub = subproject('rgconf')
+        _rgconf_cargo = _rgconf_sub.get_variable('rgconf_cargo')
+        if host_machine.system() == 'darwin'
+            _rgconf_so_name = 'librgconf_c_abi.dylib'
+        elif host_machine.system() == 'windows'
+            _rgconf_so_name = 'rgconf_c_abi.dll'
+        else
+            _rgconf_so_name = 'librgconf_c_abi.so'
+        endif
+        rgconf_shared_lib = custom_target(
+            'rgconf-shared-lib',
+            input: _rgconf_cargo[0],
+            output: _rgconf_so_name,
+            command: [
+                find_program('python3', required: true),
+                '-c',
+                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
+                '@INPUT@',
+                '@OUTPUT@',
+            ],
+            build_by_default: true,
+            # rgconf's own meson.build already installs librgconf_c_abi into libdir
+            # when do_install=true; only copy to the Python wheel dir here.
+            install: gpr_wheel_libs,
+            install_dir: gpr_wheel_libdir,
+        )
+        rgconf_link_dep = declare_dependency(
+            dependencies: [rgconf_dep.partial_dependency(includes: true)],
+            link_with: rgconf_shared_lib,
+            version: rgconf_dep.version(),
+        )
+    endif
+    capnp_fileloader = library(
+        'capnp_fileloader',
+        'managers/io/CapnProtoManager.cpp',
+        'managers/io/CapnProtoNebLoader.cpp',
+        'managers/io/TomlConfigLoader.cpp',
+        'managers/io/UnifiedConfigMessage.cpp',
+        dependencies: [
+            gpridge_deps,
+            capnp_rpc_dep,
+            gpridge_dep,
+            tomlplusplus_dep,
+            rgconf_link_dep,
+            nlohmann_json_dep,
+        ],
+        cpp_args: gpridge_args,
+        link_with: param_capnp,
+        link_language: 'cpp',
+        install: get_option('do_install'),
+    )
+endif
+
+if build_drivers
     # IRAAlign / ChainRealign compile in both configurations: without
     # WITH_IRA the helper returns available=false and gprn skips
     # endpoint assignment with a warning. The sources compile directly
@@ -4288,6 +4249,7 @@ if get_option('with_tests')
     if get_option('use_rgpot_uma') or get_option('use_rgpot_metatomic')
         _hidden_cblas_args = [
             meson.project_source_root() / 'scripts' / 'check_openblas_hidden.py',
+        ] + openblas_check_args + [
             gprn,
             gprd,
             libgpridge,
