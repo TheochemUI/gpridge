@@ -285,16 +285,43 @@ predictions over hyperparameter uncertainty:
 | Mode | What it does | Source |
 |------+--------------+--------|
 | =map= (default) | One hyperparameter vector | =GaussianProcessRegression= |
-| =laplace= | INLA-style Laplace approximation: a central composite design of \(1+2p+2^p\) points around the MAP vector for \(p\) hyperparameters (Rue et al., 2009) | =gpr/ml/LaplaceINLA.h= |
+| =laplace= | Average predictions at the fitted vector and at two points along each independent direction (Rue et al., 2009) | =gpr/ml/gp/LaplaceSlice.cpp= |
 | =laplace-slice= | Doubling slice sampling of the hyperparameter posterior (Neal, 2003), 16 retained samples after 4 burn-in by default | =gpr/ml/laplace/SliceSampler.h= |
 | =eb= | The MAP mean, with the variance taken from the Laplace mixture | =gpr/ml/gp/Predict.cpp= |
 | =svgd= | Stein variational gradient descent on a set of hyperparameter particles | =gpr/ml/gp/SVGD.cpp= |
 | =bma= | Averaging over a uniform tensor-product grid; the source describes it as for reference timing and rarely used in production | =gpr/ml/BayesianModelAveraging.h= |
 
-For =laplace= the predictive variance is the law of total variance over the
-grid (=gpr/ml/LaplaceINLA.h=). This page does not rank the modes. The default
-is =map=, and [[file:../howto/add_uncertainty_arm.org][How to add an uncertainty arm]]
-describes how a new mode is added.
+*** Which coordinates move
+
+Take three fitted log parameters, with the last two tied.
+There are \(q=2\) independent directions.
+If their scales are 0.1 and 0.3, a standardised point \((u,v)\) represents
+
+\[
+  \theta(u,v) = \theta_* + (0.1u,\,0.3v,\,0.3v).
+\]
+
+The particle at \((0,2)\) moves both tied parameters by 0.6.
+The atomic coordinates and the observed energies and forces stay fixed.
+For the default radius \(\sqrt{q+2}=2\), the two rules start from these points.
+
+| Method | Standardised coordinates | Count |
+|--------+--------------------------+-------|
+| =laplace= in the driver | \((0,0),(\pm2,0),(0,\pm2)\) | 5 |
+| =svgd= at initialisation | The same five and the four corners \((\pm\sqrt{2},\pm\sqrt{2})\) | 9 |
+
+The driver evaluates the Laplace mixture on the \(1+2q\) axial design.
+In this example the centre has weight \(1/2\) and each axial point has
+weight \(1/8\) before the posterior correction.
+The C++ call =LaplaceINLA::buildGrid()= also includes the corners by default.
+Use =buildGrid(-1.0, false)= to reproduce the driver's grid.
+The full design adds \(2^q\) corners for \(q>1\).
+In one dimension the two endpoints already lie on the axis.
+Stein particles have equal weights and their positions change with the gradient.
+
+For =laplace= the predictive variance combines the weighted variance within
+each prediction and the variance of the predicted means across the grid.
+See [[file:../howto/add_uncertainty_arm.org][How to add an uncertainty arm]] for the prediction interface.
 
 * Choosing the training rows
 
