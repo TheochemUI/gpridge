@@ -560,49 +560,59 @@ if featomic_dep.found()
     gpridge_args += ['-DGPR_USE_FEATOMIC']
 endif
 
+# Keep each Rust shared library in the build root so the loader can
+# resolve its bare name through RUNPATH. The same file feeds the SBOM.
 rgdesc_dep = dependency(
     'rgdesc',
     version: '>=0.4.1',
     fallback: ['rgdesc', 'rgdesc_dep'],
     required: get_option('use_rgdesc'),
 )
-if rgdesc_dep.found()
-    if rgdesc_dep.type_name() == 'internal'
-        # The cdylib keeps rgdesc's own minimage crate inside librgdesc so
-        # static linking does not collide with libminimage.a's minimage_*
-        # C ABI symbols (same isolation pattern as rgsaddle_cargo[0]).
-        _rgdesc_sub = subproject('rgdesc')
-        _rgdesc_cargo = _rgdesc_sub.get_variable('rgdesc_cargo')
-        if host_machine.system() == 'darwin'
-            _rgdesc_so_name = 'librgdesc.dylib'
-        elif host_machine.system() == 'windows'
-            _rgdesc_so_name = 'rgdesc.dll'
-        else
-            _rgdesc_so_name = 'librgdesc.so'
-        endif
-        rgdesc_shared_lib = custom_target(
-            'rgdesc-shared-lib',
-            input: _rgdesc_cargo[0],
-            output: _rgdesc_so_name,
-            command: [
-                find_program('python3', required: true),
-                '-c',
-                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
-                '@INPUT@',
-                '@OUTPUT@',
-            ],
-            build_by_default: true,
-            install: get_option('do_install') or gpr_wheel_libs,
-            install_dir: gpr_wheel_libs ? gpr_wheel_libdir : get_option('libdir'),
-        )
-        gpridge_deps += declare_dependency(
-            include_directories: _rgdesc_sub.get_variable('rgdesc_inc'),
-            link_with: rgdesc_shared_lib,
-            version: rgdesc_dep.version(),
-        )
-    else
-        gpridge_deps += rgdesc_dep
+_cargo_deps = {'rgdesc': rgdesc_dep}
+if get_option('use_capnp')
+    rgconf_dep = dependency(
+        'rgconf',
+        version: '>=0.6.0',
+        fallback: ['rgconf', 'rgconf_dep'],
+    )
+    _cargo_deps += {'rgconf': rgconf_dep}
+endif
+_cargo_links = {}
+_cargo_shared = {}
+foreach _name, _dep : _cargo_deps
+    if not _dep.found() or _dep.type_name() != 'internal'
+        _cargo_links += {_name: _dep}
+        continue
     endif
+    # Link the cdylib so minimage symbols in the static archives stay private.
+    _input = subproject(_name).get_variable(_name + '_cargo')[0]
+    # rgconf also installs its own cdylib for native builds.
+    _native_install = _name == 'rgdesc' and get_option('do_install')
+    _shared = custom_target(
+        _name + '-shared-lib',
+        input: _input,
+        output: fs.name(_input.full_path()),
+        command: [
+            find_program('python3', required: true),
+            '-c',
+            'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
+            '@INPUT@',
+            '@OUTPUT@',
+        ],
+        build_by_default: true,
+        install: _native_install or gpr_wheel_libs,
+        install_dir: gpr_wheel_libs ? gpr_wheel_libdir : get_option('libdir'),
+    )
+    _cargo_shared += {_name: _shared}
+    _link = declare_dependency(
+        dependencies: [_dep.partial_dependency(includes: true)],
+        link_with: _shared,
+        version: _dep.version(),
+    )
+    _cargo_links += {_name: _link}
+endforeach
+if rgdesc_dep.found()
+    gpridge_deps += _cargo_links['rgdesc']
     gpridge_args += ['-DGPR_HAS_RGDESC']
 endif
 
@@ -3059,10 +3069,11 @@ if sbom_enabled
         sbom_library_targets += _linkcell_lib
         sbom_library_specs += 'linkcell@@linkcell@@linkcell@@' + _linkcell_lib.full_path()
     endif
-    if rgdesc_dep.found() and rgdesc_dep.type_name() == 'internal'
-        sbom_library_targets += rgdesc_shared_lib
-        sbom_library_specs += 'rgdesc@@rgdesc@@rgdesc-capi@@' + rgdesc_shared_lib.full_path()
-    endif
+    _cargo_crates = {'rgdesc': 'rgdesc-capi', 'rgconf': 'rgconf-c-abi'}
+    foreach _name, _lib : _cargo_shared
+        sbom_library_targets += _lib
+        sbom_library_specs += '@@'.join([_name, _name, _cargo_crates[_name], _lib.full_path()])
+    endforeach
     if rgsafemath_dep.type_name() == 'internal'
         _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')
         sbom_library_targets += _rgsafemath_lib
@@ -3704,53 +3715,10 @@ if get_option('use_capnp')
     tomlplusplus_dep = subproject('tomlplusplus').get_variable(
         'tomlplusplus_dep',
     )
-    # The legacy TOML profile needs bool_to_mmf_mode and auto_as_unset.
-    rgconf_dep = dependency(
-        'rgconf',
-        version: '>=0.6.0',
-        fallback: ['rgconf', 'rgconf_dep'],
-    )
     nlohmann_json_dep = dependency(
         'nlohmann_json',
         fallback: ['nlohmann_json', 'nlohmann_json_dep'],
     )
-    rgconf_link_dep = rgconf_dep
-    if rgconf_dep.type_name() == 'internal'
-        # Copy the cargo cdylib into the build root so DT_NEEDED is the bare
-        # filename (no subprojects/rgconf/ path that bypasses DT_RUNPATH when
-        # tests run from source_root) and install it beside libcapnp_fileloader.
-        _rgconf_sub = subproject('rgconf')
-        _rgconf_cargo = _rgconf_sub.get_variable('rgconf_cargo')
-        if host_machine.system() == 'darwin'
-            _rgconf_so_name = 'librgconf_c_abi.dylib'
-        elif host_machine.system() == 'windows'
-            _rgconf_so_name = 'rgconf_c_abi.dll'
-        else
-            _rgconf_so_name = 'librgconf_c_abi.so'
-        endif
-        rgconf_shared_lib = custom_target(
-            'rgconf-shared-lib',
-            input: _rgconf_cargo[0],
-            output: _rgconf_so_name,
-            command: [
-                find_program('python3', required: true),
-                '-c',
-                'import shutil, sys; shutil.copy2(sys.argv[1], sys.argv[2])',
-                '@INPUT@',
-                '@OUTPUT@',
-            ],
-            build_by_default: true,
-            # rgconf's own meson.build already installs librgconf_c_abi into libdir
-            # when do_install=true; only copy to the Python wheel dir here.
-            install: gpr_wheel_libs,
-            install_dir: gpr_wheel_libdir,
-        )
-        rgconf_link_dep = declare_dependency(
-            dependencies: [rgconf_dep.partial_dependency(includes: true)],
-            link_with: rgconf_shared_lib,
-            version: rgconf_dep.version(),
-        )
-    endif
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
@@ -3762,7 +3730,7 @@ if get_option('use_capnp')
             capnp_rpc_dep,
             gpridge_dep,
             tomlplusplus_dep,
-            rgconf_link_dep,
+            _cargo_links['rgconf'],
             nlohmann_json_dep,
         ],
         cpp_args: gpridge_args,

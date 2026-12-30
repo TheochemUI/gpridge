@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = ROOT / "scripts" / "gen_in_tree_sbom.py"
 sys.path.insert(0, str(ROOT / "scripts"))
 try:
+    from check_sbom_cargo import assert_cargo_library as _assert_cargo_library
     from project_version import project_version
 finally:
     sys.path.pop(0)
@@ -3579,34 +3580,6 @@ def test_curated_licenses_are_concluded_and_metadata_licenses_declared(
 def test_build_sbom_licenses_agree_across_formats(sbom_dir: Path) -> None:
     cyclonedx, spdx2, spdx3 = _license_inventories(sbom_dir)
     assert cyclonedx == spdx2 == spdx3
-
-
-def _assert_cargo_library(
-    build: Path, components: dict, entries: dict, name: str, crate: str, directory: Path
-) -> None:
-    import tomllib
-
-    with (ROOT / "subprojects" / crate / "Cargo.lock").open("rb") as lock:
-        packages = tomllib.load(lock)["package"]
-    (version,) = [
-        pkg["version"]
-        for pkg in packages
-        if pkg["name"] == crate and "source" not in pkg
-    ]
-    entry = entries[name]
-    assert entry["subproject"] == entry["crate"] == crate
-    artifact = Path(entry["path"]).resolve()
-    assert artifact.is_relative_to(build.resolve())
-    assert artifact.parent == directory.resolve()
-    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    component = components[name]
-    assert component["version"] == version
-    assert component["hashes"] == [{"alg": "SHA-256", "content": digest}]
-    properties = _properties(component)
-    assert properties["gpridge:version-source"] == "cargo-lock"
-    assert properties["gpridge:meson-subproject"] == crate
-    assert properties["gpridge:artifact-origin"] == "in-tree"
-    assert Path(properties["gpridge:artifact-path"]).name == artifact.name
 
 
 @pytest.mark.slow
