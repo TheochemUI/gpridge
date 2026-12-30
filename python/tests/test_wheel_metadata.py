@@ -283,7 +283,7 @@ subprojects = {
 # The wheel builds with wrap_mode=forcefallback: these are subprojects.
 required = {
     "eigen", "highway", "rgpot", "anneal", "rgmin", "rgdesc",
-    "rgsaddle", "rgsafemath", "rgconf", "readcon",
+    "rgsaddle", "rgsafemath", "readcon-core", "readcon-db", "minimage", "linkcell",
 }
 assert not required - subprojects, (required - subprojects, subprojects)
 by_name = {component["name"]: component for component in document["components"]}
