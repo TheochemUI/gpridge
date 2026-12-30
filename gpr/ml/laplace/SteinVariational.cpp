@@ -13,58 +13,13 @@
 #include <stdexcept>
 #include <vector>
 
+#include "CentralComposite.h"
 #include "gpr/linalg/BackendContext.h"
 #include "gpr/linalg/CollectiveAssembly.h"
 #include "gpr/linalg/MpiCollectives.h"
 
 namespace gpr {
 namespace laplace {
-
-namespace {
-
-// CCD point set in z-space (Rue, Martino, Chopin 2009 Section 4.1).
-// 1 centre + 2p axis points + 2^p factorial corners. Same generator as
-// LaplaceINLA::buildGrid; duplicated locally for SVGD initialisation
-// to avoid coupling header dependencies.
-std::vector<Eigen::VectorXd> ccdSet(int p, double f0)
-{
-    if (p <= 0 || f0 <= 0.0) return {};
-    std::vector<Eigen::VectorXd> out;
-    // Origin
-    out.emplace_back(Eigen::VectorXd::Zero(p));
-    // Axis points
-    for (int d = 0; d < p; ++d) {
-        Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
-        z(d) = f0;
-        out.push_back(z);
-        z(d) = -f0;
-        out.push_back(z);
-    }
-    // Factorial corners at radius f0 in L2.
-    if (p >= 2) {
-        const int n_corner = 1 << p;
-        const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
-        for (int mask = 0; mask < n_corner; ++mask) {
-            Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
-            for (int d = 0; d < p; ++d) {
-                const double sign = ((mask >> d) & 1) ? +1.0 : -1.0;
-                z(d) = sign * corner_axis;
-            }
-            out.push_back(z);
-        }
-    }
-    return out;
-}
-
-double ruesDefaultF0(int p)
-{
-    // Liu & Wang 2016 don't prescribe an initial spread; we reuse the
-    // Rue 2009 CCD default, matching LaplaceINLA::buildGrid.
-    if (p <= 0) return 0.0;
-    return std::sqrt(static_cast<double>(p) + 2.0);
-}
-
-}  // namespace
 
 void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
                                    const Eigen::MatrixXd& L, double f0)
@@ -90,14 +45,7 @@ void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
         parameter_basis_ =
             factor.householderQ() * Eigen::MatrixXd::Identity(p, q);
     }
-    if (f0 <= 0.0) f0 = ruesDefaultF0(q);
-
-    const auto z_pts = ccdSet(q, f0);
-    particles_.clear();
-    particles_.reserve(z_pts.size());
-    for (const auto& z: z_pts) {
-        particles_.emplace_back(theta_star + L * z);
-    }
+    detail::mapCentralComposite(theta_star, L, f0, true, particles_);
 }
 
 Eigen::MatrixXd SteinVariational::rbfKernel(double* h_out) const

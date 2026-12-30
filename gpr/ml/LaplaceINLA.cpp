@@ -12,6 +12,7 @@
 #include "FactorizedLikelihood.h"
 #include "ObservationLikelihood.h"
 #include "gpr/linalg/BackendContext.h"
+#include "laplace/CentralComposite.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -19,13 +20,6 @@
 namespace gpr {
 
 namespace {
-
-// Rue et al. 2009 Sec 6.5 default radius in standardised space. For p = 2
-// gives f0 = 2, which is what test_ccd_grid_moments_p2 validates.
-double ruesDefaultF0(int p)
-{
-    return std::sqrt(static_cast<double>(p) + 2.0);
-}
 
 // The selected grid integrates z z^T to I. Each diagonal receives
 // 2 * Delta * f0^2 from the axes and n_corners * Delta * f0^2 / p
@@ -171,59 +165,10 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
         throw std::runtime_error("LaplaceINLA::buildGrid: setHessian first");
     }
     const int p = static_cast<int>(L_scale_.cols());
-    if (f0 <= 0.0) f0 = ruesDefaultF0(p);
-    f0_ = f0;
-
-    z_k_.clear();
-    theta_k_.clear();
-
-    // 1 center.
-    z_k_.emplace_back(Eigen::VectorXd::Zero(p));
-
-    // 2p axial: +/- f0 e_i.
-    for (int i = 0; i < p; ++i) {
-        Eigen::VectorXd z_plus = Eigen::VectorXd::Zero(p);
-        Eigen::VectorXd z_minus = Eigen::VectorXd::Zero(p);
-        z_plus(i) = f0;
-        z_minus(i) = -f0;
-        z_k_.emplace_back(std::move(z_plus));
-        z_k_.emplace_back(std::move(z_minus));
-    }
-
-    // 2^p factorial corners at radius f0 in L2 (each axis at +/- f0/sqrt(p)).
-    // Skip when p == 1 because corner and axial points coincide (both at
-    // z = +/- f0) -- adding them would inflate the grid with duplicates.
-    // Skipped when include_corners == false to bound the per-call BMA /
-    // LAPLACE-CCD wall to the K = 1 + 2p axial subset.
-    // Both rules preserve the Gaussian mean and covariance; the corner
-    // points change the higher mixed moments of the quadrature.
-    if (include_corners && p >= 2) {
-        if (p >= 31) {
-            throw std::invalid_argument(
-                "LaplaceINLA::buildGrid: corner count is not representable");
-        }
-        const int n_corner = 1 << p;
-        const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
-        for (int bits = 0; bits < n_corner; ++bits) {
-            Eigen::VectorXd z(p);
-            for (int i = 0; i < p; ++i) {
-                const int sign = ((bits >> i) & 1) ? +1 : -1;
-                z(i) = sign * corner_axis;
-            }
-            z_k_.emplace_back(std::move(z));
-        }
-    }
-
-    // Map every z to theta = theta* + U Lambda^{-1/2} z.
-    theta_k_.reserve(z_k_.size());
-    for (const auto& z: z_k_) {
-        theta_k_.emplace_back(theta_star_ + L_scale_ * z);
-    }
-
-    // Grid quadrature weights: Delta on every non-center, w_0 on center.
-    const int n = static_cast<int>(z_k_.size());
-    const int n_corners = n - 1 - 2 * p;
-    const double delta = ruesDelta(p, f0, n_corners);
+    const auto design = laplace::detail::mapCentralComposite(
+        theta_star_, L_scale_, f0, include_corners, theta_k_);
+    const int n = static_cast<int>(theta_k_.size());
+    const double delta = ruesDelta(p, design.radius, design.corners);
     w_grid_ = Eigen::VectorXd::Constant(n, delta);
     w_grid_(0) = 1.0 - static_cast<double>(n - 1) * delta;
 

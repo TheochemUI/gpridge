@@ -133,7 +133,8 @@ public:
     /**
      * @brief Build the CCD grid in theta-space from (theta*, H).
      *
-     * Places 1 center, 2p axial, and 2^p factorial-corner points at
+     * For p independent directions, place a center, 2p axial points and
+     * (when p > 1 and include_corners is true) 2^p corners at
      * z = 0, +/- f0 * e_i, and (+/- f0/sqrt(p), ..., +/- f0/sqrt(p))
      * in standardised z-space, then maps back to theta-space via
      * theta_k = theta* + U Lambda^{-1/2} z_k.
@@ -257,10 +258,8 @@ private:
     Eigen::MatrixXd U_;        ///< dual directions of the precision factor
     Eigen::VectorXd lambda_;   ///< eigenvalues of H
     Eigen::MatrixXd L_scale_;  ///< U * Lambda^{-1/2} for z -> theta
-    double f0_ = -1.0;
 
     std::vector<Eigen::VectorXd> theta_k_;
-    std::vector<Eigen::VectorXd> z_k_;
     Eigen::VectorXd w_grid_;   ///< CCD quadrature weights (sum to 1)
     Eigen::VectorXd w_final_;  ///< w_grid * rho_k / Z  (posterior weights)
 
