@@ -326,6 +326,9 @@ companion host/device utilities tailored for GP covariance assembly:
   `libgpr_scheme2_product.so`, completing any undecided entries on the host
   with `rgsafemath::exact_gram_column`. Each column owns its reflection.
   An undecided entry in either triangle causes the pair to be evaluated.
+  A copy of at most 16,384 entries runs on the calling thread. A triangle
+  of at most 4,096 scalar products also stays on that thread. Neither
+  choice changes the sum for an entry.
   For a full host product, GPRidge packs the rows once and assigns columns
   to its tile workers. The rgsafemath dot product uses the error bound to
   certify a rounding interval and sums the products exactly on refusal.
