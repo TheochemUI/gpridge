@@ -2,9 +2,11 @@
 
 `gprn` and `gprd` accept `--training-product-library PATH` to select a GPU
 matrix-product library, or `--training-product-library scheme2:ENGINE` to select
-an in-process CPU engine, during covariance and HS-SVD training. The GPU library
-implements Ozaki Scheme II through
-[GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8).
+an in-process CPU engine, during covariance and HS-SVD training. GPU plugins
+implementing the `TrainingProductApi.h` v1 C ABI include the
+[GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8) build in
+`gpr/linalg/gemmul8` and the `rgsafemath` Q16.112 GPU plugin described under
+[rgsafemath Q16.112 GPU plugin](#rgsafemath-q16112-gpu-plugin).
 The same option selects the CPU engines described under
 [CPU engines](#cpu-engines) with `scheme2:fp64` or `scheme2:int8`.
 
@@ -242,3 +244,71 @@ low-precision product of both operands, so an entry depends on the other
 operand and on k, and its results differ from the CPU engines in the last
 bits. The GEMMul8 library under `gpr/linalg/gemmul8` remains available
 through the v1 ABI by path.
+
+## rgsafemath Q16.112 GPU plugin
+
+`rgsafemath` (pinned at `v0.20.0` in `subprojects/rgsafemath.wrap`) ships a
+drop-in `TrainingProductApi.h` v1 plugin in
+`integrations/gpridge/rgsafemath_gpr_training_product.cu` for both CUDA
+(cuBLAS INT8) and HIP (hipBLAS INT8).
+
+The plugin scales operands by powers of two, multiplies signed-byte residues
+modulo `RGSAFEMATH_MODULI` pairwise coprime moduli (range `8..24`, default
+`14`), and reconstructs each scaled integer product with Q16.112 Barrett39
+Chinese Remainder Theorem arithmetic using at most two 112-bit sums before
+applying `alpha` and `beta`. By default (`RGSAFEMATH_CS_L2=1`) it uses
+Cauchy-Schwarz L2 row/column scaling; setting `RGSAFEMATH_CS_L2=0` switches to
+infinity-norm scaling. Inner dimensions larger than `131068` (the largest
+multiple of four keeping worst-case byte dot products inside signed 32-bit
+accumulation) are automatically split across `k` blocks.
+
+Compile the shared library from a checkout of `rgsafemath` with FP contraction
+disabled:
+
+```sh :eval no :why requires CUDA or HIP toolkit and an rgsafemath checkout
+# CUDA
+nvcc -O3 -std=c++17 --fmad=false -Xcompiler=-fPIC -shared \
+  integrations/gpridge/rgsafemath_gpr_training_product.cu \
+  -o librgsafemath_gpr_training_product.so -lcublas
+
+# HIP
+hipcc -O3 -std=c++17 -ffp-contract=off -fPIC -shared -x hip \
+  integrations/gpridge/rgsafemath_gpr_training_product.cu \
+  -o librgsafemath_gpr_training_product.so -lhipblas
+```
+
+Select the library through `--training-product-library`:
+
+```sh :eval no :why requires the compiled rgsafemath GPU plugin and a GPU
+RGSAFEMATH_MODULI=14 RGSAFEMATH_CS_L2=1 \
+  gprn --reactant reactant.con --product product.con \
+  --training-product-library /path/to/librgsafemath_gpr_training_product.so
+```
+
+At workspace teardown the plugin reports its call count, device wall time, and
+active environment settings:
+
+```text
+[rgsafemath-training-product] Q16.112+CS-L2 calls=12 wall_seconds=0.042310 moduli=14 cs_l2=1
+```
+
+### Certified Gram filter and enclosed kernel exponential
+
+The same `integrations/gpridge/` directory in `rgsafemath` provides two
+companion host/device utilities tailored for GP covariance assembly:
+
+- `rgsafemath_gram.h` and `rgsafemath_gram.hpp`: `rgsafemath_gram_filter_v1`
+  reuses a `gpr_training_product_create_v1` workspace to compute certified
+  nearest-even entries of `X X^T` for finite column-major `n x k` matrices
+  (`1 <= k <= 131068`), writing a quiet NaN for any undecided entry and
+  reporting the undecided count. The C++ helper `rgsafemath::certified_gram`
+  fills any undecided entries on the host using `ExactAccumulator<2>`.
+- `rgsafemath_kernel_exp.hpp`: `rgsm::covariance::enclosed_kernel_exp` encloses
+  `exp(x)` for nonpositive binary64 kernel arguments in Q16.112 arithmetic
+  without calling libm `exp`, succeeding only when both interval endpoints
+  round identically.
+- `rgsafemath_gpr_e2e_bench.cu` and `rgsafemath_gpr_cholesky_bench.cu`:
+  standalone GPU-resident blocked Cholesky benchmarks for the `1/r` `SexpatCF`
+  energy-and-force covariance matrix, combining INT8 MMA trailing updates with
+  fused Q16.112 CRT recovery and explicit round-to-nearest diagonal panels.
+

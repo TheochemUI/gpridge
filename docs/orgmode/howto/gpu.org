@@ -456,7 +456,7 @@ that solve. It does not extend to the factor, a separately computed
 eigensystem or an entire search.
 
 To check the toolchain, use [[file:hpc.org][the StackHands environment]] and the
-[[https://github.com/OmniPotentRPC/rgsafemath/tree/ccc37482a3c6867b61360866e190118c4866f5d4/integrations/gpu_ozaki][rgsafemath device test]]. It constructs \(A=I+uu^T\) with exactly representable
+[[https://github.com/OmniPotentRPC/rgsafemath/tree/v0.20.0/integrations/gpu_ozaki][rgsafemath device test]]. It constructs \(A=I+uu^T\) with exactly representable
 entries. For each right-hand side \(b\) a separate program evaluates
 \(x=b-u(u^Tb)/(1+u^Tu)\) with rational numbers and rounds once.
 At orders 32, 128, 512 and 1024, two scales and four right-hand sides
@@ -465,6 +465,9 @@ between an A100 and an H100. Every checked component agreed with the
 rational result on both devices. The check adds work. Report the factor
 time separately from raw and checked solve times. A matrix test cannot
 measure the time saved on an actual saddle search.
+For the drop-in CUDA/HIP Q16.112 training-product plugin and certified Gram
+filter shipped in =rgsafemath= v0.20.0, see
+[[file:../reference/training_products.org][Training matrix products]].
 
 ** CUTLASS GEMM for random-feature fits
 
