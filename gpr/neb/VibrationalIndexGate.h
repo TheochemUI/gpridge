@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -224,6 +225,29 @@ inline VibrationalIndexMeasurement measurementFromIndex(
     return out;
 }
 
+/// Result of a block-Lanczos saddle-index certification via rgsaddle.
+struct LanczosIndexResult {
+    VibrationalIndexMeasurement measurement;
+    /// Lowest unit Cartesian Ritz eigenvectors, ordered by ascending curvature.
+    Eigen::MatrixXd modes;
+};
+
+/// @brief Certify one geometry with rgsaddle's block-Lanczos solver on the
+/// mass-weighted vibrational complement.
+///
+/// `force` maps a Cartesian geometry to its Cartesian gradient. When `hvp_gp`
+/// is non-null, evaluates analytic GP mean-Hessian vector products with zero
+/// true surface calls.
+LanczosIndexResult measureLanczosIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, double move,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& force,
+    const Eigen::VectorXd* center_gradient = nullptr,
+    const Eigen::VectorXi* frozen = nullptr,
+    const Eigen::VectorXd* mode_hint = nullptr,
+    gpr::GaussianProcessRegression* hvp_gp = nullptr, bool periodic = false,
+    bool anchored = false);
+
 }  // namespace detail
 
 /// Classify a float64 Cartesian central-difference Hessian.
@@ -302,6 +326,16 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     if (frozen != nullptr && frozen->size() != masses.size()) {
         out.reason = "frozen flags do not match the atoms";
         return out;
+    }
+    if (stencil == gpr::optim::VibrationalStencil::Lanczos) {
+        return detail::measureLanczosIndex(
+                   positions, masses, step, move,
+                   [&force](const Eigen::VectorXd& point) {
+                       return force(point);
+                   },
+                   center_gradient, frozen, nullptr, nullptr, periodic,
+                   /*anchored=*/false)
+            .measurement;
     }
     const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
         stencil, positions, masses, periodic, /*anchored=*/false, frozen);

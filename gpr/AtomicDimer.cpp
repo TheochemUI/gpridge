@@ -7588,6 +7588,60 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
         certified_axis.resize(0);
         certified_curvature = std::numeric_limits<double>::quiet_NaN();
         const Eigen::VectorXd center = getFinalCoordOfMidPoint();
+        if (vibrational_stencil_ == gpr::optim::VibrationalStencil::Lanczos) {
+            const bool center_held = middle_point_final.G.rows() == 1 &&
+                                     middle_point_final.G.cols() == dof &&
+                                     middle_point_final.G.allFinite();
+            Eigen::VectorXd center_grad;
+            if (center_held)
+                center_grad = middle_point_final.G.row(0).transpose();
+            Eigen::VectorXd mode_hint;
+            const bool has_hint = orient_final.rows() == 1 &&
+                                  orient_final.cols() == dof &&
+                                  orient_final.allFinite() &&
+                                  orient_final.row(0).norm() > 0.0;
+            if (has_hint)
+                mode_hint = orient_final.row(0).transpose().normalized();
+            const gpr::Index_t before = getNumEvaluations();
+            const auto force_fn = [&](const Eigen::VectorXd& point) {
+                gpr::Observation probe;
+                probe.R = point.transpose();
+                if (!evaluateAccurateProbe(probe, potential))
+                    return Eigen::VectorXd{};
+                broadcastObservation(probe);
+                return Eigen::VectorXd(probe.G.row(0).transpose());
+            };
+            const auto lanczos = gpr::neb::detail::measureLanczosIndex(
+                center, masses, step, step, force_fn,
+                center_held ? &center_grad : nullptr, nullptr,
+                has_hint ? &mode_hint : nullptr, nullptr, periodic, anchored);
+            measured.calls = static_cast<int>(getNumEvaluations() - before);
+            calls += measured.calls;
+            latest = lanczos.measurement;
+            if (!latest.measured) {
+                log_man << "Force-stop certificate: block-Lanczos failed: "
+                        << latest.reason << "\n";
+                return measured;
+            }
+            if (latest.pass && lanczos.modes.cols() >= 1 &&
+                lanczos.modes.rows() == dof && latest.curvatures.size() >= 1 &&
+                std::isfinite(latest.curvatures(0)) &&
+                latest.curvatures(0) < 0.0) {
+                const Eigen::VectorXd mode0 = lanczos.modes.col(0);
+                if (mode0.allFinite() && mode0.norm() > 0.0) {
+                    certified_axis = mode0.normalized();
+                    certified_curvature = latest.curvatures(0);
+                }
+            }
+            log_man << "Force-stop certificate: " << latest.negative
+                    << " negative, " << latest.unresolved << " unresolved, "
+                    << latest.positive << " positive modes (resolution "
+                    << latest.resolution << ")\n";
+            measured.measured = latest.measured;
+            measured.first_order = latest.pass;
+            measured.higher_order = latest.negative > 1;
+            return measured;
+        }
         const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
             vibrational_stencil_, center, masses, periodic, anchored);
         const Eigen::Index count = directions.cols();

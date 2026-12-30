@@ -59,7 +59,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::optim::VibrationalStencil::Full;
         if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil, mode))
             throw std::invalid_argument(
-                "--vibrational-stencil requires full or vibrational");
+                "--vibrational-stencil requires full, vibrational, or lanczos");
         config.vibrational_stencil = mode;
     }
     config.band_midpoint_certificate = cli.band_midpoint_certificate;

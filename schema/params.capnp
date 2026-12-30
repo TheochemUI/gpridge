@@ -165,13 +165,16 @@ enum IrcSaddleHessian {
   model @1;     # --irc-saddle-hessian model
 }
 
-# Coordinates a true-oracle Hessian stencil displaces.
+# Coordinates a true-oracle Hessian stencil displaces, or the solver that
+# certifies the saddle index.
 # full measures every Cartesian coordinate. vibrational measures only
 # the vibrational directions and can call a borderline mode resolved
-# where full calls it unresolved.
+# where full calls it unresolved. lanczos certifies the lowest curvatures
+# with rgsaddle's block-Lanczos solver.
 enum VibrationalStencil {
   full @0;          # --vibrational-stencil full
   vibrational @1;   # --vibrational-stencil vibrational
+  lanczos @2;       # --vibrational-stencil lanczos
 }
 
 # Acquisition strategy for image selection. Maps to

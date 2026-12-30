@@ -16467,6 +16467,62 @@ void AtomicDimerTest::verifySellaInternalSubsystemFallsBackToCartesian()
     EXPECT_EQ(client.orderOneSessionKind(), 1);
 }
 
+void AtomicDimerTest::verifyForceStopCertificateLanczosCertifiesLargeSaddle()
+{
+    initializeRecoveryCommunicator();
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::Coord reference = gpr::Coord::Zero(1, kDof);
+    for (int i = 0; i < kAtoms; ++i) {
+        reference(0, 3 * i) = 1.4 * i;
+        reference(0, 3 * i + 1) = 0.25 * (i % 3);
+        reference(0, 3 * i + 2) = 0.1 * (i % 2);
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(
+        reference.row(0).transpose(), dimer.atoms_config.atomic_masses);
+    ASSERT_EQ(basis.rows(), kDof);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.15 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd u0 = basis.col(0).normalized();
+
+    std::size_t measured = 0;
+    pot::PotentialWrapper oracle(
+        [reference, H, &measured](long N, const double* R, const int*,
+                                  double* F, double* U, double*,
+                                  const double*) {
+            ++measured;
+            const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+            const Eigen::VectorXd dx = x - reference.row(0).transpose();
+            const Eigen::VectorXd grad = H * dx;
+            *U = 0.5 * dx.dot(grad);
+            Eigen::Map<Eigen::VectorXd>(F, 3 * N) = -grad;
+        });
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, kDof);
+    dimer.middle_point_final = midpoint;
+    dimer.orient_final = u0.transpose();
+    dimer.stop_citeria_dimer.force = 0.01;
+    dimer.setVibrationalStencil(gpr::optim::VibrationalStencil::Lanczos);
+
+    int calls = 0;
+    EXPECT_TRUE(dimer.certifyStoppedForce(oracle, 1.0e-4, calls));
+    EXPECT_LT(calls, 2 * (kDof - 6));
+    EXPECT_EQ(static_cast<std::size_t>(calls), totalRecoveryCalls(measured));
+    EXPECT_NEAR(dimer.getFinalCurvature(), -1.5, 1.0e-2);
+    ASSERT_EQ(dimer.orient_final.cols(), kDof);
+    EXPECT_GT(std::abs(dimer.orient_final.row(0).dot(u0)), 0.99);
+}
+
 TEST_F(AtomicDimerTest, SellaInternalRelaxationUsesAutoInternalAndAnalyticHvp)
 {
     verifySellaInternalRelaxationWithAnalyticHvp();
@@ -16475,6 +16531,11 @@ TEST_F(AtomicDimerTest, SellaInternalRelaxationUsesAutoInternalAndAnalyticHvp)
 TEST_F(AtomicDimerTest, SellaInternalSubsystemFallsBackToCartesian)
 {
     verifySellaInternalSubsystemFallsBackToCartesian();
+}
+
+TEST_F(AtomicDimerTest, ForceStopCertificateLanczosCertifiesLargeSaddle)
+{
+    verifyForceStopCertificateLanczosCertifiesLargeSaddle();
 }
 
 } /* namespace tests */

@@ -301,3 +301,4 @@ OraclePlugin.pluginName @0 Text
 Uncertainty.stablePosteriorVariance @7 Bool
 NebLbfgs.newtonAgreement @11 Float64
 DimerParams.useSellaInternal @16 Bool
+VibrationalStencil.lanczos @2

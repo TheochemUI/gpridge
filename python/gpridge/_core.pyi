@@ -109,10 +109,11 @@ class NEBMode(IntEnum):
     GP_LOCAL = 5
 
 class VibrationalStencil(IntEnum):
-    """Coordinates a true-oracle Hessian stencil displaces."""
+    """Coordinates a true-oracle Hessian stencil displaces, or block-Lanczos."""
 
     Full = 0
     Vibrational = 1
+    Lanczos = 2
 
 class ConvergenceNorm(IntEnum):
     """Norm of the band force that the convergence test reads."""
@@ -2429,7 +2430,8 @@ def neb_request_vibrational_stencil(mode: int) -> None:
     """Stencil of the next non-local NEB search on this thread.
 
     ``0`` measures every coordinate. ``1`` measures the vibrational directions
-    and can resolve a borderline mode that ``0`` leaves unresolved. A local or
+    and can resolve a borderline mode that ``0`` leaves unresolved. ``2`` runs
+    rgsaddle block-Lanczos index certification. A local or
     periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
     ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
     discard a pending request."""

@@ -265,6 +265,7 @@ public:
     void verifyTraceFrameKeepsTheCrystallographicCell();
     void verifySellaInternalRelaxationWithAnalyticHvp();
     void verifySellaInternalSubsystemFallsBackToCartesian();
+    void verifyForceStopCertificateLanczosCertifiesLargeSaddle();
 
     atmd::AtomicDimer dimer;
 

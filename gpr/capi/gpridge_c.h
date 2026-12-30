@@ -825,10 +825,11 @@ typedef struct {
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
     int vibrational_stencil; /**< 0 = full Cartesian stencil, 1 = vibrational
-                                  directions. Default: 0. Any other value is
-                                  rejected. Appended in ABI 1.21; callers
-                                  built against an older header must recompile
-                                  before passing this struct. */
+                                  directions, 2 = block-Lanczos certification.
+                                  Default: 0. Any other value is rejected.
+                                  Appended in ABI 1.21; callers built against
+                                  an older header must recompile before
+                                  passing this struct. */
 } gpr_dimer_config_t;
 
 /**
@@ -1056,8 +1057,9 @@ typedef struct {
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
     int vibrational_stencil;    /**< 0 = full Cartesian stencil, 1 = vibrational
-                                     directions. Default: 0. Any other value is
-                                     rejected. Appended in ABI 1.21; callers
+                                     directions, 2 = block-Lanczos
+                                     certification. Default: 0. Any other value
+                                     is rejected. Appended in ABI 1.21; callers
                                      built against an older header must recompile
                                      before passing this struct. The tail padding
                                      of gpr_neb_config_t is not this field: that
@@ -1133,11 +1135,12 @@ int gpr_neb_request_sidpp(int enable);
 /**
  * @brief Choose the true-oracle Hessian stencil for the next non-local NEB
  * search on this thread (ABI 1.21). mode 0 is full, every Cartesian
- * coordinate, and mode 1 is vibrational. Any other value is
- * GPR_ERR_INVALID_ARG. The request is consumed by that search. A local or
- * periodic band takes the choice from gpr_local_band_config_t instead, and
- * still consumes the request. gpr_neb_config_t is unchanged: its tail
- * padding stays unread, so a caller built against ABI 1.14 keeps working.
+ * coordinate, mode 1 is vibrational, and mode 2 is block-Lanczos certification.
+ * Any other value is GPR_ERR_INVALID_ARG. The request is consumed by that
+ * search. A local or periodic band takes the choice from
+ * gpr_local_band_config_t instead, and still consumes the request.
+ * gpr_neb_config_t is unchanged: its tail padding stays unread, so a caller
+ * built against ABI 1.14 keeps working.
  */
 int gpr_neb_request_vibrational_stencil(int mode);
 

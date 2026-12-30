@@ -1384,9 +1384,9 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
+TEST(TomlConfigLoader, SchemaVersionBumpedToEightAndBackwardCompatibleThroughV4)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 8u);
 
     const auto path = writeTempToml(
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
@@ -1395,7 +1395,7 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    EXPECT_EQ(reader.getSchemaVersion(), 8u);
     EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
@@ -1615,7 +1615,7 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    EXPECT_EQ(reader.getSchemaVersion(), 8u);
     // Omitted oracle.potential keeps the schema default. The profile arm is
     // the same name, so this checks we did not write a different selection.
     EXPECT_EQ(std::string(reader.getPotential()), "lj");
@@ -1656,6 +1656,21 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     EXPECT_DOUBLE_EQ(morse_reader.getPotentialConfig().getMorse().getDe(), 1.5);
     EXPECT_EQ(std::string(morse_reader.getPotential()), "morse");
 #endif
+}
+
+TEST(TomlConfigLoader, BandVibrationalStencilLanczosRoundTrips)
+{
+    const auto path = writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(reader.getMethod().getNeb().getVibrationalStencil(),
+              gpr::schema::VibrationalStencil::LANCZOS);
+    gpr::io::NebDriverConfig driver;
+    ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(reader, driver));
+    EXPECT_EQ(driver.vibrational_stencil, "lanczos");
 }
 
 }  // namespace

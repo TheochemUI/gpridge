@@ -419,18 +419,19 @@ CliArgs parseCli(int argc, char** argv)
                 args.oracle_stencil_output = value;
             }));
     parser.add(Option("--vibrational-stencil")
-                   .argName("full|vibrational")
+                   .argName("full|vibrational|lanczos")
                    .help("full (default) displaces every Cartesian coordinate "
                          "of a true-oracle Hessian stencil; vibrational "
                          "displaces only the vibrational directions and can "
                          "call a borderline mode resolved where full calls it "
-                         "unresolved")
+                         "unresolved; lanczos runs rgsaddle block-Lanczos "
+                         "index certification")
                    .handler([&](std::string_view value) {
                        gpr::optim::VibrationalStencil mode;
                        if (!gpr::optim::parseVibrationalStencil(value, mode))
                            throw std::invalid_argument(
-                               "--vibrational-stencil requires full or "
-                               "vibrational, got " +
+                               "--vibrational-stencil requires full, "
+                               "vibrational, or lanczos, got " +
                                std::string(value));
                        args.vibrational_stencil =
                            gpr::optim::vibrationalStencilName(mode);
@@ -1234,10 +1235,18 @@ CliArgs parseCli(int argc, char** argv)
                                       .getMethod()
                                       .getDimer()
                                       .getVibrationalStencil();
-                args.vibrational_stencil =
-                    mode == gpr::schema::VibrationalStencil::VIBRATIONAL
-                        ? "vibrational"
-                        : "full";
+                switch (mode) {
+                    case gpr::schema::VibrationalStencil::VIBRATIONAL:
+                        args.vibrational_stencil = "vibrational";
+                        break;
+                    case gpr::schema::VibrationalStencil::LANCZOS:
+                        args.vibrational_stencil = "lanczos";
+                        break;
+                    case gpr::schema::VibrationalStencil::FULL:
+                    default:
+                        args.vibrational_stencil = "full";
+                        break;
+                }
             }
             // [run].gp_init is the same seed gprn copies. A --gp-init flag
             // was already stored and wins over the file.

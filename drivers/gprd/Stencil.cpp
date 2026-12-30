@@ -359,7 +359,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
     if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
                                              stencil_mode))
         throw std::invalid_argument(
-            "--vibrational-stencil requires full or vibrational");
+            "--vibrational-stencil requires full, vibrational, or lanczos");
     const Eigen::VectorXd stencil_center = positions.row(0).transpose();
     const Eigen::MatrixXd directions =
         gpr::neb::oracleStencilDirections(stencil_center, &atoms, stencil_mode);

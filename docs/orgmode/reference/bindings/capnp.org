@@ -108,6 +108,7 @@ fields.
 |       5 | =NebParams.vibrationalStencil= and =DimerParams.vibrationalStencil=: =full= or =vibrational=. Canonical dimer defaults publish =prior.nu = 20= and =prior.s2 = 1=. A message whose schema version is at least 5 that omits =gpr.prior= reads as those values. GP initialization rejects a non-positive nu or s2 |
 |       6 | =Uncertainty.stablePosteriorVariance=: the process-wide =--stable-posterior-variance= switch. =GprModel.useRigidNullDeflation= opts into rigid-motion nullspace deflation. |
 |       7 | =InputParameters.gpInit=: a trained GP file for =--gp-init= |
+|       8 | =DimerParams.useSellaInternal= opts into auto-internal Sella P-RFO with analytic GP HVP; =VibrationalStencil.lanczos= selects block-Lanczos saddle-index certification |
 
 * Evolution rules
 

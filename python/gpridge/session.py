@@ -266,7 +266,7 @@ class GPNEBSession(ObservableDriver):
         GP model profile copied onto ``GPNEBConfig``. ``None`` keeps the
         library profile. Strings are ``"gprd_zbl"``, ``"chemgp"`` and
         ``"extended"``.
-    vibrational_stencil : {"full", "vibrational"}, default "full"
+    vibrational_stencil : {"full", "vibrational", "lanczos"}, default "full"
         Coordinates the true-oracle Hessian stencil displaces. ``"full"``
         measures every Cartesian coordinate and the resolution includes the
         rigid columns. ``"vibrational"`` displaces only the vibrational
@@ -405,8 +405,10 @@ class GPNEBSession(ObservableDriver):
         self.theta_shift_skip_tol = float(theta_shift_skip_tol)
         self.theta_shift_skip_auto = bool(theta_shift_skip_auto)
         self.vibrational_stencil = str(vibrational_stencil).lower()
-        if self.vibrational_stencil not in ("full", "vibrational"):
-            raise ValueError("vibrational_stencil must be full or vibrational")
+        if self.vibrational_stencil not in ("full", "vibrational", "lanczos"):
+            raise ValueError(
+                "vibrational_stencil must be full, vibrational, or lanczos"
+            )
 
         self.prepared: Optional[PreparedGPNEB] = None
         self.result: Optional[GPNEBSessionResult] = None
@@ -669,11 +671,11 @@ class GPNEBSession(ObservableDriver):
         cfg.verbose = self.verbose
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
         cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
-        cfg.vibrational_stencil = (
-            VibrationalStencil.Vibrational
-            if self.vibrational_stencil == "vibrational"
-            else VibrationalStencil.Full
-        )
+        cfg.vibrational_stencil = {
+            "full": VibrationalStencil.Full,
+            "vibrational": VibrationalStencil.Vibrational,
+            "lanczos": VibrationalStencil.Lanczos,
+        }[self.vibrational_stencil]
         cfg.acquisition = map_acquisition(self.acquisition)
         profile = resolve_model_profile(self.model_profile)
         if profile is not None:

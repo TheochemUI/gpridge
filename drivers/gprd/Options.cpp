@@ -367,8 +367,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             gpr::optim::VibrationalStencil::Full;
         if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
                                                  mode)) {
-            std::cerr << "Error: --vibrational-stencil requires full or "
-                         "vibrational\n";
+            std::cerr << "Error: --vibrational-stencil requires full, "
+                         "vibrational, or lanczos\n";
             std::exit(2);
         }
         dimer.setVibrationalStencil(mode);

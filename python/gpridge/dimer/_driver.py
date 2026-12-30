@@ -124,8 +124,9 @@ class GPDimer(ObservableDriver):
         report goes to standard error, and level 0 writes none of it. The
         one-shot diagnostics that the library prints with ``fprintf`` (the
         ``[hssvd]`` conditioning line) are not part of that report.
-    vibrational_stencil : {"full", "vibrational"}, default "full"
-        Coordinates the force-stop stencil displaces. ``"full"`` measures
+    vibrational_stencil : {"full", "vibrational", "lanczos"}, default "full"
+        Coordinates the force-stop stencil displaces, or ``"lanczos"`` for
+        rgsaddle block-Lanczos index certification. ``"full"`` measures
         every Cartesian coordinate. ``"vibrational"`` measures only the
         vibrational directions and can call a borderline mode resolved
         where ``"full"`` calls it unresolved. A lone atom is measured in
@@ -203,8 +204,10 @@ class GPDimer(ObservableDriver):
         self.init_data = init_data
         self.use_sella_internal = bool(use_sella_internal)
         self.vibrational_stencil = str(vibrational_stencil).lower()
-        if self.vibrational_stencil not in ("full", "vibrational"):
-            raise ValueError("vibrational_stencil must be full or vibrational")
+        if self.vibrational_stencil not in ("full", "vibrational", "lanczos"):
+            raise ValueError(
+                "vibrational_stencil must be full, vibrational, or lanczos"
+            )
 
         n_atoms = len(self.atoms)
         frozen = _frozen_indices(self.atoms)

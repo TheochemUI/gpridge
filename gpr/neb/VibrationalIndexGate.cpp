@@ -4,6 +4,8 @@
 
 #include "gpr/neb/VibrationalIndexGate.h"
 
+#include <chrono>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -12,6 +14,7 @@
 
 #include "gpr/neb/ClimbingBarrier.h"
 #include "gpr/neb/OracleStencil.h"
+#include "gpr/neb/RgsaddleClient.h"
 #include "gpr/optimization/CartesianMasses.h"
 #include "gpr/optimization/PhysicalCurvatureBasis.h"
 #include "gpr/optimization/StencilIndex.h"
@@ -190,7 +193,410 @@ VibrationalIndexDecision fromMeasurement(
     return decision;
 }
 
+struct ProjectedLanczosCtx {
+    const Eigen::VectorXd* center = nullptr;
+    const Eigen::VectorXd* inv_root = nullptr;
+    const Eigen::MatrixXd* basis = nullptr;
+    const Eigen::VectorXd* g0_vib = nullptr;
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>* force =
+        nullptr;
+    gpr::GaussianProcessRegression* hvp_gp = nullptr;
+    Eigen::Index n_vib = 0;
+    double pad_curv = 1.0e4;
+    int calls = 0;
+    std::exception_ptr exception;
+};
+
+rgsaddle_status_t projectedLanczosSurfaceCallback(
+    void* user, rgsaddle_surface_request_t* req) noexcept
+{
+    auto* ctx = static_cast<ProjectedLanczosCtx*>(user);
+    if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis || !ctx->g0_vib ||
+        !ctx->force || !(*ctx->force) || !req || !req->positions ||
+        !req->energies || !req->gradients || req->n_images <= 0 ||
+        req->n_atoms <= 0)
+        return RGSADDLE_NULL_SESSION;
+    if (req->version.major != RGSADDLE_ABI_MAJOR) return RGSADDLE_ABI_MISMATCH;
+    const int64_t rows =
+        (req->flags & RGSADDLE_REQ_ONE_IMAGE) ? 1 : req->n_images;
+    const Eigen::Index n_pad = static_cast<Eigen::Index>(3 * req->n_atoms);
+    const Eigen::Index n_vib = ctx->n_vib;
+    const Eigen::Index dof = ctx->center->size();
+    if (n_vib <= 0 || n_pad < n_vib || ctx->basis->rows() != dof ||
+        ctx->basis->cols() != n_vib || ctx->inv_root->size() != dof ||
+        ctx->g0_vib->size() != n_vib)
+        return RGSADDLE_SHAPE;
+    try {
+        Eigen::VectorXd g_red(n_pad);
+        for (int64_t r = 0; r < rows; ++r) {
+            const Eigen::Map<const Eigen::VectorXd> y(
+                req->positions + r * n_pad, n_pad);
+            if (!y.allFinite()) return RGSADDLE_NON_FINITE;
+            const auto y_vib = y.head(n_vib);
+            const double y_norm = y.norm();
+            if (y_vib.norm() <= 1.0e-12 * y_norm) {
+                g_red.head(n_vib) = *ctx->g0_vib;
+            } else {
+                const Eigen::VectorXd point =
+                    *ctx->center +
+                    ctx->inv_root->cwiseProduct((*ctx->basis) * y_vib);
+                if (!point.allFinite()) return RGSADDLE_NON_FINITE;
+                ctx->calls += 1;
+                const Eigen::VectorXd grad = (*ctx->force)(point);
+                if (grad.size() != dof || !grad.allFinite())
+                    return RGSADDLE_SURFACE_FAILED;
+                g_red.head(n_vib) =
+                    ctx->basis->transpose() * ctx->inv_root->cwiseProduct(grad);
+            }
+            if (n_pad > n_vib) {
+                g_red.tail(n_pad - n_vib) =
+                    ctx->pad_curv * y.tail(n_pad - n_vib);
+            }
+            req->energies[r] = 0.0;
+            std::copy_n(g_red.data(), n_pad, req->gradients + r * n_pad);
+        }
+        return RGSADDLE_OK;
+    } catch (...) {
+        ctx->exception = std::current_exception();
+        return RGSADDLE_SURFACE_FAILED;
+    }
+}
+
+int projectedLanczosHvpCallback(void* user, int64_t n_dof,
+                                const double* position, const double* vector,
+                                double* action) noexcept
+{
+    auto* ctx = static_cast<ProjectedLanczosCtx*>(user);
+    if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis || !ctx->hvp_gp ||
+        n_dof < 1 || position == nullptr || vector == nullptr ||
+        action == nullptr)
+        return RGSADDLE_INVALID_PARAMETER;
+    const Eigen::Index n_pad = static_cast<Eigen::Index>(n_dof);
+    const Eigen::Index n_vib = ctx->n_vib;
+    const Eigen::Index dof = ctx->center->size();
+    if (n_vib <= 0 || n_pad < n_vib || ctx->basis->rows() != dof ||
+        ctx->basis->cols() != n_vib || ctx->inv_root->size() != dof)
+        return RGSADDLE_SHAPE;
+    try {
+        const Eigen::Map<const Eigen::VectorXd> v(vector, n_pad);
+        if (!v.allFinite()) return RGSADDLE_NON_FINITE;
+        Eigen::VectorXd a_red = Eigen::VectorXd::Zero(n_pad);
+        const double v_norm = v.norm();
+        if (v.head(n_vib).norm() > 1.0e-12 * v_norm) {
+            const Eigen::VectorXd d_cart =
+                ctx->inv_root->cwiseProduct((*ctx->basis) * v.head(n_vib));
+            const double d_norm = d_cart.norm();
+            if (d_norm > 0.0) {
+                if (!std::isfinite(d_norm)) return RGSADDLE_NON_FINITE;
+                gpr::Coord at_pos(1, dof);
+                at_pos.row(0) = ctx->center->transpose();
+                Eigen::VectorXd hv;
+                if (!ctx->hvp_gp->calculateMeanHessianVectorDispatched(
+                        at_pos, d_cart / d_norm, hv))
+                    return RGSADDLE_SURFACE_FAILED;
+                if (hv.size() != dof || !hv.allFinite())
+                    return RGSADDLE_NON_FINITE;
+                a_red.head(n_vib) = d_norm * (ctx->basis->transpose() *
+                                              ctx->inv_root->cwiseProduct(hv));
+            }
+        }
+        if (n_pad > n_vib) {
+            a_red.tail(n_pad - n_vib) = ctx->pad_curv * v.tail(n_pad - n_vib);
+        }
+        Eigen::Map<Eigen::VectorXd>(action, n_pad) = a_red;
+        return RGSADDLE_OK;
+    } catch (...) {
+        ctx->exception = std::current_exception();
+        return RGSADDLE_SURFACE_FAILED;
+    }
+}
+
+/// Symmetric approximate Cartesian Hessian built from certified Ritz pairs
+/// `(curvatures, modes)`. Exact on the span of `modes` and strictly positive
+/// (`max(max(curvatures), 1e-3)`) on the orthogonal complement.
+Eigen::MatrixXd lanczosApproxHessian(Eigen::Index dof,
+                                     const Eigen::VectorXd& curvatures,
+                                     const Eigen::MatrixXd& modes)
+{
+    double floor_curv = 1.0;
+    if (curvatures.size() > 0 && curvatures.allFinite())
+        floor_curv = std::max(curvatures.maxCoeff(), 1.0e-3);
+    Eigen::MatrixXd H = floor_curv * Eigen::MatrixXd::Identity(dof, dof);
+    const Eigen::Index count =
+        std::min<Eigen::Index>(curvatures.size(), modes.cols());
+    if (modes.rows() == dof && count > 0) {
+        for (Eigen::Index i = 0; i < count; ++i) {
+            const double lam = curvatures(i);
+            const Eigen::VectorXd u = modes.col(i);
+            if (std::isfinite(lam) && u.allFinite())
+                H += (lam - floor_curv) * (u * u.transpose());
+        }
+    }
+    return H;
+}
+
 }  // namespace
+
+namespace detail {
+
+LanczosIndexResult measureLanczosIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, double move,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& force,
+    const Eigen::VectorXd* center_gradient, const Eigen::VectorXi* frozen,
+    const Eigen::VectorXd* mode_hint, gpr::GaussianProcessRegression* hvp_gp,
+    bool periodic, bool anchored)
+{
+    LanczosIndexResult result;
+    auto& out = result.measurement;
+    const Eigen::Index dof = positions.size();
+    if (dof <= 0 || dof % 3 != 0 || masses.size() * 3 != dof ||
+        !positions.allFinite() || !masses.allFinite() ||
+        (masses.array() <= 0.0).any()) {
+        out.reason = "invalid geometry";
+        return result;
+    }
+    const Eigen::Index n_atoms = dof / 3;
+    if (frozen != nullptr) {
+        if (frozen->size() != n_atoms) {
+            out.reason = "frozen flags do not match the atoms";
+            return result;
+        }
+        if ((frozen->array() != 0).all()) {
+            out.reason = "no moving coordinates";
+            return result;
+        }
+    }
+    if (dof == 3 && !anchored && frozen == nullptr) {
+        out.reason = "no vibrational coordinates";
+        return result;
+    }
+    if (hvp_gp == nullptr && !force) {
+        out.reason = "no force oracle for block-Lanczos";
+        return result;
+    }
+
+    const Eigen::VectorXd root = gpr::optim::cartesianMassRoots(masses);
+    const Eigen::VectorXd inv_root = root.cwiseInverse();
+    const Eigen::MatrixXd directions = gpr::optim::vibrationalStencilDirections(
+        positions, masses, periodic, anchored, frozen);
+    if (directions.rows() != dof || directions.cols() == 0 ||
+        !directions.allFinite()) {
+        out.reason = "no vibrational coordinates";
+        return result;
+    }
+    Eigen::MatrixXd basis;
+    if (directions.cols() == dof && directions.isIdentity(0.0)) {
+        basis = Eigen::MatrixXd::Identity(dof, dof);
+    } else if (gpr::optim::directionsAreCoordinateAxes(directions)) {
+        basis = directions;
+    } else {
+        const Eigen::MatrixXd weighted = root.asDiagonal() * directions;
+        if (!weighted.allFinite()) {
+            out.reason = "mass-weighted vibrational basis is not finite";
+            return result;
+        }
+        const Eigen::HouseholderQR<Eigen::MatrixXd> qr(weighted);
+        basis = qr.householderQ() *
+                Eigen::MatrixXd::Identity(dof, directions.cols());
+        if (!basis.allFinite()) {
+            out.reason = "mass-weighted vibrational basis is not finite";
+            return result;
+        }
+    }
+    const int64_t n_vib = static_cast<int64_t>(basis.cols());
+    const int64_t pad_atoms = (n_vib + 2) / 3;
+    const int64_t n_pad = 3 * pad_atoms;
+
+    RgsaddleClient client;
+    if (!client.loaded() || !client.hasSaddleIndexModes()) {
+        out.reason = "rgsaddle block-Lanczos index certification unavailable";
+        return result;
+    }
+    rgsaddle_saddle_check_t check{};
+    if (client.saddleCheckDefault(&check) != RGSADDLE_OK) {
+        out.reason = "rgsaddle_saddle_check_default failed";
+        return result;
+    }
+    check.block = static_cast<int32_t>(
+        std::max<int64_t>(1, std::min<int64_t>(check.block, n_vib)));
+    check.lowest = static_cast<int32_t>(
+        std::max<int64_t>(1, std::min<int64_t>(check.lowest, n_vib)));
+    check.max_actions = std::max<int32_t>(check.block, check.max_actions);
+    if (step > 0.0 && std::isfinite(step)) check.dr = step;
+
+    const double doubt = 1000.0 * std::max(check.negative_tol, check.dr);
+    const double pad_curv = std::max(1.0e4, 2.0 * doubt);
+
+    const bool valid_grad = center_gradient != nullptr &&
+                            center_gradient->size() == dof &&
+                            center_gradient->allFinite();
+    Eigen::VectorXd center_grad_full;
+    int center_calls = 0;
+    if (valid_grad) {
+        center_grad_full = *center_gradient;
+    } else if (hvp_gp == nullptr) {
+        center_grad_full = force(positions);
+        center_calls = 1;
+        if (center_grad_full.size() != dof || !center_grad_full.allFinite()) {
+            out.force_calls = center_calls;
+            out.reason = "center force evaluation failed";
+            return result;
+        }
+    } else {
+        center_grad_full = Eigen::VectorXd::Zero(dof);
+    }
+
+    const Eigen::VectorXd y0 = Eigen::VectorXd::Zero(n_pad);
+    const Eigen::VectorXd g0_vib =
+        basis.transpose() * inv_root.cwiseProduct(center_grad_full);
+    Eigen::VectorXd g0_red = Eigen::VectorXd::Zero(n_pad);
+    g0_red.head(n_vib) = g0_vib;
+
+    Eigen::VectorXd hint_red;
+    const double* hint_ptr = nullptr;
+    if (mode_hint != nullptr && mode_hint->size() == dof &&
+        mode_hint->allFinite() && mode_hint->norm() > 0.0) {
+        const Eigen::VectorXd proj =
+            basis.transpose() * root.cwiseProduct(*mode_hint);
+        const double pnorm = proj.norm();
+        if (pnorm > 1.0e-12 && std::isfinite(pnorm)) {
+            hint_red = Eigen::VectorXd::Zero(n_pad);
+            hint_red.head(n_vib) = proj / pnorm;
+            hint_ptr = hint_red.data();
+        }
+    }
+
+    const int64_t capacity = std::max<int64_t>(
+        check.lowest + (n_pad - n_vib), std::min<int64_t>(n_pad, int64_t{32}));
+    std::vector<double> curv_buf(static_cast<std::size_t>(capacity), 0.0);
+    std::vector<double> modes_buf(
+        static_cast<std::size_t>(capacity) * static_cast<std::size_t>(n_pad),
+        0.0);
+
+    ProjectedLanczosCtx ctx;
+    ctx.center = &positions;
+    ctx.inv_root = &inv_root;
+    ctx.basis = &basis;
+    ctx.g0_vib = &g0_vib;
+    ctx.force = &force;
+    ctx.hvp_gp = hvp_gp;
+    ctx.n_vib = static_cast<Eigen::Index>(n_vib);
+    ctx.pad_curv = pad_curv;
+
+    rgsaddle_saddle_index_t report{};
+    const int rc = client.saddleIndexWithModes(
+        &check, pad_atoms, y0.data(), g0_red.data(), hint_ptr, nullptr,
+        hvp_gp != nullptr ? nullptr : &projectedLanczosSurfaceCallback,
+        hvp_gp != nullptr ? nullptr : &ctx,
+        hvp_gp != nullptr ? &projectedLanczosHvpCallback : nullptr,
+        hvp_gp != nullptr ? &ctx : nullptr, &report, curv_buf.data(), capacity,
+        modes_buf.data(), capacity);
+    if (ctx.exception) std::rethrow_exception(ctx.exception);
+
+    out.force_calls = hvp_gp != nullptr ? 0 : (center_calls + ctx.calls);
+    if (rc != RGSADDLE_OK || report.certified == 0) {
+        out.reason =
+            "rgsaddle_saddle_index_with_modes failed with status " +
+            std::to_string(rc);
+        return result;
+    }
+
+    const int n_raw =
+        std::min<int>(report.n_curvatures, static_cast<int>(capacity));
+    if (n_raw <= 0) {
+        out.reason = "block-Lanczos returned no curvatures";
+        return result;
+    }
+
+    std::vector<double> kept_curv;
+    std::vector<Eigen::VectorXd> kept_modes;
+    kept_curv.reserve(static_cast<std::size_t>(n_raw));
+    kept_modes.reserve(static_cast<std::size_t>(n_raw));
+    for (int c = 0; c < n_raw; ++c) {
+        const double lam = curv_buf[static_cast<std::size_t>(c)];
+        if (!std::isfinite(lam)) {
+            out.reason = "block-Lanczos returned non-finite curvatures";
+            return result;
+        }
+        const Eigen::Map<const Eigen::VectorXd> w(
+            modes_buf.data() +
+                static_cast<std::size_t>(c) * static_cast<std::size_t>(n_pad),
+            n_pad);
+        if (!w.allFinite()) {
+            out.reason = "block-Lanczos returned non-finite modes";
+            return result;
+        }
+        const Eigen::VectorXd w_vib = w.head(n_vib);
+        if (n_pad > n_vib && w_vib.squaredNorm() < 0.5) continue;
+        Eigen::VectorXd d = inv_root.cwiseProduct(basis * w_vib);
+        const double d_norm = d.norm();
+        if (!(d_norm > 0.0) || !std::isfinite(d_norm)) continue;
+        d /= d_norm;
+        kept_curv.push_back(lam);
+        kept_modes.push_back(std::move(d));
+    }
+    if (kept_curv.empty() && report.index == 0 && n_vib == 1) {
+        Eigen::VectorXd d = inv_root.cwiseProduct(basis.col(0));
+        const double d_norm = d.norm();
+        if (d_norm > 0.0 && std::isfinite(d_norm)) {
+            kept_curv.push_back(pad_curv);
+            kept_modes.push_back(d / d_norm);
+        }
+    }
+    const int n_curv = static_cast<int>(kept_curv.size());
+    if (n_curv <= 0) {
+        out.reason = "block-Lanczos returned no vibrational curvatures";
+        return result;
+    }
+    out.curvatures.resize(n_curv);
+    result.modes.resize(dof, n_curv);
+    for (int c = 0; c < n_curv; ++c) {
+        out.curvatures(c) = kept_curv[static_cast<std::size_t>(c)];
+        result.modes.col(c) = kept_modes[static_cast<std::size_t>(c)];
+    }
+
+    out.measured = true;
+    out.negative = report.index;
+    out.unresolved = report.converged != 0 ? 0 : 1;
+    out.positive = std::max(0, n_curv - out.negative - out.unresolved);
+    out.pass = report.converged != 0 && report.index == 1;
+    out.resolution = check.negative_tol;
+    if (out.pass) return result;
+
+    int soft = 0;
+    if (out.negative > 1) {
+        // Keep the most negative mode (index 0) and escape along the softest
+        // extra negative mode.
+        soft = std::min(out.negative - 1, n_curv - 1);
+    } else if (out.unresolved > 0) {
+        soft = (out.negative == 1 && n_curv > 1) ? 1 : 0;
+    } else {
+        for (int i = 0; i < n_curv; ++i) {
+            if (out.curvatures(i) > check.negative_tol) {
+                soft = i;
+                break;
+            }
+        }
+    }
+    out.soft_mode = soft;
+    Eigen::VectorXd direction = result.modes.col(soft);
+    const double norm = direction.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
+        out.reason = "block-Lanczos soft mode has no Cartesian direction";
+        return result;
+    }
+    direction /= norm;
+    if (center_grad_full.dot(direction) > 0.0) direction = -direction;
+    if (!(move > 0.0) || !std::isfinite(move)) {
+        out.reason = "no step length";
+        return result;
+    }
+    out.step = move * direction;
+    return result;
+}
+
+}  // namespace detail
 
 Eigen::MatrixXd oracleStencilDirections(const Eigen::VectorXd& positions,
                                         const gpr::AtomsConfiguration* atoms,
@@ -238,6 +644,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     // derivative channel then indexes past it. Skip the surrogate and
     // screen on the true surface instead of throwing.
     VibrationalIndexDecision surrogate_decision;
+    Eigen::VectorXd surrogate_mode_hint;
     bool have_surrogate = false;
     bool uncertain = true;
     const bool surrogate_geometry =
@@ -246,11 +653,33 @@ VibrationalIndexDecision decideVibrationalIndex(
     if (surrogate_geometry) {
         if (!std::isfinite(variance)) variance = energyVariance(*gp, positions);
         uncertain = !std::isfinite(variance) || variance > variance_threshold;
-        const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
-        if (hessian.rows() == positions.size() && hessian.allFinite()) {
-            auto surrogate = classify(hessian, "surrogate", 0);
-            surrogate_decision = surrogate;
-            have_surrogate = true;
+        if (stencil == gpr::optim::VibrationalStencil::Lanczos) {
+            const auto hvp_result = detail::measureLanczosIndex(
+                positions, frame.masses,
+                stencil_step > 0.0 && std::isfinite(stencil_step) ? stencil_step
+                                                                  : 1.0e-3,
+                move, {}, gradient_ptr, frame.frozen_ptr, nullptr, gp,
+                frame.periodic, frame.anchored);
+            if (hvp_result.measurement.measured) {
+                surrogate_decision =
+                    fromMeasurement(hvp_result.measurement, "surrogate", 0,
+                                    variance, variance_threshold);
+                have_surrogate = true;
+                if (hvp_result.modes.cols() > 0 &&
+                    hvp_result.modes.rows() == positions.size() &&
+                    hvp_result.modes.col(0).allFinite())
+                    surrogate_mode_hint = hvp_result.modes.col(0);
+            }
+        }
+        if (!have_surrogate) {
+            const Eigen::MatrixXd hessian = surrogateHessian(*gp, positions);
+            if (hessian.rows() == positions.size() && hessian.allFinite()) {
+                surrogate_decision = classify(hessian, "surrogate", 0);
+                have_surrogate = true;
+            }
+        }
+        if (have_surrogate) {
+            const auto& surrogate = surrogate_decision;
             std::cout << "[neb] vibrational index: source=surrogate"
                       << " negative=" << surrogate.negative
                       << " unresolved=" << surrogate.unresolved
@@ -286,6 +715,42 @@ VibrationalIndexDecision decideVibrationalIndex(
             return surrogate_decision;
         decision.checked = false;
         return decision;
+    }
+    if (stencil == gpr::optim::VibrationalStencil::Lanczos) {
+        const Eigen::VectorXd x = detail::broadcastRootVector(positions);
+        const auto force_fn = [&](const Eigen::VectorXd& point) {
+            const Eigen::VectorXd p = detail::broadcastRootVector(point);
+            const auto observed = detail::evaluateOwnedOraclePositions(
+                p, *oracle, batch, batch_chunk);
+            if (!observed.complete(1)) return Eigen::VectorXd{};
+            return Eigen::VectorXd(observed.gradient.row(0).transpose());
+        };
+        const Eigen::VectorXd* hint_ptr =
+            surrogate_mode_hint.size() == x.size() &&
+                    surrogate_mode_hint.allFinite()
+                ? &surrogate_mode_hint
+                : nullptr;
+        const auto lanczos = detail::measureLanczosIndex(
+            x, frame.masses, stencil_step, move, force_fn, gradient_ptr,
+            frame.frozen_ptr, hint_ptr, nullptr, frame.periodic,
+            frame.anchored);
+        const auto& measured = lanczos.measurement;
+        if (!measured.measured) return decision;
+        auto truth = fromMeasurement(measured, "true", measured.force_calls,
+                                     variance, variance_threshold);
+        std::cout << "[neb] vibrational index: source=true"
+                  << " negative=" << truth.negative
+                  << " unresolved=" << truth.unresolved
+                  << " resolution=" << truth.resolution
+                  << " true_calls=" << truth.true_calls
+                  << " pass=" << (truth.accept ? "yes" : "no")
+                  << " eigenvalues=[";
+        for (Eigen::Index i = 0; i < measured.curvatures.size(); ++i) {
+            if (i > 0) std::cout << ",";
+            std::cout << measured.curvatures(i);
+        }
+        std::cout << "]\n";
+        return truth;
     }
     // A free molecule whose coordinates are pure rigid motion has no
     // vibrational index. Leave the caller's convergence claim unchanged
@@ -391,6 +856,7 @@ struct StencilRecord {
     gpr::optim::ForceStopMeasurement measurement;
     VibrationalIndexMeasurement index;
     CartesianOracleStencil stencil;
+    Eigen::MatrixXd lanczos_modes;
 };
 
 std::map<std::string, StencilRecord> stencil_cache;
@@ -406,7 +872,10 @@ std::string geometryKey(const Eigen::VectorXd& center,
         if (i) out << ',';
         out << center(i);
     }
-    out << (mode == gpr::optim::VibrationalStencil::Vibrational ? "|v" : "|f");
+    out << (mode == gpr::optim::VibrationalStencil::Vibrational
+                ? "|v"
+                : (mode == gpr::optim::VibrationalStencil::Lanczos ? "|l"
+                                                                   : "|f"));
     out << "|s" << step;
     out << "|p" << (frame.periodic ? 1 : 0);
     out << "|a" << (frame.anchored ? 1 : 0);
@@ -623,6 +1092,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     }
     VibrationalIndexMeasurement latest;
     CartesianOracleStencil stencil;
+    Eigen::MatrixXd lanczos_modes;
     const Eigen::VectorXd stopped_at = climbing.positions;
     // A resumed band arrives with the calls of its earlier certificates.
     const int earlier_calls = result.force_stop_certificate_calls;
@@ -635,6 +1105,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             cached->second.index.curvatures.allFinite()) {
             latest = cached->second.index;
             stencil = cached->second.stencil;
+            lanczos_modes = cached->second.lanczos_modes;
             measured = cached->second.measurement;
             measured.calls = 0;
             std::cout << "[neb] force-stop stencil: cached geometry"
@@ -646,35 +1117,101 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
         if (cached != stencil_cache.end()) stencil_cache.erase(key);
         // A failed rebuild must not republish the previous geometry.
         latest = VibrationalIndexMeasurement{};
+        lanczos_modes.resize(0, 0);
         const bool reuse = climbing.gradient.size() == center.size() &&
                            climbing.gradient.allFinite() &&
                            std::isfinite(climbing.energy);
-        const Eigen::MatrixXd directions =
-            stencilDirections(frame, center, stencil_mode);
-        if (reuse) {
-            const CartesianOracleCenter held{center, climbing.energy,
-                                             climbing.gradient};
-            stencil = evaluateCartesianOracleStencil(
-                center, step, directions, oracle, held, &config.batch_oracle,
-                config.oracle_batch_chunk);
-        } else {
-            stencil = evaluateCartesianOracleStencil(
-                center, step, directions, oracle, &config.batch_oracle,
-                config.oracle_batch_chunk);
-        }
-        // The provider attempts all requested rows, including invalid ones.
-        measured.calls = static_cast<int>(stencil.positions.cols()) -
-                         static_cast<int>(stencil.center_reused);
-        const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
-        if (columns.rows() == center.size() && frame.usable) {
+        if (stencil_mode == gpr::optim::VibrationalStencil::Lanczos) {
+            const auto t0 = std::chrono::steady_clock::now();
+            const Eigen::VectorXd x = detail::broadcastRootVector(center);
+            std::vector<Eigen::VectorXd> rec_pos;
+            std::vector<Eigen::VectorXd> rec_grad;
+            std::vector<double> rec_energy;
+            if (reuse) {
+                rec_pos.push_back(x);
+                rec_grad.push_back(climbing.gradient);
+                rec_energy.push_back(climbing.energy);
+            }
+            const auto force_fn = [&](const Eigen::VectorXd& point) {
+                const Eigen::VectorXd p = detail::broadcastRootVector(point);
+                const auto observed = detail::evaluateOwnedOraclePositions(
+                    p, oracle, &config.batch_oracle, config.oracle_batch_chunk);
+                if (!observed.complete(1)) return Eigen::VectorXd{};
+                Eigen::VectorXd g = observed.gradient.row(0).transpose();
+                rec_pos.push_back(p);
+                rec_grad.push_back(g);
+                rec_energy.push_back(observed.energy.front());
+                return g;
+            };
             const Eigen::VectorXd* gradient =
                 reuse ? &climbing.gradient : nullptr;
-            latest = indexFromCartesianColumns(
-                columns, center, frame.masses, step, gradient, frame.frozen_ptr,
-                frame.anchored, &stencil.directions);
+            const auto lanczos = detail::measureLanczosIndex(
+                x, frame.masses, step, step, force_fn, gradient,
+                frame.frozen_ptr, nullptr, nullptr, frame.periodic,
+                frame.anchored);
+            latest = lanczos.measurement;
+            lanczos_modes = lanczos.modes;
+            stencil = CartesianOracleStencil{};
+            stencil.displacement = step;
+            stencil.center_reused = reuse;
+            stencil.wall_seconds =
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count();
+            const Eigen::Index npts = static_cast<Eigen::Index>(rec_pos.size());
+            if (npts > 0) {
+                stencil.positions.resize(x.size(), npts);
+                stencil.observations.gradient.resize(npts, x.size());
+                stencil.observations.energy = rec_energy;
+                stencil.observations.valid.assign(
+                    static_cast<std::size_t>(npts), 1);
+                for (Eigen::Index k = 0; k < npts; ++k) {
+                    stencil.positions.col(k) =
+                        rec_pos[static_cast<std::size_t>(k)];
+                    stencil.observations.gradient.row(k) =
+                        rec_grad[static_cast<std::size_t>(k)].transpose();
+                }
+            }
+            measured.calls = latest.force_calls;
             measured.measured = latest.measured;
             measured.first_order = latest.pass;
             measured.higher_order = latest.negative > 1;
+            if (lanczos_modes.rows() == x.size() && lanczos_modes.cols() > 0) {
+                measured.lowest_modes = lanczos_modes.leftCols(
+                    std::min<Eigen::Index>(lanczos_modes.cols(), 4));
+            }
+            measured.positions = stencil.positions;
+            measured.gradients = stencil.observations.gradient;
+            measured.center = x;
+            measured.step = step;
+        } else {
+            const Eigen::MatrixXd directions =
+                stencilDirections(frame, center, stencil_mode);
+            if (reuse) {
+                const CartesianOracleCenter held{center, climbing.energy,
+                                                 climbing.gradient};
+                stencil = evaluateCartesianOracleStencil(
+                    center, step, directions, oracle, held,
+                    &config.batch_oracle, config.oracle_batch_chunk);
+            } else {
+                stencil = evaluateCartesianOracleStencil(
+                    center, step, directions, oracle, &config.batch_oracle,
+                    config.oracle_batch_chunk);
+            }
+            // The provider attempts all requested rows, including invalid ones.
+            measured.calls = static_cast<int>(stencil.positions.cols()) -
+                             static_cast<int>(stencil.center_reused);
+            const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+            if (columns.rows() == center.size() && frame.usable) {
+                const Eigen::VectorXd* gradient =
+                    reuse ? &climbing.gradient : nullptr;
+                latest = indexFromCartesianColumns(
+                    columns, center, frame.masses, step, gradient,
+                    frame.frozen_ptr, frame.anchored, &stencil.directions);
+                measured.measured = latest.measured;
+                measured.first_order = latest.pass;
+                measured.higher_order = latest.negative > 1;
+            }
         }
         std::cout << "[neb] force-stop stencil: negative=" << latest.negative
                   << " unresolved=" << latest.unresolved
@@ -682,7 +1219,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                   << " first_order=" << measured.first_order
                   << " higher_order=" << measured.higher_order << "\n";
         if (latest.measured && latest.curvatures.allFinite())
-            stencil_cache[key] = StencilRecord{measured, latest, stencil};
+            stencil_cache[key] =
+                StencilRecord{measured, latest, stencil, lanczos_modes};
         return measured;
     };
     const auto measure_trial = [&](const Eigen::VectorXd& trial) {
@@ -710,18 +1248,31 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             prior.calls = 0;
             stencil = cached->second.stencil;
             latest = cached->second.index;
-            const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
-            if (columns.rows() == climbing.positions.size() &&
-                frame.masses.size() * 3 == climbing.positions.size()) {
-                prior.hessian = columns;
-                prior.lowest_modes = gpr::optim::forceStopLowestModes(
-                    stencilIndex(frame, columns, climbing.positions,
-                                 stencil.directions),
-                    frame.masses, 4);
+            lanczos_modes = cached->second.lanczos_modes;
+            if (stencil_mode == gpr::optim::VibrationalStencil::Lanczos) {
+                if (lanczos_modes.rows() == climbing.positions.size() &&
+                    lanczos_modes.cols() > 0) {
+                    prior.lowest_modes = lanczos_modes.leftCols(
+                        std::min<Eigen::Index>(lanczos_modes.cols(), 4));
+                }
                 prior.positions = stencil.positions;
                 prior.gradients = stencil.observations.gradient;
                 prior.center = climbing.positions;
                 prior.step = step;
+            } else {
+                const Eigen::MatrixXd columns = stencilHessianColumns(stencil);
+                if (columns.rows() == climbing.positions.size() &&
+                    frame.masses.size() * 3 == climbing.positions.size()) {
+                    prior.hessian = columns;
+                    prior.lowest_modes = gpr::optim::forceStopLowestModes(
+                        stencilIndex(frame, columns, climbing.positions,
+                                     stencil.directions),
+                        frame.masses, 4);
+                    prior.positions = stencil.positions;
+                    prior.gradients = stencil.observations.gradient;
+                    prior.center = climbing.positions;
+                    prior.step = step;
+                }
             }
         }
         outcome = gpr::optim::runForceStopCertificate(
@@ -840,8 +1391,12 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     // stencil and leaves the minimum by itself.
     if (!config.saddle_stage_follows && outcome.measured &&
         latest.positive > 0 && latest.negative == 0 && latest.unresolved == 0) {
-        const bool resumes =
-            detail::leaveMinimum(path, image, stencilHessianColumns(stencil));
+        const Eigen::MatrixXd min_hessian =
+            stencil_mode == gpr::optim::VibrationalStencil::Lanczos
+                ? lanczosApproxHessian(climbing.positions.size(),
+                                       latest.curvatures, lanczos_modes)
+                : stencilHessianColumns(stencil);
+        const bool resumes = detail::leaveMinimum(path, image, min_hessian);
         std::cout << "[neb] force-stop stencil: the image is in a minimum;"
                   << " step=" << (climbing.positions - stopped_at).norm()
                   << (resumes ? "; the band resumes"
@@ -865,7 +1420,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
     // records its probes so the written stencil carries the index evidence.
     // A following saddle owns that measurement and must not repeat it.
     const Eigen::MatrixXd final_columns =
-        !config.saddle_stage_follows && !result.force_stop_deferred &&
+        stencil_mode != gpr::optim::VibrationalStencil::Lanczos &&
+                !config.saddle_stage_follows && !result.force_stop_deferred &&
                 frame.usable &&
                 frame.masses.size() * 3 == climbing.positions.size()
             ? stencilHessianColumns(stencil)

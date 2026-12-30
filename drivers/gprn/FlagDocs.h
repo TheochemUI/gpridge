@@ -161,12 +161,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "toward the barrier beside it. With false the search returns at the "
      "force stop and the index is a separate validation. Default false; "
      "--oracle-stencil implies true."},
-    {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
-     "Coordinates a true-oracle Hessian stencil displaces. full (default) "
-     "measures every Cartesian coordinate, and the resolution includes the "
-     "rigid columns. vibrational displaces only the vibrational directions "
-     "and can call a borderline mode resolved where full calls it unresolved. "
-     "TOML: [band] vibrational_stencil."},
+    {"Trust / certificates", "--vibrational-stencil <full|vibrational|lanczos>",
+     "Coordinates a true-oracle Hessian stencil displaces, or the solver that "
+     "certifies the index. full (default) measures every Cartesian coordinate, "
+     "and the resolution includes the rigid columns. vibrational displaces "
+     "only the vibrational directions and can call a borderline mode resolved "
+     "where full calls it unresolved. lanczos runs rgsaddle block-Lanczos "
+     "index certification. TOML: [band] vibrational_stencil."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},

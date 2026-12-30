@@ -381,13 +381,13 @@ CliArgs parseCli(int argc, char** argv)
                        a.irc_saddle_hessian = text;
                    }));
     parser.add(Option("--vibrational-stencil")
-                   .argName("full|vibrational")
+                   .argName("full|vibrational|lanczos")
                    .handler([&](std::string_view value) {
                        gpr::optim::VibrationalStencil mode;
                        if (!gpr::optim::parseVibrationalStencil(value, mode))
                            throw std::invalid_argument(
-                               "--vibrational-stencil requires full or "
-                               "vibrational, got " +
+                               "--vibrational-stencil requires full, "
+                               "vibrational, or lanczos, got " +
                                std::string(value));
                        a.vibrational_stencil =
                            gpr::optim::vibrationalStencilName(mode);

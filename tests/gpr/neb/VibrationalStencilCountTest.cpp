@@ -678,3 +678,121 @@ TEST(VibrationalStencilCount, HandedModesLeaveFrozenAtomsInPlace)
                     << "mode " << j << " coordinate " << k;
     }
 }
+
+TEST(VibrationalStencilCount, LanczosCertifiesLargeSystemWithFewerCalls)
+{
+    // Ten free atoms (30 Cartesian coordinates, 24 vibrational modes): full
+    // stencil needs 60 calls and vibrational needs 48. Block-Lanczos certifies
+    // the single negative vibrational mode in O(1) actions with strictly fewer
+    // calls than either.
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(kDof);
+    for (int i = 0; i < kAtoms; ++i) {
+        center(3 * i) = 1.5 * i;
+        center(3 * i + 1) = 0.2 * (i % 3);
+        center(3 * i + 2) = 0.1 * (i % 2);
+    }
+    const Eigen::VectorXd m = Eigen::VectorXd::Ones(kAtoms);
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(center, m);
+    ASSERT_EQ(basis.rows(), kDof);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.15 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd u0 = basis.col(0).normalized();
+
+    int calls = 0;
+    const auto grad_fn = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return Eigen::VectorXd(H * (x - center));
+    };
+    const Eigen::VectorXd g0 = Eigen::VectorXd::Zero(kDof);
+    const auto measured = gpr::neb::measureVibrationalIndex(
+        center, m, kStep, kMove, grad_fn, &g0, nullptr,
+        gpr::optim::VibrationalStencil::Lanczos);
+    ASSERT_TRUE(measured.measured) << measured.reason;
+    EXPECT_TRUE(measured.pass);
+    EXPECT_EQ(measured.negative, 1);
+    EXPECT_EQ(measured.unresolved, 0);
+    EXPECT_EQ(measured.force_calls, calls);
+    EXPECT_LT(calls, 2 * (kDof - 6));
+
+    // Verify certifyForceStoppedNeb with Lanczos certifies and hands over
+    // the Cartesian Ritz mode, and leaves a minimum without dense columns.
+    gpr::neb::resetForceStopStencilCache();
+    int neb_calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++neb_calls;
+        const Eigen::VectorXd dx = x - center;
+        const Eigen::VectorXd g = H * dx;
+        return std::pair<double, Eigen::VectorXd>{0.5 * dx.dot(g), g};
+    };
+    gpr::AtomsConfiguration atoms = frameOf(m);
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Lanczos;
+
+    const Eigen::VectorXd shift = 0.5 * u0;
+
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path = std::make_unique<gpr::neb::NEBPath>(center - shift,
+                                                      center + shift, 1);
+    result.path->image(0).energy = -0.2;
+    result.path->image(0).gradient = Eigen::VectorXd::Zero(kDof);
+    result.path->image(0).evaluated = true;
+    result.path->image(1).energy = 0.0;
+    result.path->image(1).gradient = g0;
+    result.path->image(1).evaluated = true;
+    result.path->image(2).energy = -0.2;
+    result.path->image(2).gradient = Eigen::VectorXd::Zero(kDof);
+    result.path->image(2).evaluated = true;
+
+    gpr::neb::certifyForceStoppedNeb(result, oracle, config, &atoms);
+    EXPECT_TRUE(result.converged);
+    EXPECT_TRUE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 1);
+    EXPECT_EQ(result.index_unresolved, 0);
+    EXPECT_EQ(result.force_stop_certificate_calls, neb_calls);
+    EXPECT_LT(neb_calls, 2 * (kDof - 6));
+    ASSERT_EQ(result.force_stop_modes.rows(), kDof);
+    ASSERT_GE(result.force_stop_modes.cols(), 1);
+    EXPECT_GT(std::abs(result.force_stop_modes.col(0).dot(u0)), 0.99);
+
+    // Minimum (index 0) leaves via leaveMinimum using Ritz Hessian approximation.
+    gpr::neb::resetForceStopStencilCache();
+    const Eigen::MatrixXd H_pos =
+        basis * diag_vib.cwiseAbs().asDiagonal() * basis.transpose();
+    gpr::neb::NEBOracle min_oracle = [&](const Eigen::VectorXd& x) {
+        const Eigen::VectorXd dx = x - center;
+        const Eigen::VectorXd g = H_pos * dx;
+        return std::pair<double, Eigen::VectorXd>{0.5 * dx.dot(g), g};
+    };
+    gpr::neb::GPNEBResult min_result;
+    min_result.converged = true;
+    min_result.max_energy_image = 1;
+    min_result.path = std::make_unique<gpr::neb::NEBPath>(center - shift,
+                                                          center + shift, 1);
+    min_result.path->image(0).energy = 0.5;
+    min_result.path->image(0).gradient = Eigen::VectorXd::Zero(kDof);
+    min_result.path->image(0).evaluated = true;
+    min_result.path->image(1).energy = 0.0;
+    min_result.path->image(1).gradient = g0;
+    min_result.path->image(1).evaluated = true;
+    min_result.path->image(2).energy = 0.5;
+    min_result.path->image(2).gradient = Eigen::VectorXd::Zero(kDof);
+    min_result.path->image(2).evaluated = true;
+
+    gpr::neb::certifyForceStoppedNeb(min_result, min_oracle, config, &atoms);
+    EXPECT_FALSE(min_result.converged);
+    EXPECT_FALSE(min_result.force_stop_certified);
+    EXPECT_EQ(min_result.index_negative, 0);
+    EXPECT_EQ(min_result.index_unresolved, 0);
+}
