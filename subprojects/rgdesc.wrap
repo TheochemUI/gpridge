@@ -1,6 +1,6 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgdesc.git
-revision = 2e6ee5d79206529071dc004f6d538f47533379bb
+revision = a2101e0778dbe5bf7922b137423372818e63fbce
 depth = 1
 
 [provide]

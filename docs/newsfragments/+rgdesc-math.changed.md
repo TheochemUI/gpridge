@@ -1,1 +1,1 @@
-The rgdesc 0.5.0 wrap uses the same rgsafemath and rgconf releases as the GP kernels and configuration reader. The installed descriptor ABI floor stays at 0.4.1.
+The rgdesc 0.5.1 wrap uses the same rgconf release as the configuration reader. The installed descriptor ABI floor stays at 0.4.1.
