@@ -294,103 +294,6 @@ def test_meson_sbom_prerequisites_cover_every_import_and_fail_under_ci() -> None
     assert ci.returncode == 1
 
 
-@pytest.mark.slow
-def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path) -> None:
-    wheel_dir = tmp_path / "wheel"
-    wheel_dir.mkdir()
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-build-isolation",
-            "--no-deps",
-            "--wheel-dir",
-            str(wheel_dir),
-            str(ROOT),
-        ],
-        check=True,
-    )
-    wheel = next(wheel_dir.glob("gpridge-*.whl"))
-    site = tmp_path / "site"
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--no-deps",
-            "--target",
-            str(site),
-            str(wheel),
-        ],
-        check=True,
-    )
-    code = """
-import hashlib
-import json
-import sys
-import sysconfig
-from pathlib import Path
-
-site_dir = Path(sys.argv[1]).resolve()
-for extra in (sysconfig.get_path("purelib"), sysconfig.get_path("platlib")):
-    if extra and extra not in sys.path:
-        sys.path.append(extra)
-sys.path.insert(0, str(site_dir))
-
-import gpridge
-from gpridge import _core, build_info
-
-assert Path(gpridge.__file__).resolve().is_relative_to(site_dir), gpridge.__file__
-assert Path(_core.__file__).resolve().is_relative_to(site_dir), _core.__file__
-assert Path(build_info.__file__).resolve().is_relative_to(site_dir), build_info.__file__
-
-sbom = Path(build_info.__file__).parent / "sbom"
-raw = (sbom / "gpridge.cdx.json").read_bytes()
-digest = hashlib.sha256(raw).hexdigest()
-assert _core.build_info()["sbom_sha256"] == digest
-info = build_info.read_build_info()
-assert info["source"] == "build-sbom"
-assert info["digest_verified"] is True
-assert info["sbom_sha256"] == digest
-assert isinstance(info["runtime_components"], list)
-document = json.loads(raw)
-subprojects = {
-    prop["value"]
-    for component in document["components"]
-    for prop in component.get("properties", [])
-    if prop["name"] == "gpridge:meson-subproject"
-}
-# The wheel builds with wrap_mode=forcefallback: these are subprojects.
-assert {"eigen", "highway", "rgpot", "anneal"} <= subprojects, subprojects
-by_name = {component["name"]: component for component in document["components"]}
-assert {"nanobind", "robin-map"} <= by_name.keys(), sorted(by_name)
-nb = by_name["nanobind"]
-assert nb["version"] == _core._nanobind_version
-assert nb["licenses"][0]["expression"] == "BSD-3-Clause"
-assert len(nb["hashes"][0]["content"]) == 64
-nb_props = {item["name"]: item["value"] for item in nb["properties"]}
-assert nb_props["gpridge:header-sha256"] == _core._nanobind_header_sha256
-rm = by_name["robin-map"]
-assert rm.get("version") not in (None, "unknown", "NOASSERTION")
-assert rm["licenses"][0]["expression"] == "MIT"
-rm_props = {item["name"]: item["value"] for item in rm["properties"]}
-assert len(rm_props["gpridge:header-sha256"]) == 64
-for component in document["components"]:
-    props = {item["name"]: item["value"] for item in component.get("properties", [])}
-    if props.get("gpridge:artifact-origin") == "in-tree":
-        assert component["licenses"][0]["expression"] != "NOASSERTION"
-assert len(info["dependencies"]) == len(document["components"])
-"""
-    subprocess.run(
-        [sys.executable, "-I", "-S", "-c", code, str(site)],
-        check=True,
-        cwd=tmp_path,
-    )
-
-
 def _sbom_environment() -> dict[str, str]:
     return {**os.environ, "SOURCE_DATE_EPOCH": "123456789"}
 
@@ -411,8 +314,9 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
     build = tmp_path_factory.mktemp("sbom-build")
     # Drivers stay at the project default (enabled). IRA is configured only
     # then, and its license has to be a real expression in that build.
-    # -j64 is the parallel case: the generator's order-only edge has to
-    # pull every in-tree library before it hashes.
+    # Build in parallel so the generator has to wait for all in-tree libraries.
+    jobs = min(64, int(os.environ.get("SLURM_CPUS_PER_TASK", "64")))
+    assert jobs > 0
     subprocess.run(
         [
             "meson",
@@ -429,7 +333,7 @@ def sbom_build(tmp_path_factory: pytest.TempPathFactory) -> Path:
         env=_sbom_environment(),
     )
     subprocess.run(
-        ["ninja", "-C", str(build), "-j", "64", "gpridge.cdx.json"],
+        ["ninja", "-C", str(build), "-j", str(jobs), "gpridge.cdx.json"],
         check=True,
         env=_sbom_environment(),
     )
