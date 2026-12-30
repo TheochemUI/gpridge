@@ -123,22 +123,16 @@ public:
             const Eigen::Index moving =
                 moving_count < 0 ? count : std::min(moving_count, count);
             const PairBox box(cell);
-            for (const auto& pair:
-                 cutoffNeighbors(positions.data(), count, cell,
-                                 box.periodicAxes(), 1.125 * cutoff_)) {
-                if (pair.first == pair.second ||
-                    std::min(pair.first, pair.second) >=
-                        static_cast<std::size_t>(moving))
-                    continue;
-                const int zi = atomic_numbers_[pair.first];
-                const int zj = atomic_numbers_[pair.second];
+            const auto record_pair = [&](std::size_t i, std::size_t j) {
+                const int zi = atomic_numbers_[i];
+                const int zj = atomic_numbers_[j];
                 const double onset =
                     priors::ZBLPriorMean::repulsionOnsetRadius(zi, zj);
-                if (!(onset > 0.0)) continue;
+                if (!(onset > 0.0)) return;
                 const double r =
-                    std::sqrt(box.dist2(positions.segment<3>(3 * pair.first),
-                                        positions.segment<3>(3 * pair.second)));
-                if (!(r > 0.0) || r >= onset) continue;
+                    std::sqrt(box.dist2(positions.segment<3>(3 * i),
+                                        positions.segment<3>(3 * j)));
+                if (!(r > 0.0) || r >= onset) return;
                 const std::pair<int, int> key{std::min(zi, zj),
                                               std::max(zi, zj)};
                 auto it = std::find_if(
@@ -148,6 +142,22 @@ public:
                     shortest.emplace_back(key, r);
                 else
                     it->second = std::min(it->second, r);
+            };
+            if (count <= 64) {
+                for (Eigen::Index i = 0; i < moving; ++i)
+                    for (Eigen::Index j = i + 1; j < count; ++j)
+                        record_pair(static_cast<std::size_t>(i),
+                                    static_cast<std::size_t>(j));
+            } else {
+                for (const auto& pair:
+                     cutoffNeighbors(positions.data(), count, cell,
+                                     box.periodicAxes(), 1.125 * cutoff_)) {
+                    if (pair.first == pair.second ||
+                        std::min(pair.first, pair.second) >=
+                            static_cast<std::size_t>(moving))
+                        continue;
+                    record_pair(pair.first, pair.second);
+                }
             }
         }
         for (const auto& shortest_entry: shortest) {
@@ -198,6 +208,24 @@ public:
         const double candidate_cutoff = 1.125 * cutoff_;
         if (!(candidate_cutoff > 0.0) || !std::isfinite(candidate_cutoff))
             return 0.0;
+        const Eigen::Index moving = std::min(moving_count, count);
+        if (count <= 64) {
+            const double cut2 = candidate_cutoff * candidate_cutoff;
+            const bool check_cut2 = std::isfinite(cut2);
+            for (Eigen::Index i = 0; i < moving; ++i) {
+                for (Eigen::Index j = i + 1; j < count; ++j) {
+                    const double bound =
+                        floor(static_cast<std::size_t>(i),
+                              static_cast<std::size_t>(j));
+                    if (!(bound > 0.0)) continue;
+                    const double d2 = box.dist2(positions.segment<3>(3 * i),
+                                                positions.segment<3>(3 * j));
+                    if (check_cut2 && d2 > cut2) continue;
+                    minimum = std::min(minimum, std::sqrt(d2) / bound);
+                }
+            }
+            return minimum;
+        }
         for (const auto& pair: cutoffNeighbors(positions.data(), count, cell,
                                                periodic, candidate_cutoff)) {
             if (pair.first == pair.second ||
