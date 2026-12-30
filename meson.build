@@ -5,7 +5,7 @@ project(
     # The version comes from this line, which must keep this form:
     # scripts/project_version.py parses it, and
     # scripts/check_version_sot.py --write copies it into the cog blocks.
-    version: '2.1.0',
+    version: '2.2.0',
     license: 'MIT AND SunPro',
     license_files: ['LICENSE', 'THIRD_PARTY_NOTICES'],
     meson_version: '>=1.8.0',
@@ -608,7 +608,7 @@ endif
 
 rgsafemath_dep = dependency(
     'rgsafemath',
-    version: '>=0.17.0',
+    version: '>=0.20.0',
     fallback: ['rgsafemath', 'rgsafemath_dep'],
     default_options: [
         'build_tests=false',
@@ -824,7 +824,7 @@ if openblas_archive != ''
     )
 endif
 
-if get_option('use_openblas')
+if get_option('use_openblas') or openblas_archive != ''
     gpridge_args += ['-DGPR_HAVE_OPENBLAS']
 endif
 
@@ -1286,6 +1286,16 @@ if get_option('use_openblas')
         gpridge_deps += openblas_static_dep
     else
         openblas_dep = dependency('openblas', required: true)
+        if not get_option('use_openmp') and not get_option(
+            'use_openmp_local_oracle',
+        )
+            openblas_dep = openblas_dep.partial_dependency(
+                compile_args: false,
+                includes: true,
+                link_args: true,
+                links: true,
+            )
+        endif
         gpridge_deps += openblas_dep
         # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
         # packages ship those in liblapacke rather than libopenblas.
@@ -4385,6 +4395,9 @@ if get_option('with_tests')
         if compiler_runtime_dir != ''
             shutdown_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            shutdown_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         # LD_PRELOAD of the probe puts it ahead of libasan. Preload the
         # sanitizer runtimes first, and only for a sanitizer build.
         if sanitizer_runtime_preload.length() > 0 and cpp_compiler.get_id() != 'clang'
@@ -4402,6 +4415,9 @@ if get_option('with_tests')
         if compiler_runtime_dir != ''
             doc_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            doc_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         if sanitizer_runtime_preload.length() > 0
             doc_env.set(
                 'GPR_SANITIZER_PRELOAD',
@@ -4777,6 +4793,7 @@ if get_option('do_install')
             'BackendInterface.h',
             'CanonicalTriangular.h',
             'CanonicalTileKernels.h',
+            'CertifiedVarianceGate.h',
             'CholeskyPanels.h',
             'CholeskyReductions.h',
             'CholeskyUpdate.h',

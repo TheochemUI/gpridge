@@ -6,6 +6,7 @@
 
 #include <Eigen/Eigenvalues>
 #include <cmath>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -244,7 +245,8 @@ void GeodesicHeatEnergyForceKernel::buildReferenceHeatFeatures(
     for (Eigen::Index mode = 0; mode < heat_half.size(); ++mode) {
         const double lambda =
             std::max(0.0, eigensolver.eigenvalues()(mode + 1));
-        heat_half(mode) = std::exp(-0.5 * lambda / fiedler_eigenvalue);
+        heat_half(mode) =
+            rgsafemath_exp_scalar(-0.5 * lambda / fiedler_eigenvalue);
     }
     reference_heat_features_ = inverse_sqrt_mass.asDiagonal() *
                                eigensolver.eigenvectors().rightCols(n - 1) *

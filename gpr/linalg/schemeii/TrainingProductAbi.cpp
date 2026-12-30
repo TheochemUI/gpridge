@@ -8,13 +8,17 @@
 // the specification has none.
 
 #include <algorithm>
+#include <cfenv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <rgsafemath_exact.hpp>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -97,6 +101,88 @@ gpr_training_product_gemm_v1(void* workspace, int transpose_a, int transpose_b,
             result.data(), std::max<int64_t>(1, m));
         for (int64_t j = 0; j < n; ++j)
             std::copy_n(result.data() + j * m, m, c + j * ldc);
+        return 0;
+    } catch (const std::exception& exception) {
+        diagnostic(error, capacity, exception.what());
+        return 1;
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) int rgsafemath_gram_filter_v1(
+    void* workspace, int64_t n, int64_t k, const double* x, int64_t ldx,
+    int correction, double* out, int64_t ldout, uint64_t* undecided,
+    char* error, size_t capacity)
+{
+    try {
+        constexpr int64_t kMaxK = 131068;
+        if (!workspace || !undecided || (correction != 0 && correction != 1))
+            throw std::invalid_argument(
+                "invalid rgsafemath_gram_filter_v1 arguments");
+        if (n < 0 || k < 1 || k > kMaxK)
+            throw std::invalid_argument(
+                "invalid rgsafemath_gram_filter_v1 dimensions");
+        if (std::fegetround() != FE_TONEAREST)
+            throw std::runtime_error(
+                "rgsafemath_gram_filter_v1 requires FE_TONEAREST");
+        if (n == 0) {
+            *undecided = 0;
+            return 0;
+        }
+        if (!x || !out || ldx < n || ldout < n ||
+            !gpr::linalg::schemeii::columnMajorSpanFits(n, k, ldx) ||
+            !gpr::linalg::schemeii::columnMajorSpanFits(n, n, ldout))
+            throw std::invalid_argument(
+                "invalid rgsafemath_gram_filter_v1 storage layout");
+        const auto x_span = static_cast<std::size_t>(k - 1) *
+                                static_cast<std::size_t>(ldx) +
+                            static_cast<std::size_t>(n);
+        const auto out_span = static_cast<std::size_t>(n - 1) *
+                                  static_cast<std::size_t>(ldout) +
+                              static_cast<std::size_t>(n);
+        std::less<const double*> less;
+        if (less(x, out + out_span) && less(out, x + x_span))
+            throw std::invalid_argument(
+                "rgsafemath_gram_filter_v1 requires disjoint input and output");
+
+        const auto un = static_cast<std::size_t>(n);
+        const auto uk = static_cast<std::size_t>(k);
+        std::vector<double> rows(un * uk);
+        for (int64_t t = 0; t < k; ++t) {
+            const double* col = x + t * ldx;
+            for (int64_t i = 0; i < n; ++i) {
+                const double v = col[i];
+                if (!std::isfinite(v))
+                    throw std::invalid_argument(
+                        "rgsafemath_gram_filter_v1 requires finite inputs");
+                rows[static_cast<std::size_t>(i) * uk +
+                     static_cast<std::size_t>(t)] = v;
+            }
+        }
+
+        const double qnan = std::numeric_limits<double>::quiet_NaN();
+        std::vector<double> result(un * un, qnan);
+        uint64_t undecided_count = 0;
+        for (std::size_t j = 0; j < un; ++j) {
+            const double* row_j = rows.data() + j * uk;
+            for (std::size_t i = j; i < un; ++i) {
+                const double* row_i = rows.data() + i * uk;
+                double certified = 0.0;
+                if (rgsafemath::portable::try_certified_dot(row_i, row_j, uk,
+                                                            certified)) {
+                    result[j * un + i] = certified;
+                    result[i * un + j] = certified;
+                } else {
+                    result[j * un + i] = qnan;
+                    result[i * un + j] = qnan;
+                    undecided_count += (i == j) ? 1u : 2u;
+                }
+            }
+        }
+        for (int64_t j = 0; j < n; ++j) {
+            std::copy_n(result.data() + static_cast<std::size_t>(j) * un, un,
+                        out + j * ldout);
+        }
+        *undecided = undecided_count;
         return 0;
     } catch (const std::exception& exception) {
         diagnostic(error, capacity, exception.what());

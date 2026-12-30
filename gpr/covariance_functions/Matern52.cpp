@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -82,7 +83,7 @@ double Matern52::covariance(const ChartPoint& left, const ChartPoint& right,
     if (radius != 0.0 && (!std::isfinite(scaled) || !(scaled < 1.0e8))) {
         return 0.0;
     }
-    const double decay = std::exp(-scaled);
+    const double decay = rgsafemath_exp_scalar(-scaled);
     // sf2 * (1 + sqrt(5) r/l + 5 r^2 / (3 l^2)) * exp(-sqrt(5) r/l).
     const double kernel =
         magnitude_variance_ * (1.0 + scaled + (scaled * scaled) / 3.0) * decay;

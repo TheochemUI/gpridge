@@ -176,6 +176,10 @@ foreach _toolchain_var : [
     'EBROOTSCALAPACK',
     'EBROOTHDF5',
     'EBROOTFFTW',
+    'EBROOTCAPNPROTO',
+    'EBROOTGOOGLETEST',
+    'EBROOTGOOGLEBENCHMARK',
+    'EBROOTLLVM',
     'EBROOTGCCCORE',
     'EBROOTGCC',
     'EBROOTFOSS',
@@ -1389,6 +1393,9 @@ if host_machine.system() == 'linux'
     if compiler_runtime_dir != ''
         environment_runtime_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
     endif
+    foreach _toolchain_libdir : toolchain_libdirs
+        environment_runtime_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
     test(
         'test_environment_gpu_executor',
         environment_runtime_test,
@@ -1973,6 +1980,9 @@ if linalg_backend == 'kokkos'
     if compiler_runtime_dir != ''
         malloc_perturb_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
     endif
+    foreach _toolchain_libdir : toolchain_libdirs
+        malloc_perturb_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
     test(
         'test_kokkos_posterior_malloc_perturb',
         kokkos_posterior_test,
@@ -2223,6 +2233,9 @@ if linalg_backend in ['scalapack', 'slate']
             if compiler_runtime_dir != ''
                 exact_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
             endif
+            foreach _toolchain_libdir : toolchain_libdirs
+                exact_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+            endforeach
             exact_env.set('GPR_TRAINING_PRODUCT_LIB', spec)
             exact_env.set('GPR_SCHEME2_OUTER_WIDTH', '32')
             test(
@@ -2551,6 +2564,7 @@ test(
     'test_predict_residual_gate',
     predict_residual_gate,
     workdir: meson.project_source_root(),
+    env: test_env,
     timeout: 60,
 )
 
@@ -2569,6 +2583,7 @@ if mpmath_probe.returncode() == 0
             predict_residual_gate,
         ],
         workdir: meson.project_source_root(),
+        env: test_env,
         timeout: 120,
     )
 endif
@@ -2668,6 +2683,12 @@ if not is_disabler(cpmd_engine_lib)
     rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
+    if conda_prefix != ''
+        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    foreach _toolchain_libdir : toolchain_libdirs
+        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
     rgpot_host_loader_env.set(
         'CARGO_TARGET_DIR',
         meson.project_build_root() / 'rgpot-host-loader-target',
@@ -2757,6 +2778,9 @@ foreach test : test_array
         if compiler_runtime_dir != ''
             provider_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            provider_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         provider_depends = []
         if get_option('mkl_libdir') != ''
             provider_env.set('GPR_SCHEME2_MKL', scheme2_mkl_shim.full_path())
@@ -2784,6 +2808,9 @@ foreach test : test_array
         if compiler_runtime_dir != ''
             cuda_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            cuda_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         cuda_env.set('GPR_SCHEME2_CUDA', scheme2_cuda_lib.full_path())
         test(
             'test_scheme_ii_cuda',
@@ -2892,6 +2919,9 @@ foreach test : test_array
             if compiler_runtime_dir != ''
                 scheme2_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
             endif
+            foreach _toolchain_libdir : toolchain_libdirs
+                scheme2_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+            endforeach
             scheme2_env.set('GPR_TRAINING_PRODUCT_LIB', selection)
             scheme2_env.set('GPR_SCHEME2', 'scheme2:int8:provider=builtin')
             test(
@@ -3392,6 +3422,9 @@ foreach slow_test : [
                 compiler_runtime_dir,
             )
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            ci_two_threads.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         test(
             'test_ci_index_certificate_2threads',
             slow_executable,

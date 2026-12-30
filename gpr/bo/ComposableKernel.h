@@ -252,7 +252,7 @@ public:
             if (!std::isfinite(term)) return 0.0;
             exponent += 2.0 * term;
         }
-        return variance_ * std::exp(-exponent);
+        return variance_ * rgsafemath_exp_scalar(-exponent);
     }
 
 private:
@@ -331,7 +331,7 @@ public:
                 exp_arg += two_pi2 * tau * tau * v;
                 cos_prod *= gpr::safemath::cospi(2.0 * tau * mu);
             }
-            sum += c.weight * std::exp(-exp_arg) * cos_prod;
+            sum += c.weight * rgsafemath_exp_scalar(-exp_arg) * cos_prod;
         }
         return sum;
     }
@@ -548,7 +548,7 @@ public:
         if (sigma_p2_ > 0.0) {
             const double inv_lp2 = 1.0 / (ls_p_ * ls_p_);
             const double qp = r2 * inv_lp2;
-            const double decay = std::exp(-0.5 * qp);
+            const double decay = rgsafemath_exp_scalar(-0.5 * qp);
             // Keep the original product while it is finite. A zero separation
             // with an underflowed inverse square is sigma^2 I. An overflowed
             // separation decays to zero, which avoids Inf * 0.
@@ -562,7 +562,7 @@ public:
         if (sigma_s2_ > 0.0) {
             const double inv_ls2 = 1.0 / (ls_s_ * ls_s_);
             const double qs = r2 * inv_ls2;
-            const double decay = std::exp(-0.5 * qs);
+            const double decay = rgsafemath_exp_scalar(-0.5 * qs);
             const double dm1 = static_cast<double>(dim_ - 1);
             if (std::isfinite(inv_ls2) && std::isfinite(qs) &&
                 std::isfinite(decay) && decay > 0.0) {

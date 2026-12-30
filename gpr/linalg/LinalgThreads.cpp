@@ -3,6 +3,7 @@
 
 #include <Eigen/Core>
 #include <atomic>
+#include <cstdlib>
 #include <mutex>
 
 #include "LocalExecutor.h"
@@ -11,6 +12,10 @@
 
 #if defined(_OPENMP)
 #include <omp.h>
+#endif
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <dlfcn.h>
 #endif
 
 #ifdef __linux__
@@ -122,6 +127,19 @@ void configureProductThreads(int threads)
     Eigen::setNbThreads(threads);
 #ifdef GPR_HAVE_OPENBLAS
     openblas_set_num_threads(threads);
+#endif
+}
+
+void preferPassiveOpenMPWait() noexcept
+{
+#if defined(__unix__) || defined(__APPLE__)
+    void* existing_gomp = dlopen("libgomp.so.1", RTLD_NOLOAD | RTLD_LAZY);
+    if (existing_gomp != nullptr) {
+        dlclose(existing_gomp);
+        return;
+    }
+    setenv("GOMP_SPINCOUNT", "0", /*overwrite=*/0);
+    setenv("OMP_WAIT_POLICY", "PASSIVE", /*overwrite=*/0);
 #endif
 }
 

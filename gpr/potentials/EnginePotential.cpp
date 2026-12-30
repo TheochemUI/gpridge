@@ -12,7 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -374,6 +376,31 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         err = "no engine library for this oracle";
         return nullptr;
     }
+    // If libgomp is not yet loaded, default to passive waiting so its worker
+    // pool does not busy-spin and starve an engine's OpenBLAS threads on
+    // pinned CPU allocations. When libgomp was already initialized without a
+    // passive policy, clamp the engine's RTLD_LOCAL OpenBLAS pool to one
+    // thread to avoid active-spin livelock.
+    static std::mutex open_env_mutex;
+    bool gomp_already_active = false;
+    {
+        const std::lock_guard<std::mutex> lock(open_env_mutex);
+        void* existing_gomp = dlopen("libgomp.so.1", RTLD_NOLOAD | RTLD_LAZY);
+        if (existing_gomp != nullptr) {
+            dlclose(existing_gomp);
+            const char* spin = std::getenv("GOMP_SPINCOUNT");
+            const char* wait = std::getenv("OMP_WAIT_POLICY");
+            const bool has_zero_spin =
+                spin != nullptr && std::strcmp(spin, "0") == 0;
+            const bool has_passive_wait =
+                wait != nullptr && (std::strcmp(wait, "PASSIVE") == 0 ||
+                                    std::strcmp(wait, "passive") == 0);
+            gomp_already_active = !has_zero_spin && !has_passive_wait;
+        } else {
+            setenv("GOMP_SPINCOUNT", "0", /*overwrite=*/0);
+            setenv("OMP_WAIT_POLICY", "PASSIVE", /*overwrite=*/0);
+        }
+    }
     // RTLD_LOCAL, unlike the host's RTLD_GLOBAL: two engines may link
     // different builds of the same backend, and promoting one's symbols to
     // global would let it answer the other's calls.
@@ -383,6 +410,14 @@ std::unique_ptr<EnginePotential> EnginePotential::open(
         const char* e = dlerror();
         err = "dlopen " + library + ": " + (e != nullptr ? e : "unknown");
         return nullptr;
+    }
+    if (gomp_already_active) {
+        dlerror();
+        auto set_blas_threads = reinterpret_cast<void (*)(int)>(
+            dlsym(guard.handle, "openblas_set_num_threads"));
+        if (set_blas_threads != nullptr) {
+            set_blas_threads(1);
+        }
     }
 
     auto abi = reinterpret_cast<int (*)()>(

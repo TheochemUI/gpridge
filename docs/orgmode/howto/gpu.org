@@ -386,9 +386,56 @@ generate a recipe with the CUDA runtime dependency (supporting CUDA 12.8.0,
 12.9.1 and 13.3.0).
 
 #+begin_src bash :eval no :why needs-gpu
-meson setup builddir-cusolver -Dlinalg_backend=cusolver
-meson compile -C builddir-cusolver
+meson setup builddir-cusolver -Dlinalg_backend=cusolver -Dwith_tests=true --buildtype=release
+meson compile -C builddir-cusolver -j "$SLURM_CPUS_PER_TASK"
 #+end_src
+
+*** When does a solve use the GPU?
+
+Count the rows of the covariance after packing the observations and
+the columns of the matrix you are solving for. For example, take five
+free atoms and eight training geometries. With one energy and all
+Cartesian gradients per geometry, the observation count is
+\(n=8(1+3\times5)=128\). Form a block of covariances against the same
+16 quantities at each of three query geometries. The block \(B\) has
+\(m=48\) columns. The row order follows
+[[file:../explanation/observations.org][the energy and gradient layout]].
+
+With a Cholesky factor \(L\), a covariance solve computes
+\(L^{-T}L^{-1}B\). For a posterior variance, subtract the squared
+column lengths of \(L^{-1}B\) from the prior variances. When the input
+starts in host memory the CUDA backend chooses the route for each
+operation from its actual dimensions.
+
+| Operation | Use the device when |
+|-----------+---------------------|
+| Cholesky factorization | \(n\ge96\) |
+| Triangular solve with host operands | \(n\ge64\) and at least one of \(n\ge512\), \(m\ge64\), \(nm\ge6144\) |
+| Triangular solve with a cached device factor | \(n\ge512\) |
+
+At order 128, the 48-column block reaches 6144 elements and takes
+the device route. A block of 47 columns stays on the host. The rule
+assumes positive dimensions and applies to the dense CUDA backend.
+The potential and the distributed solver make their own choices.
+
+To see the boundary in a test build, use the
+[[file:hpc.org][StackHands build environment]] on a GPU node. Each output row gives
+the operation, route, dimensions, repetition, elapsed seconds and
+relative error. Compare the =covariance_solve= and =variance_diagonal=
+rows with the Eigen reference.
+
+#+begin_src bash :eval no :why requires a CUDA allocation and the benchmark target
+eb-local check builddir-cusolver/benchmarks/bench_dense_backend
+builddir-cusolver/benchmarks/bench_dense_backend 128 47 21
+builddir-cusolver/benchmarks/bench_dense_backend 128 48 21
+#+end_src
+
+Across 728 test shapes on each GPU, adding the area threshold
+reduced the sum of median operation times by 46.95% on H100 and 47.85%
+on A100. Of the 1,700 decisions that changed, the H100 covariance solve
+at \(225\times28\) was the only one that took longer (3.7%).
+A search also pays for potential calls, covariance assembly and
+validation. Use a complete search to measure its wall time.
 
 *** Check a device solve against an independent answer
 
@@ -409,7 +456,7 @@ that solve. It does not extend to the factor, a separately computed
 eigensystem or an entire search.
 
 To check the toolchain, use [[file:hpc.org][the StackHands environment]] and the
-[[https://github.com/OmniPotentRPC/rgsafemath/tree/ccc37482a3c6867b61360866e190118c4866f5d4/integrations/gpu_ozaki][rgsafemath device test]]. It constructs \(A=I+uu^T\) with exactly representable
+[[https://github.com/OmniPotentRPC/rgsafemath/tree/v0.20.2/integrations/gpu_ozaki][rgsafemath device test]]. It constructs \(A=I+uu^T\) with exactly representable
 entries. For each right-hand side \(b\) a separate program evaluates
 \(x=b-u(u^Tb)/(1+u^Tu)\) with rational numbers and rounds once.
 At orders 32, 128, 512 and 1024, two scales and four right-hand sides
@@ -418,6 +465,9 @@ between an A100 and an H100. Every checked component agreed with the
 rational result on both devices. The check adds work. Report the factor
 time separately from raw and checked solve times. A matrix test cannot
 measure the time saved on an actual saddle search.
+For the drop-in CUDA/HIP Q16.112 training-product plugin and certified Gram
+filter shipped in =rgsafemath= v0.20.2, see
+[[file:../reference/training_products.org][Training matrix products]].
 
 ** CUTLASS GEMM for random-feature fits
 

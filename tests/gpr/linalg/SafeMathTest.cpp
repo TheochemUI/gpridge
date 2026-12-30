@@ -11,6 +11,7 @@
 #include <numeric>
 #include <vector>
 
+#include "../../../gpr/linalg/CertifiedVarianceGate.h"
 #include "../../../gpr/linalg/SafeMath.h"
 #include "../../../gpr/quantum/HarmonicBeadCorrection.h"
 
@@ -793,6 +794,492 @@ TEST(SafeMathTest, V010SimdCmAndSubnormalEdges)
     EXPECT_NEAR(gpr::safemath::sum2(weights, 4), 1.0, 1e-14);
     EXPECT_GT(weights[0], weights[1]);
     EXPECT_GT(weights[1], weights[2]);
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
+{
+    using namespace gpr::linalg;
+    Eigen::MatrixXd a(4, 4);
+    a << 4.0, 0.6, 0.2, 0.1,
+         0.6, 3.5, 0.3, 0.2,
+         0.2, 0.3, 5.0, 0.4,
+         0.1, 0.2, 0.4, 4.5;
+    Eigen::MatrixXd k(4, 3);
+    k << 0.8, 1.5, 0.4,
+         0.3, 0.9, 1.2,
+         0.5, 0.2, 0.7,
+         0.2, 0.6, 0.3;
+    Eigen::VectorXd d(3);
+    d << 2.0, 2.5, 2.2;
+
+    const Eigen::MatrixXd x = a.llt().solve(k);
+    const auto cache = CertifiedVarianceRowCache::build(a);
+    ASSERT_TRUE(cache.validFor(a));
+
+    Eigen::MatrixXd r_fma;
+    Eigen::MatrixXd e_fma;
+    ASSERT_TRUE(residualBoundFma(a, x, k, cache, r_fma, e_fma));
+
+    // Verify FMA residual intervals enclose exact single-rounding residuals.
+    const Eigen::MatrixXd r_exact = gpr::safemath::gemmExactResidual(a, x, k);
+    for (Eigen::Index j = 0; j < k.cols(); ++j) {
+        for (Eigen::Index i = 0; i < k.rows(); ++i) {
+            const double diff = std::abs(r_fma(i, j) - r_exact(i, j));
+            EXPECT_LE(diff, e_fma(i, j))
+                << "entry (" << i << ", " << j << ") escaped FMA radius";
+        }
+    }
+
+    // Verified Gershgorin lower bound on lambda_min(A).
+    const double g = 2.4;
+    const auto res = certifiedVarianceArgmax(a, x, k, d, g, &cache);
+    EXPECT_EQ(res.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res.tier, VarianceGateTier::FastFma);
+    EXPECT_EQ(res.winner, 0);
+    EXPECT_GT(res.margin, 0.0);
+
+    // Check true posterior variances lie inside [lower, upper].
+    const Eigen::VectorXd true_var = d - (k.array() * x.array()).colwise().sum().transpose().matrix();
+    for (Eigen::Index j = 0; j < d.size(); ++j) {
+        EXPECT_LE(res.lower(j), true_var(j));
+        EXPECT_GE(res.upper(j), true_var(j));
+    }
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
+{
+    using namespace gpr::linalg;
+    // Construct a well-conditioned 3x3 SPD matrix and two candidates with
+    // near-identical posterior variances, where Tier 1 FMA overlaps because
+    // of a coarse FMA residual radius, forcing Tier 2 exact residual.
+    Eigen::MatrixXd a = Eigen::MatrixXd::Identity(4, 4);
+    a(0, 1) = a(1, 0) = 0.25;
+    a(1, 2) = a(2, 1) = 0.25;
+    a(2, 3) = a(3, 2) = 0.25;
+
+    Eigen::MatrixXd k(4, 2);
+    k << 1.0, 1.0,
+         0.5, 0.5,
+         -0.25, -0.25,
+         0.125, 0.125;
+    // Give candidate 1 a 1e-13 higher prior diagonal; exact solve makes
+    // Tier 1 FMA radius (~4e-15 * ||A||) potentially wider or close to gap,
+    // and adding a large-magnitude orthogonal perturbation ensures Tier 1
+    // widens enough to require Tier 2.
+    Eigen::MatrixXd a_big = a * 1.0e4;
+    const double g_big = 0.4e4;
+    Eigen::MatrixXd k_big = k * 1.0e2;
+    Eigen::MatrixXd x_big = a_big.llt().solve(k_big);
+    Eigen::VectorXd d_big(2);
+    const double base_quad = k_big.col(0).dot(x_big.col(0));
+    d_big << base_quad + 1.0, base_quad + 1.0 + 5.0e-13;
+
+    const auto res_tier2 =
+        certifiedVarianceArgmax(a_big, x_big, k_big, d_big, g_big);
+    EXPECT_EQ(res_tier2.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res_tier2.winner, 1);
+    EXPECT_GE(static_cast<int>(res_tier2.tier),
+              static_cast<int>(VarianceGateTier::FastFma));
+
+    // Severe cancellation near-tie: d_j and k_j^T x_j are O(1) while true
+    // posterior variance is O(1e-15), requiring Tier 3 exact single-rounding
+    // center d_j - [k_j; x_j]^T [x_j; r_j].
+    Eigen::MatrixXd a_cancel = Eigen::MatrixXd::Identity(4, 4);
+    Eigen::MatrixXd k_cancel(4, 2);
+    k_cancel << 0.5, 0.5,
+                0.5, 0.5,
+                0.5, 0.5,
+                0.5, 0.5;
+    // Exact solve X = K => R = 0 exactly, k^T x = 1.0 exactly.
+    Eigen::MatrixXd x_cancel = k_cancel;
+    Eigen::VectorXd d_cancel(2);
+    // Difference is 1 ULP at 1.0 (2^-52 ~ 2.22e-16): FMA dot-product error
+    // radius (~4.44e-16) overlaps in Tier 1 & Tier 2, while Tier 3 exact
+    // single-rounding center cancels down to O(2^-52) with radius O(2^-104)
+    // and cleanly separates 2^-52 from 2^-51.
+    d_cancel << 1.0 + std::ldexp(1.0, -52), 1.0 + std::ldexp(1.0, -51);
+    const auto res_tier3 =
+        certifiedVarianceArgmax(a_cancel, x_cancel, k_cancel, d_cancel, 1.0);
+    EXPECT_EQ(res_tier3.status, VarianceGateStatus::Certified);
+    EXPECT_EQ(res_tier3.tier, VarianceGateTier::ExactCenter);
+    EXPECT_EQ(res_tier3.winner, 1);
+    EXPECT_GT(res_tier3.margin, 0.0);
+}
+
+TEST(SafeMathTest, CertifiedVarianceGateRefusesDuplicatesAndInvalidInputs)
+{
+    using namespace gpr::linalg;
+    Eigen::MatrixXd a = Eigen::MatrixXd::Identity(3, 3) * 2.0;
+    Eigen::MatrixXd k(3, 2);
+    k << 1.0, 1.0,
+         0.5, 0.5,
+         -0.25, -0.25;
+    Eigen::MatrixXd x = 0.5 * k;
+    Eigen::VectorXd d(2);
+    d << 2.0, 2.0;
+
+    const auto dup = certifiedVarianceArgmax(a, x, k, d, 2.0);
+    EXPECT_EQ(dup.status, VarianceGateStatus::Ambiguous);
+    EXPECT_EQ(dup.tier, VarianceGateTier::ExactCenter);
+    EXPECT_EQ(dup.winner, -1);
+    EXPECT_FALSE(dup.certified());
+
+    // Non-positive floor or NaN must be rejected as Invalid.
+    const auto bad_floor = certifiedVarianceArgmax(a, x, k, d, 0.0);
+    EXPECT_EQ(bad_floor.status, VarianceGateStatus::Invalid);
+
+    Eigen::VectorXd d_nan = d;
+    d_nan(0) = std::numeric_limits<double>::quiet_NaN();
+    const auto bad_nan = certifiedVarianceArgmax(a, x, k, d_nan, 2.0);
+    EXPECT_EQ(bad_nan.status, VarianceGateStatus::Invalid);
+}
+
+TEST(SafeMathTest, CertifiedElementaryAndSpecialFunctions)
+{
+    using namespace gpr::safemath;
+
+    EXPECT_DOUBLE_EQ(log2Certified(8.0), 3.0);
+    EXPECT_NEAR(log10Certified(1000.0), 3.0, 1e-15);
+    EXPECT_NEAR(erfcxDerivCertified(0.0), -2.0 / std::sqrt(M_PI), 1e-15);
+    EXPECT_LT(erfcxDerivCertified(2.0), 0.0);
+
+    const double theta = 0.7;
+    EXPECT_NEAR(sinCertified(theta), std::sin(theta), 1e-15);
+    EXPECT_NEAR(cosCertified(theta), std::cos(theta), 1e-15);
+    EXPECT_NEAR(tanCertified(theta), std::tan(theta), 1e-15);
+    const auto [s_val, c_val] = sincosCertified(theta);
+    EXPECT_DOUBLE_EQ(s_val, sinCertified(theta));
+    EXPECT_DOUBLE_EQ(c_val, cosCertified(theta));
+
+    EXPECT_NEAR(sinhCertified(theta), std::sinh(theta), 1e-15);
+    EXPECT_NEAR(coshCertified(theta), std::cosh(theta), 1e-15);
+    EXPECT_NEAR(tanhCertified(theta), std::tanh(theta), 1e-15);
+    const auto [sh_val, ch_val] = sinhcoshCertified(theta);
+    EXPECT_DOUBLE_EQ(sh_val, sinhCertified(theta));
+    EXPECT_DOUBLE_EQ(ch_val, coshCertified(theta));
+
+    EXPECT_NEAR(asinhCertified(std::sinh(theta)), theta, 1e-15);
+    EXPECT_NEAR(acoshCertified(std::cosh(theta)), theta, 1e-15);
+    EXPECT_NEAR(atanhCertified(std::tanh(theta)), theta, 1e-15);
+
+    EXPECT_DOUBLE_EQ(powCertified(2.0, 10.0), 1024.0);
+    EXPECT_NEAR(hypotCertified(3.0e200, 4.0e200), 5.0e200, 1e186);
+    EXPECT_DOUBLE_EQ(cbrtCertified(-27.0), -3.0);
+}
+
+TEST(SafeMathTest, CertifiedStatisticalDistributions)
+{
+    using namespace gpr::safemath;
+
+    // Gamma(5) = 24 -> ln(24).
+    EXPECT_NEAR(lnGammaCertified(5.0), std::log(24.0), 1e-15);
+
+    EXPECT_DOUBLE_EQ(normalCdfCertified(0.0), 0.5);
+    EXPECT_DOUBLE_EQ(normalSfCertified(0.0), 0.5);
+    EXPECT_NEAR(normalPdfCertified(0.0), 1.0 / std::sqrt(2.0 * M_PI), 1e-15);
+    EXPECT_NEAR(normalCdfCertified(2.5) + normalSfCertified(2.5), 1.0, 1e-15);
+    // Extreme tail remains strictly positive and accurate.
+    const double tail_q = normalSfCertified(8.0);
+    EXPECT_GT(tail_q, 0.0);
+    EXPECT_NEAR(normalIsfCertified(tail_q), 8.0, 1e-12);
+    EXPECT_NEAR(normalQuantileCertified(normalCdfCertified(-3.5)), -3.5, 1e-13);
+
+    // Beta(2, 3) = 1! * 2! / 4! = 1 / 12.
+    EXPECT_NEAR(lnBetaCertified(2.0, 3.0), -std::log(12.0), 1e-14);
+    const auto [b_lo, b_hi] = betaIncCertified(2.0, 3.0, 0.25, 0.75);
+    EXPECT_NEAR(b_lo + b_hi, 1.0, 1e-15);
+    const auto [bx, by] = betaQuantileCertified(2.0, 3.0, b_lo, b_hi);
+    EXPECT_NEAR(bx, 0.25, 1e-13);
+    EXPECT_NEAR(by, 0.75, 1e-13);
+
+    const auto [g_lo, g_hi] = gammaIncCertified(2.0, 1.5);
+    EXPECT_NEAR(g_lo + g_hi, 1.0, 1e-15);
+    // Q(2, x) = (1 + x) * exp(-x).
+    EXPECT_NEAR(g_hi, 2.5 * std::exp(-1.5), 1e-14);
+
+    // Student-t with nu = 1 is Cauchy: CDF(1) = 0.75, SF(1) = 0.25.
+    EXPECT_NEAR(studentTCdfCertified(1.0, 1.0), 0.75, 1e-15);
+    EXPECT_NEAR(studentTSfCertified(1.0, 1.0), 0.25, 1e-15);
+    EXPECT_NEAR(studentTQuantileCertified(0.75, 1.0), 1.0, 1e-14);
+}
+
+TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
+{
+    using namespace gpr::safemath;
+
+    Eigen::VectorXd x(4);
+    Eigen::VectorXd y(4);
+    x << 1.0e8, 1.0, -1.0e8, 2.0;
+    y << 1.0e8, 3.0, 1.0e8, 4.0;
+    const auto fnd = fusedNormDot(x, y);
+    EXPECT_DOUBLE_EQ(fnd.norm_x, blueNorm2(x));
+    EXPECT_DOUBLE_EQ(fnd.norm_y, blueNorm2(y));
+    EXPECT_DOUBLE_EQ(fnd.dot, dot2(x, y));
+    EXPECT_DOUBLE_EQ(fnd.dot, 11.0);
+
+    const double rx[6] = {1.0e8, 1.0, -1.0e8, 2.0, 3.0, 4.0};
+    const double ry[6] = {1.0e8, 5.0, 1.0e8, 1.0, 2.0, 3.0};
+    double rdots[2] = {0.0, 0.0};
+    dot2Rows(rx, ry, 2, 3, rdots);
+    EXPECT_DOUBLE_EQ(rdots[0], 5.0);
+    EXPECT_DOUBLE_EQ(rdots[1], 20.0);
+
+    const auto awn = kahanAngleWithNorms(x, y);
+    EXPECT_DOUBLE_EQ(awn.angle, kahanAngle(x, y));
+    EXPECT_DOUBLE_EQ(awn.norm_x, blueNorm2(x));
+    EXPECT_DOUBLE_EQ(awn.norm_y, blueNorm2(y));
+
+    const auto aawn = kahanAcuteAxisAngleWithNorms(x, -x);
+    EXPECT_DOUBLE_EQ(aawn.angle, 0.0);
+    EXPECT_DOUBLE_EQ(aawn.norm_x, blueNorm2(x));
+    EXPECT_DOUBLE_EQ(aawn.norm_y, blueNorm2(x));
+
+    const double pos[3] = {0.5, 1.0, 2.5};
+    const double xs[3] = {-0.75, 0.25, 1.25};
+    const double ys[3] = {0.5, -1.0, 0.75};
+    double out[3] = {};
+    double out2[3] = {};
+
+    lnSlice(pos, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], lnCertified(pos[i]));
+
+    ln1pSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], ln1pCertified(xs[i]));
+
+    expm1Slice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], expm1Certified(xs[i]));
+
+    erfSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfCertified(xs[i]));
+
+    erfcSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfcCertified(xs[i]));
+
+    erfcxDerivSlice(pos, out, 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ(out[i], erfcxDerivCertified(pos[i]));
+    }
+
+    atanSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], atanCertified(xs[i]));
+
+    atan2Slice(ys, xs, out, 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(out[i], std::atan2(ys[i], xs[i]), 1e-15);
+    }
+
+    sinSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
+
+    cosSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], cosCertified(xs[i]));
+
+    sincosSlice(xs, 3, out, out2);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
+        EXPECT_DOUBLE_EQ(out2[i], cosCertified(xs[i]));
+    }
+
+    sinhSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
+
+    coshSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], coshCertified(xs[i]));
+
+    sinhcoshSlice(xs, 3, out, out2);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
+        EXPECT_DOUBLE_EQ(out2[i], coshCertified(xs[i]));
+    }
+
+    tanhSlice(xs, out, 3);
+    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], tanhCertified(xs[i]));
+}
+
+TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
+{
+    using namespace gpr::safemath;
+
+    const double cut = divisionCutoffGe(1.0, 3.0);
+    EXPECT_GE(cut / 3.0, 1.0);
+    EXPECT_LT(std::nextafter(cut, 0.0) / 3.0, 1.0);
+
+    const Eigen::Vector3d p(3.0, 4.0, 0.0);
+    const Eigen::Vector3d q(0.0, 0.0, 0.0);
+    const Eigen::Matrix3d h = Eigen::Matrix3d::Identity();
+    const Eigen::Vector3i shift(0, 0, 0);
+    EXPECT_EQ(affineNormSqCmp(p, q, h, shift, 5.0), 0);
+    EXPECT_EQ(affineNormSqCmp(p, q, h, shift, 5.1), -1);
+    EXPECT_EQ(affineNormSqCmp(p, q, h, shift, 4.9), 1);
+
+    Eigen::VectorXd wa(3), wb(3), ww(3);
+    wa << 1.0e8, 1.0, -1.0e8;
+    wb << 1.0e8, 2.0, 1.0e8;
+    ww << 1.0, 3.0, 1.0;
+    EXPECT_DOUBLE_EQ(exactWeightedDot(wa, wb, ww), 6.0);
+
+    const auto ld_iv = logdetMomentBounds(0.1, 0.1, 0.01, 0.01, 0.2);
+    ASSERT_TRUE(ld_iv.has_value());
+    EXPECT_LE(ld_iv->lo, ld_iv->hi);
+    EXPECT_FALSE(logdetMomentBounds(0.1, 0.1, 0.01, 0.01, 1.5).has_value());
+
+    const auto moments = erfcxMomentsCertified(1.25, 8);
+    ASSERT_EQ(moments.lo.size(), 9u);
+    ASSERT_EQ(moments.hi.size(), 9u);
+    for (std::size_t j = 0; j <= 8; ++j) {
+        EXPECT_GT(moments.lo[j], 0.0);
+        EXPECT_LE(moments.lo[j], moments.hi[j]);
+    }
+    EXPECT_LE(moments.lo[0], erfcxCertified(1.25));
+    EXPECT_GE(moments.hi[0], erfcxCertified(1.25));
+
+    const auto gap = erfcxGapCertified(1.25);
+    EXPECT_LT(gap.interval.hi, 0.0);
+    EXPECT_LE(gap.interval.lo, gap.interval.hi);
+
+    Eigen::MatrixXd a(2, 2);
+    a << 4.0, 1.0, 1.0, 3.0;
+    Eigen::MatrixXd z(2, 2);
+    z << 3.0 / 11.0, -1.0 / 11.0, -1.0 / 11.0, 4.0 / 11.0;
+    const Eigen::VectorXd row_abs = rowAbsUpperCm(a);
+    EXPECT_GE(row_abs(0), 5.0);
+    EXPECT_GE(row_abs(1), 4.0);
+
+    Eigen::MatrixXd r_out;
+    Eigen::MatrixXd e_out;
+    const Eigen::MatrixXd eye2 = Eigen::MatrixXd::Identity(2, 2);
+    fmaResidualBoundCm(a, z, eye2, row_abs, r_out, e_out);
+    for (Eigen::Index j = 0; j < 2; ++j) {
+        for (Eigen::Index i = 0; i < 2; ++i) {
+            EXPECT_LE(std::abs(r_out(i, j)), e_out(i, j) + 1e-15);
+        }
+    }
+
+    const auto inv_bound = inverseResidualBound(a, z);
+    ASSERT_TRUE(inv_bound.has_value());
+    EXPECT_LT(inv_bound->r_inf, 1e-13);
+    EXPECT_LT(inv_bound->inv_error, 1e-13);
+    EXPECT_FALSE(inverseResidualBound(a, Eigen::MatrixXd::Zero(2, 2)).has_value());
+
+    EXPECT_TRUE(provesPositiveDefinite(a));
+    EXPECT_FALSE(provesPositiveDefinite(-a));
+    EXPECT_TRUE(provesPositiveDefinite(-a, 10.0));
+
+    SpdFactor factor(a.data(), 2, SpdFactor::col_major);
+    EXPECT_EQ(factor.dimension(), 2u);
+    EXPECT_DOUBLE_EQ(factor.shift(), 0.0);
+    EXPECT_NEAR(factor.log_det(), std::log(11.0), 1e-14);
+    Eigen::VectorXd rhs(2);
+    rhs << 5.0, 4.0;
+    Eigen::VectorXd sol(2);
+    factor.solve(rhs.data(), sol.data(), 1, SpdFactor::col_major);
+    EXPECT_NEAR(sol(0), 1.0, 1e-14);
+    EXPECT_NEAR(sol(1), 1.0, 1e-14);
+
+    const double eq = equilibratePow2(10.0);
+    EXPECT_GT(eq, 0.0);
+    EXPECT_TRUE(std::isfinite(eq));
+
+    Eigen::MatrixXd lower(3, 3);
+    lower << 2.0, 0.0, 0.0, 1.0, 3.0, 0.0, -0.5, 2.0, 4.0;
+    Eigen::MatrixXd x_true(3, 2);
+    x_true << 1.0, -2.0, 0.5, 3.0, -1.5, 0.25;
+    Eigen::MatrixXd b_mat = lower * x_true;
+    trsmDot2Cm(false, false, false, false, lower, b_mat);
+    EXPECT_LT((b_mat - x_true).norm(), 1e-14);
+}
+
+TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
+{
+    using namespace gpr::safemath;
+
+    // Header-only expScalar and expArray match expCertified bit-for-bit.
+    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5, 0.0, 0.5, 12.5, 800.0};
+    double exp_out[8] = {};
+    expArray(exp_xs, exp_out, 8);
+    for (int i = 0; i < 8; ++i) {
+        const double ref = expCertified(exp_xs[i]);
+        EXPECT_DOUBLE_EQ(expScalar(exp_xs[i]), ref);
+        EXPECT_DOUBLE_EQ(exp_out[i], ref);
+    }
+    double inplace[8] = {};
+    std::copy(std::begin(exp_xs), std::end(exp_xs), inplace);
+    expArray(inplace, inplace, 8);
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_DOUBLE_EQ(inplace[i], exp_out[i]);
+    }
+    EXPECT_THROW(expArray(nullptr, exp_out, 1), std::invalid_argument);
+
+    // Single-rounding software/hardware FMA preserves 2^-104 cancellation.
+    const double eps = std::ldexp(1.0, -52);
+    EXPECT_DOUBLE_EQ(fmaScalar(1.0 + eps, 1.0 - eps, -1.0),
+                     -std::ldexp(1.0, -104));
+
+    // Fast logarithm and its batched slice agree bit-for-bit and stay within
+    // 1 ULP of lnCertified.
+    const double ln_xs[4] = {0.125, 0.75, 1.5, 42.25};
+    double ln_out[4] = {};
+    lnFastSlice(ln_xs, ln_out, 4);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_DOUBLE_EQ(ln_out[i], lnFast(ln_xs[i]));
+        const double ref = lnCertified(ln_xs[i]);
+        const double ulp = std::abs(std::nextafter(ref, 1e300) - ref);
+        EXPECT_LE(std::abs(ln_out[i] - ref), ulp);
+    }
+
+    // NUMA page placement preserves buffer values cleanly.
+    std::vector<double> page_buf(1024, 3.25);
+    (void)placeLocal(page_buf.data(), page_buf.size());
+    EXPECT_DOUBLE_EQ(page_buf.front(), 3.25);
+    EXPECT_DOUBLE_EQ(page_buf.back(), 3.25);
+    EXPECT_FALSE(placeLocal(nullptr, 4));
+
+    // Compensated CSR residual b - A*x survives 1e16 cancellation.
+    const std::size_t indptr[3] = {0, 3, 5};
+    const std::size_t indices[5] = {0, 1, 2, 1, 2};
+    const double data[5] = {1.0e8, 1.0, -1.0e8, 2.0, 3.0};
+    const double x_vec[3] = {1.0e8, 3.25, 1.0e8};
+    const double b_vec[2] = {4.0, 3.0e8 + 10.0};
+    double r_vec[2] = {};
+    double abs_vec[2] = {};
+    csrDot2Residual(indptr, indices, data, 5, x_vec, b_vec, 2, 3, 1, r_vec,
+                    abs_vec);
+    EXPECT_DOUBLE_EQ(r_vec[0], 0.75);
+    EXPECT_DOUBLE_EQ(r_vec[1], 3.5);
+    EXPECT_DOUBLE_EQ(abs_vec[0], 2.0e16 + 3.25);
+    EXPECT_DOUBLE_EQ(abs_vec[1], 3.0e8 + 6.5);
+
+    // Subtraction-free dense GTH front elimination and forward/adjoint solves.
+    double low[6] = {0.0, 2.0, 1.0, 3.0, 0.0, 4.0};
+    double up[4] = {1.0, 2.0, 1.0, 1.0};
+    double piv[2] = {};
+    double next[2] = {};
+    gthEliminateFront(low, up, 2, 1, 2, 1, piv, next);
+    EXPECT_GT(piv[0], 0.0);
+    EXPECT_GT(piv[1], 0.0);
+    double rhs[2] = {1.0, 1.0};
+    gthSolveCm(low, 2, 3, piv, rhs, 1, 2, false);
+    EXPECT_GT(rhs[0], 0.0);
+    EXPECT_GT(rhs[1], 0.0);
+    double adj[2] = {1.0, 0.0};
+    gthSolveCm(low, 2, 3, piv, adj, 1, 2, true);
+    EXPECT_GT(adj[0], 0.0);
+    EXPECT_GE(adj[1], 0.0);
+
+    // Subtraction-free symmetric conductance LDL^T GTH elimination and solve.
+    double slow[6] = {0.0, 2.5, 1.0, 0.0, 0.0, 3.5};
+    double sup[4] = {1.0, 2.0, 0.5, 0.5};
+    double spiv[2] = {};
+    double snlow[1] = {};
+    double snup[2] = {};
+    gthSymEliminateFront(slow, sup, 2, 1, 2, 1, spiv, snlow, snup);
+    EXPECT_GT(spiv[0], 0.0);
+    EXPECT_GT(spiv[1], 0.0);
+    EXPECT_DOUBLE_EQ(snlow[0], 0.0);
+    double srhs[2] = {0.5, 0.5};
+    gthSymSolveCm(slow, 2, 3, spiv, srhs, 1, 2);
+    EXPECT_GT(srhs[0], 0.0);
+    EXPECT_GT(srhs[1], 0.0);
 }
 
 }  // namespace

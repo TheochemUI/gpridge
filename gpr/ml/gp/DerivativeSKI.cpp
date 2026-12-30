@@ -6,6 +6,7 @@
 #include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 
 namespace gpr {
@@ -19,7 +20,7 @@ constexpr double kKeysA = -0.5;
 double seKernel(double r, double lengthscale) noexcept
 {
     const double s = r / lengthscale;
-    return std::exp(-0.5 * s * s);
+    return rgsafemath_exp_scalar(-0.5 * s * s);
 }
 
 }  // namespace

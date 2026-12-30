@@ -5,22 +5,29 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 
+#include "ExactSum.h"
 #include "LinalgThreads.h"
 #include "TrainingProductApi.h"
 #include "schemeii/SchemeII.h"
 
 namespace gpr::linalg {
 namespace {
+constexpr Eigen::Index kGramFilterMaxK = 131068;
+
 struct ProductLibrary {
     void* library = nullptr;
     void* workspace = nullptr;
     decltype(&gpr_training_product_destroy_v1) destroy = nullptr;
     decltype(&gpr_training_product_gemm_v1) gemm = nullptr;
+    decltype(&rgsafemath_gram_filter_v1) gram_filter = nullptr;
     std::mutex execution;
 
     ~ProductLibrary()
@@ -29,6 +36,41 @@ struct ProductLibrary {
         if (library) dlclose(library);
     }
 };
+
+bool spansOverlap(const double* a_begin, std::size_t a_len,
+                  const double* b_begin, std::size_t b_len) noexcept
+{
+    if (a_len == 0 || b_len == 0) return false;
+    const double* a_end = a_begin + a_len;
+    const double* b_end = b_begin + b_len;
+    std::less<const double*> less;
+    return less(a_begin, b_end) && less(b_begin, a_end);
+}
+
+std::size_t columnMajorSpanLength(Eigen::Index rows, Eigen::Index cols,
+                                  Eigen::Index stride) noexcept
+{
+    if (rows <= 0 || cols <= 0) return 0;
+    return static_cast<std::size_t>(cols - 1) *
+               static_cast<std::size_t>(stride) +
+           static_cast<std::size_t>(rows);
+}
+
+void completeGramExact(ConstProductMatrix x, ProductMatrix out, bool only_nan)
+{
+    const Eigen::Index n = x.rows();
+    const Eigen::Index k = x.cols();
+    for (Eigen::Index j = 0; j < n; ++j) {
+        for (Eigen::Index i = j; i < n; ++i) {
+            if (only_nan && !std::isnan(out(i, j))) continue;
+            ExactAccumulator<2> sum;
+            for (Eigen::Index t = 0; t < k; ++t) sum.addProduct(x(i, t), x(j, t));
+            const double value = sum.value();
+            out(i, j) = value;
+            out(j, i) = value;
+        }
+    }
+}
 std::mutex configuration;
 std::shared_ptr<ProductLibrary> configured;
 std::shared_ptr<const schemeii::Context> configured_scheme;
@@ -77,6 +119,9 @@ void configureTrainingProductLibrary(const std::string& library)
             dlsym(state.library, "gpr_training_product_gemm_v1"));
         if (!create || !state.destroy || !state.gemm)
             throw std::runtime_error("incompatible training product library");
+        state.gram_filter =
+            reinterpret_cast<decltype(&rgsafemath_gram_filter_v1)>(
+                dlsym(state.library, "rgsafemath_gram_filter_v1"));
         char error[1024]{};
         state.workspace = create(error, sizeof(error));
         if (!state.workspace) throw std::runtime_error(error);
@@ -149,5 +194,75 @@ Eigen::MatrixXd trainingProduct(ConstProductMatrix a, ConstProductMatrix b,
             c.noalias() = a * b;
     }
     return c;
+}
+
+bool trainingProductHasCertifiedGram()
+{
+    const auto state = current();
+    return state != nullptr && state->gram_filter != nullptr;
+}
+
+bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
+                              bool correction, std::uint64_t* undecided_out)
+{
+    const Eigen::Index n = x.rows();
+    const Eigen::Index k = x.cols();
+    if (out.rows() != n || out.cols() != n)
+        throw std::invalid_argument("invalid certified Gram output dimensions");
+    if (spansOverlap(x.data(), columnMajorSpanLength(n, k, x.outerStride()),
+                     out.data(),
+                     columnMajorSpanLength(n, n, out.outerStride())))
+        throw std::invalid_argument(
+            "certified Gram input and output must not overlap");
+    const auto state = current();
+    if (!state || !state->gram_filter) return false;
+    if (n == 0) {
+        if (undecided_out) *undecided_out = 0;
+        return true;
+    }
+    if (k == 0) {
+        out.setZero();
+        if (undecided_out) *undecided_out = 0;
+        return true;
+    }
+    if (k > kGramFilterMaxK) return false;
+
+    std::uint64_t undecided = 0;
+    {
+        std::lock_guard lock(state->execution);
+        char error[1024]{};
+        const int rc = state->gram_filter(
+            state->workspace, n, k, x.data(), x.outerStride(),
+            correction ? 1 : 0, out.data(), out.outerStride(), &undecided,
+            error, sizeof(error));
+        if (rc != 0) {
+            throw std::runtime_error(
+                error[0] ? error : "rgsafemath_gram_filter_v1 failed");
+        }
+    }
+    if (undecided != 0) {
+        completeGramExact(x, out, /*only_nan=*/true);
+    }
+    if (undecided_out) *undecided_out = undecided;
+    return true;
+}
+
+Eigen::MatrixXd certifiedTrainingGram(ConstProductMatrix x, bool correction,
+                                      std::uint64_t* undecided_out)
+{
+    const Eigen::Index n = x.rows();
+    Eigen::MatrixXd out(n, n);
+    if (tryCertifiedTrainingGram(x, out, correction, undecided_out)) return out;
+    if (n == 0 || x.cols() == 0) {
+        out.setZero();
+        if (undecided_out) *undecided_out = 0;
+        return out;
+    }
+    completeGramExact(x, out, /*only_nan=*/false);
+    if (undecided_out) {
+        const auto un = static_cast<std::uint64_t>(n);
+        *undecided_out = un * un;
+    }
+    return out;
 }
 }  // namespace gpr::linalg

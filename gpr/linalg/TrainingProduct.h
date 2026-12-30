@@ -3,6 +3,7 @@
 #pragma once
 
 #include <Eigen/Core>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -45,5 +46,29 @@ bool tryTrainingProduct(ConstProductMatrix a, ConstProductMatrix b,
 Eigen::MatrixXd trainingProduct(ConstProductMatrix a, ConstProductMatrix b,
                                 bool transpose_a = false,
                                 bool transpose_b = false);
+
+/// @brief True when the loaded training-product library exports
+/// `rgsafemath_gram_filter_v1`.
+bool trainingProductHasCertifiedGram();
+
+/// @brief Compute certified nearest-even symmetric `out = x * x^T` via a loaded
+/// `rgsafemath_gram_filter_v1` plugin, completing any undecided NaN entries on
+/// the host with `rgsafemath::ExactAccumulator<2>`.
+///
+/// Returns false when no certified Gram plugin is loaded or when `x.cols()`
+/// exceeds the v1 single-block bound (131068). Throws on invalid shapes,
+/// aliased buffers, or plugin execution failure.
+bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
+                              bool correction = true,
+                              std::uint64_t* undecided_out = nullptr);
+
+/// @brief Allocating certified nearest-even symmetric Gram `x * x^T`.
+///
+/// Dispatches through `tryCertifiedTrainingGram` when a certified Gram plugin
+/// is loaded and falls back to exact host accumulation via
+/// `rgsafemath::ExactAccumulator<2>`.
+Eigen::MatrixXd certifiedTrainingGram(ConstProductMatrix x,
+                                      bool correction = true,
+                                      std::uint64_t* undecided_out = nullptr);
 
 }  // namespace gpr::linalg

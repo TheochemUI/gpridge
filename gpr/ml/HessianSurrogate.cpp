@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <tuple>
 #include <type_traits>
@@ -63,7 +64,7 @@ struct Reader<double> {
     }
     [[nodiscard]] double kernel() const
     {
-        return std::exp(-0.5 * value.distance);
+        return rgsafemath_exp_scalar(-0.5 * value.distance);
     }
 };
 template <>
@@ -77,7 +78,7 @@ struct Reader<Dual> {
     }
     [[nodiscard]] Dual kernel() const
     {
-        const double k = std::exp(-0.5 * value.distance);
+        const double k = rgsafemath_exp_scalar(-0.5 * value.distance);
         return {k, -0.5 * k * slope.distance};
     }
 };
@@ -716,7 +717,7 @@ HessianSurrogatePrediction HessianSurrogate::predict(
         const auto column = static_cast<Eigen::Index>(j);
         const Eigen::VectorXd delta = inverse_length.cwiseProduct(
             here.features - observations_[j].features);
-        const double k = std::exp(-0.5 * delta.squaredNorm());
+        const double k = rgsafemath_exp_scalar(-0.5 * delta.squaredNorm());
         double p = mean_values_[column] + mean_slopes_.col(column).dot(delta);
         Eigen::VectorXd m = mean_slopes_.col(column);
         const Eigen::MatrixXd& c = mean_curvatures_[j];

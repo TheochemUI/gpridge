@@ -223,6 +223,11 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
         return stripped == f'"{version}",' or stripped.startswith(
             f'version("{version}",'
         )
+    if name == "packaging/spack/packages/ira/package.py":
+        stripped = line.strip()
+        return stripped == f'"{version}",' or stripped.endswith(
+            f"Meson project {version})."
+        )
     if name == "easybuild/uma_dependencies.py":
         return (
             re.fullmatch(
@@ -234,7 +239,11 @@ def allowed_line(path: Path, line: str, version: str) -> bool:
     if name == "easybuild/test_generate_easyconfig.py":
         return f'("CapnProto", "{version}")' in line
     if name == "tests/integration/test_build_sbom.py":
-        return f'{{"nanobind": {{"version": "{version}",' in line
+        return (
+            f'{{"nanobind": {{"version": "{version}",' in line
+            or f"project('ira', ['c', 'fortran'], version: '{version}')" in line
+            or f'{{"name": "ira", "version": "{version}"}}' in line
+        )
     if name == "scripts/patches/doxyrest/doxyrest.py":
         return (
             re.fullmatch(
@@ -287,7 +296,7 @@ def stray_copies(texts: dict[Path, str], version: str) -> list[str]:
             if name.startswith("tests/") and text[first:pos].endswith("mpmath "):
                 continue
             if text[first:pos].endswith(
-                ("Cap'n Proto ", "Kernel Tuner ", "=pycapnp= ", "scalapack ")
+                ("Cap'n Proto ", "Kernel Tuner ", "=pycapnp= ", "scalapack ", "ira@")
             ):
                 continue
             last = text.find("\n", pos)
