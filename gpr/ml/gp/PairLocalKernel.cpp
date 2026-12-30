@@ -369,25 +369,22 @@ void TileEvaluator::tile(Eigen::Index parameter, Eigen::MatrixXd& out) const
             const double sw = scale * p.weight;
             const double* const gi = gi_row + 3 * f;
             const double* const gj = gj_row + 3 * f;
-            const double g0 = sw * gi[0];
-            const double g1 = sw * gi[1];
-            const double g2 = sw * gi[2];
             const Eigen::Index a = 1 + p.first_off;
             if (p.second_off < 0) {
                 for (Eigen::Index c = 0; c < 3; ++c) {
                     const double jc = gj[c];
                     double* const col_a = base + (a + c) * ld + a;
-                    col_a[0] += g0 * jc;
-                    col_a[1] += g1 * jc;
-                    col_a[2] += g2 * jc;
+                    col_a[0] += sw * (gi[0] * jc);
+                    col_a[1] += sw * (gi[1] * jc);
+                    col_a[2] += sw * (gi[2] * jc);
                 }
             } else {
                 const Eigen::Index b = 1 + p.second_off;
                 for (Eigen::Index c = 0; c < 3; ++c) {
                     const double jc = gj[c];
-                    const double p0 = g0 * jc;
-                    const double p1 = g1 * jc;
-                    const double p2 = g2 * jc;
+                    const double p0 = sw * (gi[0] * jc);
+                    const double p1 = sw * (gi[1] * jc);
+                    const double p2 = sw * (gi[2] * jc);
                     double* const col_a = base + (a + c) * ld;
                     double* const col_b = base + (b + c) * ld;
                     col_a[a] += p0;

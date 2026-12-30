@@ -41,6 +41,7 @@ thread_local bool sexpat_local_oracle_active = false;
 #include <cfloat>
 #include <limits>
 #include <memory>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <utility>
 
@@ -55,9 +56,15 @@ namespace gpr {
 
 namespace {
 
-// Defined below. Every stored entry takes the packet exponential, so the
-// result does not depend on the entry's offset or on the length.
+// Defined below. Evaluates certified exponentials via
+// rgsafemath_exp_array (4-wide AVX2+FMA even when Eigen vectorization is off),
+// producing bit-identical results across platforms, alignments, and tails.
 void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude);
+void scaledExpOfNegHalf(const FieldMatrixd& quad, double factor,
+                        double magnitude, FieldMatrixd& out);
+void expOfHalfNegative(
+    const FieldMatrixd& dist,
+    Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out);
 
 // A parameter derivative belongs to its primitive, independently of the
 // covariance weights carried by other summands.
@@ -1229,9 +1236,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
         const double magnitude = numerics::exp(theta(0));
         if (std::isfinite(inv_length_sq) && std::isfinite(magnitude)) {
-            out = (numerics::exp(theta(0)) *
-                   (-0.5 * inv_length_sq * q.array()).exp())
-                      .matrix();
+            scaledExpOfNegHalf(q, inv_length_sq, magnitude, out);
         } else {
             FieldMatrixd quad = FieldMatrixd::Zero(q.rows(), q.cols());
             accumulate_inv_length(quad, theta(1), q);
@@ -1313,8 +1318,10 @@ bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
     }
 
     const double magnitude = numerics::exp(theta(0));
-    out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
-    if (!std::isfinite(magnitude)) assign_exp_kernel(out, magnitude, q);
+    if (std::isfinite(magnitude))
+        scaledExpOfNegHalf(q, 1.0, magnitude, out);
+    else
+        assign_exp_kernel(out, magnitude, q);
     switch (geometry.derivative_options) {
         case 0:
             return true;
@@ -1363,9 +1370,7 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
         const double inv_length_sq = numerics::exp(-2.0 * theta(1));
         const double magnitude = numerics::exp(theta(0));
         if (std::isfinite(inv_length_sq) && std::isfinite(magnitude)) {
-            out = (numerics::exp(theta(0)) *
-                   (-0.5 * inv_length_sq * q.array()).exp())
-                      .matrix();
+            scaledExpOfNegHalf(q, inv_length_sq, magnitude, out);
         } else {
             FieldMatrixd quad = FieldMatrixd::Zero(q.rows(), q.cols());
             accumulate_inv_length(quad, theta(1), q);
@@ -1450,8 +1455,10 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
     }
 
     const double magnitude = numerics::exp(theta(0));
-    out = (numerics::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
-    if (!std::isfinite(magnitude)) assign_exp_kernel(out, magnitude, q);
+    if (std::isfinite(magnitude))
+        scaledExpOfNegHalf(q, 1.0, magnitude, out);
+    else
+        assign_exp_kernel(out, magnitude, q);
     switch (geometry.derivative_options) {
         case 0:
             return true;
@@ -1473,31 +1480,51 @@ bool SexpatCF::evaluateCrossBlockGeometryShared(
 
 namespace {
 
-// data[k] = magnitude * exp(-0.5 * data[k]) for every entry. When Eigen
-// is vectorized (-Dscalar_eigen=false), pexp and std::exp differ by 1 ulp,
-// and Eigen uses std::exp on the tail that is not a multiple of the packet,
-// so an entry would otherwise depend on its index and on the length. The
-// default build leaves Eigen unvectorized.
-// Each chunk is copied into an aligned buffer padded out to the widest
-// packet. Every stored entry then takes the packet exponential.
+// data[k] = magnitude * exp(-0.5 * data[k]) for every entry using
+// rgsafemath_exp_array: 4-wide AVX2+FMA vectorized even when Eigen is built
+// scalar (-Dscalar_eigen=true), matching rgsafemath_exp_certified and
+// bit-identical across every CPU, OS, alignment, and tail length.
 void scaledExpOfHalfNegative(double* data, Eigen::Index size, double magnitude)
 {
-    constexpr Eigen::Index kChunk = 2048;  // multiple of the widest packet
-    constexpr Eigen::Index kPacket = 8;    // AVX-512 doubles
+    constexpr Eigen::Index kChunk = 2048;
     if (size <= 0) return;
     const Eigen::Index chunks = (size + kChunk - 1) / kChunk;
     linalg::parallelFor(chunks, [&](long c) {
         const Eigen::Index begin = c * kChunk;
         const Eigen::Index len = std::min(kChunk, size - begin);
-        const Eigen::Index padded = ((len + kPacket - 1) / kPacket) * kPacket;
-        alignas(64) double buffer[2048];
-        std::copy_n(data + begin, static_cast<std::size_t>(len), buffer);
-        std::fill(buffer + len, buffer + padded, 0.0);
-        Eigen::Map<Eigen::ArrayXd> block(buffer, padded);
-        block = (-0.5 * block).exp();
+        double* const chunk = data + begin;
+        for (Eigen::Index k = 0; k < len; ++k) chunk[k] *= -0.5;
+        rgsafemath_exp_array(chunk, chunk, static_cast<std::size_t>(len));
         for (Eigen::Index k = 0; k < len; ++k)
-            data[begin + k] = product_annihilating_zero(magnitude, buffer[k]);
+            chunk[k] = product_annihilating_zero(magnitude, chunk[k]);
     });
+}
+
+void scaledExpOfNegHalf(const FieldMatrixd& quad, double factor,
+                        double magnitude, FieldMatrixd& out)
+{
+    out.resize(quad.rows(), quad.cols());
+    const Eigen::Index size = quad.size();
+    if (size <= 0) return;
+    const double* const src = quad.data();
+    double* const dst = out.data();
+    const double scale = -0.5 * factor;
+    for (Eigen::Index k = 0; k < size; ++k) dst[k] = scale * src[k];
+    rgsafemath_exp_array(dst, dst, static_cast<std::size_t>(size));
+    for (Eigen::Index k = 0; k < size; ++k) dst[k] *= magnitude;
+}
+
+void expOfHalfNegative(
+    const FieldMatrixd& dist,
+    Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out)
+{
+    out.resize(dist.rows(), dist.cols());
+    const Eigen::Index size = dist.size();
+    if (size <= 0) return;
+    const double* const src = dist.data();
+    double* const dst = out.data();
+    for (Eigen::Index k = 0; k < size; ++k) dst[k] = -0.5 * src[k];
+    rgsafemath_exp_array(dst, dst, static_cast<std::size_t>(size));
 }
 
 }  // namespace
@@ -2395,7 +2422,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
     // K = magnSigma2 * exp(-0.5 * dist²). Same untruncated k as ginput.
-    K = (magnSigma2 * (-0.5 * dist.array()).exp()).matrix();
+    scaledExpOfNegHalf(dist, 1.0, magnSigma2, K);
     DKff.push_back(K);
 
     if (lengthScale.size() == 1) {
@@ -3025,7 +3052,7 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
         expdist;
-    expdist = (-0.5 * dist.array()).exp();
+    expOfHalfNegative(dist, expdist);
     // Hand the factor to a caller that needs the same exp over the same
     // distances, so it is evaluated once per call rather than twice.
     if (out_expdist != nullptr) *out_expdist = expdist;
@@ -3109,7 +3136,7 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
         expdist;
-    expdist = (-0.5 * dist.array()).exp();
+    expOfHalfNegative(dist, expdist);
     // Hand the factor to a caller that needs the same exp over the same
     // distances, so it is evaluated once per call rather than twice.
     if (out_expdist != nullptr) *out_expdist = expdist;
@@ -3188,7 +3215,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
                               Eigen::RowMajor>
         expdist;
-    expdist = (-0.5 * dist.array()).exp();
+    expOfHalfNegative(dist, expdist);
     if (out_expdist != nullptr) *out_expdist = expdist;
     exp_factor = -0.5 * magnSigma2 * expdist;
 
