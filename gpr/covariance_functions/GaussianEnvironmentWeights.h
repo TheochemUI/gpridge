@@ -6,6 +6,16 @@
 #include <cstdlib>
 #include <cstring>
 
+#if !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__) && \
+    !defined(__CUDACC__) && !defined(__HIPCC__) && !defined(__NVCOMPILER)
+#if defined(__has_include)
+#if __has_include(<rgsafemath_exp.h>)
+#include <rgsafemath_exp.h>
+#define GPR_ENVIRONMENT_USE_RGSAFEMATH_EXP 1
+#endif
+#endif
+#endif
+
 // The work items run on the host everywhere. A device compiler that also
 // builds them for its own execution space needs the portability qualifier.
 #ifndef GPR_ENVIRONMENT_FUNCTION
@@ -42,9 +52,16 @@ struct GaussianEnvironmentWeights {
         double magnitude_variance, double distance,
         bool matern52 = false) noexcept
     {
+#ifdef GPR_ENVIRONMENT_USE_RGSAFEMATH_EXP
+        if (!matern52)
+            return magnitude_variance * rgsafemath_exp_scalar(-0.5 * distance);
+        const double r = std::sqrt(5.0 * (distance > 0.0 ? distance : 0.0));
+        return magnitude_variance * rgsafemath_exp_scalar(-r);
+#else
         if (!matern52) return magnitude_variance * std::exp(-0.5 * distance);
         const double r = std::sqrt(5.0 * (distance > 0.0 ? distance : 0.0));
         return magnitude_variance * std::exp(-r);
+#endif
     }
 
     GPR_ENVIRONMENT_FUNCTION double energy(bool derivative) const noexcept

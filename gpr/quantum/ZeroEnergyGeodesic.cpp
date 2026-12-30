@@ -7,6 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "../linalg/SafeMath.h"
 #include "GeodesicMeshProjection.h"
 #include "SphereEnergyProjection.h"
 
@@ -50,19 +51,7 @@ double kahanDiffOfProducts(double a, double b, double c, double d)
 }
 double blueNorm2(const V& row)
 {
-    double peak = 0.;
-    for (Eigen::Index i = 0; i < row.size(); ++i) {
-        const double magnitude = std::abs(row[i]);
-        if (!std::isfinite(magnitude)) return magnitude;
-        peak = std::max(peak, magnitude);
-    }
-    if (peak == 0.) return 0.;
-    double sum = 0.;
-    for (Eigen::Index i = 0; i < row.size(); ++i) {
-        const double scaled = row[i] / peak;
-        sum = std::fma(scaled, scaled, sum);
-    }
-    return peak * std::sqrt(sum);
+    return gpr::safemath::blueNorm2(row);
 }
 double blueNorm2(const std::vector<V>& rows)
 {

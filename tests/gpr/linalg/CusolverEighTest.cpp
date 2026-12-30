@@ -21,6 +21,7 @@
 
 #include <Eigen/Eigenvalues>
 #include <cmath>
+#include <limits>
 #include <random>
 
 #include "../../../gpr/linalg/CusolverEigh.h"
@@ -82,6 +83,19 @@ TEST(CusolverEighTest, DispatchAccountsForRightHandSides)
     EXPECT_TRUE(Dispatch::solve(128, 128));
     EXPECT_TRUE(Dispatch::solve(512, 1));
     EXPECT_FALSE(Dispatch::solve(512, 0));
+    EXPECT_FALSE(Dispatch::solve(511, 1));
+    EXPECT_FALSE(Dispatch::solve(63, 128));
+    EXPECT_TRUE(Dispatch::solve(64, 64));
+    EXPECT_FALSE(Dispatch::solve(75, 60));
+    EXPECT_FALSE(Dispatch::solve(128, 47));
+    EXPECT_TRUE(Dispatch::solve(128, 48));
+    EXPECT_FALSE(Dispatch::solve(204, 30));
+    EXPECT_TRUE(Dispatch::solve(205, 30));
+    constexpr auto largest = std::numeric_limits<Eigen::Index>::max();
+    EXPECT_FALSE(Dispatch::solve(0, largest));
+    EXPECT_FALSE(Dispatch::solve(-1, largest));
+    EXPECT_FALSE(Dispatch::solve(largest, -1));
+    EXPECT_TRUE(Dispatch::solve(largest, largest));
 }
 
 TEST(CusolverEighTest, InstanceDoesNotCrash)

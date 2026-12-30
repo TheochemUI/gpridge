@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/quantum/NativeNewtonKrylov.h"
 #include "gpr/quantum/PotentialPath.h"
 #include "gpr/quantum/SearchKktFactor.h"
@@ -485,20 +486,7 @@ inline PotentialPathResult optimizeReflectedPotentialPath(
                          options.linearTolerance);
     auto state = evaluate(path);
     auto blueNorm2 = [](const V& row) {
-        double peak = 0.;
-        for (Eigen::Index i = 0; i < row.size(); ++i) {
-            const double magnitude = std::abs(row[i]);
-            if (!std::isfinite(magnitude))
-                return std::numeric_limits<double>::infinity();
-            peak = std::max(peak, magnitude);
-        }
-        if (peak == 0.) return 0.;
-        double sum = 0.;
-        for (Eigen::Index i = 0; i < row.size(); ++i) {
-            const double scaled = row[i] / peak;
-            sum = std::fma(scaled, scaled, sum);
-        }
-        const double norm = peak * std::sqrt(sum);
+        const double norm = gpr::safemath::blueNorm2(row);
         return std::isfinite(norm) ? norm
                                    : std::numeric_limits<double>::infinity();
     };

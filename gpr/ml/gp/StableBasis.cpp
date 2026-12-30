@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <limits>
 #include <random>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <vector>
 
@@ -1894,7 +1895,7 @@ void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
     const double beta = beta_(dim);
     const double delta2 = delta2_(dim);
     const double u = alpha_ * beta * xk;
-    const double env = std::exp(-delta2 * xk * xk);
+    const double env = rgsafemath_exp_scalar(-delta2 * xk * xk);
     val.resize(P + 1);
     deriv.resize(P + 1);
     second.resize(P + 1);
@@ -1938,7 +1939,7 @@ void StableBasisND::eigen1dEpsDerivative(double xk, int dim,
     const double delta2 = delta2_(dim);
     const double eps = eps_(dim);
     const double u = alpha_ * beta * xk;
-    const double env = std::exp(-delta2 * xk * xk);
+    const double env = rgsafemath_exp_scalar(-delta2 * xk * xk);
     const double dbeta = 2.0 * eps / (alpha_ * alpha_ * beta * beta * beta);
     const double ddelta2 = alpha_ * alpha_ * beta * dbeta;
     const double du = alpha_ * dbeta * xk;
@@ -2884,7 +2885,8 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
     const double sqrt2 = std::sqrt(2.0);
     for (Eigen::Index i = 0; i < m; ++i) {
-        const double scale = std::exp(-residuals.row(i).squaredNorm());
+        const double scale =
+            rgsafemath_exp_scalar(-residuals.row(i).squaredNorm());
         A_E.block(i, 0, 1, N) = scale * Phi_s.row(i);
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
             A_E.block(i, (p + 1) * N, 1, N) =
@@ -2962,7 +2964,7 @@ Eigen::MatrixXd StableBasisND::predictGradientAffine(
 
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::RowVectorXd ri = residuals.row(i);
-        const double scale = std::exp(-ri.squaredNorm());
+        const double scale = rgsafemath_exp_scalar(-ri.squaredNorm());
         const double base_value = Phi_s.row(i).dot(base_coeff);
         Eigen::VectorXd normal_values(affine_full_dim_);
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
@@ -3064,7 +3066,7 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::RowVectorXd ri = residuals.row(i);
         const Eigen::RowVectorXd dri = residual_directions.row(i);
-        const double scale = std::exp(-ri.squaredNorm());
+        const double scale = rgsafemath_exp_scalar(-ri.squaredNorm());
         const double dscale = -2.0 * scale * ri.dot(dri);
 
         const double base_value = Phi_s.row(i).dot(base_coeff);
@@ -4911,7 +4913,8 @@ double affineResidualTail(double squared_radius)
     // from zero to x.
     const double x = 2.0 * squared_radius;
     if (x >= 48.0) return 1.0;
-    if (x >= 1.0 / 16.0) return std::fma(-x, std::exp(-x), -std::expm1(-x));
+    if (x >= 1.0 / 16.0)
+        return std::fma(-x, rgsafemath_exp_scalar(-x), -std::expm1(-x));
 
     // Integrate the exponential series through degree eight. For this
     // interval the first omitted term is below binary64 unit roundoff

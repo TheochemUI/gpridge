@@ -186,18 +186,13 @@ std::vector<double> parzenLogPdf(const std::vector<double>& query,
     const double log_2pi = std::log(2.0 * kPi);
     for (std::size_t qi = 0; qi < query.size(); ++qi) {
         const double q = query[qi];
-        double m = -std::numeric_limits<double>::infinity();
         std::vector<double> log_comp(k);
         for (std::size_t j = 0; j < k; ++j) {
             const double z = (q - mu_all[j]) / sig_all[j];
             log_comp[j] = std::log(w[j]) - 0.5 * log_2pi -
                           std::log(sig_all[j]) - 0.5 * z * z;
-            if (log_comp[j] > m) m = log_comp[j];
         }
-        double s = 0.0;
-        for (std::size_t j = 0; j < k; ++j)
-            s += std::exp(log_comp[j] - m);
-        out[qi] = m + std::log(s);
+        out[qi] = gpr::safemath::logSumExp(log_comp.data(), k);
     }
     return out;
 }
@@ -266,7 +261,7 @@ double gaussianExceedanceProbability(double reference_mean,
     }
     const double z =
         (reference_mean - challenger_mean) / std::sqrt(difference_variance);
-    return 0.5 * gpr::safemath::erfcCertified(z / std::sqrt(2.0));
+    return gpr::safemath::normalSfCertified(z);
 }
 
 bool saddleExists(const std::vector<double>& energies)
@@ -530,7 +525,7 @@ int tpePickEligible(const std::vector<double>& interior_utility,
             const double gmax =
                 *std::max_element(good_util.begin(), good_util.end());
             for (std::size_t i = 0; i < good_util.size(); ++i)
-                gw[i] = std::exp(good_util[i] - gmax);
+                gw[i] = rgsafemath_exp_scalar(good_util[i] - gmax);
         }
     }
 

@@ -13,6 +13,7 @@
 
 #include "../auxiliary/MinImage.h"
 #include "../linalg/CompensatedSum.h"
+#include "../linalg/TileParallel.h"
 #include "../numerics/PortableMath.h"
 #include "KernelOperator.h"
 #include "SexpatCF.h"
@@ -1559,27 +1560,38 @@ void Sexpat::predictMeanAlphaKPrepared(
         conf_info.atoms_froz_active.positions.data();
     const geometry::PairBox box(conf_info.cell);
 
-    // Per-test-point loop.
-    std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
-    // Pair differences for one train point, shared by the two pair passes:
-    // the second needs scalar_i, which only the first can finish.
-    std::vector<double> uv_scratch(static_cast<size_t>(n_pairs));
-    // A_p and mu_E sum k_i*scalar_i terms whose scalar_i carry max|alpha|~1e5
-    // and cancel to an O(1) result (~6 digits). Compensated mode sums the
-    // TwoProductFMA expansion exactly and rounds once, so a cancelled product
-    // residual is still present at that rounding.
-    std::vector<linalg::PredictProduct> A_p(
-        static_cast<size_t>(n_pairs), linalg::PredictProduct(product_mode));
-    std::vector<const linalg::PredictProduct*> product_batch;
-    std::vector<double> batch_values;
-    if (product_mode == linalg::ProductMode::KernelFloat) {
-        product_batch.resize(A_p.size() + 1);
-        for (size_t p = 0; p < A_p.size(); ++p)
-            product_batch[p + 1] = &A_p[p];
-    }
-    std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
+    // Per-test-point evaluation: each query row m writes disjoint outputs
+    // mu_E_out(m) and mu_G_out.row(m), so multi-query batches parallelize
+    // with bit-identical results across thread counts.
+    struct QueryScratch {
+        std::vector<double> inv_r_test;
+        std::vector<double> uv_scratch;
+        std::vector<linalg::PredictProduct> A_p;
+        std::vector<const linalg::PredictProduct*> product_batch;
+        std::vector<double> batch_values;
+        std::vector<double> dv_test;
+        QueryScratch(Eigen::Index n_pairs_in, linalg::ProductMode mode)
+            : inv_r_test(static_cast<size_t>(n_pairs_in)),
+              uv_scratch(static_cast<size_t>(n_pairs_in)),
+              A_p(static_cast<size_t>(n_pairs_in), linalg::PredictProduct(mode)),
+              dv_test(static_cast<size_t>(n_pairs_in) * 6)
+        {
+            if (mode == linalg::ProductMode::KernelFloat) {
+                product_batch.resize(A_p.size() + 1);
+                for (size_t p = 0; p < A_p.size(); ++p)
+                    product_batch[p + 1] = &A_p[p];
+            }
+        }
+    };
 
-    for (Eigen::Index m = 0; m < num_test; ++m) {
+    const Eigen::Index n_g_cols = mu_G_out.cols();
+    const auto eval_query = [&](Eigen::Index m, QueryScratch& scratch) {
+        auto& inv_r_test = scratch.inv_r_test;
+        auto& uv_scratch = scratch.uv_scratch;
+        auto& A_p = scratch.A_p;
+        auto& product_batch = scratch.product_batch;
+        auto& batch_values = scratch.batch_values;
+        auto& dv_test = scratch.dv_test;
         // Per-pair v_p_m and dv_p/dx_test_m.
         for (Eigen::Index p = 0; p < n_pairs; ++p) {
             const AlphaKPairInfo& pinfo =
@@ -1674,13 +1686,6 @@ void Sexpat::predictMeanAlphaKPrepared(
 
         // Reduce per pair into mu_G_out(m, d_global) for each of the 6
         // (or 3 for moving-frozen) atomic-coord slots.
-        // Note: d_global here is the 1-based atomic coord index; matches
-        // the existing accumulator's pred_block = uDdim2[j] (1..D).
-        // mu_G_out is sized num_test x D_global (where D_global == 3 * N_mov,
-        // the max coord index uDdim2 can hit, indexed 0..D-1 by atomic
-        // coord 1..D shifted down). The caller is responsible for the
-        // mapping.
-        const Eigen::Index n_g_cols = mu_G_out.cols();
         for (Eigen::Index p = 0; p < n_pairs; ++p) {
             const AlphaKPairInfo& pinfo =
                 prepared.pairs[static_cast<size_t>(p)];
@@ -1708,6 +1713,17 @@ void Sexpat::predictMeanAlphaKPrepared(
                 }
             }
         }
+    };
+
+    if (num_test > 1 && linalg::tileThreadCount().load() > 1) {
+        linalg::parallelFor(static_cast<long>(num_test), [&](long m) {
+            QueryScratch scratch(n_pairs, product_mode);
+            eval_query(static_cast<Eigen::Index>(m), scratch);
+        });
+    } else {
+        QueryScratch scratch(n_pairs, product_mode);
+        for (Eigen::Index m = 0; m < num_test; ++m)
+            eval_query(m, scratch);
     }
 }
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 
 namespace gpr {
@@ -18,7 +19,7 @@ Eigen::MatrixXd jointBlock(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
     const Eigen::Index d = a.size();
     const double l2 = lengthscale * lengthscale;
     const Eigen::VectorXd diff = a - b;
-    const double k = std::exp(-0.5 * diff.squaredNorm() / l2);
+    const double k = rgsafemath_exp_scalar(-0.5 * diff.squaredNorm() / l2);
 
     Eigen::MatrixXd block(1 + d, 1 + d);
     block(0, 0) = k;

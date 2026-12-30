@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <utility>
 
 #include "CutoffNeighbors.h"
@@ -46,13 +47,25 @@ inline double minimumContactDistance(const Eigen::VectorXd& positions,
                                      double cutoff,
                                      Eigen::Index moving_count = -1)
 {
+    if (!(cutoff > 0.0) || !std::isfinite(cutoff))
+        throw std::invalid_argument(
+            "neighbor cutoff must be finite and positive");
     if (positions.size() % 3 != 0 || !positions.allFinite()) return 0.0;
     const Eigen::Index count = positions.size() / 3;
     if (moving_count < 0) moving_count = count;
     const PairBox box(cell);
+    double minimum = cutoff;
+    const Eigen::Index moving = std::min(moving_count, count);
+    if (count <= 64) {
+        for (Eigen::Index i = 0; i < moving; ++i)
+            for (Eigen::Index j = i + 1; j < count; ++j)
+                minimum = std::min(
+                    minimum, std::sqrt(box.dist2(positions.segment<3>(3 * i),
+                                                 positions.segment<3>(3 * j))));
+        return minimum;
+    }
     const std::array<bool, 3> periodic{box.periodic(), box.periodic(),
                                        box.periodic()};
-    double minimum = cutoff;
     for (const auto& pair:
          cutoffNeighbors(positions.data(), count, cell, periodic, cutoff)) {
         if (pair.first == pair.second ||

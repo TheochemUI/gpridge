@@ -476,7 +476,8 @@ struct AtomicInducingPosterior::Impl {
             const double inverse = 1.0 / (length * length);
             const double distance = inverse * pair.squared_distance;
             const double value = (pair.diagonal ? 1.0 : 2.0) *
-                                 params.magnitude * std::exp(-0.5 * distance);
+                                 params.magnitude *
+                                 rgsafemath_exp_scalar(-0.5 * distance);
             const double direct_weight = value * inverse;
             const double product_weight = -direct_weight * inverse;
             energy[0].add(value);
@@ -549,7 +550,7 @@ struct AtomicInducingPosterior::Impl {
                     (basis.values.row(a) - basis.values.row(b)).squaredNorm() /
                     (length * length);
                 const double value =
-                    params.magnitude * std::exp(-0.5 * distance);
+                    params.magnitude * rgsafemath_exp_scalar(-0.5 * distance);
                 matrices[0](a, b) = matrices[0](b, a) = value;
                 matrices[1](a, b) = matrices[1](b, a) = value;
                 const auto derivative = 1 + params.species_index.at(element);
@@ -620,7 +621,7 @@ struct AtomicInducingPosterior::Impl {
                         .transpose();
                 const double distance = inverse * delta.squaredNorm();
                 const double value =
-                    params.magnitude * std::exp(-0.5 * distance);
+                    params.magnitude * rgsafemath_exp_scalar(-0.5 * distance);
                 rows[0](0, center) += value;
                 const auto derivative = 1 + params.species_index.at(element);
                 if (derivatives)
@@ -664,7 +665,7 @@ struct AtomicInducingPosterior::Impl {
                         .transpose();
                 const double distance = inverse * delta.squaredNorm();
                 const double value = (a == b ? 1.0 : 2.0) * params.magnitude *
-                                     std::exp(-0.5 * distance);
+                                     rgsafemath_exp_scalar(-0.5 * distance);
                 const double direct_weight = value * inverse;
                 const double product_weight = -direct_weight * inverse;
                 sums[0][0].add(value);
@@ -734,7 +735,7 @@ struct AtomicInducingPosterior::Impl {
                     (left.values.row(a) - right.values.row(b)).transpose();
                 const double value =
                     params.magnitude *
-                    std::exp(-0.5 * inverse * delta.squaredNorm());
+                    rgsafemath_exp_scalar(-0.5 * inverse * delta.squaredNorm());
                 const double direct_weight = value * inverse;
                 const double product_weight = -direct_weight * inverse;
                 const auto& ja = left.jacobians[a];
@@ -1370,7 +1371,8 @@ double AtomicInducingPosterior::functionalVariance(const EigenMatrix& positions,
                                              .transpose();
                     const double kernel =
                         impl_->fitted_parameters.magnitude *
-                        std::exp(-0.5 * inverse * delta.squaredNorm());
+                        rgsafemath_exp_scalar(-0.5 * inverse *
+                                              delta.squaredNorm());
                     const auto& pi = projected[i][a];
                     const auto& pj = projected[j][b];
                     const PriorSum left = compensatedProjection(pi, delta);

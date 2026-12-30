@@ -342,31 +342,34 @@ TEST(CusolverInverseTest, ParallelRowsRoundEveryRightHandSide)
     // Each independent pair solves [4, 1; 1, 3] x = [u, v].
     constexpr int n = 32, columns = 5;
     gpr::EigenMatrix K = gpr::EigenMatrix::Zero(n, n);
-    gpr::EigenMatrix B(n, columns), expected(n, columns);
-    for (int i = 0; i < n; i += 2) {
+    for (int i = 0; i < n; i += 2)
         K.block<2, 2>(i, i) << 4, 1, 1, 3;
-        for (int j = 0; j < columns; ++j) {
-            // Keep 3*u - v >= 4 and 4*v - u odd so every exact entry stays a
-            // normal rational rather than exact zero alongside non-dyadic rows.
-            const double u = i + 3, v = j + 1;
-            B(i, j) = u;
-            B(i + 1, j) = v;
-            expected(i, j) = (3 * u - v) / 11;
-            expected(i + 1, j) = (4 * v - u) / 11;
-        }
-    }
     gpr::test_helpers::RestoreLinalgThreads restore;
     gpr::linalg::CusolverInverse op;
     ASSERT_TRUE(op.factorise(K));
-    for (int workers: {1, 2, 4, 8}) {
-        if (workers > 1 && !gpr::linalg::LocalExecutor::parallelAvailable())
-            break;
-        gpr::linalg::configureLinalgThreads(workers);
-        const auto X = op.solve_mat(B);
-        EXPECT_EQ(std::memcmp(X.data(), expected.data(),
-                              n * columns * sizeof(double)),
-                  0)
-            << "workers = " << workers;
+    // With offset 1 the first pair includes (u, v) = (1, 3).
+    // Its exact zero shares a column with non-dyadic entries.
+    for (int offset: {3, 1}) {
+        gpr::EigenMatrix B(n, columns), expected(n, columns);
+        for (int i = 0; i < n; i += 2) {
+            for (int j = 0; j < columns; ++j) {
+                const double u = i + offset, v = j + 1;
+                B(i, j) = u;
+                B(i + 1, j) = v;
+                expected(i, j) = (3 * u - v) / 11;
+                expected(i + 1, j) = (4 * v - u) / 11;
+            }
+        }
+        for (int workers: {1, 2, 4, 8}) {
+            if (workers > 1 && !gpr::linalg::LocalExecutor::parallelAvailable())
+                break;
+            gpr::linalg::configureLinalgThreads(workers);
+            const auto X = op.solve_mat(B);
+            EXPECT_EQ(std::memcmp(X.data(), expected.data(),
+                                  n * columns * sizeof(double)),
+                      0)
+                << "workers = " << workers << ", offset = " << offset;
+        }
     }
 }
 

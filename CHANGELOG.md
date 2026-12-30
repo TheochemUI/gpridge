@@ -8,6 +8,59 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.2.0 - 2026-12-30
+
+### Developer
+
+- Run the adaptive record-hold search and the ledger parity replay in the
+  `anneal-slow` suite. Both run in the full test suite, once per build.
+- The rgpot and rgconf wraps use the same potential and common schemas. The
+  distribution check compares both files with the remote procedure call sources
+  used by the engines.
+- The build uses rgmin 2.3.3 and rgconf 0.10.0. The optimizer generates its
+  reference pages when the manual builds. The configuration library and both
+  rgpot interfaces use the same potential and common schemas.
+
+### Changed
+
+- Use the GPU for eligible host-resident triangular solves with at least 64
+  rows and 6144 right-hand-side entries. The existing 64-column and 512-row
+  cutoffs still apply. Factorization and resident solves retain their
+  cutoffs.
+- Pair-local covariance evaluation uses row-major feature storage, cached
+  `PreparedAlphaK` state, single-lane contraction fast paths, and `TilePool`
+  parallelization across `--linalg-threads` for assembly, trace contractions,
+  and multi-query prediction while preserving scalar-Eigen floating-point
+  reduction order.
+- Bundled `rgsafemath` pins signed `v0.20.2`
+  (`efe712f770d59911a5ef0425b3255df210f0788b`). The library exposes Layer-1
+  certified enclosures, elementary and statistical kernels, dense symmetric
+  positive definite, triangular solve, and Grassmann-Taksar-Heyman primitives,
+  `rgsafemath_gram_filter_v1` certified Gram completion, and header-only
+  `rgsafemath_exp_scalar` and `rgsafemath_exp_array` across `gpr::safemath`,
+  `TrainingProduct`, `CertifiedVarianceGate`, and GP covariance kernels.
+- The Python thread setter explains the per-rank worker budget and the single
+  thread per dense product. The schema guide matches it.
+
+### Fixed
+
+- Static `libopenblas.a` builds now define `GPR_HAVE_OPENBLAS` for in-process
+  Universal Models for Atoms and metatomic engines, so `configureLinalgThreads`
+  clamps the hidden OpenBLAS worker pool to one thread instead of spinning
+  against `libgomp`. The loader sets `GOMP_SPINCOUNT=0` and
+  `OMP_WAIT_POLICY=PASSIVE` before loading engine plugins and clamps an
+  engine's `RTLD_LOCAL` OpenBLAS pool when `libgomp` lacks passive waiting.
+- Solves with cuSOLVER or a host factor can certify exact zeros beside
+  non-dyadic results. The shared arithmetic checks the scaled equation
+  against the original matrix before returning a result.
+- Use the same rgsafemath exponential for the Morse and embedded atom
+  potentials in rgpot 4.1.0. The package check verifies the Universal Models
+  for Atoms archive reader and its stack flag handling against the pinned
+  sources.
+- Build linkcell and minimage from the revisions whose headers rgpot uses.
+  The packaging check compares the headers byte for byte before installing
+  either library.
+
 ## 2.1.0 - 2026-12-29
 
 ### Added
@@ -21,7 +74,7 @@ changelog management.
 ### Developer
 
 - Build the band and dimer clients with the rgsaddle endpoint matcher and
-  capped relaxation. Use rgsafemath 0.17.0 for certified dot products and
+  capped relaxation. Require rgsafemath 0.17.0 or later for certified dot products and
   verify independent solve rows and eigenpairs with the configured workers.
 - The MPFR and mpmath prediction checks link the library used by the drivers.
   They exercise its executor and product implementation directly.
@@ -47,7 +100,7 @@ changelog management.
   handle. Meson checks the same declarations for bundled and installed
   libraries. A rejected curvature update leaves the reference point in
   place, while an identical BFGS pair advances it.
-- GPRidge uses rgsafemath 0.16 to certify prediction products and round
+- GPRidge uses rgsafemath 0.18 to certify prediction products and round
   exact dots. The Ozaki kernels keep their reconstruction paths for
   products that need them.
 - GPRidge uses the rgsaddle endpoint relaxer for deposited structures and both IRC ends. A traced path uses the shared relaxation budget. The returned energy and maximum force describe the accepted geometry even when the optimizer stops at the step limit.
@@ -100,6 +153,7 @@ changelog management.
   of a Morton index to a Hilbert index. An example shows both indices for
   one point on a four by four by four grid.
 - The Linux wheels build again when the vendored lock files name several `zstd-sys` releases that carry the same zstd. The build had stopped with "Expected one vendored zstd-sys crate, found 2". It still stops when the zstd versions differ, and names the crates.
+  Because of this error, 2.0.0 and 2.0.1 are not on PyPI.
 - The NEB callback count includes requested harmonic prefactor evaluations
   on the calling rank. The band and dimer counts keep their separate budgets.
 - The RMSD plotting examples clear the caller's `PYTHONPATH` for the plotting command. This keeps NumPy extensions from the build interpreter out of the script environment.

@@ -16,6 +16,7 @@ struct DenseDeviceDispatch {
     static constexpr int minFactorOrder = 96;
     static constexpr int minBlockOrder = 64;
     static constexpr int minNarrowOrder = 512;
+    static constexpr int minSolveElements = 6144;
 
     static constexpr bool factor(Eigen::Index order) noexcept
     {
@@ -25,9 +26,11 @@ struct DenseDeviceDispatch {
     static constexpr bool solve(Eigen::Index order,
                                 Eigen::Index columns) noexcept
     {
-        return columns > 0 &&
-               (order >= minNarrowOrder ||
-                (order >= minBlockOrder && columns >= minBlockOrder));
+        if (order < minBlockOrder || columns <= 0) return false;
+        // Test the area without overflowing Eigen::Index. At the two
+        // established edges the order or width alone covers the transfer.
+        return order >= minNarrowOrder || columns >= minBlockOrder ||
+               columns > (minSolveElements - 1) / order;
     }
 };
 

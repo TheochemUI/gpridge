@@ -47,7 +47,7 @@ std::vector<double> selfNormalisedWeights(const std::vector<double>& log_w)
     if (!std::isfinite(max_lw)) return std::vector<double>(K, 0.0);
     std::vector<double> w(K);
     for (std::size_t k = 0; k < K; ++k) {
-        const double v = std::exp(log_w[k] - max_lw);
+        const double v = rgsafemath_exp_scalar(log_w[k] - max_lw);
         w[k] = std::isfinite(v) ? v : 0.0;
     }
     const double sum = gpr::safemath::sum2(w.data(), K);

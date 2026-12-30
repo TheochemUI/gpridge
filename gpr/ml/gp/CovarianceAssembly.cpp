@@ -11,8 +11,10 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../covariance_functions/KernelOperator.h"
 #include "../../linalg/CompensatedSum.h"
+#include "../../linalg/LinalgThreads.h"
 #include "../../linalg/MemoryBudget.h"
 #include "../../linalg/MpiCollectives.h"
+#include "../../linalg/TileParallel.h"
 #include "../BlockOwnership.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
@@ -364,8 +366,11 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
             pairlocal::TileEvaluator(local, weights).parameterCount();
         for (const auto parameter: *derivative_indices)
             if (parameter <= 0 || parameter >= parameter_count) return false;
-        const std::size_t workers = std::min(
-            owned, static_cast<std::size_t>(workspace.local().concurrency()));
+        const int thread_budget = std::max(
+            1, std::max(workspace.local().concurrency(),
+                        linalg::tileThreadCount().load()));
+        const std::size_t workers =
+            std::min(owned, static_cast<std::size_t>(thread_budget));
         // Each pair owns two columns, retaining the direct and transposed
         // products separately so the final sum follows the serial order.
         Eigen::MatrixXd products = Eigen::MatrixXd::Zero(
@@ -379,11 +384,11 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         const Eigen::Index col_stride = row_stride * n_index;
         PhaseTimers::pair_contraction_tiles.fetch_add(
             owned, std::memory_order_relaxed);
-        workspace.local().forEach(workers, [&](std::size_t worker) {
+        const auto run_contraction_worker = [&](long worker) {
             pairlocal::TileEvaluator evaluator(local, weights);
             Eigen::VectorXd part;
-            for (std::size_t position = worker; position < owned;
-                 position += workers) {
+            for (std::size_t position = static_cast<std::size_t>(worker);
+                 position < owned; position += workers) {
                 const std::size_t index = rank + position * ranks;
                 Index_t i = 0, j = 0;
                 tile_pair(index, i, j);
@@ -403,7 +408,15 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                                    /*lower_only=*/false, part);
                 products.col(static_cast<Eigen::Index>(2 * index + 1)) = part;
             }
-        });
+        };
+        if (workers > 1) {
+            const linalg::ScopedSerialProducts serial_products;
+            linalg::TilePool::instance().runWith(static_cast<int>(workers),
+                                                 static_cast<long>(workers),
+                                                 run_contraction_worker);
+        } else if (workers == 1) {
+            run_contraction_worker(0);
+        }
         // Workers enter no collectives. Every entry has one owner, so this
         // reduction gathers values without changing their rounding order.
         for (Eigen::Index offset = 0; offset < products.size();) {
@@ -450,9 +463,12 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         covariance_derivatives->assign(1 + derivative_parameters.size(),
                                        EigenMatrix::Zero(n, n));
     }
-    const std::size_t workers = std::min(
-        owned, static_cast<std::size_t>(workspace.local().concurrency()));
-    workspace.local().forEach(workers, [&](std::size_t worker) {
+    const int thread_budget = std::max(
+        1, std::max(workspace.local().concurrency(),
+                    linalg::tileThreadCount().load()));
+    const std::size_t workers =
+        std::min(owned, static_cast<std::size_t>(thread_budget));
+    const auto run_tile_worker = [&](long worker) {
         pairlocal::TileEvaluator evaluator(local, weights);
         Eigen::MatrixXd block;
         // Row r of the channel-major layout lands at placement[r]; the
@@ -474,8 +490,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 }
             }
         };
-        for (std::size_t position = worker; position < owned;
-             position += workers) {
+        for (std::size_t position = static_cast<std::size_t>(worker);
+             position < owned; position += workers) {
             const std::size_t index = rank + position * ranks;
             Index_t i = 0, j = 0;
             tile_pair(index, i, j);
@@ -488,7 +504,15 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
                 scatter(block, (*covariance_derivatives)[k + 1], i, j);
             }
         }
-    });
+    };
+    if (workers > 1) {
+        const linalg::ScopedSerialProducts serial_products;
+        linalg::TilePool::instance().runWith(static_cast<int>(workers),
+                                             static_cast<long>(workers),
+                                             run_tile_worker);
+    } else if (workers == 1) {
+        run_tile_worker(0);
+    }
     if (do_reduce) {
         // One rank owns each tile and its transpose. Summing zero-filled
         // partial matrices preserves every computed covariance value.
@@ -2262,14 +2286,17 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
     }
     const Eigen::VectorXd channels =
         Eigen::VectorXd::LinSpaced(tile, 0.0, static_cast<double>(tile - 1));
+    const int thread_budget = std::max(
+        1, std::max(backend().local().concurrency(),
+                    linalg::tileThreadCount().load()));
     const std::size_t workers =
-        std::min(owned.size(),
-                 static_cast<std::size_t>(backend().local().concurrency()));
-    backend().local().forEach(workers, [&](std::size_t worker) {
+        std::min(owned.size(), static_cast<std::size_t>(thread_budget));
+    const auto run_distributed_worker = [&](long worker) {
         pairlocal::TileEvaluator evaluator(geom.pair_local, weights);
         Eigen::MatrixXd block;
         EigenMatrix values(tile, tile);
-        for (std::size_t k = worker; k < owned.size(); k += workers) {
+        for (std::size_t k = static_cast<std::size_t>(worker);
+             k < owned.size(); k += workers) {
             const auto [i, j] = owned[k];
             evaluator.prepare(i, j);
             evaluator.tile(0, block);
@@ -2305,7 +2332,15 @@ GaussianProcessRegression::assembleTrainingCovarianceDistributedFromGeometry(
                                 i * tile + r, j * tile + c)] = values(r, c);
             }
         }
-    });
+    };
+    if (workers > 1) {
+        const linalg::ScopedSerialProducts serial_products;
+        linalg::TilePool::instance().runWith(static_cast<int>(workers),
+                                             static_cast<long>(workers),
+                                             run_distributed_worker);
+    } else if (workers == 1) {
+        run_distributed_worker(0);
+    }
     ++distributed_training_covariance_assemblies_for_testing_;
     ++pair_local_assemblies_for_testing_;
     ++training_geometry_apply_calls_for_testing_;
@@ -2747,6 +2782,83 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     // contiguous local storage.
     const bool whole_tiles =
         st.block_size() == obs_tile_size1 && obs_tile_size1 == obs_tile_size2;
+    const auto scatter_cross_tile = [&](Index_t obs_i, Index_t obs_j,
+                                        const EigenMatrix& tile_cov) {
+        const int row_start = static_cast<int>(obs_i * obs_tile_size1);
+        const int col_start = static_cast<int>(obs_j * obs_tile_size2);
+        if (whole_tiles) {
+            const int dist_i = st.local_index_for_global(
+                row_start, st.block_size(), st.myrow(), st.nprow());
+            const int dist_j = st.local_index_for_global(
+                col_start, st.block_size(), st.mycol(), st.npcol());
+            Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
+                cov_dist.data() + static_cast<size_t>(dist_i) +
+                    static_cast<size_t>(dist_j) * leading,
+                obs_tile_size1, obs_tile_size2, Eigen::OuterStride<>(leading));
+            target = tile_cov;
+            return;
+        }
+        for (Index_t local_j = 0; local_j < obs_tile_size2; ++local_j) {
+            const int global_j = col_start + static_cast<int>(local_j);
+            for (Index_t local_i = 0; local_i < obs_tile_size1; ++local_i) {
+                const int global_i = row_start + static_cast<int>(local_i);
+                if (!st.owns_global_entry(global_i, global_j)) continue;
+
+                const int dist_i = st.local_index_for_global(
+                    global_i, st.block_size(), st.myrow(), st.nprow());
+                const int dist_j = st.local_index_for_global(
+                    global_j, st.block_size(), st.mycol(), st.npcol());
+                cov_dist[static_cast<size_t>(dist_i) +
+                         static_cast<size_t>(dist_j) * leading] =
+                    tile_cov(local_i, local_j);
+            }
+        }
+    };
+    const int thread_budget = std::max(
+        1, std::max(backend().local().concurrency(),
+                    linalg::tileThreadCount().load()));
+    if (tiles.ready() && thread_budget > 1) {
+        std::vector<std::pair<Index_t, Index_t>> owned_tiles;
+        for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
+            const int row_start = static_cast<int>(obs_i * obs_tile_size1);
+            for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
+                if (lower_only && obs_j > obs_i) break;
+                const int col_start = static_cast<int>(obs_j * obs_tile_size2);
+                if (whole_tiles
+                        ? !st.owns_global_entry(row_start, col_start)
+                        : !owns_any_entry(row_start, obs_tile_size1, col_start,
+                                          obs_tile_size2))
+                    continue;
+                owned_tiles.emplace_back(obs_i, obs_j);
+            }
+        }
+        const std::size_t workers = std::min(
+            owned_tiles.size(), static_cast<std::size_t>(thread_budget));
+        const auto run_cross_worker = [&](long worker) {
+            pairlocal::TileEvaluator evaluator = tiles.makeEvaluator();
+            EigenMatrix local_cov(obs_tile_size1, obs_tile_size2);
+            EigenMatrix local_temp;
+            EigenMatrix scratch;
+            for (std::size_t k = static_cast<std::size_t>(worker);
+                 k < owned_tiles.size(); k += workers) {
+                const auto [obs_i, obs_j] = owned_tiles[k];
+                tiles.tileWith(obs_i, obs_j, evaluator, scratch, local_temp);
+                local_cov = (local_temp.array() + 0.0).matrix();
+                addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
+                                           tile_ind2, local_cov);
+                scatter_cross_tile(obs_i, obs_j, local_cov);
+            }
+        };
+        if (workers > 1) {
+            const linalg::ScopedSerialProducts serial_products;
+            linalg::TilePool::instance().runWith(static_cast<int>(workers),
+                                                 static_cast<long>(workers),
+                                                 run_cross_worker);
+        } else if (workers == 1) {
+            run_cross_worker(0);
+        }
+        return;
+    }
     tile_cov.resize(obs_tile_size1, obs_tile_size2);
     for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * obs_tile_size1);
@@ -2774,35 +2886,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             tile_cov = (tile_temp.array() + 0.0).matrix();
             addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
                                        tile_ind2, tile_cov);
-
-            if (whole_tiles) {
-                const int dist_i = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int dist_j = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
-                Eigen::Map<EigenMatrix, 0, Eigen::OuterStride<>> target(
-                    cov_dist.data() + static_cast<size_t>(dist_i) +
-                        static_cast<size_t>(dist_j) * leading,
-                    obs_tile_size1, obs_tile_size2,
-                    Eigen::OuterStride<>(leading));
-                target = tile_cov;
-                continue;
-            }
-            for (Index_t local_j = 0; local_j < obs_tile_size2; ++local_j) {
-                const int global_j = col_start + static_cast<int>(local_j);
-                for (Index_t local_i = 0; local_i < obs_tile_size1; ++local_i) {
-                    const int global_i = row_start + static_cast<int>(local_i);
-                    if (!st.owns_global_entry(global_i, global_j)) continue;
-
-                    const int dist_i = st.local_index_for_global(
-                        global_i, st.block_size(), st.myrow(), st.nprow());
-                    const int dist_j = st.local_index_for_global(
-                        global_j, st.block_size(), st.mycol(), st.npcol());
-                    cov_dist[static_cast<size_t>(dist_i) +
-                             static_cast<size_t>(dist_j) * leading] =
-                        tile_cov(local_i, local_j);
-                }
-            }
+            scatter_cross_tile(obs_i, obs_j, tile_cov);
         }
     }
 }
