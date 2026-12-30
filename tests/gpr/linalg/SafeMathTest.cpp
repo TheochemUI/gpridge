@@ -1189,4 +1189,97 @@ TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
     EXPECT_LT((b_mat - x_true).norm(), 1e-14);
 }
 
+TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
+{
+    using namespace gpr::safemath;
+
+    // Header-only expScalar and expArray match expCertified bit-for-bit.
+    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5, 0.0, 0.5, 12.5, 800.0};
+    double exp_out[8] = {};
+    expArray(exp_xs, exp_out, 8);
+    for (int i = 0; i < 8; ++i) {
+        const double ref = expCertified(exp_xs[i]);
+        EXPECT_DOUBLE_EQ(expScalar(exp_xs[i]), ref);
+        EXPECT_DOUBLE_EQ(exp_out[i], ref);
+    }
+    double inplace[8] = {};
+    std::copy(std::begin(exp_xs), std::end(exp_xs), inplace);
+    expArray(inplace, inplace, 8);
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_DOUBLE_EQ(inplace[i], exp_out[i]);
+    }
+    EXPECT_THROW(expArray(nullptr, exp_out, 1), std::invalid_argument);
+
+    // Single-rounding software/hardware FMA preserves 2^-104 cancellation.
+    const double eps = std::ldexp(1.0, -52);
+    EXPECT_DOUBLE_EQ(fmaScalar(1.0 + eps, 1.0 - eps, -1.0),
+                     -std::ldexp(1.0, -104));
+
+    // Fast logarithm and its batched slice agree bit-for-bit and stay within
+    // 1 ULP of lnCertified.
+    const double ln_xs[4] = {0.125, 0.75, 1.5, 42.25};
+    double ln_out[4] = {};
+    lnFastSlice(ln_xs, ln_out, 4);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_DOUBLE_EQ(ln_out[i], lnFast(ln_xs[i]));
+        const double ref = lnCertified(ln_xs[i]);
+        const double ulp = std::abs(std::nextafter(ref, 1e300) - ref);
+        EXPECT_LE(std::abs(ln_out[i] - ref), ulp);
+    }
+
+    // NUMA page placement preserves buffer values cleanly.
+    std::vector<double> page_buf(1024, 3.25);
+    (void)placeLocal(page_buf.data(), page_buf.size());
+    EXPECT_DOUBLE_EQ(page_buf.front(), 3.25);
+    EXPECT_DOUBLE_EQ(page_buf.back(), 3.25);
+    EXPECT_FALSE(placeLocal(nullptr, 4));
+
+    // Compensated CSR residual b - A*x survives 1e16 cancellation.
+    const std::size_t indptr[3] = {0, 3, 5};
+    const std::size_t indices[5] = {0, 1, 2, 1, 2};
+    const double data[5] = {1.0e8, 1.0, -1.0e8, 2.0, 3.0};
+    const double x_vec[3] = {1.0e8, 3.25, 1.0e8};
+    const double b_vec[2] = {4.0, 3.0e8 + 10.0};
+    double r_vec[2] = {};
+    double abs_vec[2] = {};
+    csrDot2Residual(indptr, indices, data, 5, x_vec, b_vec, 2, 3, 1, r_vec,
+                    abs_vec);
+    EXPECT_DOUBLE_EQ(r_vec[0], 0.75);
+    EXPECT_DOUBLE_EQ(r_vec[1], 3.5);
+    EXPECT_GT(abs_vec[0], 2.0e16);
+    EXPECT_GT(abs_vec[1], 6.0e8);
+
+    // Subtraction-free dense GTH front elimination and forward/adjoint solves.
+    double low[6] = {0.0, 2.0, 1.0, 3.0, 0.0, 4.0};
+    double up[4] = {1.0, 2.0, 1.0, 1.0};
+    double piv[2] = {};
+    double next[2] = {};
+    gthEliminateFront(low, up, 2, 1, 2, 1, piv, next);
+    EXPECT_GT(piv[0], 0.0);
+    EXPECT_GT(piv[1], 0.0);
+    double rhs[2] = {1.0, 1.0};
+    gthSolveCm(low, 2, 3, piv, rhs, 1, 2, false);
+    EXPECT_GT(rhs[0], 0.0);
+    EXPECT_GT(rhs[1], 0.0);
+    double adj[2] = {1.0, 0.0};
+    gthSolveCm(low, 2, 3, piv, adj, 1, 2, true);
+    EXPECT_GT(adj[0], 0.0);
+    EXPECT_GE(adj[1], 0.0);
+
+    // Subtraction-free symmetric conductance LDL^T GTH elimination and solve.
+    double slow[6] = {0.0, 2.5, 1.0, 0.0, 0.0, 3.5};
+    double sup[4] = {1.0, 2.0, 0.5, 0.5};
+    double spiv[2] = {};
+    double snlow[1] = {};
+    double snup[2] = {};
+    gthSymEliminateFront(slow, sup, 2, 1, 2, 1, spiv, snlow, snup);
+    EXPECT_GT(spiv[0], 0.0);
+    EXPECT_GT(spiv[1], 0.0);
+    EXPECT_DOUBLE_EQ(snlow[0], 0.0);
+    double srhs[2] = {0.5, 0.5};
+    gthSymSolveCm(slow, 2, 3, spiv, srhs, 1, 2);
+    EXPECT_GT(srhs[0], 0.0);
+    EXPECT_GT(srhs[1], 0.0);
+}
+
 }  // namespace

@@ -10,8 +10,8 @@
  * optional fused norms), subspace principal angles, Machler (2012)
  * cancellation-free `log1mexp`, cancellation-free `log_sinh_positive`,
  * `log_add_exp`, `log_sum_exp`, harmonic bead phase deficit, certified
- * elementary and special functions (`ln`, `ln1p`, `log2`, `log10`, `exp`,
- * `expm1`, `atan`, `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`,
+ * elementary and special functions (`ln`, `lnFast`, `ln1p`, `log2`, `log10`,
+ * `exp`, `expScalar`, `expArray`, `fmaScalar`, `expm1`, `atan`, `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`,
  * `erfcx`, `erfcx_deriv`, `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`,
  * `tan`, `sincos`, `sinh`, `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`,
  * `atanh`, `pow`, `hypot`, `cbrt`, `sinhc`, `asinc` =
@@ -32,7 +32,10 @@
  * `affineNormSqCmp`, `exactWeightedDot`, `logdetMomentBounds`,
  * `erfcxMomentsCertified`, `erfcxGapCertified`, `rowAbsUpperCm`,
  * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors and
- * positive-definiteness proofs (`SpdFactor`, `provesPositiveDefinite`), and
+ * positive-definiteness proofs (`SpdFactor`, `provesPositiveDefinite`),
+ * subtraction-free GTH elimination and solves (`gthEliminateFront`,
+ * `gthSymEliminateFront`, `gthSolveCm`, `gthSymSolveCm`), compensated CSR
+ * residuals (`csrDot2Residual`), NUMA page placement (`placeLocal`), and
  * FP-contraction verification. Column-major entry points operate directly on
  * Eigen matrices. Exact products and residuals round once to binary64.
  */
@@ -54,6 +57,7 @@
 #include <optional>
 #include <rgsafemath.hpp>
 #include <rgsafemath_exact.hpp>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -531,6 +535,13 @@ template <typename DerivedA, typename DerivedB>
     return rgsafemath_ln_certified(x);
 }
 
+/// @brief Fast cross-platform natural logarithm `ln(x)` within `1 ULP` of
+/// `lnCertified`, matching its special values.
+[[nodiscard]] inline double lnFast(double x) noexcept
+{
+    return rgsafemath_ln_fast(x);
+}
+
 /// @brief Certified `ln(1 + t)` (`0.501 ULP`).
 [[nodiscard]] inline double ln1pCertified(double t) noexcept
 {
@@ -541,6 +552,33 @@ template <typename DerivedA, typename DerivedB>
 [[nodiscard]] inline double expCertified(double x) noexcept
 {
     return rgsafemath_exp_certified(x);
+}
+
+/// @brief Header-only binary64 exponential with the exact reduction and
+/// rounding of `expCertified`, using hardware FMA where available.
+[[nodiscard]] inline double expScalar(double x) noexcept
+{
+    return rgsafemath_exp_scalar(x);
+}
+
+/// @brief Header-only vectorized binary64 exponential (`out[i] = expScalar(xs[i])`).
+///
+/// Uses 4-wide AVX2+FMA when supported by the CPU. `out` may equal `xs` for
+/// in-place evaluation and must not otherwise overlap.
+inline void expArray(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (xs == nullptr || out == nullptr) {
+        throw std::invalid_argument("safemath::expArray null pointer");
+    }
+    rgsafemath_exp_array(xs, out, n);
+}
+
+/// @brief Single-rounding `a * b + c` on every CPU (hardware FMA where
+/// supported, Boldo-Melquiond software FMA elsewhere).
+[[nodiscard]] inline double fmaScalar(double a, double b, double c) noexcept
+{
+    return rgsafemath_fma_scalar(a, b, c);
 }
 
 /// @brief Certified `exp(x) - 1` (`0.502 ULP`).
@@ -1058,6 +1096,15 @@ inline void lnSlice(const double* xs, double* out, std::size_t n)
     }
 }
 
+/// @brief Batched SIMD fast logarithm matching the bits of `lnFast`.
+inline void lnFastSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_ln_fast_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_ln_fast_slice failed");
+    }
+}
+
 /// @brief Batched SIMD certified `ln(1 + xs[i])`.
 inline void ln1pSlice(const double* xs, double* out, std::size_t n)
 {
@@ -1470,8 +1517,9 @@ inline bool softmaxWeights(const double* log_weights, std::size_t n,
     }
     if (!std::isfinite(max_lw)) return false;
     for (std::size_t i = 0; i < n; ++i) {
-        out_weights[i] = std::exp(log_weights[i] - max_lw);
+        out_weights[i] = log_weights[i] - max_lw;
     }
+    rgsafemath_exp_array(out_weights, out_weights, n);
     double total_hi = 0.0;
     double total_lo = 0.0;
     {
@@ -2572,6 +2620,75 @@ inline void trsmDot2Cm(bool upper, bool unit_diag, bool transpose,
         static_cast<std::size_t>(nrhs),
         static_cast<std::size_t>(b.outerStride()));
     detail::throwGevStatus(rc, "safemath::trsmDot2Cm failed");
+}
+
+/// @brief Place full memory pages of `buf[0..n)` on the calling thread's NUMA
+/// node without changing values. Returns true when placement succeeded.
+[[nodiscard]] inline bool placeLocal(double* buf, std::size_t n) noexcept
+{
+    if (buf == nullptr || n == 0) return false;
+    return rgsafemath_place_local(buf, n) == 1;
+}
+
+/// @brief Compensated CSR residual `out_r = b - A * x` and `out_abs = |A| |x| + |b|`
+/// (row-major `m x rhs_cols` for `b`, `out_r`, `out_abs`; `n_cols x rhs_cols` for `x`).
+inline void csrDot2Residual(const std::size_t* indptr,
+                            const std::size_t* indices, const double* data,
+                            std::size_t nnz, const double* x, const double* b,
+                            std::size_t m, std::size_t n_cols,
+                            std::size_t rhs_cols, double* out_r,
+                            double* out_abs)
+{
+    const std::int32_t rc =
+        rgsafemath_csr_dot2_residual(indptr, indices, data, nnz, x, b, m,
+                                     n_cols, rhs_cols, out_r, out_abs);
+    detail::throwGevStatus(rc, "safemath::csrDot2Residual failed");
+}
+
+/// @brief Subtraction-free dense Grassmann-Taksar-Heyman (GTH) front
+/// elimination (`(I - L)(S - U)`).
+inline void gthEliminateFront(double* low, double* up, std::size_t p,
+                              std::size_t c, std::size_t cols,
+                              std::size_t out_cols, double* pivot, double* next,
+                              double min_pivot = 0.0)
+{
+    const std::int32_t rc = rgsafemath_gth_eliminate_front(
+        low, up, p, c, cols, out_cols, pivot, next, min_pivot);
+    detail::throwGevStatus(rc, "safemath::gthEliminateFront failed");
+}
+
+/// @brief Subtraction-free symmetric conductance `LDL^T` GTH front elimination.
+inline void gthSymEliminateFront(double* low, double* up, std::size_t p,
+                                 std::size_t c, std::size_t cols,
+                                 std::size_t out_cols, double* pivot,
+                                 double* next_low, double* next_up,
+                                 double min_pivot = 0.0)
+{
+    const std::int32_t rc = rgsafemath_gth_sym_eliminate_front(
+        low, up, p, c, cols, out_cols, pivot, next_low, next_up, min_pivot);
+    detail::throwGevStatus(rc, "safemath::gthSymEliminateFront failed");
+}
+
+/// @brief Solve a column-major GTH front factorized by `gthEliminateFront`
+/// (`trans == false` for forward, `true` for adjoint).
+inline void gthSolveCm(const double* low, std::size_t p, std::size_t ld,
+                       const double* pivot, double* b, std::size_t nrhs,
+                       std::size_t ldb, bool trans = false)
+{
+    const std::int32_t rc = rgsafemath_gth_solve_cm(low, p, ld, pivot, b, nrhs,
+                                                    ldb, trans ? 1u : 0u);
+    detail::throwGevStatus(rc, "safemath::gthSolveCm failed");
+}
+
+/// @brief Solve a column-major symmetric conductance `LDL^T` GTH front
+/// factorized by `gthSymEliminateFront`.
+inline void gthSymSolveCm(const double* low, std::size_t p, std::size_t ld,
+                          const double* pivot, double* b, std::size_t nrhs,
+                          std::size_t ldb)
+{
+    const std::int32_t rc =
+        rgsafemath_gth_sym_solve_cm(low, p, ld, pivot, b, nrhs, ldb);
+    detail::throwGevStatus(rc, "safemath::gthSymSolveCm failed");
 }
 
 }  // namespace gpr::safemath

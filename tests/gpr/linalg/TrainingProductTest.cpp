@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "../../../gpr/linalg/CompensatedSum.h"
+#include "../../../gpr/linalg/ExactSum.h"
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
 #include "../../../gpr/ml/gp/StableBasis.h"
@@ -166,5 +167,77 @@ TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
               1e-14);
     const Eigen::VectorXd reference = covariance.llt().solve(rhs);
     EXPECT_LT((solution - reference).norm() / reference.norm(), 1e-11);
+}
+
+TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
+{
+    // Exact cancellation: rows 0 and 1 have dot product 1*1 + 1*(-1) + 2^-118,
+    // which underflows standard binary64 accumulation to 0.0.
+    const double tiny = std::ldexp(1.0, -59);
+    const double exact_offdiag = std::ldexp(1.0, -118);
+    Eigen::MatrixXd x_store = Eigen::MatrixXd::Constant(5, 3, 77.0);
+    x_store(0, 0) = 1.0;
+    x_store(0, 1) = 1.0;
+    x_store(0, 2) = tiny;
+    x_store(1, 0) = 1.0;
+    x_store(1, 1) = -1.0;
+    x_store(1, 2) = tiny;
+    const auto x_cancel = x_store.topRows(2);
+
+    Eigen::MatrixXd out_store = Eigen::MatrixXd::Constant(5, 2, 19.0);
+    auto out_cancel = out_store.topRows(2);
+    std::uint64_t undecided = 999;
+    if (gpr::linalg::trainingProductHasCertifiedGram()) {
+        ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(
+            x_cancel, out_cancel, true, &undecided));
+        EXPECT_GE(undecided, 2u);
+    } else {
+        EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(
+            x_cancel, out_cancel, true, &undecided));
+        out_cancel =
+            gpr::linalg::certifiedTrainingGram(x_cancel, true, &undecided);
+        EXPECT_EQ(undecided, 4u);
+    }
+    EXPECT_EQ(out_store.bottomRows(3).minCoeff(), 19.0);
+    EXPECT_EQ(out_store.bottomRows(3).maxCoeff(), 19.0);
+    EXPECT_DOUBLE_EQ(out_cancel(0, 0), 2.0);
+    EXPECT_DOUBLE_EQ(out_cancel(1, 1), 2.0);
+    EXPECT_DOUBLE_EQ(out_cancel(0, 1), exact_offdiag);
+    EXPECT_DOUBLE_EQ(out_cancel(1, 0), exact_offdiag);
+
+    // Well-conditioned strided Gram matches ExactAccumulator<2> bit-for-bit.
+    const Eigen::MatrixXd f_store = fixture(20, 13, 0.3);
+    const auto f = f_store.topRows(17);
+    std::uint64_t f_undecided = 999;
+    const Eigen::MatrixXd gram =
+        gpr::linalg::certifiedTrainingGram(f, true, &f_undecided);
+    ASSERT_EQ(gram.rows(), 17);
+    ASSERT_EQ(gram.cols(), 17);
+    for (int j = 0; j < 17; ++j) {
+        for (int i = j; i < 17; ++i) {
+            gpr::linalg::ExactAccumulator<2> ref;
+            for (int t = 0; t < 13; ++t) ref.addProduct(f(i, t), f(j, t));
+            EXPECT_DOUBLE_EQ(gram(i, j), ref.value());
+            EXPECT_DOUBLE_EQ(gram(j, i), ref.value());
+        }
+    }
+
+    // Empty k returns zero matrix; wrong output shape and aliasing throw.
+    const Eigen::MatrixXd empty_k(4, 0);
+    std::uint64_t empty_undecided = 7;
+    const Eigen::MatrixXd zero_gram =
+        gpr::linalg::certifiedTrainingGram(empty_k, true, &empty_undecided);
+    EXPECT_EQ(zero_gram.rows(), 4);
+    EXPECT_EQ(zero_gram.cols(), 4);
+    EXPECT_EQ(zero_gram.norm(), 0.0);
+    EXPECT_EQ(empty_undecided, 0u);
+
+    Eigen::MatrixXd bad_out(3, 2);
+    EXPECT_THROW(
+        gpr::linalg::tryCertifiedTrainingGram(x_cancel, bad_out, true),
+        std::invalid_argument);
+    Eigen::MatrixXd sq = fixture(3, 3, 0.9);
+    EXPECT_THROW(gpr::linalg::tryCertifiedTrainingGram(sq, sq, true),
+                 std::invalid_argument);
 }
 }  // namespace

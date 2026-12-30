@@ -301,8 +301,12 @@ companion host/device utilities tailored for GP covariance assembly:
   reuses a `gpr_training_product_create_v1` workspace to compute certified
   nearest-even entries of `X X^T` for finite column-major `n x k` matrices
   (`1 <= k <= 131068`), writing a quiet NaN for any undecided entry and
-  reporting the undecided count. The C++ helper `rgsafemath::certified_gram`
-  fills any undecided entries on the host using `ExactAccumulator<2>`.
+  reporting the undecided count. GPRidge wires this optional symbol in
+  `gpr/linalg/TrainingProduct.h` (`trainingProductHasCertifiedGram`,
+  `tryCertifiedTrainingGram`, `certifiedTrainingGram`) and exports it from
+  `libgpr_scheme2_product.so`, completing any undecided entries on the host
+  with `rgsafemath::ExactAccumulator<2>` (and falling back to exact host
+  accumulation when no certified Gram plugin is loaded).
 - `rgsafemath_kernel_exp.hpp`: `rgsm::covariance::enclosed_kernel_exp` encloses
   `exp(x)` for nonpositive binary64 kernel arguments in Q16.112 arithmetic
   without calling libm `exp`, succeeding only when both interval endpoints
