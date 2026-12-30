@@ -141,6 +141,12 @@ class UmaEngineCalculator(Calculator):
             ctypes.c_void_p,
         ]
         lib.rgpot_engine_force.restype = ctypes.c_int
+        lib.rgpot_engine_last_error.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_char),
+            ctypes.c_size_t,
+        ]
+        lib.rgpot_engine_last_error.restype = ctypes.c_size_t
 
         words = (ctypes.c_uint64 * (len(config) // 8)).from_buffer_copy(config)
         error = ctypes.create_string_buffer(4096)
@@ -155,6 +161,7 @@ class UmaEngineCalculator(Calculator):
         self._handle = None
 
     def calculate(self, atoms=None, properties=None, system_changes=all_changes):
+        self.results.clear()
         super().calculate(atoms, properties, system_changes)
         if self._handle is None:
             raise RuntimeError("UMA engine calculator is closed")
@@ -179,7 +186,15 @@ class UmaEngineCalculator(Calculator):
         )
         self.oracle_calls += 1
         if status:
-            raise RuntimeError(f"UMA oracle evaluation failed with status {status}")
+            # Read the message on this handle before another call clears it.
+            last_error = self._library.rgpot_engine_last_error
+            length = last_error(self._handle, None, 0)
+            message = f"UMA oracle evaluation failed with status {status}"
+            if length:
+                error = ctypes.create_string_buffer(length + 1)
+                last_error(self._handle, error, len(error))
+                message += f" ({error.value.decode(errors='replace')})"
+            raise RuntimeError(message)
         if not np.isfinite(energy.value) or not np.isfinite(forces).all():
             raise RuntimeError("UMA oracle returned non-finite energy or forces")
         self.results = {"energy": energy.value, "forces": forces}
