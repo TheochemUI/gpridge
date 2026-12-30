@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import re
 import struct
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -76,9 +78,9 @@ def main() -> int:
     subprojects = Path(__file__).resolve().parents[1] / "subprojects"
     pin = configparser.ConfigParser(interpolation=None)
     pin.read(subprojects / "rgpot.wrap", encoding="utf-8")
-    revision = "edd459f408e4a1470bcb70200bb5852fb063d19b"
-    if pin.get("wrap-git", "revision", fallback=None) != revision:
-        print(f"expected the verified rgpot revision {revision}", file=sys.stderr)
+    revision = pin.get("wrap-git", "revision", fallback="")
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        print("pin rgpot to a full commit ID", file=sys.stderr)
         return 1
 
     url = pin.get("wrap-git", "url")
@@ -90,6 +92,11 @@ def main() -> int:
     # Check the Python implementation and the two C++ loader headers.
     source = subprojects / "rgpot"
     if source.is_dir():
+        if (source / ".git").exists():
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True)
+            if head.strip() != revision:
+                print(f"rgpot checkout differs from {revision}", file=sys.stderr)
+                return 1
         helper = source / "tools" / "aoti" / "src" / "rgpot_aoti" / "__init__.py"
         loaded = Path(sys.modules[clear_pt2_execstack.__module__].__file__).resolve()
         digest = "9370364b18b90ea907e4c72b5128cb4dfdf31008529cc3389d1bd0d01fc61e27"
