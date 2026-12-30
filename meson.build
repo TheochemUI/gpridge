@@ -1286,6 +1286,16 @@ if get_option('use_openblas')
         gpridge_deps += openblas_static_dep
     else
         openblas_dep = dependency('openblas', required: true)
+        if not get_option('use_openmp') and not get_option(
+            'use_openmp_local_oracle',
+        )
+            openblas_dep = openblas_dep.partial_dependency(
+                compile_args: false,
+                includes: true,
+                link_args: true,
+                links: true,
+            )
+        endif
         gpridge_deps += openblas_dep
         # Eigen's EIGEN_USE_LAPACKE calls the C wrappers. Some OpenBLAS
         # packages ship those in liblapacke rather than libopenblas.
