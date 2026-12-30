@@ -5,6 +5,9 @@ cargo exits 0 when a filter matches no test, and an ``#[ignore]`` test that
 is filtered without ``--ignored`` is reported as ignored, not run. Either
 would pass a test that never ran, so the libtest report must show one test
 run, the named test ok, and one passed.
+
+GPR_SANITIZER_PRELOAD and GPR_TEST_LIBRARY_PATH go in front of LD_PRELOAD and
+LD_LIBRARY_PATH for the test executable only, not for cargo and the compilers.
 """
 
 from __future__ import annotations
@@ -39,16 +42,22 @@ def main() -> int:
     name = sys.argv[1]
     env = dict(os.environ)
     preload = env.get("GPR_SANITIZER_PRELOAD", "").strip()
+    library_path = env.get("GPR_TEST_LIBRARY_PATH", "").strip()
     with tempfile.TemporaryDirectory() as tmpdir:
-        if preload:
+        exports = []
+        for variable, value in (
+            ("LD_PRELOAD", preload),
+            ("LD_LIBRARY_PATH", library_path),
+        ):
+            if value:
+                existing = env.get(variable, "").strip()
+                combined = f"{value}{os.pathsep}{existing}" if existing else value
+                exports.append(f"export {variable}={shlex.quote(combined)}\n")
+        if exports:
             triple = host_target_triple(sys.argv[2])
             runner_var = "CARGO_TARGET_" + triple.upper().replace("-", "_") + "_RUNNER"
-            runner_path = Path(tmpdir) / "sanitizer_runner.sh"
-            existing = env.get("LD_PRELOAD", "").strip()
-            combined = f"{preload}{os.pathsep}{existing}" if existing else preload
-            runner_path.write_text(
-                f'#!/bin/sh\nexport LD_PRELOAD={shlex.quote(combined)}\nexec "$@"\n'
-            )
+            runner_path = Path(tmpdir) / "test_runner.sh"
+            runner_path.write_text(f'#!/bin/sh\n{"".join(exports)}exec "$@"\n')
             runner_path.chmod(runner_path.stat().st_mode | stat.S_IXUSR)
             env[runner_var] = str(runner_path)
         result = subprocess.run(
