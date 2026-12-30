@@ -4,26 +4,37 @@
 
 /**
  * @file SafeMath.h
- * @brief Certified numerical primitives from rgsafemath.
+ * @brief Certified numerical primitives from rgsafemath v0.20.0.
  *
- * Exposes singularity-free Kahan Sec. 12 full and acute axis angles, subspace
- * principal angles, Machler (2012) cancellation-free `log1mexp`,
- * cancellation-free `log_sinh_positive`, `log_add_exp`, `log_sum_exp`,
- * harmonic bead phase deficit, certified elementary and special functions
- * (`ln`, `ln1p`, `exp`, `expm1`, `atan`, `half_minus_atan_over_pi`,
- * `one_minus_sum`, `erfc`, `erfcx`, `erf`, `sinpi`, `cospi`, `sincospi`,
- * `sinhc`, `asinc` = `arccos(x)/sqrt(1-x^2)` and its derivative, `phi1`,
- * `phi2`, Lambert `W_0`/`W_{-1}`), Blue overflow/underflow-safe Euclidean
- * norms, Welford population and sample variance, compensated summation and
- * dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`, `FastAccSum`,
- * `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`), exact sum sign,
- * streaming and one-shot rank-invariant superaccumulator reductions
+ * Exposes singularity-free Kahan Sec. 12 full and acute axis angles (with
+ * optional fused norms), subspace principal angles, Machler (2012)
+ * cancellation-free `log1mexp`, cancellation-free `log_sinh_positive`,
+ * `log_add_exp`, `log_sum_exp`, harmonic bead phase deficit, certified
+ * elementary and special functions (`ln`, `ln1p`, `log2`, `log10`, `exp`,
+ * `expm1`, `atan`, `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`,
+ * `erfcx`, `erfcx_deriv`, `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`,
+ * `tan`, `sincos`, `sinh`, `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`,
+ * `atanh`, `pow`, `hypot`, `cbrt`, `sinhc`, `asinc` =
+ * `arccos(x)/sqrt(1-x^2)` and its derivative, `phi1`, `phi2`, Lambert
+ * `W_0`/`W_{-1}`), certified statistical distributions (`ln_gamma`, standard
+ * normal PDF/CDF/SF/quantile/ISF, `ln_beta`, regularized incomplete beta and
+ * gamma tails, beta quantiles, Student-t CDF/SF/quantile), Blue
+ * overflow/underflow-safe Euclidean norms, fused norm+dot, batched row norms
+ * and row dots, Welford population and sample variance, compensated summation
+ * and dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`, `FastAccSum`,
+ * `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`, `trsmDot2Cm`), exact
+ * sum sign, streaming and one-shot rank-invariant superaccumulator reductions
  * (`ReproAccumulator`/`ReproAcc`), compensated polynomial evaluation
  * (`CompHorner`, `CompClenshaw`), Kahan quadratic solver and triangle area,
  * robust complex division, overflow-safe Givens rotations, DGKS two-pass MGS
- * reorthogonalization, Ruiz equilibration, SIMD slice kernels, and
- * FP-contraction verification. Column-major entry points operate directly
- * on Eigen matrices. Exact products and residuals round once to binary64.
+ * reorthogonalization, Ruiz equilibration, power-of-two equilibration, SIMD
+ * slice kernels, Layer-1 certified enclosures (`divisionCutoffGe`,
+ * `affineNormSqCmp`, `exactWeightedDot`, `logdetMomentBounds`,
+ * `erfcxMomentsCertified`, `erfcxGapCertified`, `rowAbsUpperCm`,
+ * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors and
+ * positive-definiteness proofs (`SpdFactor`, `provesPositiveDefinite`), and
+ * FP-contraction verification. Column-major entry points operate directly on
+ * Eigen matrices. Exact products and residuals round once to binary64.
  */
 #ifndef GPR_LINALG_SAFEMATH_H_
 #define GPR_LINALG_SAFEMATH_H_
@@ -88,6 +99,47 @@ struct GivensRotation {
     double c = 1.0;
     double s = 0.0;
     double r = 0.0;
+};
+
+/// @brief Result of a single-pass fused norm and compensated inner product.
+struct FusedNormDot {
+    double norm_x = 0.0;
+    double norm_y = 0.0;
+    double dot = 0.0;
+};
+
+/// @brief Result of a Kahan angle evaluation paired with both Blue norms.
+struct AngleWithNorms {
+    double angle = 0.0;
+    double norm_x = 0.0;
+    double norm_y = 0.0;
+};
+
+/// @brief Closed certified binary64 interval `[lo, hi]`.
+struct CertifiedInterval {
+    double lo = 0.0;
+    double hi = 0.0;
+};
+
+/// @brief Certified `erfcx` derivative moments `[lo[j], hi[j]]` for
+/// `j = 0..=max_order`.
+struct ErfcxMomentsResult {
+    std::vector<double> lo;
+    std::vector<double> hi;
+    std::uint32_t method = 0;
+};
+
+/// @brief Certified asymptotic gap `erfcx(x) - 1 / (sqrt(pi) * x) < 0`.
+struct ErfcxGapResult {
+    CertifiedInterval interval;
+    std::uint32_t method = 0;
+};
+
+/// @brief Outward Neumann-series inverse error bounds for `||I - A Z||_inf < 1`.
+struct InverseResidualBound {
+    double r_inf = 0.0;
+    double z_inf = 0.0;
+    double inv_error = 0.0;
 };
 
 /// @brief True when built against the OmniPotentRPC/rgsafemath library.
@@ -198,6 +250,50 @@ inline void blueNorm2Rows(const double* data, std::size_t rows,
     }
 }
 
+/// @brief Batched compensated inner products for each row of two contiguous
+/// row-major `rows x cols` buffers, bit-identical to `dot2` per row.
+inline void dot2Rows(const double* x, const double* y, std::size_t rows,
+                     std::size_t cols, double* out)
+{
+    if (rows == 0) return;
+    if (!detail::validRowExtents(rows, cols)) {
+        throw std::invalid_argument("safemath::dot2Rows invalid extent");
+    }
+    if (out == nullptr || (cols > 0 && (x == nullptr || y == nullptr))) {
+        throw std::invalid_argument("safemath::dot2Rows null pointer");
+    }
+    if (rgsafemath_dot2_rows(x, y, rows, cols, out) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_dot2_rows failed");
+    }
+}
+
+/// @brief Single-pass certified Blue norms `||x||_2`, `||y||_2`, and
+/// compensated inner product `dot2(x, y)`.
+[[nodiscard]] inline FusedNormDot fusedNormDot(const double* x, const double* y,
+                                               std::size_t n)
+{
+    FusedNormDot out{};
+    if (n == 0) return out;
+    if (x == nullptr || y == nullptr) {
+        throw std::invalid_argument("safemath::fusedNormDot null pointer");
+    }
+    if (rgsafemath_fused_norm_dot(x, y, n, &out.norm_x, &out.norm_y,
+                                  &out.dot) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_fused_norm_dot failed");
+    }
+    return out;
+}
+
+/// @brief Zero-copy Eigen VectorXd overload for `fusedNormDot`.
+[[nodiscard]] inline FusedNormDot fusedNormDot(const Eigen::VectorXd& x,
+                                               const Eigen::VectorXd& y)
+{
+    if (x.size() != y.size()) {
+        throw std::invalid_argument("safemath::fusedNormDot size mismatch");
+    }
+    return fusedNormDot(x.data(), y.data(), static_cast<std::size_t>(x.size()));
+}
+
 /// @brief Visit contiguous row norms with a fixed-size scratch buffer.
 /// The callback receives the row index and its Euclidean norm.
 template <class Visit>
@@ -284,6 +380,64 @@ template <typename DerivedA, typename DerivedB>
     const Eigen::MatrixBase<DerivedB>& v_old)
 {
     return detail::matrixAngle(v, v_old, kahanAcuteAxisAngle);
+}
+
+/// @brief Kahan Sec. 12 full angle in `[0, pi]` together with both Blue norms.
+[[nodiscard]] inline AngleWithNorms kahanAngleWithNorms(const double* a,
+                                                        const double* b,
+                                                        std::size_t n)
+{
+    if (a == nullptr || b == nullptr || n == 0) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        return {nan, 0.0, 0.0};
+    }
+    AngleWithNorms out{};
+    if (rgsafemath_angle_rad_with_norms(a, b, n, &out.angle, &out.norm_x,
+                                        &out.norm_y) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_angle_rad_with_norms failed");
+    }
+    return out;
+}
+
+/// @brief Eigen VectorXd overload for `kahanAngleWithNorms`.
+[[nodiscard]] inline AngleWithNorms kahanAngleWithNorms(
+    const Eigen::VectorXd& a, const Eigen::VectorXd& b)
+{
+    if (a.size() != b.size() || a.size() == 0) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        return {nan, 0.0, 0.0};
+    }
+    return kahanAngleWithNorms(a.data(), b.data(),
+                               static_cast<std::size_t>(a.size()));
+}
+
+/// @brief Kahan Sec. 12 acute axis angle in `[0, pi/2]` with both Blue norms.
+[[nodiscard]] inline AngleWithNorms kahanAcuteAxisAngleWithNorms(
+    const double* a, const double* b, std::size_t n)
+{
+    if (a == nullptr || b == nullptr || n == 0) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        return {nan, 0.0, 0.0};
+    }
+    AngleWithNorms out{};
+    if (rgsafemath_acute_angle_rad_with_norms(a, b, n, &out.angle, &out.norm_x,
+                                              &out.norm_y) != RGSAFEMATH_OK) {
+        throw std::invalid_argument(
+            "rgsafemath_acute_angle_rad_with_norms failed");
+    }
+    return out;
+}
+
+/// @brief Eigen VectorXd overload for `kahanAcuteAxisAngleWithNorms`.
+[[nodiscard]] inline AngleWithNorms kahanAcuteAxisAngleWithNorms(
+    const Eigen::VectorXd& a, const Eigen::VectorXd& b)
+{
+    if (a.size() != b.size() || a.size() == 0) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        return {nan, 0.0, 0.0};
+    }
+    return kahanAcuteAxisAngleWithNorms(a.data(), b.data(),
+                                        static_cast<std::size_t>(a.size()));
 }
 
 /// @brief Machler (2012) cancellation-free `ln(1 - exp(-a))` for `a > 0`.
@@ -460,6 +614,212 @@ inline double oneMinusSum(const double* probs, std::size_t n) noexcept
 [[nodiscard]] inline double lambertWm1Certified(double z) noexcept
 {
     return rgsafemath_lambert_wm1_certified(z);
+}
+
+/// @brief Certified base-2 logarithm `log2(x)` (`0.501 ULP`).
+[[nodiscard]] inline double log2Certified(double x) noexcept
+{
+    return rgsafemath_log2_certified(x);
+}
+
+/// @brief Certified base-10 logarithm `log10(x)` (`0.501 ULP`).
+[[nodiscard]] inline double log10Certified(double x) noexcept
+{
+    return rgsafemath_log10_certified(x);
+}
+
+/// @brief Certified cancellation-free derivative
+/// `d/dx erfcx(x) = 2 * x * erfcx(x) - 2 / sqrt(pi)`.
+[[nodiscard]] inline double erfcxDerivCertified(double x) noexcept
+{
+    return rgsafemath_erfcx_deriv_certified(x);
+}
+
+/// @brief Certified sine `sin(x)` in radians over the full binary64 range.
+[[nodiscard]] inline double sinCertified(double x) noexcept
+{
+    return rgsafemath_sin_certified(x);
+}
+
+/// @brief Certified cosine `cos(x)` in radians over the full binary64 range.
+[[nodiscard]] inline double cosCertified(double x) noexcept
+{
+    return rgsafemath_cos_certified(x);
+}
+
+/// @brief Certified tangent `tan(x)` in radians over the full binary64 range.
+[[nodiscard]] inline double tanCertified(double x) noexcept
+{
+    return rgsafemath_tan_certified(x);
+}
+
+/// @brief Certified `(sin(x), cos(x))` pair from one argument reduction.
+[[nodiscard]] inline std::pair<double, double> sincosCertified(
+    double x) noexcept
+{
+    double s = 0.0;
+    double c = 0.0;
+    rgsafemath_sincos(x, &s, &c);
+    return {s, c};
+}
+
+/// @brief Certified hyperbolic sine `sinh(x)` (`0.502 ULP`).
+[[nodiscard]] inline double sinhCertified(double x) noexcept
+{
+    return rgsafemath_sinh_certified(x);
+}
+
+/// @brief Certified hyperbolic cosine `cosh(x)` (`0.502 ULP`).
+[[nodiscard]] inline double coshCertified(double x) noexcept
+{
+    return rgsafemath_cosh_certified(x);
+}
+
+/// @brief Certified hyperbolic tangent `tanh(x)` (`0.501 ULP`).
+[[nodiscard]] inline double tanhCertified(double x) noexcept
+{
+    return rgsafemath_tanh_certified(x);
+}
+
+/// @brief Certified `(sinh(x), cosh(x))` pair from one exponential evaluation.
+[[nodiscard]] inline std::pair<double, double> sinhcoshCertified(
+    double x) noexcept
+{
+    double s = 0.0;
+    double c = 0.0;
+    rgsafemath_sinhcosh(x, &s, &c);
+    return {s, c};
+}
+
+/// @brief Certified inverse hyperbolic sine `asinh(x)` (`0.501 ULP`).
+[[nodiscard]] inline double asinhCertified(double x) noexcept
+{
+    return rgsafemath_asinh_certified(x);
+}
+
+/// @brief Certified inverse hyperbolic cosine `acosh(x)` (`0.501 ULP`).
+[[nodiscard]] inline double acoshCertified(double x) noexcept
+{
+    return rgsafemath_acosh_certified(x);
+}
+
+/// @brief Certified inverse hyperbolic tangent `atanh(x)` (`0.501 ULP`).
+[[nodiscard]] inline double atanhCertified(double x) noexcept
+{
+    return rgsafemath_atanh_certified(x);
+}
+
+/// @brief Certified power `x^y` with C99 special-value handling (`0.501 ULP`).
+[[nodiscard]] inline double powCertified(double x, double y) noexcept
+{
+    return rgsafemath_pow_certified(x, y);
+}
+
+/// @brief Certified overflow- and underflow-free `sqrt(x^2 + y^2)`
+/// (`0.501 ULP`).
+[[nodiscard]] inline double hypotCertified(double x, double y) noexcept
+{
+    return rgsafemath_hypot_certified(x, y);
+}
+
+/// @brief Certified cube root `cbrt(x)` (`0.501 ULP`).
+[[nodiscard]] inline double cbrtCertified(double x) noexcept
+{
+    return rgsafemath_cbrt_certified(x);
+}
+
+/// @brief Certified log-gamma `ln|Gamma(x)|` over all real `x`.
+[[nodiscard]] inline double lnGammaCertified(double x) noexcept
+{
+    return rgsafemath_ln_gamma_certified(x);
+}
+
+/// @brief Certified standard normal cumulative distribution function `Phi(x)`.
+[[nodiscard]] inline double normalCdfCertified(double x) noexcept
+{
+    return rgsafemath_normal_cdf_certified(x);
+}
+
+/// @brief Certified standard normal survival function `1 - Phi(x)`.
+[[nodiscard]] inline double normalSfCertified(double x) noexcept
+{
+    return rgsafemath_normal_sf_certified(x);
+}
+
+/// @brief Certified standard normal probability density function `phi(x)`.
+[[nodiscard]] inline double normalPdfCertified(double x) noexcept
+{
+    return rgsafemath_normal_pdf_certified(x);
+}
+
+/// @brief Certified standard normal quantile `Phi^{-1}(p)`.
+[[nodiscard]] inline double normalQuantileCertified(double p) noexcept
+{
+    return rgsafemath_normal_quantile_certified(p);
+}
+
+/// @brief Certified standard normal inverse survival function `Phi^{-1}(1 - q)`.
+[[nodiscard]] inline double normalIsfCertified(double q) noexcept
+{
+    return rgsafemath_normal_isf_certified(q);
+}
+
+/// @brief Certified log-beta `ln B(a, b)` for `a, b >= 0`.
+[[nodiscard]] inline double lnBetaCertified(double a, double b) noexcept
+{
+    return rgsafemath_ln_beta_certified(a, b);
+}
+
+/// @brief Certified regularized incomplete beta tails `(I_x(a, b), I_y(b, a))`
+/// with `y = 1 - x`, keeping full precision in both tails.
+[[nodiscard]] inline std::pair<double, double> betaIncCertified(
+    double a, double b, double x, double y) noexcept
+{
+    double lower = 0.0;
+    double upper = 0.0;
+    rgsafemath_beta_inc_certified(a, b, x, y, &lower, &upper);
+    return {lower, upper};
+}
+
+/// @brief Certified beta distribution quantile `(x, 1 - x)` satisfying
+/// `I_x(a, b) = p` with `q = 1 - p`.
+[[nodiscard]] inline std::pair<double, double> betaQuantileCertified(
+    double a, double b, double p, double q) noexcept
+{
+    double x = 0.0;
+    double y = 0.0;
+    rgsafemath_beta_quantile_certified(a, b, p, q, &x, &y);
+    return {x, y};
+}
+
+/// @brief Certified regularized incomplete gamma tails `(P(a, x), Q(a, x))`.
+[[nodiscard]] inline std::pair<double, double> gammaIncCertified(
+    double a, double x) noexcept
+{
+    double lower = 0.0;
+    double upper = 0.0;
+    rgsafemath_gamma_inc_certified(a, x, &lower, &upper);
+    return {lower, upper};
+}
+
+/// @brief Certified Student-t survival function `P(T_nu > t)` for `nu > 0`.
+[[nodiscard]] inline double studentTSfCertified(double t, double nu) noexcept
+{
+    return rgsafemath_student_t_sf_certified(t, nu);
+}
+
+/// @brief Certified Student-t cumulative distribution function `P(T_nu <= t)`
+/// for `nu > 0`.
+[[nodiscard]] inline double studentTCdfCertified(double t, double nu) noexcept
+{
+    return rgsafemath_student_t_cdf_certified(t, nu);
+}
+
+/// @brief Certified Student-t quantile `F_nu^{-1}(p)` for `nu > 0`.
+[[nodiscard]] inline double studentTQuantileCertified(double p,
+                                                      double nu) noexcept
+{
+    return rgsafemath_student_t_quantile_certified(p, nu);
 }
 
 /// @brief Harmonic bead phase deficit `u/2 - N * asinh(u/(2N))`, accurate to
@@ -687,6 +1047,147 @@ inline void sincospiSlice(const double* xs, std::size_t n, double* s_out,
 {
     if (n == 0) return;
     rgsafemath::sincospi_certified_slice(xs, n, s_out, c_out);
+}
+
+/// @brief Batched SIMD certified `ln(xs[i])`.
+inline void lnSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_ln_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_ln_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `ln(1 + xs[i])`.
+inline void ln1pSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_ln1p_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_ln1p_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `exp(xs[i]) - 1`.
+inline void expm1Slice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_expm1_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_expm1_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `erf(xs[i])`.
+inline void erfSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_erf_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_erf_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `erfc(xs[i])`.
+inline void erfcSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_erfc_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_erfc_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `d/dx erfcx(xs[i])`.
+inline void erfcxDerivSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_erfcx_deriv_certified_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument(
+            "rgsafemath_erfcx_deriv_certified_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `atan(xs[i])`.
+inline void atanSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_atan_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_atan_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `atan2(ys[i], xs[i])`.
+inline void atan2Slice(const double* ys, const double* xs, double* out,
+                       std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_atan2_slice(ys, xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_atan2_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `sin(xs[i])`.
+inline void sinSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_sin_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_sin_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `cos(xs[i])`.
+inline void cosSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_cos_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_cos_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `(sin(xs[i]), cos(xs[i]))`.
+inline void sincosSlice(const double* xs, std::size_t n, double* s_out,
+                        double* c_out)
+{
+    if (n == 0) return;
+    if (xs == nullptr || (s_out != nullptr && s_out == c_out)) {
+        throw std::invalid_argument("safemath::sincosSlice invalid arguments");
+    }
+    rgsafemath_sincos_slice(xs, n, s_out, c_out);
+}
+
+/// @brief Batched SIMD certified `sinh(xs[i])`.
+inline void sinhSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_sinh_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_sinh_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `cosh(xs[i])`.
+inline void coshSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_cosh_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_cosh_slice failed");
+    }
+}
+
+/// @brief Batched SIMD certified `(sinh(xs[i]), cosh(xs[i]))`.
+inline void sinhcoshSlice(const double* xs, std::size_t n, double* s_out,
+                          double* c_out)
+{
+    if (n == 0) return;
+    if (xs == nullptr || (s_out != nullptr && s_out == c_out)) {
+        throw std::invalid_argument("safemath::sinhcoshSlice invalid arguments");
+    }
+    rgsafemath_sinhcosh_slice(xs, n, s_out, c_out);
+}
+
+/// @brief Batched SIMD certified `tanh(xs[i])`.
+inline void tanhSlice(const double* xs, double* out, std::size_t n)
+{
+    if (n == 0) return;
+    if (rgsafemath_tanh_slice(xs, out, n) != RGSAFEMATH_OK) {
+        throw std::invalid_argument("rgsafemath_tanh_slice failed");
+    }
 }
 
 /// @brief Overflow-free, shifted log-sum-exp (`Blanchard-Higham-Higham 2021`).
@@ -1002,7 +1503,7 @@ inline bool softmaxWeights(const double* log_weights, std::size_t n,
     return true;
 }
 
-/// @brief Status codes shared with rgsafemath v0.10.0 (`RGSAFEMATH_ERR_*`).
+/// @brief Status codes shared with rgsafemath v0.20.0 (`RGSAFEMATH_ERR_*`).
 inline constexpr std::int32_t kStatusOk = 0;
 inline constexpr std::int32_t kStatusInvalidArg = 1;
 inline constexpr std::int32_t kStatusShape = 2;
@@ -1129,11 +1630,6 @@ static_assert(static_cast<std::uint32_t>(ExactGemmBackend::SparsePanel) ==
 
 namespace detail {
 
-inline constexpr std::uint64_t kSignBit = 1ull << 63;
-inline constexpr std::uint64_t kFracMask = (1ull << 52) - 1ull;
-inline constexpr std::uint64_t kInfBits = 0x7ff0000000000000ull;
-inline constexpr std::uint64_t kNanBits = 0x7ff8000000000000ull;
-
 [[nodiscard]] inline std::uint64_t bitsOf(double x) noexcept
 {
     std::uint64_t bits = 0;
@@ -1146,166 +1642,6 @@ inline constexpr std::uint64_t kNanBits = 0x7ff8000000000000ull;
     double out = 0.0;
     std::memcpy(&out, &bits, sizeof(out));
     return out;
-}
-
-[[nodiscard]] inline std::uint64_t canonicalBits(std::uint64_t bits) noexcept
-{
-    return (bits & ~kSignBit) > kInfBits ? kNanBits : bits;
-}
-
-__extension__ using Uint128 = unsigned __int128;
-
-[[nodiscard]] inline int clz128(Uint128 x) noexcept
-{
-    if (x == 0) return 128;
-    const auto hi = static_cast<unsigned long long>(x >> 64);
-    if (hi != 0) return __builtin_clzll(hi);
-    return 64 + __builtin_clzll(static_cast<unsigned long long>(x));
-}
-
-[[nodiscard]] inline std::pair<Uint128, int> finiteParts(
-    std::uint64_t abs_bits) noexcept
-{
-    const int field = static_cast<int>(abs_bits >> 52);
-    if (field == 0) {
-        return {static_cast<Uint128>(abs_bits & kFracMask), -1074};
-    }
-    const auto sig =
-        static_cast<Uint128>((abs_bits & kFracMask) | (1ull << 52));
-    return {sig, field - 1075};
-}
-
-[[nodiscard]] inline std::uint64_t roundDyadic(Uint128 mag, int exp,
-                                               std::uint64_t sign) noexcept
-{
-    if (mag == 0) return sign;
-    const int width = 128 - clz128(mag);
-    const int shift = std::max(0, std::max(width - 53, -1074 - exp));
-    const auto sh = static_cast<unsigned>(shift);
-    Uint128 q = 0;
-    if (sh < 128) q = mag >> sh;
-    if (sh > 0 && sh <= 128) {
-        const Uint128 half = static_cast<Uint128>(1) << (sh - 1);
-        const bool sticky = (mag & (half - 1)) != 0;
-        if ((mag & half) != 0 && (sticky || (q & 1) != 0)) ++q;
-    }
-    if (q == 0) return sign;
-    const int qe = exp + static_cast<int>(sh);
-    const int qb = 128 - clz128(q);
-    const int top = qe + qb - 1;
-    if (top > 1023) return sign | kInfBits;
-    if (top < -1022) {
-        const int sub = qe + 1074;
-        if (sub <= 0 || sub >= 64) return sign;
-        return sign | (static_cast<std::uint64_t>(q) << sub);
-    }
-    const Uint128 norm = qb > 53 ? (q >> (qb - 53)) : (q << (53 - qb));
-    return sign | (static_cast<std::uint64_t>(top + 1023) << 52) |
-           (static_cast<std::uint64_t>(norm) & kFracMask);
-}
-
-[[nodiscard]] inline std::uint64_t combineBits(OrderedOp op, std::uint64_t x,
-                                               std::uint64_t y) noexcept
-{
-    std::uint64_t a = x;
-    std::uint64_t b = y;
-    const std::uint64_t aa = a & ~kSignBit;
-    const std::uint64_t bb = b & ~kSignBit;
-    if (aa > kInfBits || bb > kInfBits) return kNanBits;
-    if (op == OrderedOp::Product) {
-        const std::uint64_t sign = (a ^ b) & kSignBit;
-        if (aa == kInfBits || bb == kInfBits) {
-            return (aa == 0 || bb == 0) ? kNanBits : (sign | kInfBits);
-        }
-        const auto px = finiteParts(aa);
-        const auto py = finiteParts(bb);
-        return roundDyadic(px.first * py.first, px.second + py.second, sign);
-    }
-    if (op == OrderedOp::Difference) b ^= kSignBit;
-    const std::uint64_t bb2 = b & ~kSignBit;
-    if (aa == kInfBits) {
-        return (bb2 == kInfBits && a != b) ? kNanBits : a;
-    }
-    if (bb2 == kInfBits) return b;
-    if (aa == 0 && bb2 == 0) return a & b;
-    if (aa == 0) return b;
-    if (bb2 == 0) return a;
-    if (aa < bb2) std::swap(a, b);
-    const auto px = finiteParts(a & ~kSignBit);
-    const auto py = finiteParts(b & ~kSignBit);
-    const int gap = px.second - py.second;
-    if (gap > 74 || gap < 0) return a;
-    const Uint128 aligned = px.first << static_cast<unsigned>(gap);
-    const Uint128 z =
-        ((a ^ b) & kSignBit) == 0 ? aligned + py.first : aligned - py.first;
-    if (z == 0) return 0;
-    return roundDyadic(z, py.second, a & kSignBit);
-}
-
-[[nodiscard]] inline std::uint64_t evaluateBlock(OrderedOp op,
-                                                 const std::uint64_t* data,
-                                                 std::size_t off,
-                                                 std::size_t n) noexcept
-{
-    if (n == 1) return canonicalBits(data[off]);
-    const std::size_t mid = n / 2;
-    return combineBits(op, evaluateBlock(op, data, off, mid),
-                       evaluateBlock(op, data, off + mid, mid));
-}
-
-inline void putLe64(std::uint8_t* dst, std::uint64_t value) noexcept
-{
-    for (int i = 0; i < 8; ++i) {
-        dst[i] = static_cast<std::uint8_t>(value >> (8 * i));
-    }
-}
-
-[[nodiscard]] inline std::uint64_t getLe64(const std::uint8_t* src) noexcept
-{
-    std::uint64_t value = 0;
-    for (int i = 0; i < 8; ++i) {
-        value |= static_cast<std::uint64_t>(src[i]) << (8 * i);
-    }
-    return value;
-}
-
-[[nodiscard]] inline double plusZero(double v) noexcept
-{
-    return v == 0.0 ? 0.0 : v;
-}
-
-[[nodiscard]] inline bool allFinite(const double* data, std::size_t n) noexcept
-{
-    if (n == 0) return true;
-    if (data == nullptr) return false;
-    for (std::size_t i = 0; i < n; ++i) {
-        if (!std::isfinite(data[i])) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] inline double dot2Strided(const double* a, std::size_t a_stride,
-                                        const double* b, std::size_t b_stride,
-                                        std::size_t n) noexcept
-{
-#if defined(__clang__)
-#pragma clang fp contract(off)
-#endif
-    if (a == nullptr || b == nullptr || n == 0) return 0.0;
-    double p = detail::roundBarrier(a[0] * b[0]);
-    double c = std::fma(a[0], b[0], -p);
-    for (std::size_t i = 1; i < n; ++i) {
-        const double ai = a[i * a_stride];
-        const double bi = b[i * b_stride];
-        const double h = detail::roundBarrier(ai * bi);
-        const double r = std::fma(ai, bi, -h);
-        const double t = detail::roundBarrier(p + h);
-        const double v = detail::roundBarrier(t - p);
-        const double q = (p - detail::roundBarrier(t - v)) + (h - v);
-        p = t;
-        c += q + r;
-    }
-    return p + c;
 }
 
 struct DispatchShadow {
@@ -1329,65 +1665,6 @@ struct RawPosterior {
     std::vector<double> residual;
     std::vector<double> u_diag;
 };
-
-[[nodiscard]] inline bool lltApply(const std::vector<double>& l_mat,
-                                   const std::vector<double>& rhs,
-                                   std::size_t n, std::size_t m,
-                                   const std::vector<bool>& active,
-                                   std::vector<double>& out, std::size_t* pivot)
-{
-    std::vector<double> b_col(n);
-    std::vector<double> z(n);
-    std::vector<double> x(n);
-    for (std::size_t col = 0; col < m; ++col) {
-        if (!active[col]) continue;
-        for (std::size_t i = 0; i < n; ++i)
-            b_col[i] = rhs[i * m + col];
-        for (std::size_t i = 0; i < n; ++i) {
-            double sum = b_col[i];
-            for (std::size_t j = 0; j < i; ++j) {
-                sum -= l_mat[i * n + j] * z[j];
-            }
-            const double piv = l_mat[i * n + i];
-            if (!std::isfinite(piv) || !(piv > 0.0)) {
-                if (pivot != nullptr) *pivot = i;
-                return false;
-            }
-            if (!std::isfinite(sum)) {
-                if (pivot != nullptr) *pivot = n;
-                return false;
-            }
-            z[i] = sum / piv;
-        }
-        for (std::size_t k = n; k-- > 0;) {
-            double sum = z[k];
-            for (std::size_t j = k + 1; j < n; ++j) {
-                sum -= l_mat[j * n + k] * x[j];
-            }
-            const double piv = l_mat[k * n + k];
-            x[k] = sum / piv;
-            if (!std::isfinite(x[k])) {
-                if (pivot != nullptr) *pivot = n;
-                return false;
-            }
-        }
-        for (std::size_t i = 0; i < n; ++i)
-            out[i * m + col] = x[i];
-    }
-    return true;
-}
-
-[[nodiscard]] inline double columnDot(const std::vector<double>& a,
-                                      const std::vector<double>& b,
-                                      std::size_t n, std::size_t m,
-                                      std::size_t col) noexcept
-{
-    double acc = 0.0;
-    for (std::size_t i = 0; i < n; ++i) {
-        acc += a[i * m + col] * b[i * m + col];
-    }
-    return acc;
-}
 
 }  // namespace detail
 
@@ -1564,11 +1841,6 @@ public:
     }
 
 private:
-    struct Block {
-        std::uint8_t level = 0;
-        std::uint64_t bits = 0;
-    };
-
     OrderedReduction() = default;
 
     void release() noexcept
@@ -1617,92 +1889,6 @@ namespace detail {
         out.unfinished[static_cast<std::size_t>(j)] = open ? 1 : 0;
     }
     return out;
-}
-
-[[nodiscard]] inline RawPosterior posteriorRaw(
-    const std::vector<double>& k_mat, const std::vector<double>& b_mat,
-    const std::vector<double>& x_mat, const std::vector<double>& noise,
-    const std::vector<double>& k_star, std::size_t n, std::size_t m_rhs)
-{
-    RawPosterior out;
-    const std::size_t q = m_rhs - 1;
-    out.residual.assign(n * m_rhs, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t col = 0; col < m_rhs; ++col) {
-            const double prod = dot2Strided(k_mat.data() + i * n, 1,
-                                            x_mat.data() + col, m_rhs, n);
-            out.residual[i * m_rhs + col] =
-                plusZero(b_mat[i * m_rhs + col] - prod);
-        }
-    }
-    std::vector<double> b_col(n);
-    std::vector<double> x_col(n);
-    std::vector<double> r_col(n);
-    std::vector<double> rs_col(n);
-    auto load = [&](std::size_t col) {
-        for (std::size_t i = 0; i < n; ++i) {
-            b_col[i] = b_mat[i * m_rhs + col];
-            x_col[i] = x_mat[i * m_rhs + col];
-            r_col[i] = out.residual[i * m_rhs + col];
-            rs_col[i] = r_col[i] / noise[i];
-        }
-    };
-    out.u_diag.assign(m_rhs, 0.0);
-    for (std::size_t col = 0; col < m_rhs; ++col) {
-        load(col);
-        out.u_diag[col] = std::max(0.0, dot2(r_col.data(), rs_col.data(), n));
-    }
-    const double u00 = out.u_diag[0];
-    out.mean_center.resize(q);
-    out.mean_half_width.resize(q);
-    out.var_lo.resize(q);
-    out.var_hi.resize(q);
-    out.var_width.resize(q);
-    std::vector<double> b0(n);
-    std::vector<double> x0(n);
-    std::vector<double> r0(n);
-    std::vector<double> rs0(n);
-    load(0);
-    b0 = b_col;
-    x0 = x_col;
-    r0 = r_col;
-    rs0 = rs_col;
-    for (std::size_t j = 0; j < q; ++j) {
-        const std::size_t col = j + 1;
-        load(col);
-        const double t_0j_a =
-            dot2(b0.data(), x_col.data(), n) + dot2(x0.data(), r_col.data(), n);
-        const double t_0j_b =
-            dot2(b_col.data(), x0.data(), n) + dot2(x_col.data(), r0.data(), n);
-        const double t_0j = 0.5 * (t_0j_a + t_0j_b);
-        const double u_0j = dot2(r0.data(), rs_col.data(), n);
-        const double u_jj = out.u_diag[col];
-        const double t_jj = dot2(b_col.data(), x_col.data(), n) +
-                            dot2(x_col.data(), r_col.data(), n);
-        out.mean_center[j] = t_0j + 0.5 * u_0j;
-        const double rad = u00 * u_jj;
-        out.mean_half_width[j] = 0.5 * std::sqrt(std::max(0.0, rad));
-        out.var_lo[j] = k_star[j] - t_jj - u_jj;
-        out.var_hi[j] = k_star[j] - t_jj;
-        out.var_width[j] = u_jj;
-    }
-    return out;
-}
-
-[[nodiscard]] inline std::vector<bool> selectiveActive(const RawPosterior& raw,
-                                                       double tau_mu,
-                                                       double tau_var)
-{
-    std::vector<bool> active(raw.u_diag.size(), false);
-    bool any_mean = false;
-    for (std::size_t j = 0; j < raw.mean_center.size(); ++j) {
-        const bool mean_open = raw.mean_half_width[j] > tau_mu;
-        const bool var_open = raw.var_width[j] > tau_var;
-        if (mean_open) any_mean = true;
-        active[j + 1] = mean_open || var_open;
-    }
-    if (!active.empty()) active[0] = any_mean;
-    return active;
 }
 
 }  // namespace detail
@@ -2125,6 +2311,267 @@ inline SpdRefineResult spdSolveRefine(const Eigen::MatrixXd& a,
         &out.iters_used);
     detail::throwGevStatus(rc, "safemath::spdSolveRefine failed");
     return out;
+}
+
+/// @brief Exact binary64 division threshold inversion: smallest binary64 `x`
+/// such that `x / divisor >= bound` in round-to-nearest-even arithmetic.
+[[nodiscard]] inline double divisionCutoffGe(double bound,
+                                             double divisor) noexcept
+{
+    return rgsafemath_division_cutoff_ge(bound, divisor);
+}
+
+/// @brief Exact full-range 3D affine squared-norm predicate comparing
+/// `||q - p + sum_j s[j] * h[:, j]||_2^2` against `radius^2`.
+///
+/// `h_col_major` stores a column-major 3x3 lattice matrix. Returns `-1` (`<`),
+/// `0` (`==`), or `+1` (`>`).
+[[nodiscard]] inline int affineNormSqCmp(const double* p, const double* q,
+                                         const double* h_col_major,
+                                         const std::int32_t* s, double radius)
+{
+    std::int32_t cmp = 0;
+    const std::int32_t rc =
+        rgsafemath_affine_norm_sq_cmp(p, q, h_col_major, s, radius, &cmp);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::affineNormSqCmp invalid input");
+    }
+    return static_cast<int>(cmp);
+}
+
+/// @brief Eigen 3D overload for `affineNormSqCmp`.
+[[nodiscard]] inline int affineNormSqCmp(const Eigen::Vector3d& p,
+                                         const Eigen::Vector3d& q,
+                                         const Eigen::Matrix3d& h,
+                                         const Eigen::Vector3i& s,
+                                         double radius)
+{
+    const std::array<std::int32_t, 3> shift = {
+        static_cast<std::int32_t>(s[0]), static_cast<std::int32_t>(s[1]),
+        static_cast<std::int32_t>(s[2])};
+    return affineNormSqCmp(p.data(), q.data(), h.data(), shift.data(), radius);
+}
+
+/// @brief Exact single-rounding weighted inner product `sum_i w[i] * a[i] *
+/// b[i]`.
+[[nodiscard]] inline double exactWeightedDot(const double* a, const double* b,
+                                             const double* w, std::size_t n)
+{
+    double out = 0.0;
+    const std::int32_t rc = rgsafemath_exact_weighted_dot(a, b, w, n, &out);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::exactWeightedDot invalid input");
+    }
+    return out;
+}
+
+/// @brief Eigen VectorXd overload for `exactWeightedDot`.
+[[nodiscard]] inline double exactWeightedDot(const Eigen::VectorXd& a,
+                                             const Eigen::VectorXd& b,
+                                             const Eigen::VectorXd& w)
+{
+    if (a.size() != b.size() || a.size() != w.size()) {
+        throw std::invalid_argument("safemath::exactWeightedDot size mismatch");
+    }
+    const auto n = static_cast<std::size_t>(a.size());
+    return exactWeightedDot(n == 0 ? nullptr : a.data(),
+                            n == 0 ? nullptr : b.data(),
+                            n == 0 ? nullptr : w.data(), n);
+}
+
+/// @brief Third-order certified scalar enclosure for `ln det(I + E)` from
+/// trace/square-trace moment intervals and spectral bound `rho < 1`.
+///
+/// Returns `std::nullopt` when inputs lie outside the valid enclosure domain.
+[[nodiscard]] inline std::optional<CertifiedInterval> logdetMomentBounds(
+    double trace_lo, double trace_hi, double sq_lo, double sq_hi, double rho)
+{
+    CertifiedInterval iv{};
+    const std::int32_t rc = rgsafemath_logdet_moment_bounds(
+        trace_lo, trace_hi, sq_lo, sq_hi, rho, &iv.lo, &iv.hi);
+    if (rc == RGSAFEMATH_ERR_RANGE) return std::nullopt;
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::logdetMomentBounds failed");
+    }
+    return iv;
+}
+
+/// @brief Jointly certified enclosures `[lo[j], hi[j]]` for
+/// `F_j(x) = (-1)^j erfcx^(j)(x)`, `j = 0..=max_order`, for `x >= 0` and
+/// `max_order <= 64`.
+[[nodiscard]] inline ErfcxMomentsResult erfcxMomentsCertified(
+    double x, std::size_t max_order)
+{
+    ErfcxMomentsResult res;
+    res.lo.resize(max_order + 1);
+    res.hi.resize(max_order + 1);
+    const std::int32_t rc = rgsafemath_erfcx_moments_certified(
+        x, max_order, res.lo.data(), res.hi.data(), &res.method);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument(
+            "safemath::erfcxMomentsCertified invalid input");
+    }
+    return res;
+}
+
+/// @brief Certified enclosure of the asymptotic gap
+/// `erfcx(x) - 1 / (sqrt(pi) * x) < 0` for `x > 0`.
+[[nodiscard]] inline ErfcxGapResult erfcxGapCertified(double x)
+{
+    ErfcxGapResult res;
+    const std::int32_t rc = rgsafemath_erfcx_gap_certified(
+        x, &res.interval.lo, &res.interval.hi, &res.method);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument(
+            "safemath::erfcxGapCertified invalid input");
+    }
+    return res;
+}
+
+/// @brief Outward row-wise 1-norm upper bounds `out[i] >= sum_j |A[i, j]|` for
+/// column-major `a`.
+[[nodiscard]] inline Eigen::VectorXd rowAbsUpperCm(const Eigen::MatrixXd& a)
+{
+    const auto m = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(a.cols());
+    Eigen::VectorXd out(a.rows());
+    if (m == 0) return out;
+    const std::int32_t rc = rgsafemath_row_abs_upper_cm(
+        m, k, k == 0 ? nullptr : a.data(), out.data());
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::rowAbsUpperCm failed");
+    }
+    return out;
+}
+
+/// @brief Sequential FMA residual `r_out = c - a * b` (column-major) and
+/// outward entrywise error radii `e_out` using precomputed `row_abs >= |a| *
+/// 1`.
+inline void fmaResidualBoundCm(const Eigen::MatrixXd& a,
+                               const Eigen::MatrixXd& b,
+                               const Eigen::MatrixXd& c,
+                               const Eigen::VectorXd& row_abs,
+                               Eigen::MatrixXd& r_out, Eigen::MatrixXd& e_out)
+{
+    if (a.cols() != b.rows() || a.rows() != c.rows() || b.cols() != c.cols() ||
+        row_abs.size() != a.rows()) {
+        throw std::invalid_argument("safemath::fmaResidualBoundCm shape error");
+    }
+    if (&r_out == &e_out) {
+        throw std::invalid_argument(
+            "safemath::fmaResidualBoundCm aliased outputs");
+    }
+    const auto m = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(a.cols());
+    const auto n = static_cast<std::size_t>(b.cols());
+    r_out.resize(c.rows(), c.cols());
+    e_out.resize(c.rows(), c.cols());
+    const std::int32_t rc = rgsafemath_fma_residual_bound_cm(
+        m, k, n, m == 0 || k == 0 ? nullptr : a.data(),
+        k == 0 || n == 0 ? nullptr : b.data(),
+        m == 0 || n == 0 ? nullptr : c.data(), m == 0 ? nullptr : row_abs.data(),
+        m == 0 || n == 0 ? nullptr : r_out.data(),
+        m == 0 || n == 0 ? nullptr : e_out.data());
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::fmaResidualBoundCm failed");
+    }
+}
+
+/// @brief Certify `||I - A Z||_inf < 1` for row-major `n x n` matrices `a` and
+/// `z`, returning outward bounds on `||I - A Z||_inf`, `||Z||_inf`, and
+/// `||A^{-1} - Z||_inf`.
+///
+/// Returns `std::nullopt` when contraction `||I - A Z||_inf < 1` is not
+/// certified or overflows.
+[[nodiscard]] inline std::optional<InverseResidualBound>
+inverseResidualBoundRowMajor(std::size_t n, const double* a, const double* z)
+{
+    InverseResidualBound out{};
+    const std::int32_t rc = rgsafemath_inverse_residual_bound(
+        n, a, z, &out.r_inf, &out.z_inf, &out.inv_error);
+    if (rc == RGSAFEMATH_ERR_NOT_CONVERGED || rc == RGSAFEMATH_ERR_RANGE) {
+        return std::nullopt;
+    }
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument(
+            "safemath::inverseResidualBoundRowMajor invalid input");
+    }
+    return out;
+}
+
+/// @brief Certify `||I - A Z||_inf < 1` for square column-major Eigen matrices
+/// `a` and `z`.
+[[nodiscard]] inline std::optional<InverseResidualBound> inverseResidualBound(
+    const Eigen::MatrixXd& a, const Eigen::MatrixXd& z)
+{
+    if (a.rows() != a.cols() || z.rows() != a.rows() || z.cols() != a.cols()) {
+        throw std::invalid_argument(
+            "safemath::inverseResidualBound shape mismatch");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    if (n == 0) return inverseResidualBoundRowMajor(0, nullptr, nullptr);
+    const std::vector<double> a_rm = detail::rowMajor(a);
+    const std::vector<double> z_rm = detail::rowMajor(z);
+    return inverseResidualBoundRowMajor(n, a_rm.data(), z_rm.data());
+}
+
+/// @brief Owned Cholesky factor `L` of `A + shift * I` from rgsafemath.
+using SpdFactor = ::rgsafemath::SpdFactor;
+
+/// @brief Certify that `a + shift * I` is symmetric positive definite from its
+/// lower triangle. Returning `false` makes no negative statement.
+[[nodiscard]] inline bool provesPositiveDefinite(const Eigen::MatrixXd& a,
+                                                 double shift = 0.0)
+{
+    if (a.rows() != a.cols()) {
+        throw std::invalid_argument(
+            "safemath::provesPositiveDefinite non-square matrix");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    std::int32_t proved = 0;
+    const std::int32_t rc = rgsafemath_proves_positive_definite(
+        n == 0 ? nullptr : a.data(), n, RGSAFEMATH_ORDER_COL_MAJOR, shift,
+        &proved);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::provesPositiveDefinite failed");
+    }
+    return proved == 1;
+}
+
+/// @brief Exact power-of-two equilibration factor for a maximum rate magnitude.
+[[nodiscard]] inline double equilibratePow2(double max_rate) noexcept
+{
+    return rgsafemath_equilibrate_pow2(max_rate);
+}
+
+/// @brief Compensated Dot2 column-major triangular solve on `b` in place.
+///
+/// Solves `op(A) X = B` for triangular `a` (`n x n`) and right-hand side `b`
+/// (`n x nrhs`), with optional `diag_override` replacing the diagonal of `a`
+/// when `unit_diag` is `false`.
+inline void trsmDot2Cm(bool upper, bool unit_diag, bool transpose,
+                       bool sub_free, const Eigen::MatrixXd& a,
+                       Eigen::MatrixXd& b,
+                       const Eigen::VectorXd* diag_override = nullptr)
+{
+    const Eigen::Index n = a.rows();
+    const Eigen::Index nrhs = b.cols();
+    if (a.cols() != n || b.rows() != n ||
+        (diag_override != nullptr && diag_override->size() != n)) {
+        throw std::invalid_argument("safemath::trsmDot2Cm shape mismatch");
+    }
+    if (detail::matricesOverlap(a, b)) {
+        throw std::invalid_argument("safemath::trsmDot2Cm aliased buffers");
+    }
+    if (n == 0 || nrhs == 0) return;
+    const std::int32_t rc = rgsafemath_trsm_dot2_cm(
+        upper ? 1u : 0u, unit_diag ? 1u : 0u, transpose ? 1u : 0u,
+        sub_free ? 1u : 0u, a.data(), static_cast<std::size_t>(n),
+        static_cast<std::size_t>(a.outerStride()),
+        diag_override != nullptr ? diag_override->data() : nullptr, b.data(),
+        static_cast<std::size_t>(nrhs),
+        static_cast<std::size_t>(b.outerStride()));
+    detail::throwGevStatus(rc, "safemath::trsmDot2Cm failed");
 }
 
 }  // namespace gpr::safemath
