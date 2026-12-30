@@ -317,17 +317,22 @@ void TileEvaluator::prepare(Eigen::Index i, Eigen::Index j)
             ht_b[2] -= coef * gj[2];
         }
     }
-    g_.setZero();
-    h_.setZero();
-    double* const g_data = g_.data();
-    double* const h_data = h_.data();
-    for (Eigen::Index t = 0; t < s_t_.size(); ++t) {
-        const double* const gt_t = gt_data + t * dof;
-        const double* const ht_t = ht_data + t * dof;
-        for (Eigen::Index k = 0; k < dof; ++k) {
-            g_data[k] += gt_t[k];
-            h_data[k] += ht_t[k];
+    if (s_t_.size() > 0) {
+        std::copy_n(gt_data, dof, g_.data());
+        std::copy_n(ht_data, dof, h_.data());
+        double* const g_data = g_.data();
+        double* const h_data = h_.data();
+        for (Eigen::Index t = 1; t < s_t_.size(); ++t) {
+            const double* const gt_t = gt_data + t * dof;
+            const double* const ht_t = ht_data + t * dof;
+            for (Eigen::Index k = 0; k < dof; ++k) {
+                g_data[k] += gt_t[k];
+                h_data[k] += ht_t[k];
+            }
         }
+    } else {
+        g_.setZero();
+        h_.setZero();
     }
     kernel_ = weights_.magnitude * numerics::exp(-s_t_.sum());
     if (!std::isfinite(kernel_) || !g_.allFinite() || !h_.allFinite())
@@ -472,10 +477,14 @@ void TileEvaluator::directional(const Eigen::VectorXd& direction,
         const double d = direction(1 + lengthIndex(p.group));
         const double* const gi = gi_row + 3 * f;
         const double* const gj = gj_row + 3 * f;
-        const Eigen::Map<const Eigen::Vector3d> gi_vec(gi);
-        const Eigen::Map<const Eigen::RowVector3d> gj_vec(gj);
-        const Eigen::Matrix3d product =
-            (2.0 * kernel_ * p.weight) * gi_vec * gj_vec;
+        const double sw = 2.0 * kernel_ * p.weight;
+        Eigen::Matrix3d product;
+        for (Eigen::Index c = 0; c < 3; ++c) {
+            const double jc = gj[c];
+            product(0, c) = sw * (gi[0] * jc);
+            product(1, c) = sw * (gi[1] * jc);
+            product(2, c) = sw * (gi[2] * jc);
+        }
         const auto add = [&](Eigen::MatrixXd& target, double scale) {
             const Eigen::Index left = 1 + p.first_off;
             target.block<3, 3>(left, left) += scale * product;
@@ -639,8 +648,11 @@ void TileEvaluator::quadratic(const double* alpha_i, const double* alpha_j,
             rj1 -= aj_data[p.second_off + 1];
             rj2 -= aj_data[p.second_off + 2];
         }
-        const double dot_i = gi[0] * ri0 + gi[1] * ri1 + gi[2] * ri2;
-        const double dot_j = gj[0] * rj0 + gj[1] * rj1 + gj[2] * rj2;
+        // Match Eigen::Vector3d::dot (redux_novec_unroller<0, 3>) grouping so
+        // scalar-Eigen runs preserve bit-identical marginal-likelihood
+        // gradients.
+        const double dot_i = gi[0] * ri0 + (gi[1] * ri1 + gi[2] * ri2);
+        const double dot_j = gj[0] * rj0 + (gj[1] * rj1 + gj[2] * rj2);
         mixed_t(p.group) += p.weight * dot_i * dot_j;
     }
     const double left = alpha_i[0] - g_.dot(ai);
@@ -685,9 +697,10 @@ void TileEvaluator::action(const double* vector, bool transpose,
             d2 -= grad_data[p.second_off + 2];
         }
         const double* const basis = transpose ? right : left;
+        // Match Eigen::Vector3d::dot (redux_novec_unroller<0, 3>) grouping.
         const double dot =
-            transpose ? (left[0] * d0 + left[1] * d1 + left[2] * d2)
-                      : (right[0] * d0 + right[1] * d1 + right[2] * d2);
+            transpose ? (left[0] * d0 + (left[1] * d1 + left[2] * d2))
+                      : (right[0] * d0 + (right[1] * d1 + right[2] * d2));
         const double scale = p.weight * dot;
         const double p0 = scale * basis[0];
         const double p1 = scale * basis[1];
