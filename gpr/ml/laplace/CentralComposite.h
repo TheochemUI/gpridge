@@ -5,10 +5,12 @@
 #pragma once
 
 #include <Eigen/Core>
-#include <cmath>
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <vector>
+
+#include "../RgminAbi.h"
 
 namespace gpr::laplace::detail {
 
@@ -23,42 +25,30 @@ inline CentralCompositeDesign mapCentralComposite(
     const Eigen::VectorXd& mode, const Eigen::MatrixXd& scale, double radius,
     bool include_corners, std::vector<Eigen::VectorXd>& points)
 {
-    const auto q = scale.cols();
-    const bool full = include_corners && q > 1;
-    using Limits = std::numeric_limits<int>;
-    if (full && q >= Limits::digits) {
-        throw std::invalid_argument("CCD corner count is not representable");
+    if (scale.rows() != mode.size() || scale.cols() == 0) {
+        throw std::invalid_argument("CCD scale must map directions into the mode");
     }
-    const int corners = full ? (1 << q) : 0;
-    if (q <= 0 || q > (Limits::max() - 1 - corners) / 2) {
-        throw std::invalid_argument("CCD point count is not representable");
+    ::gpr::rgmin_abi::requireCompatibleLibrary();
+    const auto q = static_cast<std::size_t>(scale.cols());
+    std::size_t count = 0, corners = 0;
+    double resolved = 0.0;
+    if (rgmin_ccd_layout(q, radius, include_corners, &count, &corners,
+                         &resolved) != RGMIN_SUCCESS ||
+        count > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::invalid_argument("Invalid CCD radius or point count");
     }
-    if (radius <= 0.0) radius = std::sqrt(static_cast<double>(q) + 2.0);
 
     points.clear();
-    points.reserve(1 + 2 * q + corners);
-    // Reuse the standardised coordinate. Only the mapped points survive.
-    Eigen::VectorXd z = Eigen::VectorXd::Zero(q);
-    const auto append = [&] { points.emplace_back(mode + scale * z); };
-    append();
-    for (int i = 0; i < q; ++i) {
-        z(i) = radius;
-        append();
-        z(i) = -radius;
-        append();
-        z(i) = 0.0;
-    }
-    // In one dimension the two axial points already cover the corners.
-    if (full) {
-        const double a = radius / std::sqrt(static_cast<double>(q));
-        for (int mask = 0; mask < corners; ++mask) {
-            for (int i = 0; i < q; ++i) {
-                z(i) = ((mask >> i) & 1) ? a : -a;
-            }
-            append();
+    points.reserve(count);
+    Eigen::VectorXd z(scale.cols());
+    for (std::size_t i = 0; i < count; ++i) {
+        if (rgmin_ccd_point(q, resolved, include_corners, i, z.data(), q) !=
+            RGMIN_SUCCESS) {
+            throw std::runtime_error("rgmin rejected a point in its CCD layout");
         }
+        points.emplace_back(mode + scale * z);
     }
-    return {radius, corners};
+    return {resolved, static_cast<int>(corners)};
 }
 
 }  // namespace gpr::laplace::detail

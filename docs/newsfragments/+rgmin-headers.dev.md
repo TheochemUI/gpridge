@@ -1,1 +1,1 @@
-The build uses rgmin 2.3.3 and rgconf 0.10.0. The optimizer generates its reference pages when the manual builds. The configuration library and both rgpot interfaces use the same potential and common schemas.
+The build requires rgmin C ABI 1.84 and uses rgconf 0.10.0. The Laplace and Stein solvers take their standardised hyperparameter points from rgmin and retain separate weighting rules. The optimizer generates its reference pages when the manual builds. The configuration library and both rgpot interfaces use the same potential and common schemas.

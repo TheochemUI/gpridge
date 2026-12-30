@@ -74,7 +74,7 @@ def compile_with_rgmin_minor(tmp_path: Path, minor: int) -> subprocess.Completed
 
 
 def test_rgmin_abi_floor_rejects_older_header(tmp_path: Path) -> None:
-    for minor in (67, 68, 76):
+    for minor in (67, 68, 76, 77, 83):
         older = compile_with_rgmin_minor(tmp_path, minor)
         assert older.returncode != 0, (
             f"rgmin ABI 1.{minor} unexpectedly passed the guard"
@@ -83,7 +83,7 @@ def test_rgmin_abi_floor_rejects_older_header(tmp_path: Path) -> None:
 
 
 def test_rgmin_abi_floor_accepts_boundary_header(tmp_path: Path) -> None:
-    boundary = compile_with_rgmin_minor(tmp_path, 77)
+    boundary = compile_with_rgmin_minor(tmp_path, 84)
     assert boundary.returncode == 0, boundary.stderr
 
 
@@ -108,7 +108,7 @@ int main()
     for status in (0, 1):
         work = tmp_path / f"status-{status}"
         work.mkdir()
-        mock_include = mock_header(work, 77, highs_status=status)
+        mock_include = mock_header(work, 84, highs_status=status)
         program = work / "check"
         subprocess.run(
             cxx_command()

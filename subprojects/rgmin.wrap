@@ -1,7 +1,7 @@
 [wrap-git]
 directory = rgmin
 url = https://github.com/OmniPotentRPC/rgmin.git
-revision = c6b93f5533c4910714a6e038262b09f8c79820f9
+revision = 6fb8d16209a65c9dc4645db31e9ca6ef7de8acd6
 
 [provide]
 dependency_names = rgmin

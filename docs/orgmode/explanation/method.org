@@ -310,6 +310,13 @@ For the default radius \(\sqrt{q+2}=2\), the two rules start from these points.
 | =laplace= in the driver | \((0,0),(\pm2,0),(0,\pm2)\) | 5 |
 | =svgd= at initialisation | The same five and the four corners \((\pm\sqrt{2},\pm\sqrt{2})\) | 9 |
 
+The two methods call =rgmin_ccd_layout= once and =rgmin_ccd_point= for each standardised point.
+The centre comes first, then the positive and negative displacement on each axis.
+For \(q=2\), corner 0 has two negative coordinates.
+Corner 1 changes the sign of the first coordinate, corner 2 has signs \((-,+)\), and corner 3 has signs \((+,+)\).
+For example, corner 1 increases the first parameter by \(0.1\sqrt{2}\) and decreases both tied parameters by \(0.3\sqrt{2}\).
+Only the positions come from the design.
+
 The driver evaluates the Laplace mixture on the \(1+2q\) axial design.
 In this example the centre has weight \(1/2\) and each axial point has
 weight \(1/8\) before the posterior correction.

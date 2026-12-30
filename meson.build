@@ -1932,6 +1932,8 @@ int main() {
     rgmin::TensorHandle tensor;
     (void)&rgmin_bfgs_hessian_update;
     (void)&rgmin_sr1_hessian_update;
+    (void)&rgmin_ccd_layout;
+    (void)&rgmin_ccd_point;
     static_assert(RGMIN_HESSIAN_CURVATURE_REFUSED != RGMIN_HESSIAN_UPDATE_SKIPPED);
     return tensor ? 1 : 0;
 }
@@ -1940,10 +1942,10 @@ int main() {
         rgmin_api,
         args: rgmin_probe_args,
         dependencies: rgmin_headers,
-        name: 'rgmin tensor ownership and secant updates',
+        name: 'rgmin tensor ownership, secant updates and quadrature points',
     )
         error(
-            'GPRidge requires the rgmin C ABI checked by gpr/ml/RgminAbi.h, distinct curvature refusals and rgmin::TensorHandle. Update rgmin or use --force-fallback-for=rgmin.',
+            'GPRidge requires the rgmin C ABI checked by gpr/ml/RgminAbi.h, central composite points, distinct curvature refusals and rgmin::TensorHandle. Update rgmin or use --force-fallback-for=rgmin.',
         )
     endif
     if rgmin_dep.type_name() == 'internal'
