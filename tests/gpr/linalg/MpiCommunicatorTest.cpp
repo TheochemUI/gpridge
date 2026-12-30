@@ -303,6 +303,25 @@ TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
     EXPECT_EQ(rank_flags(0u, world), 0u);
 }
 
+TEST(MpiCommunicatorTest, RoundRobinProbesKeepTheOwnersZeroSignAndSubnormals)
+{
+    initializeMpi();
+    using namespace gpr::linalg;
+    const auto world = MpiContext::world();
+    const auto probe = [](int i) {
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        return i % 3 == 0 ? -0.0 : (i % 3 == 1 ? -tiny : tiny);
+    };
+    const int count = 3 * world.nprocs + 1;
+    const auto values = ProbeExecutor{}.run(
+        count, probe, KernelInverse::Kind::RankLocal, world);
+    ASSERT_EQ(values.size(), count);
+    for (int i = 0; i < count; ++i)
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(values(i)),
+                  std::bit_cast<std::uint64_t>(probe(i)))
+            << i;
+}
+
 TEST(MpiCommunicatorTest, OwnerBitsSurviveTheFinalPartialPanel)
 {
     initializeMpi();

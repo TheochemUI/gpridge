@@ -195,12 +195,10 @@ GaussianProcessRegression::applyCovarianceFunction(
         }
 
 #ifdef GPR_LINALG_SCALAPACK
-        // One owner per (block, transpose-partner) pair: disjoint
-        // support, so the Allreduce is exact (see disjoint_sum_bcast).
+        // One rank owns each block together with its transpose.
         if (!serial_per_rank && _mpi_np > 1) {
             if (!do_reduce) return CovarianceAssemblyOwnership::Disjoint;
-            backend().disjoint_sum_bcast(Ktemp.data(),
-                                         static_cast<int>(Ktemp.size()));
+            linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(), backend().mpi());
         }
 #else
         (void)do_reduce;
@@ -338,11 +336,8 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    // One owner per block: disjoint support, exact under Allreduce
-    // (see disjoint_sum_bcast).
     if (do_reduce && _mpi_np > 1)
-        backend().disjoint_sum_bcast(Ktemp.data(),
-                                     static_cast<int>(Ktemp.size()));
+        linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(), backend().mpi());
 #endif
 }
 
@@ -560,17 +555,11 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (do_reduce && mpi_np > 1) {
-        // Each block_contribs row is written by exactly one owning
-        // rank: disjoint support, exact under Allreduce (see
-        // disjoint_sum_bcast).
-        backend().disjoint_sum_bcast(block_contribs.data(),
-                                     static_cast<int>(block_contribs.size()));
-    }
-    // disjoint_sum_bcast makes block_contribs bit-identical on every rank.
-    // block_cols is populated unconditionally per-rank at the top of the
-    // block loop, so the output assembles identically without an extra
-    // trailing MPI_Bcast(output) round-trip.
+    // The block offsets are local and equal on all ranks. Share only the
+    // rows of contributions, then assemble them in the same order.
+    if (do_reduce && mpi_np > 1)
+        linalg::replicate_owned_values(block_contribs.data(),
+                                       block_contribs.size(), backend().mpi());
 #endif
     for (Index_t idx = 0; idx < total_blocks; ++idx) {
         const Index_t col_start = block_cols[static_cast<size_t>(idx)];

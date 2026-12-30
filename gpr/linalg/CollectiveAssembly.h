@@ -3,9 +3,7 @@
 #pragma once
 
 #include <Eigen/Core>
-#include <algorithm>
 #include <exception>
-#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -67,14 +65,8 @@ void assembleCollectively(const MpiContext& context, Matrices& result,
     }
     shareCollectiveFailure(context, failure, "assembly");
     if (!context.is_distributed()) return;
-    constexpr Eigen::Index maximum = std::numeric_limits<int>::max();
     for (auto& matrix: result)
-        for (Eigen::Index offset = 0; offset < matrix.size();) {
-            const int entries =
-                static_cast<int>(std::min(maximum, matrix.size() - offset));
-            disjoint_sum_bcast(matrix.data() + offset, entries, context);
-            offset += entries;
-        }
+        replicate_owned_values(matrix.data(), matrix.size(), context);
 }
 
 }  // namespace gpr::linalg

@@ -258,6 +258,14 @@ zero are set to zero, each vector's first largest-magnitude entry is made
 positive, and a cluster that the backward error cannot separate is ordered
 lexicographically (=gpr/linalg/CanonicalEigen.h=).
 
+Each covariance tile and each rank-local probe has one owner. To share a
+derivative such as \(\partial E/\partial x_2\), the owner writes its value
+and the other ranks write positive zero. =replicate_owned_values= combines
+the bytes in place in panels of up to 1 MiB. All ranks must use the same
+binary64 representation. A zero derivative keeps its sign because this
+operation copies the owner's bits. Adding positive zero can change that sign.
+
+When several ranks contribute to one entry, a sum is required.
 =ordered_sum_bcast= gathers one binary64 value per rank and uses
 rgsafemath to round their exact sum once. Changing the partition can still
 change a partial sum rounded before the gather. Where a result is a sum of products, =exact_sum_bcast=

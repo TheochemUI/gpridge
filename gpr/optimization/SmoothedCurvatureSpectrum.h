@@ -793,13 +793,8 @@ inline SmoothedCurvatureSpectrum smoothMeasuredCurvature(
         linalg::KernelInverse::Kind::RankLocal, context);
     if (!status.allFinite()) return out;
     out.local_samples = owned.sum();
-    linalg::disjoint_sum_bcast(drawn.data(), static_cast<int>(drawn.size()),
-                               context);
-    linalg::disjoint_sum_bcast(drawn_floor.data(),
-                               static_cast<int>(drawn_floor.size()), context);
-    linalg::disjoint_sum_bcast(drawn_measured.data(),
-                               static_cast<int>(drawn_measured.size()),
-                               context);
+    for (auto* matrix: {&drawn, &drawn_floor, &drawn_measured})
+        linalg::replicate_owned_values(matrix->data(), matrix->size(), context);
     out.curvatures = drawn.colwise().mean().transpose();
     out.spreads.resize(d);
     out.floors.resize(d);
