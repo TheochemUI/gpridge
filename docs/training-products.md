@@ -294,6 +294,23 @@ active environment settings:
 [rgsafemath-training-product] Q16.112+CS-L2 calls=12 wall_seconds=0.042310 moduli=14 cs_l2=1
 ```
 
+### Timing the host Gram product
+
+Run `builddir/benchmarks/bench_certified_gram 16 4` on 16 physical cores.
+The arguments give the largest worker budget and an even number of measured
+pairs. The program doubles the budget from one up to the limit. Each row
+of the output gives the observation count, feature count, worker budget,
+pair number, implementation (0 for serial strided exact sums, 1 for the
+library call) and elapsed nanoseconds. Each pair reverses the order of the
+two implementations. The first pair warms both paths and is omitted.
+
+Both intervals include allocating the output. The library interval also
+includes packing and dispatch. Outside the interval the program checks
+every output bit against the strided sum, including the zero and cancelling
+rows. A mismatch stops the run. These times measure `certifiedTrainingGram`
+in isolation. A search also evaluates the potential, fits the model and
+moves the images. Report its elapsed time from the driver.
+
 ### Certified Gram filter and enclosed kernel exponential
 
 The same `integrations/gpridge/` directory in `rgsafemath` provides two
