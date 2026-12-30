@@ -38,9 +38,8 @@ inline double expectedImprovementScore(double mu, double mu_best, double sigma)
     const double z = diff / sigma;
     if (!std::isfinite(z)) return z > 0.0 ? diff : 0.0;
     if (!(z > -40.0)) return 0.0;
-    const double phi =
-        std::exp(-0.5 * z * z) / std::sqrt(2.0 * std::acos(-1.0));
-    const double Phi = 0.5 * gpr::safemath::erfcCertified(-z / std::sqrt(2.0));
+    const double phi = gpr::safemath::normalPdfCertified(z);
+    const double Phi = gpr::safemath::normalCdfCertified(z);
     const double ei = diff * Phi + sigma * phi;
     return (std::isfinite(ei) && ei > 0.0) ? ei : 0.0;
 }
@@ -75,7 +74,7 @@ inline double probabilityOfFeasibility(double mu, double sigma,
     if (sigma == 0.0) return mu <= threshold ? 1.0 : 0.0;
     const double z = (threshold - mu) / sigma;
     if (!std::isfinite(z)) return z > 0.0 ? 1.0 : 0.0;
-    return 0.5 * gpr::safemath::erfcCertified(-z / std::sqrt(2.0));
+    return gpr::safemath::normalCdfCertified(z);
 }
 
 /**

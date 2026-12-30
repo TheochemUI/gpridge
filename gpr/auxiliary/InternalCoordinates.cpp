@@ -26,16 +26,16 @@ namespace {
 
 constexpr double kPi = 3.141592653589793238462643383279502884;
 
-// Overflow-safe Euclidean norms. std::hypot scales, so a component past
-// ~1e154 does not flush the way sqrt(x*x + y*y + z*z) does.
+// Overflow-safe Euclidean norms via rgsafemath certified primitives so a
+// component past ~1e154 does not overflow the way sqrt(x*x + y*y + z*z) does.
 double safeHypot(double x, double y)
 {
-    return std::hypot(x, y);
+    return gpr::safemath::hypotCertified(x, y);
 }
 
 double blueNorm2(const Eigen::Vector3d& v)
 {
-    return std::hypot(v.x(), v.y(), v.z());
+    return gpr::safemath::blueNorm2(v.data(), 3);
 }
 
 // Bond lengths must match Eigen's Vector3d::norm(), which is sqrt of the
@@ -60,9 +60,7 @@ double kahanAxisAngle(const Eigen::Vector3d& u, const Eigen::Vector3d& v)
         throw UndefinedInternalCoordinate(
             "internal coordinate angle has zero-length leg");
     }
-    const Eigen::Vector3d uh = u / nu;
-    const Eigen::Vector3d vh = v / nv;
-    return 2.0 * std::atan2(blueNorm2(uh - vh), blueNorm2(uh + vh));
+    return gpr::safemath::kahanAngle(u.data(), v.data(), 3);
 }
 
 // Sine of the angle between u and v, computed from unit vectors so the
