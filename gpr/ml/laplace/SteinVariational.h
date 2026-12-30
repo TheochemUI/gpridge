@@ -115,7 +115,8 @@ public:
     /// with AdaGrad scaling; we use a fixed step for simplicity
     /// since our gradient magnitudes are already O(1) post-RBF).
     /// Returns the iteration count actually performed (<=T if
-    /// converged early).
+    /// converged early). A nonfinite or wrong-sized gradient stops all ranks
+    /// before that update and leaves fitted() false.
     [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30, double eps = 0.05,
                           double conv_tol = 1e-3);
     [[nodiscard]] int fit(GradOracle grad_oracle, int T, double eps,
