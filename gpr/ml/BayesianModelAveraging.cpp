@@ -147,9 +147,10 @@ void BayesianModelAveraging::fitGrid(
     weights_.resize(grid_params_.size());
     for (size_t i = 0; i < weights_.size(); ++i) {
         // NLML: lower is better, so weight = exp(-NLML)
-        weights_[i] = std::isfinite(log_likelihoods[i])
-                          ? std::exp(-(log_likelihoods[i] - min_nlml))
-                          : 0.0;
+        weights_[i] =
+            std::isfinite(log_likelihoods[i])
+                ? rgsafemath_exp_scalar(-(log_likelihoods[i] - min_nlml))
+                : 0.0;
     }
     const double sum_w = gpr::safemath::sum2(weights_.data(), weights_.size());
     if (!std::isfinite(sum_w) || !(sum_w > 0.0)) {

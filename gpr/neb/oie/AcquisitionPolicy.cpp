@@ -525,7 +525,7 @@ int tpePickEligible(const std::vector<double>& interior_utility,
             const double gmax =
                 *std::max_element(good_util.begin(), good_util.end());
             for (std::size_t i = 0; i < good_util.size(); ++i)
-                gw[i] = std::exp(good_util[i] - gmax);
+                gw[i] = rgsafemath_exp_scalar(good_util[i] - gmax);
         }
     }
 

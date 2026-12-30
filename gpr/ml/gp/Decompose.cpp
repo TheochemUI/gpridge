@@ -7,6 +7,7 @@
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
 #include <cstdio>
+#include <rgsafemath_exp.h>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
@@ -157,7 +158,7 @@ bool assembleHssvdDualKernelEntries(const Eigen::MatrixXd& qtil,
         for (Eigen::Index j = i; j < ntrain; ++j) {
             const Eigen::MatrixXd& Jj = jtil[static_cast<std::size_t>(j)];
             const Eigen::RowVectorXd r = qtil.row(i) - qtil.row(j);
-            const double k = magn * std::exp(-r.squaredNorm());
+            const double k = magn * rgsafemath_exp_scalar(-r.squaredNorm());
             const double kee = const_sigma2 + k;
             emit(i, j, kee);
             emit(j, i, kee);
@@ -2913,7 +2914,7 @@ bool GaussianProcessRegression::assembleHssvdDualCrossCovariance(
 
             const Eigen::RowVectorXd r =
                 hssvd_train_qtil_.row(i) - query_qtil.row(m);
-            const double k = magn * std::exp(-r.squaredNorm());
+            const double k = magn * rgsafemath_exp_scalar(-r.squaredNorm());
             const Eigen::VectorXd train_proj = Ji.transpose() * r.transpose();
             Kstar(i, m) = const_sigma2 + k;
             for (Eigen::Index c = 0; c < dof; ++c) {

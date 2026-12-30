@@ -15,6 +15,7 @@
 #include <mutex>
 #include <numbers>
 #include <random>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -849,7 +850,7 @@ SpectralMaternPullbackKernel::evaluateRadial(double q, double variance,
             };
         }
         const double r = std::sqrt(kMatern52ScaleFactor * q_clamped);
-        const double e = std::exp(-r);
+        const double e = rgsafemath_exp_scalar(-r);
         const double r_guard = std::sqrt(kMachEps);
         const double d3 =
             (r > r_guard) ? (kMatern52D3Coeff * variance * e / r) : 0.0;
@@ -873,7 +874,7 @@ SpectralMaternPullbackKernel::evaluateRadial(double q, double variance,
     }
     const double r = std::sqrt(kMatern72ScaleFactor * q_clamped);
     const double r2 = r * r;
-    const double e = std::exp(-r);
+    const double e = rgsafemath_exp_scalar(-r);
     return RadialJets{
         variance *
             (1.0 + r + kMatern72QuadCoeff * r2 + kMatern72CubicCoeff * r2 * r) *

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <vector>
 
@@ -136,7 +137,7 @@ Eigen::MatrixXd SteinVariational::rbfKernel(double* h_out) const
     Eigen::MatrixXd K_mat(K, K);
     for (std::size_t i = 0; i < K; ++i) {
         for (std::size_t j = 0; j < K; ++j) {
-            K_mat(i, j) = std::exp(-dist_sq(i, j) * inv_2h2);
+            K_mat(i, j) = rgsafemath_exp_scalar(-dist_sq(i, j) * inv_2h2);
         }
     }
     return K_mat;
