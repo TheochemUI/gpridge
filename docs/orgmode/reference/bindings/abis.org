@@ -75,7 +75,7 @@ gpridge.check_abi()
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, dimer kernels, the index-1 test and IRC samples, relaxation and matching | major 2, minor 85 or later; the library is linked at build time             |
-| rgsafemath       | binary64 math, reductions, GEV/SPD refinement, normal tails and log beta | version >= 0.17.0 plus the C++ scalar, exact sum and solver headers in the pinned revision. |
+| rgsafemath       | binary64 math, reductions, GEV/SPD refinement, normal tails and log beta | version >= 0.20.0 plus the C++ scalar, exact sum and solver headers in the pinned revision. |
 | rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.4.1 via pkg-config / Meson subproject (wrap pin 0.4.5)         |
 | rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | version >= 0.6.0 via pkg-config / Meson subproject (wrap pin 0.6.0)                 |
 | linkcell         | periodic cell-list neighbour search and k-nearest queries       | version >= 0.3.11 via pkg-config / Meson subproject                        |

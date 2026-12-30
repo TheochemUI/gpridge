@@ -200,7 +200,8 @@ struct CertifiedVarianceRowCache {
                row_abs.size() == a.rows() && row_abs.allFinite();
     }
 
-    /// @brief Build outward upper bounds on row 1-norms of column-major `a`.
+    /// @brief Build outward upper bounds on row 1-norms of column-major `a`
+    /// via `rgsafemath_row_abs_upper_cm`.
     /// Returns an empty cache on invalid environment or non-finite entries.
     [[nodiscard]] static CertifiedVarianceRowCache build(
         const Eigen::MatrixXd& a)
@@ -209,25 +210,10 @@ struct CertifiedVarianceRowCache {
         if (!detail::validVarianceGateEnv()) return cache;
         const auto m = static_cast<std::size_t>(a.rows());
         const auto k = static_cast<std::size_t>(a.cols());
-        double gamma = 0.0;
-        double sub = 0.0;
-        if (!detail::outwardBounds(k, gamma, sub)) return cache;
-
-        Eigen::VectorXd row = Eigen::VectorXd::Zero(a.rows());
-        const double* data = a.data();
-        for (std::size_t j = 0; j < k; ++j) {
-            const double* col = data + j * m;
-            for (std::size_t i = 0; i < m; ++i) {
-                const double v = col[i];
-                if (!std::isfinite(v)) return cache;
-                row(static_cast<Eigen::Index>(i)) += std::abs(v);
-            }
-        }
-        for (std::size_t i = 0; i < m; ++i) {
-            const double u =
-                detail::posUpper(row(static_cast<Eigen::Index>(i)), gamma, sub);
-            if (!std::isfinite(u)) return cache;
-            row(static_cast<Eigen::Index>(i)) = u;
+        Eigen::VectorXd row(a.rows());
+        if (rgsafemath_row_abs_upper_cm(m, k, a.data(), row.data()) !=
+            RGSAFEMATH_OK) {
+            return cache;
         }
         cache.row_abs = std::move(row);
         cache.rows = a.rows();
@@ -237,7 +223,8 @@ struct CertifiedVarianceRowCache {
 };
 
 /// @brief Tier-1 explicit-FMA residual `R = K - A X` with outward per-entry
-/// error radii `E` satisfying `|R_{ij} - (K - A X)_{ij}| <= E_{ij}`.
+/// error radii `E` satisfying `|R_{ij} - (K - A X)_{ij}| <= E_{ij}`, delegated
+/// to `rgsafemath_fma_residual_bound_cm`.
 [[nodiscard]] inline bool residualBoundFma(
     const Eigen::MatrixXd& a, const Eigen::MatrixXd& x,
     const Eigen::MatrixXd& k, const CertifiedVarianceRowCache& cache,
@@ -252,56 +239,11 @@ struct CertifiedVarianceRowCache {
     const auto m = static_cast<std::size_t>(a.rows());
     const auto k_dim = static_cast<std::size_t>(a.cols());
     const auto n = static_cast<std::size_t>(k.cols());
-    double gamma = 0.0;
-    double sub = 0.0;
-    if (!detail::outwardBounds(k_dim, gamma, sub)) return false;
-
     residual.resize(k.rows(), k.cols());
     radius.resize(k.rows(), k.cols());
-
-    const double* a_ptr = a.data();
-    const double* x_ptr = x.data();
-    const double* k_ptr = k.data();
-    const double* row_ptr = cache.row_abs.data();
-    double* r_ptr = residual.data();
-    double* e_ptr = radius.data();
-
-    for (std::size_t j = 0; j < n; ++j) {
-        double x_max = 0.0;
-        const double* x_col = x_ptr + j * k_dim;
-        for (std::size_t l = 0; l < k_dim; ++l) {
-            const double v = std::abs(x_col[l]);
-            if (!std::isfinite(v)) return false;
-            if (v > x_max) x_max = v;
-        }
-        const double* k_col = k_ptr + j * m;
-        double* r_col = r_ptr + j * m;
-        double* e_col = e_ptr + j * m;
-        for (std::size_t i = 0; i < m; ++i) {
-            const double v = k_col[i];
-            if (!std::isfinite(v)) return false;
-            const double scale =
-                detail::stepUp(std::abs(v) + detail::stepUp(row_ptr[i] * x_max));
-            const double rad = detail::stepUp(detail::stepUp(gamma * scale) + sub);
-            if (!std::isfinite(scale) || !std::isfinite(rad) ||
-                !std::isfinite(detail::stepUp(scale + rad))) {
-                return false;
-            }
-            r_col[i] = v;
-            e_col[i] = rad;
-        }
-        for (std::size_t l = 0; l < k_dim; ++l) {
-            const double neg_x = -x_col[l];
-            const double* a_col = a_ptr + l * m;
-            for (std::size_t i = 0; i < m; ++i) {
-                r_col[i] = std::fma(a_col[i], neg_x, r_col[i]);
-            }
-        }
-        for (std::size_t i = 0; i < m; ++i) {
-            if (!std::isfinite(r_col[i])) return false;
-        }
-    }
-    return true;
+    return rgsafemath_fma_residual_bound_cm(
+               m, k_dim, n, a.data(), x.data(), k.data(), cache.row_abs.data(),
+               residual.data(), radius.data()) == RGSAFEMATH_OK;
 }
 
 /// @brief Compute certified posterior-variance intervals and strict argmax

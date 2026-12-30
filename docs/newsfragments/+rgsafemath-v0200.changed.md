@@ -1,0 +1,1 @@
+Updated the bundled `rgsafemath` wrap to signed `v0.20.0` (`c00303d340ad7e73b6ab16a1e895a5dbf5f1c64c`), exposing its Layer-1 certified enclosures, elementary and statistical kernels, dense SPD/TRSM primitives, and vectorized `rgsafemath_exp_array` in `gpr::safemath`, `CertifiedVarianceGate`, and `SexpatCF`.
