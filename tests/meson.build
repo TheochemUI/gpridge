@@ -2683,12 +2683,18 @@ if not is_disabler(cpmd_engine_lib)
     rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
+    # Only the test executable gets these directories. cargo compiles C++ first,
+    # and a system clang++ that finds the LLVM library of conda does not start.
+    rgpot_host_loader_libdirs = toolchain_libdirs
     if conda_prefix != ''
-        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        rgpot_host_loader_libdirs += [conda_prefix / 'lib']
     endif
-    foreach _toolchain_libdir : toolchain_libdirs
-        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
-    endforeach
+    if rgpot_host_loader_libdirs.length() > 0
+        rgpot_host_loader_env.set(
+            'GPR_TEST_LIBRARY_PATH',
+            ':'.join(rgpot_host_loader_libdirs),
+        )
+    endif
     rgpot_host_loader_env.set(
         'CARGO_TARGET_DIR',
         meson.project_build_root() / 'rgpot-host-loader-target',
