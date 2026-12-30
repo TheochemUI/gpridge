@@ -1,1 +1,0 @@
-Accelerated pair-local kernel evaluation, distributed covariance assembly, trace contractions, and multi-query prediction with row-major feature storage, cached `PreparedAlphaK` state, single-lane contraction fast paths, and `TilePool` parallelization across `--linalg-threads` without changing floating-point reduction order.

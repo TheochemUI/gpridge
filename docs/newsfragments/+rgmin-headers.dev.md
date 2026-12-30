@@ -1,1 +1,0 @@
-The build uses rgmin 2.3.3 and rgconf 0.10.0. The optimizer generates its reference pages when the manual builds. The configuration library and both rgpot interfaces use the same potential and common schemas.
