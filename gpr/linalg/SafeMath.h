@@ -4,7 +4,7 @@
 
 /**
  * @file SafeMath.h
- * @brief Certified numerical primitives from rgsafemath v0.20.0.
+ * @brief Certified numerical primitives from rgsafemath v0.20.2.
  *
  * Exposes singularity-free Kahan Sec. 12 full and acute axis angles (with
  * optional fused norms), subspace principal angles, Machler (2012)
@@ -1503,7 +1503,7 @@ inline bool softmaxWeights(const double* log_weights, std::size_t n,
     return true;
 }
 
-/// @brief Status codes shared with rgsafemath v0.20.0 (`RGSAFEMATH_ERR_*`).
+/// @brief Status codes shared with rgsafemath v0.20.2 (`RGSAFEMATH_ERR_*`).
 inline constexpr std::int32_t kStatusOk = 0;
 inline constexpr std::int32_t kStatusInvalidArg = 1;
 inline constexpr std::int32_t kStatusShape = 2;
