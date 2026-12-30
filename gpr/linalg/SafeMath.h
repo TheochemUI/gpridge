@@ -2445,8 +2445,8 @@ inline SpdRefineResult spdSolveRefine(const Eigen::MatrixXd& a,
 }
 
 /// @brief Sequential FMA residual `r_out = c - a * b` (column-major) and
-/// outward entrywise error radii `e_out` using precomputed `row_abs >= |a| *
-/// 1`.
+/// outward entrywise error radii `e_out` using precomputed `row_abs` bounds
+/// (`row_abs[i] >= sum_j abs(a(i, j))`).
 inline void fmaResidualBoundCm(const Eigen::MatrixXd& a,
                                const Eigen::MatrixXd& b,
                                const Eigen::MatrixXd& c,
