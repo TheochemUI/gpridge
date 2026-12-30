@@ -44,6 +44,15 @@ static_assert(
 static_assert(
     std::is_same_v<gpr_rgsaddle_kappa_report_t, rgsaddle_kappa_report_t>);
 static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
+static_assert(std::is_same_v<gpr_rgsaddle_topology_config_t,
+                             rgsaddle_topology_config_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_hvp_fn, rgsaddle_minmode_hvp_fn>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_saddle_check_t, rgsaddle_saddle_check_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_saddle_index_t, rgsaddle_saddle_index_t>);
+static_assert(std::is_same_v<gpr_rgsaddle_dlpack_workspace_t,
+                             rgsaddle_dlpack_workspace_t>);
 static_assert(sizeof(rgsaddle_force_gate_t) == sizeof(int32_t));
 static_assert(std::is_same_v<gpr::neb::RgsaddleClient::Band, RgsaddleBand*>);
 static_assert(
@@ -59,6 +68,8 @@ static_assert(std::is_same_v<decltype(&gpr::neb::activeGpRgsaddleSurface),
                              rgsaddle_surface_fn>);
 static_assert(std::is_same_v<decltype(&gpr::neb::gprRgsaddleSurface),
                              rgsaddle_surface_fn>);
+static_assert(
+    std::is_same_v<decltype(&gpr::neb::gprRgsaddleHvp), gpr_rgsaddle_hvp_fn>);
 
 gpr::AtomsConfiguration twoAtomConfig()
 {
@@ -717,4 +728,119 @@ TEST(RgsaddleClientTest, HostRetractsRgTrial)
     EXPECT_FALSE(interiors.wrote_raw_dest_trial)
         << "rgsaddle planted unretracted rgmin trial x";
     EXPECT_GE(interiors.step_calls, 1);
+}
+
+TEST(RgsaddleClientTest, AutoInternalSellaWithAnalyticHvpAndSeed)
+{
+    gpr::neb::RgsaddleClient client;
+    ASSERT_TRUE(client.load()) << client.lastMessage();
+    EXPECT_GE(client.abiMinor(), 87u);
+    EXPECT_TRUE(client.hasSellaAutoInternal());
+    EXPECT_TRUE(client.hasSaddleIndexModes());
+    EXPECT_TRUE(client.hasDlpackStepping());
+
+    const std::array<double, 9> pos = {0.0,   0.0, 0.0, 0.96, 0.0,
+                                       0.0,   -0.24, 0.93, 0.0};
+    const std::array<double, 3> masses = {16.0, 1.0, 1.0};
+    const std::array<uint8_t, 3> elements = {8, 1, 1};
+    gpr_rgsaddle_topology_config_t topo{};
+    ASSERT_EQ(client.topologyConfigDefault(&topo), RGSADDLE_OK);
+
+    gpr::neb::RgSellaSaddle saddle;
+    ASSERT_TRUE(saddle.bindAutoInternal(client, 3, pos.data(), masses.data(),
+                                        elements.data(), 1e-4,
+                                        RGSADDLE_FORCE_MAX_ATOM, 1, nullptr,
+                                        &topo));
+    EXPECT_TRUE(saddle.isInternal());
+    EXPECT_EQ(client.orderOneSessionKind(), 1);
+
+    struct QuadSurface {
+        std::array<double, 9> ref;
+        std::array<double, 9> diag;
+        int hvp_calls = 0;
+    } ctx{pos, {-1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 2.5, 3.5, 4.5}, 0};
+
+    auto hvp = [](void* user, int64_t n_dof, const double*, const double* v,
+                  double* action) -> int {
+        auto* q = static_cast<QuadSurface*>(user);
+        ++q->hvp_calls;
+        for (int64_t i = 0; i < n_dof; ++i)
+            action[i] = q->diag[static_cast<std::size_t>(i)] * v[i];
+        return RGSADDLE_OK;
+    };
+    auto surface = [](void* user,
+                      rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
+        auto* q = static_cast<QuadSurface*>(user);
+        for (int64_t s = 0; s < req->n_images; ++s) {
+            const double* p = req->positions + s * 9;
+            double* g = req->gradients + s * 9;
+            double e = 0.0;
+            for (int i = 0; i < 9; ++i) {
+                const double d =
+                    p[i] - q->ref[static_cast<std::size_t>(i)] +
+                    (i == 3 ? 0.03 : 0.0);
+                e += 0.5 * q->diag[static_cast<std::size_t>(i)] * d * d;
+                g[i] = q->diag[static_cast<std::size_t>(i)] * d;
+            }
+            req->energies[s] = e;
+        }
+        return RGSADDLE_OK;
+    };
+
+    const std::array<double, 9> seed = {1.0, 0.0, 0.0, -1.0, 0.0,
+                                        0.0, 0.0, 0.0, 0.0};
+    ASSERT_TRUE(saddle.setHvp(hvp, &ctx));
+    EXPECT_TRUE(saddle.seedMode(seed.data(), -1.0));
+
+    gpr_rgsaddle_report_t report{};
+    ASSERT_TRUE(saddle.step(surface, &ctx, report));
+    std::array<double, 9> moved{};
+    ASSERT_TRUE(saddle.position(moved.data()));
+    EXPECT_GT(ctx.hvp_calls, 0);
+}
+
+TEST(RgsaddleClientTest, SaddleIndexWithModesAnalyticHvpZeroGradientCalls)
+{
+    gpr::neb::RgsaddleClient client;
+    ASSERT_TRUE(client.load()) << client.lastMessage();
+
+    const std::array<double, 9> pos = {0.0,  0.0, 0.0, 1.2, 0.1,
+                                       0.0,  0.2, 1.1, 0.05};
+    const std::array<double, 9> zero_grad = {};
+    struct QuadDiag {
+        std::array<double, 9> diag;
+        int hvp_calls = 0;
+    };
+    auto hvp = [](void* user, int64_t n_dof, const double*, const double* v,
+                  double* action) -> int {
+        auto* q = static_cast<QuadDiag*>(user);
+        ++q->hvp_calls;
+        for (int64_t i = 0; i < n_dof; ++i)
+            action[i] = q->diag[static_cast<std::size_t>(i)] * v[i];
+        return RGSADDLE_OK;
+    };
+
+    gpr_rgsaddle_saddle_check_t check{};
+    ASSERT_EQ(client.saddleCheckDefault(&check), RGSADDLE_OK);
+    check.lowest = 4;
+    check.max_actions = 40;
+
+    QuadDiag index2{{0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0}, 0};
+    const std::array<uint8_t, 3> fixed = {1, 0, 0};
+    gpr_rgsaddle_saddle_index_t out{};
+    std::array<double, 4> curvatures{};
+    std::array<double, 4 * 9> modes{};
+    ASSERT_EQ(client.saddleIndexWithModes(
+                  &check, 3, pos.data(), zero_grad.data(), nullptr,
+                  fixed.data(), nullptr, nullptr, hvp, &index2, &out,
+                  curvatures.data(), 4, modes.data(), 4),
+              RGSADDLE_OK);
+    EXPECT_EQ(out.certified, 1);
+    EXPECT_EQ(out.index, 2);
+    EXPECT_EQ(out.evaluations, 0);
+    EXPECT_GT(index2.hvp_calls, 0);
+    EXPECT_NEAR(curvatures[0], -2.0, 1e-4);
+    EXPECT_NEAR(curvatures[1], -0.5, 1e-4);
+    EXPECT_GT(std::abs(modes[3]), 0.99);
+    EXPECT_GT(std::abs(modes[9 + 4]), 0.99);
 }
