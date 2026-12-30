@@ -53,7 +53,7 @@ bool trainingProductHasCertifiedGram();
 
 /// @brief Compute certified nearest-even symmetric `out = x * x^T` via a loaded
 /// `rgsafemath_gram_filter_v1` plugin, completing any undecided NaN entries on
-/// the host with `rgsafemath::ExactAccumulator<2>`.
+/// the host with `rgsafemath::exact_gram_column`.
 ///
 /// Returns false when no certified Gram plugin is loaded or when `x.cols()`
 /// exceeds the v1 single-block bound (131068). Throws on invalid shapes,
@@ -65,8 +65,7 @@ bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
 /// @brief Allocating certified nearest-even symmetric Gram `x * x^T`.
 ///
 /// Dispatches through `tryCertifiedTrainingGram` when a certified Gram plugin
-/// is loaded and falls back to exact host accumulation via
-/// `rgsafemath::ExactAccumulator<2>`.
+/// is loaded. Host products use certified row dots with exact fallback.
 Eigen::MatrixXd certifiedTrainingGram(ConstProductMatrix x,
                                       bool correction = true,
                                       std::uint64_t* undecided_out = nullptr);

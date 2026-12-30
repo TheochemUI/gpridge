@@ -114,11 +114,10 @@ extern "C" __attribute__((visibility("default"))) int rgsafemath_gram_filter_v1(
     char* error, size_t capacity)
 {
     try {
-        constexpr int64_t kMaxK = 131068;
         if (!workspace || !undecided || (correction != 0 && correction != 1))
             throw std::invalid_argument(
                 "invalid rgsafemath_gram_filter_v1 arguments");
-        if (n < 0 || k < 1 || k > kMaxK)
+        if (n < 0 || k < 1 || k > RGSAFEMATH_GRAM_MAX_K)
             throw std::invalid_argument(
                 "invalid rgsafemath_gram_filter_v1 dimensions");
         if (std::fegetround() != FE_TONEAREST)

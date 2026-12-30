@@ -36,7 +36,9 @@ library that cannot load or execute raises an error.
 ## Build and select
 
 The standalone build in `gpr/linalg/gemmul8` links the GEMMul8 static library.
-Its default revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
+It reads the training ABI from the installed `rgsafemath_gram.h` or the
+rgsafemath checkout selected by the GPRidge wrap.
+The default GEMMul8 revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
 CUDA builds require toolkit 12.9 or newer. The build also provides a HIP
 configuration for the Heterogeneous-compute Interface for Portability (HIP)
 through `GPR_GPU_BACKEND=HIP`.
@@ -305,8 +307,13 @@ companion host/device utilities tailored for GP covariance assembly:
   `gpr/linalg/TrainingProduct.h` (`trainingProductHasCertifiedGram`,
   `tryCertifiedTrainingGram`, `certifiedTrainingGram`) and exports it from
   `libgpr_scheme2_product.so`, completing any undecided entries on the host
-  with `rgsafemath::ExactAccumulator<2>` (and falling back to exact host
-  accumulation when no certified Gram plugin is loaded).
+  with `rgsafemath::exact_gram_column`. Each column owns its reflection.
+  An undecided entry in either triangle causes the pair to be evaluated.
+  For a full host product, GPRidge packs the rows once and assigns columns
+  to its tile workers. The rgsafemath dot product uses the error bound to
+  certify a rounding interval and sums the products exactly on refusal.
+  When the copy would exceed the rank's workspace budget, the same kernel
+  works directly on the strided input.
 - `rgsafemath_kernel_exp.hpp`: `rgsm::covariance::enclosed_kernel_exp` encloses
   `exp(x)` for nonpositive binary64 kernel arguments in Q16.112 arithmetic
   without calling libm `exp`, succeeding only when both interval endpoints

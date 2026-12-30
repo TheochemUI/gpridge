@@ -5,23 +5,25 @@
 #include <dlfcn.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <rgsafemath_gram.hpp>
 #include <stdexcept>
 
-#include "ExactSum.h"
+#if defined(GPR_LINALG_SCALAPACK)
+#include "DistributedState.h"
+#endif
 #include "LinalgThreads.h"
+#include "MemoryBudget.h"
+#include "TileParallel.h"
 #include "TrainingProductApi.h"
 #include "schemeii/SchemeII.h"
 
 namespace gpr::linalg {
 namespace {
-constexpr Eigen::Index kGramFilterMaxK = 131068;
-
 struct ProductLibrary {
     void* library = nullptr;
     void* workspace = nullptr;
@@ -56,21 +58,53 @@ std::size_t columnMajorSpanLength(Eigen::Index rows, Eigen::Index cols,
            static_cast<std::size_t>(rows);
 }
 
+template <class Matrix>
+void completeColumns(const Matrix& x, ProductMatrix out, bool filtered)
+{
+    // Column j also owns its reflection. No other task reads or writes it.
+    parallelFor(x.rows(), [&](long j) {
+        rgsafemath::exact_gram_column(
+            x.rows(), x.cols(), x.data(), x.rowStride(), x.colStride(),
+            out.data(), out.outerStride(), j, filtered);
+    });
+}
+
+bool canPackRows(Eigen::Index entries)
+{
+    // Avoid filesystem probes for small workspaces. For larger copies
+    // reserve half of each rank's remaining headroom for the fit.
+    constexpr auto local_bytes = 8 * 1024 * 1024;
+    if (entries <= static_cast<Eigen::Index>(local_bytes / sizeof(double)))
+        return true;
+    int ranks = 1;
+#if defined(GPR_LINALG_SCALAPACK)
+    ranks = DistributedState::instance().node_ranks();
+#endif
+    auto budget = availableHostBudget();
+    if (budget) *budget /= 2;
+    return fitsRankShare(entries * sizeof(double), budget, ranks);
+}
+
 void completeGramExact(ConstProductMatrix x, ProductMatrix out, bool only_nan)
 {
-    const Eigen::Index n = x.rows();
-    const Eigen::Index k = x.cols();
-    for (Eigen::Index j = 0; j < n; ++j) {
-        for (Eigen::Index i = j; i < n; ++i) {
-            if (only_nan && !std::isnan(out(i, j))) continue;
-            ExactAccumulator<2> sum;
-            for (Eigen::Index t = 0; t < k; ++t) sum.addProduct(x(i, t), x(j, t));
-            const double value = sum.value();
-            out(i, j) = value;
-            out(j, i) = value;
-        }
+    // A filtered product can have just one missing pair. Complete it in
+    // place. A full product reuses every row n times, so pack those rows
+    // once for the contiguous certified dot product.
+    if (only_nan || x.rows() == 1 || x.cols() == 1 || !canPackRows(x.size())) {
+        completeColumns(x, out, only_nan);
+        return;
     }
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> rows;
+    try {
+        rows.resize(x.rows(), x.cols());
+    } catch (const std::bad_alloc&) {
+        completeColumns(x, out, false);
+        return;
+    }
+    parallelFor(x.rows(), [&](long i) { rows.row(i) = x.row(i); });
+    completeColumns(rows, out, false);
 }
+
 std::mutex configuration;
 std::shared_ptr<ProductLibrary> configured;
 std::shared_ptr<const schemeii::Context> configured_scheme;
@@ -225,7 +259,7 @@ bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
         if (undecided_out) *undecided_out = 0;
         return true;
     }
-    if (k > kGramFilterMaxK) return false;
+    if (k > RGSAFEMATH_GRAM_MAX_K) return false;
 
     std::uint64_t undecided = 0;
     {
