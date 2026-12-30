@@ -2564,6 +2564,7 @@ test(
     'test_predict_residual_gate',
     predict_residual_gate,
     workdir: meson.project_source_root(),
+    env: test_env,
     timeout: 60,
 )
 
@@ -2582,6 +2583,7 @@ if mpmath_probe.returncode() == 0
             predict_residual_gate,
         ],
         workdir: meson.project_source_root(),
+        env: test_env,
         timeout: 120,
     )
 endif
@@ -2681,6 +2683,12 @@ if not is_disabler(cpmd_engine_lib)
     rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
+    if conda_prefix != ''
+        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+    endif
+    foreach _toolchain_libdir : toolchain_libdirs
+        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+    endforeach
     rgpot_host_loader_env.set(
         'CARGO_TARGET_DIR',
         meson.project_build_root() / 'rgpot-host-loader-target',

@@ -4395,6 +4395,9 @@ if get_option('with_tests')
         if compiler_runtime_dir != ''
             shutdown_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            shutdown_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         # LD_PRELOAD of the probe puts it ahead of libasan. Preload the
         # sanitizer runtimes first, and only for a sanitizer build.
         if sanitizer_runtime_preload.length() > 0 and cpp_compiler.get_id() != 'clang'
@@ -4412,6 +4415,9 @@ if get_option('with_tests')
         if compiler_runtime_dir != ''
             doc_env.prepend('LD_LIBRARY_PATH', compiler_runtime_dir)
         endif
+        foreach _toolchain_libdir : toolchain_libdirs
+            doc_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
+        endforeach
         if sanitizer_runtime_preload.length() > 0
             doc_env.set(
                 'GPR_SANITIZER_PRELOAD',
