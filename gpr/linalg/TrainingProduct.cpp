@@ -63,14 +63,15 @@ void completeColumns(const Matrix& x, ProductMatrix out, bool filtered)
 {
     // Column j also owns its reflection. No other task reads or writes it.
     auto complete = [&](long j) {
-        rgsafemath::exact_gram_column(
-            x.rows(), x.cols(), x.data(), x.rowStride(), x.colStride(),
-            out.data(), out.outerStride(), j, filtered);
+        rgsafemath::exact_gram_column(x.rows(), x.cols(), x.data(),
+                                      x.rowStride(), x.colStride(), out.data(),
+                                      out.outerStride(), j, filtered);
     };
     // Form the triangular work estimate without overflowing n * n * k.
     constexpr Eigen::Index serial_products = 4096;
     if (x.size() <= 2 * serial_products / (x.rows() + 1)) {
-        for (Eigen::Index j = 0; j < x.rows(); ++j) complete(j);
+        for (Eigen::Index j = 0; j < x.rows(); ++j)
+            complete(j);
     } else {
         parallelFor(x.rows(), complete);
     }

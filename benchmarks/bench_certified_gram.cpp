@@ -36,7 +36,7 @@ Eigen::MatrixXd strided(const Eigen::MatrixXd& x)
     Eigen::MatrixXd y(n, n);
     for (int j = 0; j < n; ++j) {
         rgsafemath::exact_gram_column(n, x.cols(), x.data(), x.rowStride(),
-                                     x.colStride(), y.data(), n, j, false);
+                                      x.colStride(), y.data(), n, j, false);
     }
     return y;
 }
@@ -52,8 +52,8 @@ void measure(int n, int k, int workers, int repeats)
         for (int order: {0, 1}) {
             const bool packed = order != (rep & 1);
             const auto start = Clock::now();
-            const auto y = packed ? gpr::linalg::certifiedTrainingGram(x)
-                                  : strided(x);
+            const auto y =
+                packed ? gpr::linalg::certifiedTrainingGram(x) : strided(x);
             const auto elapsed = Clock::now() - start;
             if (y.rows() != n || y.cols() != n ||
                 std::memcmp(y.data(), reference.data(),
@@ -61,11 +61,11 @@ void measure(int n, int k, int workers, int repeats)
                 throw std::runtime_error("certified Gram bits differ");
             }
             if (rep >= 0) {
-                std::cout << n << ' ' << k << ' ' << workers << ' ' << rep
-                          << ' ' << packed << ' '
-                          << std::chrono::duration_cast<Nanoseconds>(elapsed)
-                                 .count()
-                          << '\n';
+                std::cout
+                    << n << ' ' << k << ' ' << workers << ' ' << rep << ' '
+                    << packed << ' '
+                    << std::chrono::duration_cast<Nanoseconds>(elapsed).count()
+                    << '\n';
             }
         }
     }

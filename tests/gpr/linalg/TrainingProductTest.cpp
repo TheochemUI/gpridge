@@ -233,7 +233,8 @@ TEST_F(TrainingProductTest, HostGramMatchesEveryBitAcrossTileBudgets)
             parallelFor(nested.size(), [&](long index) {
                 nested[index] = certifiedTrainingGram(x);
             });
-            for (const auto& result: nested) check(result);
+            for (const auto& result: nested)
+                check(result);
         }
     }
 }

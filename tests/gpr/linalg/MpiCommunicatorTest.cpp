@@ -295,7 +295,8 @@ TEST(MpiCommunicatorTest, ParticleGradientsAgreeWithSerialEvenOnIdleRanks)
     const auto world = MpiContext::world();
     auto make = [] {
         SteinVariational solver;
-        solver.initFromCCD(Eigen::VectorXd::Zero(1), Eigen::MatrixXd::Identity(1, 1));
+        solver.initFromCCD(Eigen::VectorXd::Zero(1),
+                           Eigen::MatrixXd::Identity(1, 1));
         return solver;
     };
     const auto normal = [](const Eigen::VectorXd& x) -> Eigen::VectorXd {
@@ -317,12 +318,13 @@ TEST(MpiCommunicatorTest, ParticleGradientsAgreeWithSerialEvenOnIdleRanks)
                   std::bit_cast<std::uint64_t>(serial.particles()[i][0]));
 
     // Only the owner of the negative axial point sees the bad value.
-    for (int size : {0, 1, 2}) {
+    for (int size: {0, 1, 2}) {
         auto solver = make();
         auto malformed = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
             if (x[0] >= 0.0) return normal(x);
             return Eigen::VectorXd::Constant(
-                size, size == 1 ? std::numeric_limits<double>::quiet_NaN() : 0.0);
+                size,
+                size == 1 ? std::numeric_limits<double>::quiet_NaN() : 0.0);
         };
         const auto before = solver.particles();
         EXPECT_EQ(solver.fit(malformed, 3, 0.05, 0.0, world), 0);

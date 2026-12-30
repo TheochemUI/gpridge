@@ -4,16 +4,16 @@
 
 #include "SteinVariational.h"
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/QR>
 #include <algorithm>
 #include <cmath>
 #include <exception>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <vector>
 
 #include "gpr/linalg/BackendContext.h"
-
 #include "gpr/linalg/CollectiveAssembly.h"
 #include "gpr/linalg/MpiCollectives.h"
 
