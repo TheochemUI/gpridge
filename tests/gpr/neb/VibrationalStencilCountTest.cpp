@@ -796,3 +796,94 @@ TEST(VibrationalStencilCount, LanczosCertifiesLargeSystemWithFewerCalls)
     EXPECT_EQ(min_result.index_negative, 0);
     EXPECT_EQ(min_result.index_unresolved, 0);
 }
+
+TEST(VibrationalStencilCount,
+     LanczosForceStopCertifySeedsWithClimbingTangent)
+{
+    constexpr int kAtoms = 12;
+    constexpr int kDof = 3 * kAtoms;
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(kDof);
+    for (int i = 0; i < kAtoms; ++i) {
+        center(3 * i) = 1.5 * i;
+        center(3 * i + 1) = 0.25 * (i % 3);
+        center(3 * i + 2) = 0.15 * (i % 2);
+    }
+    const Eigen::VectorXd m = Eigen::VectorXd::Ones(kAtoms);
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(center, m);
+    ASSERT_EQ(basis.rows(), kDof);
+    const Eigen::Index n_vib = basis.cols();
+    ASSERT_EQ(n_vib, kDof - 6);
+
+    const Eigen::Index neg_idx = n_vib - 5;
+    Eigen::VectorXd diag_vib(n_vib);
+    for (Eigen::Index i = 0; i < n_vib; ++i)
+        diag_vib(i) = 5.0 + 2.5 * static_cast<double>(i);
+    diag_vib(neg_idx) = -0.25;
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd u_neg = basis.col(neg_idx).normalized();
+    const Eigen::VectorXd g0 = Eigen::VectorXd::Zero(kDof);
+
+    gpr::AtomsConfiguration atoms = frameOf(m);
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Lanczos;
+
+    const auto run_with_endpoints = [&](const Eigen::VectorXd& left,
+                                        const Eigen::VectorXd& right,
+                                        int& calls_out) {
+        gpr::neb::resetForceStopStencilCache();
+        calls_out = 0;
+        gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+            ++calls_out;
+            const Eigen::VectorXd dx = x - center;
+            const Eigen::VectorXd g = H * dx;
+            return std::pair<double, Eigen::VectorXd>{0.5 * dx.dot(g), g};
+        };
+        gpr::neb::GPNEBResult res;
+        res.converged = true;
+        res.max_energy_image = 1;
+        res.path = std::make_unique<gpr::neb::NEBPath>(left, right, 1);
+        res.path->image(0).energy = -0.2;
+        res.path->image(0).gradient = g0;
+        res.path->image(0).evaluated = true;
+        res.path->image(1).positions = center;
+        res.path->image(1).energy = 0.0;
+        res.path->image(1).gradient = g0;
+        res.path->image(1).evaluated = true;
+        res.path->image(2).energy = -0.2;
+        res.path->image(2).gradient = g0;
+        res.path->image(2).evaluated = true;
+        gpr::neb::certifyForceStoppedNeb(res, oracle, config, &atoms);
+        return res;
+    };
+
+    int aligned_calls = 0;
+    const auto aligned =
+        run_with_endpoints(center - 0.5 * u_neg, center + 0.5 * u_neg,
+                           aligned_calls);
+    ASSERT_TRUE(aligned.converged);
+    ASSERT_TRUE(aligned.force_stop_certified);
+    EXPECT_EQ(aligned.index_negative, 1);
+    EXPECT_EQ(aligned.index_unresolved, 0);
+    EXPECT_EQ(aligned.force_stop_certificate_calls, aligned_calls);
+    ASSERT_EQ(aligned.force_stop_modes.rows(), kDof);
+    ASSERT_GE(aligned.force_stop_modes.cols(), 1);
+    EXPECT_GT(std::abs(aligned.force_stop_modes.col(0).dot(u_neg)), 0.99);
+    // Column 0 is the reused center; column 1 is the first Lanczos probe,
+    // which must align with the seeded climbing-image band tangent.
+    ASSERT_GE(aligned.force_stop_positions.cols(), 2);
+    const Eigen::VectorXd first_probe =
+        (aligned.force_stop_positions.col(1) - center).normalized();
+    EXPECT_GT(std::abs(first_probe.dot(u_neg)), 0.999);
+
+    int unseeded_calls = 0;
+    const auto unseeded = run_with_endpoints(center, center, unseeded_calls);
+    ASSERT_TRUE(unseeded.converged);
+    ASSERT_TRUE(unseeded.force_stop_certified);
+    EXPECT_EQ(unseeded.index_negative, 1);
+    EXPECT_LE(aligned_calls, unseeded_calls);
+    EXPECT_LT(aligned_calls, 2 * n_vib);
+}

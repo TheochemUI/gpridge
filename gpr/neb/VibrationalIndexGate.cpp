@@ -1045,7 +1045,8 @@ bool seedDimerModeFromForceStop(gpr::Coord& orient,
 
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
-                            const gpr::AtomsConfiguration* atoms)
+                            const gpr::AtomsConfiguration* atoms,
+                            gpr::GaussianProcessRegression* gp)
 {
     if (!config.force_stop_certificate) return;
     if (!result.converged || !result.path) return;
@@ -1145,9 +1146,42 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             };
             const Eigen::VectorXd* gradient =
                 reuse ? &climbing.gradient : nullptr;
+            Eigen::VectorXd mode_hint;
+            const Eigen::VectorXd tangent = path.tangentAt(image);
+            if (tangent.size() == x.size() && tangent.allFinite() &&
+                tangent.norm() > 0.0) {
+                mode_hint = tangent.normalized();
+            }
+            const bool surrogate_geometry =
+                gp != nullptr && atoms != nullptr &&
+                atoms->atoms_mov.type.size() > 0 &&
+                3 * atoms->atoms_mov.type.size() == x.size();
+            if (surrogate_geometry) {
+                const Eigen::VectorXd* seed =
+                    mode_hint.size() == x.size() ? &mode_hint : nullptr;
+                const auto surrogate = detail::measureLanczosIndex(
+                    x, frame.masses, step, step, {}, gradient, frame.frozen_ptr,
+                    seed, gp, frame.periodic, frame.anchored);
+                if (surrogate.measurement.measured &&
+                    surrogate.measurement.negative >= 1 &&
+                    surrogate.modes.rows() == x.size() &&
+                    surrogate.modes.cols() > 0 &&
+                    surrogate.modes.col(0).allFinite() &&
+                    surrogate.modes.col(0).norm() > 0.0) {
+                    mode_hint = surrogate.modes.col(0).normalized();
+                }
+            }
+            if (mode_hint.size() == x.size()) {
+                mode_hint = detail::broadcastRootVector(mode_hint);
+            }
+            const Eigen::VectorXd* hint_ptr =
+                mode_hint.size() == x.size() && mode_hint.allFinite() &&
+                        mode_hint.norm() > 0.0
+                    ? &mode_hint
+                    : nullptr;
             const auto lanczos = detail::measureLanczosIndex(
                 x, frame.masses, step, step, force_fn, gradient,
-                frame.frozen_ptr, nullptr, nullptr, frame.periodic,
+                frame.frozen_ptr, hint_ptr, nullptr, frame.periodic,
                 frame.anchored);
             latest = lanczos.measurement;
             lanczos_modes = lanczos.modes;

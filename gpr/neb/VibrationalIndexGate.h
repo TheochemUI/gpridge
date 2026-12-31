@@ -471,14 +471,19 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 [[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
                                               int n_images);
 
-/// The force loop has already stopped. Measure one Cartesian stencil and
-/// certify a first-order saddle. With more than one negative mode the image
-/// leaves along the extra one. With none it rests in a minimum and moves to
-/// the barrier beside it (detail::leaveMinimum). ~index_continue~ then asks
-/// the caller to resume the band.
+/// @brief Certify a force-stopped climbing image with an oracle Hessian stencil.
+///
+/// The force loop has already stopped. Measure one Cartesian stencil (or
+/// matrix-free block-Lanczos when configured) and certify a first-order
+/// saddle. With more than one negative mode the image leaves along the extra
+/// one. With none it rests in a minimum and moves to the barrier beside it
+/// (detail::leaveMinimum). ~index_continue~ then asks the caller to resume
+/// the band. When `gp` is non-null, its surrogate Hessian mode may refine
+/// the Lanczos starting direction alongside the climbing-image band tangent.
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
-                            const gpr::AtomsConfiguration* atoms);
+                            const gpr::AtomsConfiguration* atoms,
+                            gpr::GaussianProcessRegression* gp = nullptr);
 
 /// Drop the in-process stencil cache. Tests use this so a previous
 /// geometry cannot satisfy a later count.
