@@ -20,6 +20,12 @@ changelog management.
 - Bundled `rgsafemath` pins signed `v0.26.0` (`4ee8b428a2093fc6cd0a9b144cd3639c387da37c`) and bumps the Meson dependency floor to `>=0.26.0`.
 - In `gprd`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
 - In `gprn`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
+- Release workflows verify uploaded PyPI digests, publish signed GitHub Releases with CycloneDX bills of materials and provenance attestations, add crates.io Trusted Publishing for `gpridge-sys` (`.github/workflows/publish.yml`), and scope CI push triggers to integration and release refs.
+
+### Fixed
+
+- Updated the documented `rgpot_engine_abi_stamp` minor version to `1.14` (layout `1`) to match the pinned `rgpot` wrap, fixing the ASE/eOn documentation example test and restoring documentation deployment.
+- Pinned the TLA+ formal workflow to `v1.7.4` and scoped conda library paths in `test_cpmd_rgpot_host_loader` to the test executable only.
 
 ## 2.2.0 - 2026-12-30
 

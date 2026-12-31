@@ -93,8 +93,10 @@ index-test selection. The linked library runs the test.
 from =gpr/capi/gpridge_c.h= and the crate links the installed
 =libgpridge=. It does not build the C++ core and does not call
 =gpr_abi_check= itself, so a program that uses it calls that function once
-at start. The crate is described on [[file:rust.org][the Rust page]]. A CI job
-runs its test; no job publishes it.
+at start. The crate is described on [[file:rust.org][the Rust page]].
+=.github/workflows/native-registries.yml= tests it, and
+=.github/workflows/publish.yml= publishes tagged releases to crates.io through
+Trusted Publishing.
 
 ** Plugin ABIs gpridge implements
 

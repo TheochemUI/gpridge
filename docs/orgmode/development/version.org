@@ -51,8 +51,8 @@ while it builds. Sphinx reads the =meson.build= line in =docs/source/conf.py=.
 
 * Check the copies
 
-The workflow =.github/workflows/version-sot.yml= runs on every push and pull
-request. Its steps are:
+The workflow =.github/workflows/version-sot.yml= runs on pull requests and on
+pushes to =develop=, =main=, and version tags. Its steps are:
 
 #+begin_src bash :eval no :why needs the docs pixi environment and a git checkout
 pixi run --locked -e docs python scripts/check_version_sot.py
@@ -104,10 +104,15 @@ from the checks and the publish job.
    =.github/workflows/wheels.yml= runs after the wheels and the source
    distribution have been built and installed in clean environments. It first
    runs =scripts/check_publish_artifacts.py=, which requires every
-   distribution's version to equal the tag, and then uploads to PyPI through
-   Trusted Publishing.
+   distribution's version to equal the tag, uploads to PyPI through Trusted
+   Publishing, and verifies every uploaded digest against PyPI. The
+   =github-release= job then publishes the signed GitHub Release with release
+   notes, a CycloneDX bill of materials, checksums, and build provenance
+   attestations.
+6. =.github/workflows/publish.yml= publishes =rust/gpridge-sys= to crates.io
+   through Trusted Publishing when dispatched with a stable tag.
 
-The native packages (pkg-config and CMake, Fortran fpm, Rust, R, Julia and
+The other native packages (pkg-config and CMake, Fortran fpm, R, Julia and
 conda) are built and tested by =.github/workflows/native-registries.yml= and
 are not uploaded by any workflow. The archival steps that follow a release
 are in [[file:publication.org][Publishing software and reproduction records]].
