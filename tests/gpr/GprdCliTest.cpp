@@ -2987,7 +2987,6 @@ TEST(GprdCliTest, NoCiteFlagIsParsedAndSuppressesCitations)
     }
 }
 
-<<<<<<< HEAD
 namespace {
 
 struct NamedRgminMethod {
