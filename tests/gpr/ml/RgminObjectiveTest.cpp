@@ -4,9 +4,13 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/ml/RgminOpt.h"
@@ -767,6 +771,119 @@ TEST(RgminOptTest, H2coRotationRefitStopsOnTheUnlimitedPlateau)
     EXPECT_FALSE(optimizer.failedOptim);
     EXPECT_LE(objective.calls, 40);
     EXPECT_GT(objective.calls, 0);
+}
+
+struct NamedMethod {
+    const char* name;
+    rgmin_method_t method;
+};
+
+constexpr std::array<NamedMethod, 19> admittedMethods{{
+    {"lbfgs", RGMIN_LBFGS},
+    {"bfgs", RGMIN_BFGS},
+    {"sr1", RGMIN_SR1},
+    {"sr2", RGMIN_SR2},
+    {"steepest", RGMIN_STEEPEST},
+    {"adam", RGMIN_ADAM},
+    {"bb", RGMIN_BB},
+    {"fire", RGMIN_FIRE},
+    {"fire2", RGMIN_FIRE2},
+    {"dogleg", RGMIN_DOGLEG},
+    {"pso", RGMIN_PSO},
+    {"polak-ribiere", RGMIN_POLAK_RIBIERE},
+    {"fletcher-reeves", RGMIN_FLETCHER_REEVES},
+    {"hestenes-stiefel", RGMIN_HESTENES_STIEFEL},
+    {"dai-yuan", RGMIN_DAI_YUAN},
+    {"conjugate-descent", RGMIN_CONJUGATE_DESCENT},
+    {"hager-zhang", RGMIN_HAGER_ZHANG},
+    {"liu-storey", RGMIN_LIU_STOREY},
+    {"fr-pr", RGMIN_FR_PR},
+}};
+
+void expectMethod(const std::string& name, rgmin_method_t expected)
+{
+    rgmin_method_t out = expected == RGMIN_LBFGS ? RGMIN_BFGS : RGMIN_LBFGS;
+    EXPECT_TRUE(funcmin::RgminOpt::methodFromName(name.c_str(), out)) << name;
+    EXPECT_EQ(out, expected) << name;
+}
+
+void expectRefused(const char* name)
+{
+    rgmin_method_t out = RGMIN_ADAM;
+    EXPECT_FALSE(funcmin::RgminOpt::methodFromName(name, out))
+        << (name ? name : "(null)");
+    EXPECT_EQ(out, RGMIN_ADAM) << (name ? name : "(null)");
+}
+
+TEST(RgminOptTest, MethodFromNameAdmitsEachGradientMethod)
+{
+    static_assert(noexcept(funcmin::RgminOpt::methodFromName(
+        "", std::declval<rgmin_method_t&>())));
+    for (const auto& entry: admittedMethods)
+        expectMethod(entry.name, entry.method);
+}
+
+TEST(RgminOptTest, MethodFromNameAcceptsRgminAliases)
+{
+    const NamedMethod aliases[] = {
+        {"sd", RGMIN_STEEPEST},         {"steepest_descent", RGMIN_STEEPEST},
+        {"cg", RGMIN_POLAK_RIBIERE},    {"pr", RGMIN_POLAK_RIBIERE},
+        {"fr", RGMIN_FLETCHER_REEVES},  {"hs", RGMIN_HESTENES_STIEFEL},
+        {"dy", RGMIN_DAI_YUAN},         {"cd", RGMIN_CONJUGATE_DESCENT},
+        {"hz", RGMIN_HAGER_ZHANG},      {"ls", RGMIN_LIU_STOREY},
+        {"barzilai_borwein", RGMIN_BB},
+    };
+    for (const auto& entry: aliases)
+        expectMethod(entry.name, entry.method);
+}
+
+TEST(RgminOptTest, MethodFromNameIgnoresCaseAndSeparator)
+{
+    for (const auto& entry: admittedMethods) {
+        std::string upper = entry.name;
+        std::string underscore = entry.name;
+        std::string spaced = entry.name;
+        for (std::size_t i = 0; i < upper.size(); ++i) {
+            upper[i] = static_cast<char>(
+                std::toupper(static_cast<unsigned char>(upper[i])));
+            if (underscore[i] == '-') {
+                underscore[i] = '_';
+                spaced[i] = ' ';
+            }
+        }
+        expectMethod(upper, entry.method);
+        expectMethod(underscore, entry.method);
+        expectMethod(spaced, entry.method);
+    }
+}
+
+TEST(RgminOptTest, MethodFromNameRefusesNewtonAndRfo)
+{
+    for (const char* name: {"newton", "rfo", "Newton", "RFO"}) {
+        rgmin_method_t known{};
+        ASSERT_EQ(rgmin_method_from_name(name, &known), RGMIN_SUCCESS) << name;
+        expectRefused(name);
+    }
+}
+
+TEST(RgminOptTest, MethodFromNameRefusesOtherRgminMethods)
+{
+    for (const char* name:
+         {"quickmin", "diis", "ode12r", "newton-cg", "newton-pcg", "pr-plus",
+          "eon-cg", "gromacs-steep", "gromacs-cg", "gromacs-lbfgs", "rcg"}) {
+        rgmin_method_t known{};
+        ASSERT_EQ(rgmin_method_from_name(name, &known), RGMIN_SUCCESS) << name;
+        expectRefused(name);
+    }
+}
+
+TEST(RgminOptTest, MethodFromNameRefusesNullAndUnknownInput)
+{
+    expectRefused(nullptr);
+    expectRefused("");
+    expectRefused("not-a-method");
+    expectRefused("lbfgs2");
+    expectRefused("\xff");
 }
 
 }  // namespace

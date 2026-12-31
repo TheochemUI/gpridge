@@ -1522,6 +1522,35 @@ TEST(GprnCliTest, CanonicalArgvIsThePublicationBand)
     EXPECT_EQ(config.adaptive_prune_max_observations, 128);
 }
 
+TEST(GprnCliTest, RgminAliasReachesTheNebConfig)
+{
+    auto cliFor = [](const char* mode) {
+        std::array<char*, 7> argv = {
+            const_cast<char*>("gprn"),
+            const_cast<char*>("--reactant"),
+            const_cast<char*>("r.con"),
+            const_cast<char*>("--product"),
+            const_cast<char*>("p.con"),
+            const_cast<char*>("--hyperparameter-mode"),
+            const_cast<char*>(mode),
+        };
+        return parseCli(static_cast<int>(argv.size()), argv.data());
+    };
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig admitted;
+    applyCliToNebConfig(cliFor("rgmin:sd"), frame, frame, admitted);
+    EXPECT_EQ(admitted.hyperparameter_mode,
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    EXPECT_TRUE(admitted.rgmin_method_set);
+    EXPECT_EQ(admitted.rgmin_method, RGMIN_STEEPEST);
+
+    gpr::neb::GPNEBConfig refused;
+    EXPECT_THROW(
+        applyCliToNebConfig(cliFor("rgmin:newton"), frame, frame, refused),
+        std::runtime_error);
+    EXPECT_FALSE(refused.rgmin_method_set);
+}
+
 TEST(GprnCliTest, RejectsRigidNullDeflationWithDefaultPrincipledNugget)
 {
     // Enabling --gp-rigid-null-deflation without disabling --principled-nugget
