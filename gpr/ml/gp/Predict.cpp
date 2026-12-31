@@ -1171,9 +1171,13 @@ bool GaussianProcessRegression::canCertifyPosteriorMeanPrediction() const
         hasDevicePosterior()) {
         return false;
     }
+    bool distributed_factor = false;
 #ifdef GPR_LINALG_SCALAPACK
-    if (scalapack_state_ && scalapack_state_->training_cholesky_is_distributed)
-        return false;
+    if (scalapack_state_ &&
+        scalapack_state_->training_cholesky_is_distributed) {
+        if (backend().distributed().nprocs() > 1) return false;
+        distributed_factor = true;
+    }
 #endif
     if (y_scale_ != 1.0 || y_mean_ != 0.0 || priorMeanActive() ||
         secant_quadratic_prior_active_) {
@@ -1185,14 +1189,12 @@ bool GaussianProcessRegression::canCertifyPosteriorMeanPrediction() const
         sexpat_cov_func == nullptr) {
         return false;
     }
-    if (descriptor_predictor_ready_ &&
-        hssvd_dual_predict_weights_.size() == n &&
-        hssvd_train_qtil_.rows() > 0) {
+    if (rigid_deflation_.isActiveForFullOrder(n) ||
+        !hasTrainingCholeskyFactor(n)) {
         return false;
     }
-    if (rigid_deflation_.isActiveForFullOrder(n) ||
-        !hasTrainingCholeskyFactor(n) || L.rows() != n || L.cols() != n ||
-        !L.allFinite()) {
+    if (!distributed_factor &&
+        (L.rows() != n || L.cols() != n || !L.allFinite())) {
         return false;
     }
     return true;
@@ -1231,7 +1233,7 @@ bool GaussianProcessRegression::tryPredictCertifiedPotential(
     evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K,
                                      /*serial_per_rank=*/true,
                                      /*include_constant=*/true,
-                                     /*include_noise=*/false);
+                                     /*include_noise=*/true);
     if (K.rows() != n || K.cols() != n || !K.allFinite()) return false;
     if (hasTrainingPermutation())
         K = gpr::permuteSymmetricMatrix(K, training_permutation_);
@@ -1243,20 +1245,25 @@ bool GaussianProcessRegression::tryPredictCertifiedPotential(
             : Eigen::VectorXd::Zero(n);
     if (d_noise.size() != n || !d_noise.allFinite()) return false;
     if (hasTrainingPermutation()) d_noise = permuteTrainingVector(d_noise);
-    if (jitter_sigma2 > 0.0) d_noise.array() += jitter_sigma2;
+    if (jitter_sigma2 > 0.0) {
+        K.diagonal().array() += jitter_sigma2;
+        d_noise.array() += jitter_sigma2;
+    }
     if (use_correction_) {
-        const double K_sum = (K.diagonal() + d_noise).sum();
+        const double K_sum = K.diagonal().sum();
         const double denom = 1.0 / correction_eps_ -
                              static_cast<double>(n) * static_cast<double>(n);
         if (std::abs(denom) > 1e-30) {
             const double corr = K_sum * K_sum / denom;
             if (!std::isfinite(corr)) return false;
+            K.diagonal().array() += corr;
             d_noise.array() += corr;
         }
     }
-    if ((d_noise.array() <= 0.0).any() || !d_noise.allFinite()) return false;
-    K.diagonal() += d_noise;
-    if (!K.allFinite()) return false;
+    if ((d_noise.array() <= 0.0).any() || !d_noise.allFinite() ||
+        !K.allFinite()) {
+        return false;
+    }
 
     const double min_noise = d_noise.minCoeff();
     const double max_noise = d_noise.maxCoeff();
@@ -1293,8 +1300,10 @@ bool GaussianProcessRegression::tryPredictCertifiedPotential(
     Eigen::VectorXd R_mod_ind;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
-    const EigenMatrix KK = trainingCrossCovarianceInFactorRows(
-        R_mod, R_mod_ind, /*serial_per_rank=*/true);
+    EigenMatrix KK;
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
+    if (hasTrainingPermutation()) KK = permuteTrainingRows(KK);
     if (KK.rows() != n || KK.cols() != eg_need || !KK.allFinite()) return false;
 
     const Eigen::VectorXd y_ordered =
