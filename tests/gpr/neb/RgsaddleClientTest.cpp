@@ -734,9 +734,11 @@ TEST(RgsaddleClientTest, AutoInternalSellaWithAnalyticHvpAndSeed)
 {
     gpr::neb::RgsaddleClient client;
     ASSERT_TRUE(client.load()) << client.lastMessage();
-    EXPECT_GE(client.abiMinor(), 87u);
+    EXPECT_GE(client.abiMinor(), 88u);
     EXPECT_TRUE(client.hasSellaAutoInternal());
+    EXPECT_TRUE(client.hasSellaAutoInternalFrozen());
     EXPECT_TRUE(client.hasSaddleIndexModes());
+    EXPECT_TRUE(client.hasSaddleIndexBatched());
     EXPECT_TRUE(client.hasDlpackStepping());
 
     const std::array<double, 9> pos = {0.0,   0.0, 0.0, 0.96, 0.0,
@@ -843,4 +845,105 @@ TEST(RgsaddleClientTest, SaddleIndexWithModesAnalyticHvpZeroGradientCalls)
     EXPECT_NEAR(curvatures[1], -0.5, 1e-4);
     EXPECT_GT(std::abs(modes[3]), 0.99);
     EXPECT_GT(std::abs(modes[9 + 4]), 0.99);
+}
+
+TEST(RgsaddleClientTest, SaddleIndexWithModesBatchedHvpAndSurface)
+{
+    gpr::neb::RgsaddleClient client;
+    ASSERT_TRUE(client.load()) << client.lastMessage();
+    ASSERT_TRUE(client.hasSaddleIndexBatched());
+
+    const std::array<double, 9> pos = {0.0,  0.0, 0.0, 1.2, 0.1,
+                                       0.0,  0.2, 1.1, 0.05};
+    const std::array<double, 9> zero_grad = {};
+    const std::array<uint8_t, 3> fixed = {1, 0, 0};
+
+    struct BatchQuad {
+        std::array<double, 9> ref;
+        std::array<double, 9> diag;
+        int batch_calls = 0;
+        int max_batch = 0;
+        int total_items = 0;
+    };
+
+    auto hvp_batch = [](void* user, int64_t n_dirs, int64_t n_dof,
+                        const double*, const double* dirs,
+                        double* actions) -> int {
+        auto* q = static_cast<BatchQuad*>(user);
+        ++q->batch_calls;
+        if (n_dirs > q->max_batch) q->max_batch = static_cast<int>(n_dirs);
+        q->total_items += static_cast<int>(n_dirs);
+        for (int64_t k = 0; k < n_dirs; ++k) {
+            for (int64_t i = 0; i < n_dof; ++i) {
+                actions[k * n_dof + i] =
+                    q->diag[static_cast<std::size_t>(i)] * dirs[k * n_dof + i];
+            }
+        }
+        return RGSADDLE_OK;
+    };
+
+    auto surface_batch =
+        [](void* user, rgsaddle_surface_request_t* req) -> rgsaddle_status_t {
+        auto* q = static_cast<BatchQuad*>(user);
+        const int64_t n =
+            (req->flags & RGSADDLE_REQ_ONE_IMAGE) ? 1 : req->n_images;
+        ++q->batch_calls;
+        if (n > q->max_batch) q->max_batch = static_cast<int>(n);
+        q->total_items += static_cast<int>(n);
+        for (int64_t s = 0; s < n; ++s) {
+            const double* p = req->positions + s * 9;
+            double* g = req->gradients + s * 9;
+            double e = 0.0;
+            for (int i = 0; i < 9; ++i) {
+                const double d = p[i] - q->ref[static_cast<std::size_t>(i)];
+                e += 0.5 * q->diag[static_cast<std::size_t>(i)] * d * d;
+                g[i] = q->diag[static_cast<std::size_t>(i)] * d;
+            }
+            req->energies[s] = e;
+        }
+        return RGSADDLE_OK;
+    };
+
+    gpr_rgsaddle_saddle_check_t check{};
+    ASSERT_EQ(client.saddleCheckDefault(&check), RGSADDLE_OK);
+    check.block = 3;
+    check.lowest = 4;
+    check.max_actions = 40;
+
+    BatchQuad hvp_ctx{pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0},
+                      0,   0,
+                      0};
+    gpr_rgsaddle_saddle_index_t out_hvp{};
+    std::array<double, 4> curv_hvp{};
+    std::array<double, 4 * 9> modes_hvp{};
+    ASSERT_EQ(client.saddleIndexWithModesBatched(
+                  &check, 3, pos.data(), zero_grad.data(), nullptr,
+                  fixed.data(), nullptr, nullptr, hvp_batch, &hvp_ctx, &out_hvp,
+                  curv_hvp.data(), 4, modes_hvp.data(), 4),
+              RGSADDLE_OK);
+    EXPECT_EQ(out_hvp.certified, 1);
+    EXPECT_EQ(out_hvp.index, 2);
+    EXPECT_EQ(out_hvp.evaluations, 0);
+    EXPECT_GT(hvp_ctx.batch_calls, 0);
+    EXPECT_GT(hvp_ctx.max_batch, 1);
+    EXPECT_NEAR(curv_hvp[0], -2.0, 1e-4);
+    EXPECT_NEAR(curv_hvp[1], -0.5, 1e-4);
+
+    BatchQuad surf_ctx{pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0},
+                       0,   0,
+                       0};
+    gpr_rgsaddle_saddle_index_t out_surf{};
+    std::array<double, 4> curv_surf{};
+    std::array<double, 4 * 9> modes_surf{};
+    ASSERT_EQ(client.saddleIndexWithModesBatched(
+                  &check, 3, pos.data(), zero_grad.data(), nullptr,
+                  fixed.data(), surface_batch, &surf_ctx, nullptr, nullptr,
+                  &out_surf, curv_surf.data(), 4, modes_surf.data(), 4),
+              RGSADDLE_OK);
+    EXPECT_EQ(out_surf.certified, 1);
+    EXPECT_EQ(out_surf.index, 2);
+    EXPECT_GT(surf_ctx.batch_calls, 0);
+    EXPECT_GT(surf_ctx.max_batch, 1);
+    EXPECT_NEAR(curv_surf[0], -2.0, 1e-4);
+    EXPECT_NEAR(curv_surf[1], -0.5, 1e-4);
 }

@@ -321,6 +321,19 @@ RgsaddleClient::SellaSaddle RgsaddleClient::sellaSaddleCreateAutoInternal(
     return session;
 }
 
+RgsaddleClient::SellaSaddle RgsaddleClient::sellaSaddleCreateAutoInternalFrozen(
+    const rgsaddle_sella_saddle_config_t* cfg, int64_t n_atoms,
+    const double* position, const double* masses, const uint8_t* elements,
+    const double* cell, const uint8_t* fixed,
+    const rgsaddle_topology_config_t* topology)
+{
+    if (cfg == nullptr || elements == nullptr) return nullptr;
+    auto* session = rgsaddle_sella_saddle_create_auto_internal_frozen(
+        cfg, n_atoms, position, masses, elements, cell, fixed, topology);
+    if (session != nullptr) order_one_kind_ = 1;
+    return session;
+}
+
 int RgsaddleClient::sellaSaddleSetHvp(SellaSaddle sess,
                                       rgsaddle_minmode_hvp_fn hvp, void* user,
                                       int64_t n_dof)
@@ -371,6 +384,19 @@ int RgsaddleClient::saddleIndexWithModes(
     return rgsaddle_saddle_index_with_modes(
         check, n_atoms, position, gradient, mode, fixed, surface, user, hvp,
         hvp_user, out, curvatures, capacity, modes, mode_capacity);
+}
+
+int RgsaddleClient::saddleIndexWithModesBatched(
+    const rgsaddle_saddle_check_t* check, int64_t n_atoms,
+    const double* position, const double* gradient, const double* mode,
+    const uint8_t* fixed, rgsaddle_surface_fn surface, void* user,
+    rgsaddle_minmode_hvp_batch_fn hvp_batch, void* hvp_user,
+    rgsaddle_saddle_index_t* out, double* curvatures, int64_t capacity,
+    double* modes, int64_t mode_capacity) const
+{
+    return rgsaddle_saddle_index_with_modes_batched(
+        check, n_atoms, position, gradient, mode, fixed, surface, user,
+        hvp_batch, hvp_user, out, curvatures, capacity, modes, mode_capacity);
 }
 
 RgsaddleClient::Index1 RgsaddleClient::index1Create(
@@ -551,6 +577,39 @@ int gprRgsaddleHvp(void* user, int64_t n_dof, const double* position,
             return RGSADDLE_SURFACE_FAILED;
         if (hv.size() != dof || !hv.allFinite()) return RGSADDLE_NON_FINITE;
         Eigen::Map<Eigen::VectorXd>(action, dof) = hv;
+        return RGSADDLE_OK;
+    } catch (...) {
+        return RGSADDLE_SURFACE_FAILED;
+    }
+}
+
+int gprRgsaddleHvpBatch(void* user, int64_t n_dirs, int64_t n_dof,
+                        const double* position, const double* directions,
+                        double* actions)
+{
+    auto* ctx = static_cast<GprRgsaddleUser*>(user);
+    if (!ctx || !ctx->gp || n_dirs < 0 || n_dof < 1 || position == nullptr)
+        return RGSADDLE_INVALID_PARAMETER;
+    if (n_dirs == 0) return RGSADDLE_OK;
+    if (directions == nullptr || actions == nullptr)
+        return RGSADDLE_INVALID_PARAMETER;
+    try {
+        const auto dof = static_cast<Eigen::Index>(n_dof);
+        Eigen::Map<const Eigen::RowVectorXd> pos_map(position, dof);
+        if (!pos_map.allFinite()) return RGSADDLE_NON_FINITE;
+        Coord at_pos(1, dof);
+        at_pos.row(0) = pos_map;
+        Eigen::VectorXd hv;
+        for (int64_t k = 0; k < n_dirs; ++k) {
+            Eigen::Map<const Eigen::VectorXd> dir_map(directions + k * n_dof,
+                                                      dof);
+            if (!dir_map.allFinite()) return RGSADDLE_NON_FINITE;
+            if (!ctx->gp->calculateMeanHessianVectorDispatched(
+                    at_pos, Eigen::VectorXd(dir_map), hv))
+                return RGSADDLE_SURFACE_FAILED;
+            if (hv.size() != dof || !hv.allFinite()) return RGSADDLE_NON_FINITE;
+            Eigen::Map<Eigen::VectorXd>(actions + k * n_dof, dof) = hv;
+        }
         return RGSADDLE_OK;
     } catch (...) {
         return RGSADDLE_SURFACE_FAILED;

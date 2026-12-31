@@ -123,6 +123,13 @@ public:
         const double* position, const double* masses, const uint8_t* elements,
         const double* cell = nullptr,
         const rgsaddle_topology_config_t* topology = nullptr);
+    /// @brief Create a Sella saddle session in automatic active-region
+    /// redundant internals with frozen atoms held fixed (ABI minor 88).
+    SellaSaddle sellaSaddleCreateAutoInternalFrozen(
+        const rgsaddle_sella_saddle_config_t* cfg, int64_t n_atoms,
+        const double* position, const double* masses, const uint8_t* elements,
+        const double* cell = nullptr, const uint8_t* fixed = nullptr,
+        const rgsaddle_topology_config_t* topology = nullptr);
     /// @brief Register an analytic Cartesian HVP callback on a Sella saddle.
     int sellaSaddleSetHvp(SellaSaddle sess, rgsaddle_minmode_hvp_fn hvp,
                           void* user, int64_t n_dof);
@@ -141,6 +148,15 @@ public:
         const double* position, const double* gradient, const double* mode,
         const uint8_t* fixed, rgsaddle_surface_fn surface, void* user,
         rgsaddle_minmode_hvp_fn hvp, void* hvp_user,
+        rgsaddle_saddle_index_t* out, double* curvatures, int64_t capacity,
+        double* modes, int64_t mode_capacity) const;
+    /// @brief Certify one geometry with batched block-Lanczos surface requests
+    /// and/or a batched analytic HVP callback (ABI minor 88).
+    int saddleIndexWithModesBatched(
+        const rgsaddle_saddle_check_t* check, int64_t n_atoms,
+        const double* position, const double* gradient, const double* mode,
+        const uint8_t* fixed, rgsaddle_surface_fn surface, void* user,
+        rgsaddle_minmode_hvp_batch_fn hvp_batch, void* hvp_user,
         rgsaddle_saddle_index_t* out, double* curvatures, int64_t capacity,
         double* modes, int64_t mode_capacity) const;
     using Index1 = RgsaddleIndex1*;
@@ -164,8 +180,18 @@ public:
     {
         return loaded();
     }
+    /// @brief Frozen active-region auto-internal Sella sessions (ABI minor 88).
+    [[nodiscard]] bool hasSellaAutoInternalFrozen() const noexcept
+    {
+        return loaded();
+    }
     /// @brief Block-Lanczos index certification with Ritz modes (ABI minor 86).
     [[nodiscard]] bool hasSaddleIndexModes() const noexcept
+    {
+        return loaded();
+    }
+    /// @brief Batched block-Lanczos index certification (ABI minor 88).
+    [[nodiscard]] bool hasSaddleIndexBatched() const noexcept
     {
         return loaded();
     }
@@ -314,6 +340,11 @@ rgsaddle_status_t gprRgsaddleSurface(void* user,
 /// @brief Analytic Cartesian GP mean-Hessian HVP callback for rgsaddle.
 int gprRgsaddleHvp(void* user, int64_t n_dof, const double* position,
                    const double* vector, double* action);
+
+/// @brief Batched analytic Cartesian GP mean-Hessian HVP callback for rgsaddle.
+int gprRgsaddleHvpBatch(void* user, int64_t n_dirs, int64_t n_dof,
+                        const double* position, const double* directions,
+                        double* actions);
 
 }  // namespace neb
 }  // namespace gpr

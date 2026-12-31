@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <Eigen/QR>
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <vector>
@@ -354,6 +355,75 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    gpr::neb::NEBBatchOracle batch_oracle;
+    if (potential.hasForceBatch()) {
+        batch_oracle = [&](const std::vector<Eigen::VectorXd>& batch_points)
+            -> std::vector<std::pair<double, Eigen::VectorXd>> {
+            const std::size_t count = batch_points.size();
+            std::vector<std::pair<double, Eigen::VectorXd>> out(
+                count,
+                {std::numeric_limits<double>::quiet_NaN(), Eigen::VectorXd{}});
+            if (count == 0) return out;
+            const auto dof_size = static_cast<Eigen::Index>(numbers.size() * 3);
+            std::vector<std::size_t> missing;
+            missing.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                const Eigen::VectorXd& point = batch_points[i];
+                if (point.size() != dof_size || !point.allFinite()) continue;
+                if (handed && handed->positions.cols() > 0 &&
+                    handed->gradients.rows() == handed->positions.cols()) {
+                    const Eigen::Index nearest =
+                        gpr::optim::forceStopHeldColumn(handed->positions,
+                                                        point);
+                    if (nearest >= 0) {
+                        const double energy =
+                            nearest < static_cast<Eigen::Index>(
+                                          handed->energies.size())
+                                ? handed->energies[static_cast<std::size_t>(
+                                      nearest)]
+                                : 0.0;
+                        out[i] = {energy,
+                                  handed->gradients.row(nearest).transpose()};
+                        continue;
+                    }
+                }
+                missing.push_back(i);
+            }
+            if (missing.empty() || dimer.wallClockLimitReached()) return out;
+            if (missing.size() == 1) {
+                const std::size_t idx = missing.front();
+                double energy = 0.0;
+                Eigen::VectorXd forces(dof_size);
+                ++local_calls;
+                potential.force(numbers.size(), batch_points[idx].data(),
+                                numbers.data(), forces.data(), &energy, nullptr,
+                                cell.data());
+                out[idx] = {energy, -forces};
+                return out;
+            }
+            const std::size_t B = missing.size();
+            const auto stride = static_cast<std::size_t>(dof_size);
+            std::vector<double> R(B * stride);
+            std::vector<double> F(B * stride, 0.0);
+            std::vector<double> U(B, 0.0);
+            for (std::size_t k = 0; k < B; ++k) {
+                std::copy_n(batch_points[missing[k]].data(), stride,
+                            R.data() + k * stride);
+            }
+            local_calls += static_cast<int>(B);
+            potential.forceBatch(static_cast<long>(numbers.size()), B, R.data(),
+                                 numbers.data(), F.data(), U.data(),
+                                 cell.data());
+            for (std::size_t k = 0; k < B; ++k) {
+                out[missing[k]] = {
+                    U[k], -Eigen::Map<const Eigen::VectorXd>(
+                              F.data() + k * stride, dof_size)};
+            }
+            return out;
+        };
+    }
+    const gpr::neb::NEBBatchOracle* batch_ptr =
+        batch_oracle ? &batch_oracle : nullptr;
     // full measures every coordinate. vibrational keeps the complement of
     // rigid motion, and a lone atom is measured in every coordinate either way.
     // lanczos certifies the saddle index matrix-free with rgsaddle block-Lanczos.
@@ -467,14 +537,29 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const auto force_fn = [&](const Eigen::VectorXd& point) {
             const Eigen::VectorXd p =
                 gpr::neb::detail::broadcastRootVector(point);
-            const auto observed =
-                gpr::neb::detail::evaluateOwnedOraclePositions(p, oracle);
+            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
+                p, oracle, batch_ptr, cli.oracle_batch_chunk);
             if (!observed.complete(1)) return Eigen::VectorXd{};
             Eigen::VectorXd g = observed.gradient.row(0).transpose();
             rec_pos.push_back(p);
             rec_grad.push_back(g);
             rec_energy.push_back(observed.energy.front());
             return g;
+        };
+        const gpr::neb::detail::LanczosForceBatchFn force_batch_fn =
+            [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+            const Eigen::MatrixXd P =
+                gpr::neb::detail::broadcastRootArray(points);
+            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
+                P, oracle, batch_ptr, cli.oracle_batch_chunk);
+            if (!observed.complete(P.cols())) return {};
+            for (Eigen::Index k = 0; k < P.cols(); ++k) {
+                rec_pos.push_back(P.col(k));
+                rec_grad.push_back(observed.gradient.row(k).transpose());
+                rec_energy.push_back(
+                    observed.energy[static_cast<std::size_t>(k)]);
+            }
+            return observed.gradient;
         };
         gpr::neb::NEBHvpOracle hvp_fn;
         if (potential.hasHvp()) {
@@ -516,7 +601,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             x, masses, cli.oracle_stencil_step, cli.oracle_stencil_step,
             force_fn, reuse ? &center_grad : nullptr,
             any_frozen ? &frozen_flags : nullptr, hint_ptr, nullptr, periodic,
-            anchored, hvp_fn ? &hvp_fn : nullptr);
+            anchored, hvp_fn ? &hvp_fn : nullptr, &force_batch_fn);
         stencil_local_calls = local_calls;
 
         stencil.displacement = cli.oracle_stencil_step;
@@ -650,11 +735,12 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 raw_candidate->G.row(0).transpose()};
             stencil = gpr::neb::evaluateCartesianOracleStencil(
                 positions.row(0).transpose(), cli.oracle_stencil_step,
-                directions, oracle, measured);
+                directions, oracle, measured, batch_ptr,
+                cli.oracle_batch_chunk);
         } else {
             stencil = gpr::neb::evaluateCartesianOracleStencil(
                 positions.row(0).transpose(), cli.oracle_stencil_step,
-                directions, oracle);
+                directions, oracle, batch_ptr, cli.oracle_batch_chunk);
         }
         stencil_local_calls = local_calls;
         const Eigen::MatrixXd columns =

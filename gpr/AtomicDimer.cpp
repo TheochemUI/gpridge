@@ -7754,6 +7754,22 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                 broadcastObservation(probe);
                 return Eigen::VectorXd(probe.G.row(0).transpose());
             };
+            const gpr::neb::detail::LanczosForceBatchFn force_batch_fn =
+                [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+                if (points.cols() <= 0 || points.rows() != dof) return {};
+                gpr::Observation probes;
+                probes.R = points.transpose();
+                std::string failure;
+                if (!acquireAccurateProbe(probes, potential,
+                                          oracle_batch_chunk_, failure)) {
+                    log_man << "Force-stop certificate: block-Lanczos batch "
+                               "failed: "
+                            << failure << "\n";
+                    return {};
+                }
+                broadcastObservation(probes);
+                return probes.G;
+            };
             gpr::neb::NEBHvpOracle hvp_fn;
             if (potential.hasHvp()) {
                 hvp_fn = [&](const Eigen::VectorXd& point,
@@ -7768,7 +7784,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
                 center, masses, step, step, force_fn,
                 center_held ? &center_grad : nullptr, nullptr,
                 has_hint ? &mode_hint : nullptr, nullptr, periodic, anchored,
-                hvp_fn ? &hvp_fn : nullptr);
+                hvp_fn ? &hvp_fn : nullptr, &force_batch_fn);
             measured.calls = static_cast<int>(getNumEvaluations() - before);
             calls += measured.calls;
             latest = lanczos.measurement;

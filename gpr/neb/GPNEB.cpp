@@ -18580,7 +18580,8 @@ GPNEBResult runGpOieNeb(
         // Both belong to the requested certificate.
         if (config.force_stop_certificate && !force_already_under_tolerance) {
             const NEBHvpOracle* hvp_ptr = nullptr;
-            if (config.hvp_oracle) {
+            const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+            if (config.hvp_oracle || config.hvp_batch_oracle) {
                 bool hvp_ready = true;
                 if (config.has_hvp_oracle) {
                     int rank = 0;
@@ -18598,7 +18599,11 @@ GPNEBResult runGpOieNeb(
                         (rank == 0 && config.has_hvp_oracle()) ? 1.0 : 0.0;
                     hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
                 }
-                if (hvp_ready) hvp_ptr = &config.hvp_oracle;
+                if (hvp_ready) {
+                    if (config.hvp_oracle) hvp_ptr = &config.hvp_oracle;
+                    if (config.hvp_batch_oracle)
+                        hvp_batch_ptr = &config.hvp_batch_oracle;
+                }
             }
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
@@ -18606,7 +18611,7 @@ GPNEBResult runGpOieNeb(
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                 &oracle, &config.batch_oracle, config.oracle_batch_chunk,
-                config.vibrational_stencil, hvp_ptr);
+                config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -21982,7 +21987,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ? indexGateVarianceThreshold(session->gp.getSigma2())
                         : std::numeric_limits<double>::infinity();
                 const NEBHvpOracle* hvp_ptr = nullptr;
-                if (cfg.hvp_oracle) {
+                const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+                if (cfg.hvp_oracle || cfg.hvp_batch_oracle) {
                     bool hvp_ready = true;
                     if (cfg.has_hvp_oracle) {
                         int rank = 0;
@@ -22000,7 +22006,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             (rank == 0 && cfg.has_hvp_oracle()) ? 1.0 : 0.0;
                         hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
                     }
-                    if (hvp_ready) hvp_ptr = &cfg.hvp_oracle;
+                    if (hvp_ready) {
+                        if (cfg.hvp_oracle) hvp_ptr = &cfg.hvp_oracle;
+                        if (cfg.hvp_batch_oracle)
+                            hvp_batch_ptr = &cfg.hvp_batch_oracle;
+                    }
                 }
                 const auto decision = decideVibrationalIndex(
                     path.image(image).positions, path.image(image).gradient,
@@ -22009,7 +22019,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                     &oracle, &cfg.batch_oracle, config.oracle_batch_chunk,
-                    config.vibrational_stencil, hvp_ptr);
+                    config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }
