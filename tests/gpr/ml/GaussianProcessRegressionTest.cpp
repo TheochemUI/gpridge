@@ -25760,7 +25760,7 @@ TEST_F(GaussianProcessRegressionTest,
 
         EigenMatrix R_mod;
         Eigen::VectorXd R_mod_ind;
-        gpr::aux::AuxiliaryFunctionality aux_func;
+        aux::AuxiliaryFunctionality aux_func;
         aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod,
                                                        R_mod_ind);
         EigenMatrix KK_ref;
