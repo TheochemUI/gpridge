@@ -624,9 +624,11 @@ CliArgs parseCli(int argc, char** argv)
         Option("--hyperparameter-mode")
             .argName("MODE")
             .help("hyperparameter-mode "
-                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (methods: "
-                  "lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
-                  "and the NLCG family)")
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> "
+                  "(lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
+                  "polak_ribiere fletcher_reeves hestenes_stiefel dai_yuan "
+                  "conjugate_descent hager_zhang liu_storey fr_pr; "
+                  "rgmin aliases work and case is ignored)")
             .handler([&](std::string_view value) {
                 args.hyperparameter_mode = value;
             }));

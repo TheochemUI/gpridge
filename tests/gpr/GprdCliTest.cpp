@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -2984,4 +2985,142 @@ TEST(GprdCliTest, NoCiteFlagIsParsedAndSuppressesCitations)
         EXPECT_NE(emitted.str().find("--no-cite"), std::string::npos);
         EXPECT_NE(emitted.str().find("GPRIDGE_NO_CITE=1"), std::string::npos);
     }
+}
+
+namespace {
+
+struct NamedRgminMethod {
+    const char* name;
+    rgmin_method_t method;
+};
+
+constexpr NamedRgminMethod kAdmittedRgminMethods[] = {
+    {"lbfgs", RGMIN_LBFGS},
+    {"bfgs", RGMIN_BFGS},
+    {"sr1", RGMIN_SR1},
+    {"sr2", RGMIN_SR2},
+    {"steepest", RGMIN_STEEPEST},
+    {"adam", RGMIN_ADAM},
+    {"bb", RGMIN_BB},
+    {"fire", RGMIN_FIRE},
+    {"fire2", RGMIN_FIRE2},
+    {"dogleg", RGMIN_DOGLEG},
+    {"polak_ribiere", RGMIN_POLAK_RIBIERE},
+    {"fletcher_reeves", RGMIN_FLETCHER_REEVES},
+    {"hestenes_stiefel", RGMIN_HESTENES_STIEFEL},
+    {"dai_yuan", RGMIN_DAI_YUAN},
+    {"conjugate_descent", RGMIN_CONJUGATE_DESCENT},
+    {"hager_zhang", RGMIN_HAGER_ZHANG},
+    {"liu_storey", RGMIN_LIU_STOREY},
+    {"fr_pr", RGMIN_FR_PR},
+};
+
+void expectAdmittedRgminMethod(std::string_view name, rgmin_method_t expected)
+{
+    const rgmin_method_t sentinel =
+        expected == RGMIN_LBFGS ? RGMIN_BFGS : RGMIN_LBFGS;
+    rgmin_method_t out = sentinel;
+    EXPECT_TRUE(rgminMethodFromArg(name, out)) << std::string(name);
+    EXPECT_EQ(out, expected) << std::string(name);
+}
+
+void expectRefusedRgminMethod(std::string_view name)
+{
+    rgmin_method_t out = RGMIN_FIRE2;
+    EXPECT_FALSE(rgminMethodFromArg(name, out)) << std::string(name);
+    EXPECT_EQ(out, RGMIN_FIRE2) << std::string(name);
+}
+
+}  // namespace
+
+TEST(GprdCliTest, RgminMethodAdmitsEachKnownSpelling)
+{
+    static_assert(std::size(kAdmittedRgminMethods) == 18);
+    for (const auto& entry: kAdmittedRgminMethods)
+        expectAdmittedRgminMethod(entry.name, entry.method);
+}
+
+TEST(GprdCliTest, RgminMethodAcceptsAliasesAndFolding)
+{
+    const NamedRgminMethod aliases[] = {
+        {"sd", RGMIN_STEEPEST},         {"steepest_descent", RGMIN_STEEPEST},
+        {"cg", RGMIN_POLAK_RIBIERE},    {"pr", RGMIN_POLAK_RIBIERE},
+        {"fr", RGMIN_FLETCHER_REEVES},  {"hs", RGMIN_HESTENES_STIEFEL},
+        {"dy", RGMIN_DAI_YUAN},         {"cd", RGMIN_CONJUGATE_DESCENT},
+        {"hz", RGMIN_HAGER_ZHANG},      {"ls", RGMIN_LIU_STOREY},
+        {"barzilai_borwein", RGMIN_BB},
+    };
+    for (const auto& entry: aliases)
+        expectAdmittedRgminMethod(entry.name, entry.method);
+    for (const auto& entry: kAdmittedRgminMethods) {
+        std::string upper = entry.name;
+        std::string hyphen = entry.name;
+        std::string spaced = entry.name;
+        for (char& ch: upper) {
+            ch =
+                static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+        for (char& ch: hyphen) {
+            if (ch == '_') ch = '-';
+        }
+        for (char& ch: spaced) {
+            if (ch == '_') ch = ' ';
+        }
+        expectAdmittedRgminMethod(upper, entry.method);
+        expectAdmittedRgminMethod(hyphen, entry.method);
+        expectAdmittedRgminMethod(spaced, entry.method);
+    }
+}
+
+TEST(GprdCliTest, RgminMethodRefusesPsoNewtonRfoAndUnknown)
+{
+    for (const char* name:
+         {"pso", "PSO", "newton", "rfo", "Newton", "RFO", "not-a-method", ""}) {
+        expectRefusedRgminMethod(name);
+    }
+    expectRefusedRgminMethod("pr-plus");
+    atmd::AtomicDimer dimer;
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    gp->setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::SCG);
+    CliArgs cli;
+    cli.hyperparameter_mode = "rgmin:pso";
+    try {
+        applyHyperparameterMode(cli, dimer);
+        FAIL() << "pso was accepted";
+    } catch (const std::runtime_error& error) {
+        EXPECT_EQ(std::string(error.what()),
+                  "unknown rgmin method in --hyperparameter-mode: pso");
+    }
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    cli.hyperparameter_mode = "rgmin:newton";
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::runtime_error);
+    cli.hyperparameter_mode = std::string("rgmin:lbfgs\0x", 13);
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::runtime_error);
+    cli.hyperparameter_mode = "RGMIN:lbfgs";
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::invalid_argument);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    cli.hyperparameter_mode = "rgmin:sd";
+    applyHyperparameterMode(cli, dimer);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    cli.hyperparameter_mode = "scg";
+    applyHyperparameterMode(cli, dimer);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+}
+
+TEST(GprdCliTest, RgminMethodHonorsViewLengthAndRefusesNul)
+{
+    const char raw[] = {'l', 'b', 'f', 'g', 's', 'X', 'X'};
+    expectAdmittedRgminMethod(std::string_view(raw, 5), RGMIN_LBFGS);
+    const char embedded[] = {'l', 'b', 'f', 'g', 's', '\0', 'x'};
+    expectRefusedRgminMethod(std::string_view(embedded, 7));
+    std::string text("lbfgs");
+    text.push_back('\0');
+    text.push_back('x');
+    expectRefusedRgminMethod(text);
 }

@@ -152,6 +152,16 @@ void setUpProblemFromCon(
 
 CliArgs parseCli(int argc, char** argv);
 
+/// @brief Map a `rgmin:<method>` spelling onto a solver that gprd admits.
+///
+/// funcmin::RgminOpt::methodFromName parses `name`, so rgmin aliases work,
+/// case is ignored, and hyphens, spaces and `_` match each other. gprd
+/// admits the same methods except RGMIN_PSO.
+///
+/// @param name Method name without the prefix. Need not be NUL-terminated.
+/// @param out Receives the method on success. Unchanged on failure.
+/// @return True for an admitted method. False for an unknown name, a name
+/// with an embedded NUL, or a method that gprd does not admit.
 bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out);
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer);

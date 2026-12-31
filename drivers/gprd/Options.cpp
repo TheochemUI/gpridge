@@ -5,86 +5,21 @@
 #include <cstdlib>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/ml/RgminOpt.h"
 #include "managers/io/TomlConfigLoader.h"
 
 namespace gprd::driver {
 
-// Argv only. The library type is xts::optimize::Method.
 bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out)
 {
-    if (name == "lbfgs") {
-        out = RGMIN_LBFGS;
-        return true;
-    }
-    if (name == "bfgs") {
-        out = RGMIN_BFGS;
-        return true;
-    }
-    if (name == "sr1") {
-        out = RGMIN_SR1;
-        return true;
-    }
-    if (name == "sr2") {
-        out = RGMIN_SR2;
-        return true;
-    }
-    if (name == "steepest") {
-        out = RGMIN_STEEPEST;
-        return true;
-    }
-    if (name == "adam") {
-        out = RGMIN_ADAM;
-        return true;
-    }
-    if (name == "bb") {
-        out = RGMIN_BB;
-        return true;
-    }
-    if (name == "fire") {
-        out = RGMIN_FIRE;
-        return true;
-    }
-    if (name == "fire2") {
-        out = RGMIN_FIRE2;
-        return true;
-    }
-    if (name == "dogleg") {
-        out = RGMIN_DOGLEG;
-        return true;
-    }
-    if (name == "polak_ribiere") {
-        out = RGMIN_POLAK_RIBIERE;
-        return true;
-    }
-    if (name == "fletcher_reeves") {
-        out = RGMIN_FLETCHER_REEVES;
-        return true;
-    }
-    if (name == "hestenes_stiefel") {
-        out = RGMIN_HESTENES_STIEFEL;
-        return true;
-    }
-    if (name == "dai_yuan") {
-        out = RGMIN_DAI_YUAN;
-        return true;
-    }
-    if (name == "conjugate_descent") {
-        out = RGMIN_CONJUGATE_DESCENT;
-        return true;
-    }
-    if (name == "hager_zhang") {
-        out = RGMIN_HAGER_ZHANG;
-        return true;
-    }
-    if (name == "liu_storey") {
-        out = RGMIN_LIU_STOREY;
-        return true;
-    }
-    if (name == "fr_pr") {
-        out = RGMIN_FR_PR;
-        return true;
-    }
-    return false;
+    if (name.find('\0') != std::string_view::npos) return false;
+    const std::string spelling(name);
+    rgmin_method_t parsed{};
+    if (!funcmin::RgminOpt::methodFromName(spelling.c_str(), parsed))
+        return false;
+    if (parsed == RGMIN_PSO) return false;
+    out = parsed;
+    return true;
 }
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)

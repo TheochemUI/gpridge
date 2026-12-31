@@ -489,7 +489,7 @@ reason = "The selection is process-global state of gpr::linalg, not a CliArgs me
 verify = ["drivers/gprd/Cli.cpp::unknown --predict-sum", "drivers/gprd/Cli.cpp::throw std::invalid_argument("]
 
 [gprd.flag."--hyperparameter-mode"]
-description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
+description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg polak_ribiere fletcher_reeves hestenes_stiefel dai_yuan conjugate_descent hager_zhang liu_storey fr_pr. The rgmin aliases of these methods, such as `sd` and `pr`, also work, case is ignored, and hyphens, spaces and `_` match each other. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
 reason = "The help text restates the flag name; applyHyperparameterMode performs the validation."
 verify = ["drivers/gprd/Options.cpp::if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;", "drivers/gprd/Options.cpp::throw std::invalid_argument(\"unknown --hyperparameter-mode value: \" +"]
 
