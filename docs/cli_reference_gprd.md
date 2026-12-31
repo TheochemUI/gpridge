@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 153 options.
+The page lists 154 options.
 
 ## Build and invoke
 
@@ -41,7 +41,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--pos <FILE>` | path | unset | Input positions file. |
 | `--config <FILE>` | path | unset | config/parameters file (.bin etc). |
 | `--orient <FILE>` | path | unset | Orientation file. |
-| `--gp-environment-types <FILE>` | path | unset | Fixed environment types: atom index, atomic number, and type per row. |
+| `--gp-environment-types <FILE>` | path | unset | Fixed environment types from a file (atom index, atomic number, and type per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, knn+ace, or `rgdesc:<spec>`). |
 | `--gp-population-prior <FILE>` | path | unset | Population prior table of log length scales per element pair (gpr/prior/PopulationPrior.h). |
 | `--gp-observation-archive <MODE>` | string | `auto` | off\|auto\|`<dir>`: readcon-db archive of every accurate observation (auto = `<pos dir>`/obs-archive). |
 | `--gp-dimer-trace <MODE>` | string | `off` | off\|auto\|`<dir>`: readcon-db dimer trajectory corpus (auto = `<pos dir>`/dimer-trace). |
@@ -99,7 +99,8 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-active-posterior <BOOL>` | bool | `false` | Fit active corrections to a retained full GP when minimum-mode predictions remain trusted. |
 | `--gp-max-observations <N>` | int | `128` | dimer: condition the GP on at most N configurations, chosen by FPS-EMD (the latest, then the farthest in EMD); 0 = every configuration. |
 | `--gp-atomic-environments <BOOL>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments, retaining all energy and force observations. |
-| `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO. |
+| `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, environment (SOAP or ACE) and pair+environment active corrections using conditional NLML and whole-geometry LOO. |
+| `--gp-environment-residual-descriptor <DESC>` | string | `soap` | Atomic environment descriptor used when `--gp-environment-residuals` is enabled (soap or ace; ACE requires rgdesc; default soap). |
 | `--gp-metric-kernel <CHART>` | string | `off` | Add the Matern pullback kernel of a descriptor chart (off, soap, ace or morse), whose gradient covariance is the ridge pullback metric, alone and on top of the selected correction, using conditional NLML and whole-geometry LOO. |
 | `--gp-metric-kernel-only <BOOL>` | bool | `false` | Use the pullback-metric kernel alone as the active correction whenever it conditions, without the evidence comparison. |
 | `--gp-additive-pair-residuals <BOOL>` | bool | `false` | Compare an additive two-body correction, one squared exponential per pair type on the inverse distance summed over pairs, alone and on top of the pair correction. |
