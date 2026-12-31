@@ -7,6 +7,8 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <vector>
@@ -1360,26 +1362,40 @@ TEST(SafeMathTest, AdaptiveSpdQueriesNoiseFloorAndDualGate)
     EXPECT_EQ(stats.undecided, 0u);
     ASSERT_EQ(out_sm.size(), 3);
 
-    // Exact Sherman-Morrison formula in long double:
-    // q^T A^{-1} b = q^T b - (q^T u)(u^T b) / (1 + u^T u).
-    long double uu = 0.0L;
-    long double ub = 0.0L;
+    // Exact integer Sherman-Morrison formula without cancellation:
+    //   q^T A^{-1} b = ((2 q^T b)(1 + u^T u) - (2 q^T u)(u^T b)) /
+    //                  (2 (1 + u^T u)).
+    // Both numerator and denominator are exact integers with magnitude < 2^53,
+    // so binary64 division produces the exact nearest-even IEEE 754 result.
+    std::int64_t uu = 0;
+    std::int64_t ub = 0;
     for (int i = 0; i < n; ++i) {
-        const long double ui = static_cast<long double>(u(i));
+        const std::int64_t ui = 10000LL * static_cast<std::int64_t>(i + 1);
+        const std::int64_t bi =
+            static_cast<std::int64_t>(i + 1) * static_cast<std::int64_t>(i + 1);
         uu += ui * ui;
-        ub += ui * static_cast<long double>(b_sm(i));
+        ub += ui * bi;
     }
-    const long double denom = 1.0L + uu;
+    const std::int64_t denom = 1 + uu;
+    const std::int64_t denom2 = 2 * denom;
+    ASSERT_LT(denom2, std::int64_t{1} << 53);
     for (int j = 0; j < 3; ++j) {
-        long double qb = 0.0L;
-        long double qu = 0.0L;
+        std::int64_t qb2 = 0;
+        std::int64_t qu2 = 0;
         for (int i = 0; i < n; ++i) {
-            const long double qi = static_cast<long double>(q_sm(i, j));
-            qb += qi * static_cast<long double>(b_sm(i));
-            qu += qi * static_cast<long double>(u(i));
+            const std::int64_t ui = 10000LL * static_cast<std::int64_t>(i + 1);
+            const std::int64_t bi = static_cast<std::int64_t>(i + 1) *
+                                    static_cast<std::int64_t>(i + 1);
+            const std::int64_t q2i =
+                static_cast<std::int64_t>(std::llround(2.0 * q_sm(i, j)));
+            qb2 += q2i * bi;
+            qu2 += q2i * ui;
         }
-        const double expected = static_cast<double>(qb - (qu * ub) / denom);
-        EXPECT_DOUBLE_EQ(out_sm(j), expected) << "query=" << j;
+        const std::int64_t num2 = qb2 * denom - qu2 * ub;
+        ASSERT_LT(std::abs(num2), std::int64_t{1} << 53);
+        const double expected =
+            static_cast<double>(num2) / static_cast<double>(denom2);
+        EXPECT_EQ(out_sm(j), expected) << "query=" << j;
     }
 
     // Overstated floor rejected under verify_floor = true without clobbering.
