@@ -103,8 +103,8 @@ resolves =rgpot_engine_abi_version=, =rgpot_engine_create=,
 =rgpot_engine_abi_stamp()= and accepts the plugin when the major and the layout
 revision equal the header and the plugin minor is at most the header minor. A
 library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.13
-(layout 1) cannot serve host stamp 1.12 (layout 1)", or a different major or
+later optional symbols. A newer minor, for example "engine ABI stamp 1.15
+(layout 1) cannot serve host stamp 1.14 (layout 1)", or a different major or
 layout, is refused. The engine loader of the pinned rgpot-core
 (=EnginePotential::load=) applies that same rule. When the library exports
 =rgpot_engine_available=, the loader calls it before =rgpot_engine_create= and
