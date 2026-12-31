@@ -1184,7 +1184,7 @@ bool GaussianProcessRegression::canCertifyPosteriorMeanPrediction() const
         return false;
     }
     const Eigen::Index n = R_matrix.rows();
-    if (n <= 0 || R_matrix.cols() <= 0 || R_indices.size() != n ||
+    if (n <= 0 || R_matrix.cols() <= 1 || R_indices.size() != n ||
         energy_and_gradient.size() != n || !energy_and_gradient.allFinite() ||
         sexpat_cov_func == nullptr) {
         return false;
@@ -1208,8 +1208,9 @@ bool GaussianProcessRegression::tryPredictCertifiedPotential(
     reconcilePredictiveFactorWithHyperparameters();
     if (!canCertifyPosteriorMeanPrediction()) return false;
     if (options.max_steps == 0) return false;
-    if (query.R.rows() <= 0 || query.R.cols() != R_matrix.cols() ||
-        !query.R.allFinite()) {
+    const Eigen::Index expected_dof = R_matrix.cols() - 1;
+    if (query.R.rows() <= 0 || expected_dof <= 0 ||
+        query.R.cols() != expected_dof || !query.R.allFinite()) {
         return false;
     }
 
@@ -1235,9 +1236,9 @@ bool GaussianProcessRegression::tryPredictCertifiedPotential(
                                      /*include_constant=*/true,
                                      /*include_noise=*/true);
     if (K.rows() != n || K.cols() != n || !K.allFinite()) return false;
+    K = K.selfadjointView<Eigen::Lower>();
     if (hasTrainingPermutation())
         K = gpr::permuteSymmetricMatrix(K, training_permutation_);
-    K = K.selfadjointView<Eigen::Lower>();
 
     Eigen::VectorXd d_noise =
         lik_gaussian != nullptr
