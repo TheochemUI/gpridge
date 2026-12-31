@@ -1284,23 +1284,41 @@ bool AtomicDimer::boundObservationsToTrajectory()
     const Eigen::Index rows = all_obs.R.rows();
     const Eigen::Index bound = static_cast<Eigen::Index>(max_observations_);
     if (bound <= 0 || rows <= bound || gpr_model == nullptr) return false;
+    // Prune down to seven eighths of the bound so subsequent rows append to
+    // the factor until the bound is reached again. When the GP kernel is
+    // fitted, select the diverse subset by certified greedy MAP-DPP
+    // conditioned on the latest configurations; otherwise fall back to
     // FPS-EMD (Goswami & Jonsson, ChemPhysChem 27 (2026),
-    // doi:10.1002/cphc.202500730): the latest configurations, then the one
-    // farthest in EMD from those kept, until seven eighths of the bound,
-    // so the following rows append to the factor until the bound is
-    // reached again. One EMD per configuration and pick; no posterior.
+    // doi:10.1002/cphc.202500730).
     const Eigen::Index target =
         std::max<Eigen::Index>(1, bound - std::max<Eigen::Index>(1, bound / 8));
+    std::vector<int> raw_keep;
+    bool used_dpp = false;
+    if (gpr_model->hasBeenOptimized()) {
+        std::vector<char> protected_rows(static_cast<std::size_t>(rows), 0);
+        const Eigen::Index latest = std::min<Eigen::Index>(
+            target, std::max<Eigen::Index>(
+                        1, gpr_model->getOptimizationLatestPoints()));
+        for (Eigen::Index r = rows - latest; r < rows; ++r) {
+            protected_rows[static_cast<std::size_t>(r)] = 1;
+        }
+        raw_keep = gpr_model->selectDppObservationRows(
+            all_obs, static_cast<int>(target), protected_rows);
+        used_dpp = !raw_keep.empty();
+    }
+    if (!used_dpp) {
+        raw_keep = gpr_model->farthestPointObservationRows(
+            all_obs, static_cast<int>(target));
+    }
     const std::vector<int> accepted = gpr::policy::canonicalizeRetainedIndices(
-        gpr_model->farthestPointObservationRows(all_obs,
-                                                static_cast<int>(target)),
-        static_cast<int>(rows));
+        raw_keep, static_cast<int>(rows));
     if (gpr::policy::indexListIsIdentity(accepted, static_cast<int>(rows)))
         return false;
     retainObservationRows(accepted);
     log_man << "Training set bound: kept " << accepted.size() << " of " << rows
             << " configurations (bound " << bound
-            << ", latest then farthest in EMD).\n";
+            << (used_dpp ? ", latest then certified MAP-DPP).\n"
+                         : ", latest then farthest in EMD).\n");
     return true;
 }
 

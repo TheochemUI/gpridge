@@ -4,7 +4,7 @@
 
 /**
  * @file SafeMath.h
- * @brief Certified numerical primitives from rgsafemath v0.20.2.
+ * @brief Certified numerical primitives from rgsafemath v0.25.0.
  *
  * Exposes singularity-free Kahan Sec. 12 full and acute axis angles (with
  * optional fused norms), subspace principal angles, Machler (2012)
@@ -2690,6 +2690,231 @@ inline void gthSymSolveCm(const double* low, std::size_t p, std::size_t ld,
     const std::int32_t rc =
         rgsafemath_gth_sym_solve_cm(low, p, ld, pivot, b, nrhs, ldb);
     detail::throwGevStatus(rc, "safemath::gthSymSolveCm failed");
+}
+
+/// @brief Number of elements `n * (n + 1) / 2` in a row-major packed lower
+/// triangle of order `n`.
+[[nodiscard]] inline std::size_t spdPackedLen(std::size_t n)
+{
+    std::size_t out = 0;
+    const std::int32_t rc = rgsafemath_spd_packed_len(n, &out);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::spdPackedLen overflow");
+    }
+    return out;
+}
+
+/// @brief Pack the lower triangle of square `a` in row-major order
+/// (`a(i, j)` for `0 <= j <= i < n`).
+[[nodiscard]] inline std::vector<double> packLowerRowMajor(
+    const Eigen::MatrixXd& a)
+{
+    if (a.rows() != a.cols()) {
+        throw std::invalid_argument(
+            "safemath::packLowerRowMajor non-square matrix");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    std::vector<double> packed(spdPackedLen(n));
+    std::size_t pos = 0;
+    for (Eigen::Index i = 0; i < a.rows(); ++i) {
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            packed[pos++] = a(i, j);
+        }
+    }
+    return packed;
+}
+
+/// @brief Compensated `Dot2` triangular solve against a row-major packed lower
+/// triangle `lower_packed` (`L X = B` when `!transpose`, `L^T X = B` when
+/// `transpose`), updating column-major `b` in place.
+inline void packedTrsmDot2(bool transpose, const double* lower_packed,
+                           std::size_t n, Eigen::MatrixXd& b)
+{
+    if (static_cast<std::size_t>(b.rows()) != n) {
+        throw std::invalid_argument("safemath::packedTrsmDot2 shape mismatch");
+    }
+    if (n == 0 || b.cols() == 0) return;
+    const std::int32_t rc = rgsafemath_packed_trsm_dot2(
+        transpose ? 1u : 0u, lower_packed, n, b.data(), b.data(),
+        static_cast<std::size_t>(b.cols()), RGSAFEMATH_ORDER_COL_MAJOR);
+    detail::throwGevStatus(rc, "safemath::packedTrsmDot2 failed");
+}
+
+/// @brief Certified non-negative rank-1 Schur diagonal residual
+/// `diag_orig - sum_{t < len} c_row[t]^2`.
+[[nodiscard]] inline double schurRank1ResidualCertified(
+    double diag_orig, const double* c_row, std::size_t len) noexcept
+{
+    return rgsafemath_schur_rank1_residual_certified(diag_orig, c_row, len);
+}
+
+/// @brief One certified incremental Cholesky rank-1 Schur update step for
+/// `pivot`, updating row-major `c_mat` (`n x stride`) and `d2` (`n`) in place
+/// and returning `ln(d2_pivot)`.
+[[nodiscard]] inline double schurRank1UpdateCertified(
+    const Eigen::VectorXd& diag_orig, const Eigen::VectorXd& kernel_col,
+    std::vector<double>& c_mat, Eigen::VectorXd& d2, std::size_t stride,
+    std::size_t step, std::size_t pivot)
+{
+    const auto n = static_cast<std::size_t>(diag_orig.size());
+    if (static_cast<std::size_t>(kernel_col.size()) != n ||
+        static_cast<std::size_t>(d2.size()) != n || stride == 0 ||
+        n > std::numeric_limits<std::size_t>::max() / stride ||
+        c_mat.size() != n * stride || step >= stride || pivot >= n) {
+        throw std::invalid_argument(
+            "safemath::schurRank1UpdateCertified shape mismatch");
+    }
+    double log_gain = 0.0;
+    const std::int32_t rc = rgsafemath_schur_rank1_update_certified(
+        diag_orig.data(), kernel_col.data(), c_mat.data(), d2.data(), n, stride,
+        step, pivot, &log_gain);
+    detail::throwGevStatus(rc, "safemath::schurRank1UpdateCertified failed");
+    return log_gain;
+}
+
+/// @brief Output of certified greedy MAP-DPP selection.
+struct DppMapResult {
+    std::vector<std::size_t> selected;
+    std::vector<double> gains;
+    double log_det = 0.0;
+};
+
+/// @brief Certified greedy MAP-DPP subset selection on a symmetric PSD column-
+/// major kernel matrix `kernel` (`n x n`), reading only its lower triangle.
+///
+/// Stops after `min(max_select, n)` items or once the largest remaining
+/// certified Schur residual is `<= min_gain`. Ties break to the lowest index.
+[[nodiscard]] inline DppMapResult dppGreedyMapCertified(
+    const Eigen::MatrixXd& kernel, std::size_t max_select,
+    double min_gain = 0.0)
+{
+    if (kernel.rows() != kernel.cols()) {
+        throw std::invalid_argument(
+            "safemath::dppGreedyMapCertified non-square kernel");
+    }
+    if (!std::isfinite(min_gain) || min_gain < 0.0) {
+        throw std::invalid_argument(
+            "safemath::dppGreedyMapCertified invalid min_gain");
+    }
+    const auto n = static_cast<std::size_t>(kernel.rows());
+    const std::size_t k_lim = std::min(max_select, n);
+    DppMapResult out;
+    if (k_lim == 0) return out;
+    out.selected.resize(k_lim);
+    out.gains.resize(k_lim);
+    std::size_t count = 0;
+    const std::int32_t rc = rgsafemath_dpp_greedy_map_certified(
+        kernel.data(), n, RGSAFEMATH_ORDER_COL_MAJOR, max_select, min_gain,
+        out.selected.data(), out.gains.data(), &count, &out.log_det);
+    detail::throwGevStatus(rc, "safemath::dppGreedyMapCertified failed");
+    out.selected.resize(count);
+    out.gains.resize(count);
+    return out;
+}
+
+/// @brief Certified greedy MAP-DPP selection conditioned on `required` items.
+///
+/// Conditions the Schur residuals on each unique valid index in `required`
+/// using `rgsafemath_schur_rank1_update_certified` (retaining linearly
+/// dependent anchors with gain `0.0`), then greedily picks remaining items
+/// whose certified Schur residual exceeds `min_gain` until `min(max_select, n)`
+/// items are selected. Delegates to `dppGreedyMapCertified` when `required` is
+/// empty.
+[[nodiscard]] inline DppMapResult dppConditionedGreedyMapCertified(
+    const Eigen::MatrixXd& kernel, const std::vector<std::size_t>& required,
+    std::size_t max_select, double min_gain = 0.0)
+{
+    if (required.empty()) {
+        return dppGreedyMapCertified(kernel, max_select, min_gain);
+    }
+    if (kernel.rows() != kernel.cols()) {
+        throw std::invalid_argument(
+            "safemath::dppConditionedGreedyMapCertified non-square kernel");
+    }
+    if (!std::isfinite(min_gain) || min_gain < 0.0) {
+        throw std::invalid_argument(
+            "safemath::dppConditionedGreedyMapCertified invalid min_gain");
+    }
+    const auto n = static_cast<std::size_t>(kernel.rows());
+    const std::size_t k_lim = std::min(max_select, n);
+    DppMapResult out;
+    if (k_lim == 0) return out;
+
+    Eigen::VectorXd diag_orig(static_cast<Eigen::Index>(n));
+    for (std::size_t i = 0; i < n; ++i) {
+        const double v = kernel(static_cast<Eigen::Index>(i),
+                                static_cast<Eigen::Index>(i));
+        if (!std::isfinite(v) || v < 0.0) {
+            throw PivotBreakdown(i);
+        }
+        diag_orig(static_cast<Eigen::Index>(i)) = v;
+    }
+    Eigen::VectorXd d2 = diag_orig;
+    std::vector<double> c_mat(n * k_lim, 0.0);
+    Eigen::VectorXd col(static_cast<Eigen::Index>(n));
+    std::vector<std::uint8_t> chosen(n, 0);
+    std::vector<double> log_gains;
+    log_gains.reserve(k_lim);
+    out.selected.reserve(k_lim);
+    out.gains.reserve(k_lim);
+
+    auto extract_col = [&](std::size_t pivot) {
+        const auto p = static_cast<Eigen::Index>(pivot);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto row = static_cast<Eigen::Index>(i);
+            col(row) = row >= p ? kernel(row, p) : kernel(p, row);
+        }
+    };
+
+    std::size_t cholesky_step = 0;
+    for (const std::size_t idx: required) {
+        if (idx >= n || chosen[idx]) continue;
+        if (out.selected.size() >= k_lim) break;
+        chosen[idx] = 1;
+        out.selected.push_back(idx);
+        const double pivot_d2 = d2(static_cast<Eigen::Index>(idx));
+        if (std::isfinite(pivot_d2) && pivot_d2 > 0.0) {
+            extract_col(idx);
+            const double lg = schurRank1UpdateCertified(
+                diag_orig, col, c_mat, d2, k_lim, cholesky_step++, idx);
+            out.gains.push_back(pivot_d2);
+            log_gains.push_back(lg);
+        } else {
+            out.gains.push_back(0.0);
+            d2(static_cast<Eigen::Index>(idx)) = 0.0;
+        }
+    }
+
+    while (out.selected.size() < k_lim) {
+        std::size_t best_idx = n;
+        double best_val = min_gain;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (chosen[i]) continue;
+            const double val = d2(static_cast<Eigen::Index>(i));
+            if (!std::isfinite(val)) {
+                throw std::invalid_argument(
+                    "safemath::dppConditionedGreedyMapCertified non-finite "
+                    "residual");
+            }
+            if (val > best_val) {
+                best_val = val;
+                best_idx = i;
+            }
+        }
+        if (best_idx == n || !(best_val > 0.0)) break;
+        chosen[best_idx] = 1;
+        out.selected.push_back(best_idx);
+        out.gains.push_back(best_val);
+        extract_col(best_idx);
+        const double lg = schurRank1UpdateCertified(
+            diag_orig, col, c_mat, d2, k_lim, cholesky_step++, best_idx);
+        log_gains.push_back(lg);
+    }
+
+    out.log_det = log_gains.empty()
+                      ? 0.0
+                      : sum2(log_gains.data(), log_gains.size());
+    return out;
 }
 
 }  // namespace gpr::safemath

@@ -6867,3 +6867,70 @@ TEST(GPNEBTest, FailedSeedHookRefitsAResumedBand)
     EXPECT_LT(session.gp.getSexpAtCovarianceFunction().getMagnSigma2(),
               fitted * 0.5);
 }
+
+TEST(GPNEBTest, CertifiedDppActiveSetPruningPreservesAnchorsAndDropsDuplicates)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        params.max_iter.value = 0;
+        atoms = makeTwoAtomGPConfig();
+    };
+    session.initialise();
+    const Eigen::VectorXd base = session.atoms_config.positions.row(0);
+    auto displaced = [&](double dx) {
+        Eigen::VectorXd x = base;
+        x(5) += dx;
+        return x;
+    };
+    auto harmonic_grad = [](double dx) {
+        Eigen::VectorXd g = Eigen::VectorXd::Zero(6);
+        g(2) = -dx;
+        g(5) = dx;
+        return g;
+    };
+    // 4 band points + 1 well-separated point + 2 exact duplicates of an
+    // interior point (dx = 0.0).
+    const double raw_dx[7] = {-0.4, 0.0, 0.0, 0.0, 0.4, 1.2, 2.2};
+    for (double dx: raw_dx) {
+        session.appendObservation(displaced(dx), 0.5 * dx * dx,
+                                  harmonic_grad(dx));
+    }
+    session.refitGP(true);
+    ASSERT_TRUE(session.gp.hasBeenOptimized());
+
+    double log_det = 0.0;
+    std::vector<char> protected_rows(7, 0);
+    protected_rows[0] = 1;
+    protected_rows[4] = 1;
+    const std::vector<int> selected = session.gp.selectDppObservationRows(
+        session.training_obs, 4, protected_rows, 1e-12, &log_det);
+    ASSERT_EQ(selected.size(), 4u);
+    EXPECT_TRUE(std::isfinite(log_det));
+    EXPECT_TRUE(std::find(selected.begin(), selected.end(), 0) !=
+                selected.end());
+    EXPECT_TRUE(std::find(selected.begin(), selected.end(), 4) !=
+                selected.end());
+    // At most one of the three identical dx=0.0 rows {1, 2, 3} may be chosen.
+    int zero_dups = 0;
+    for (int idx: selected) {
+        if (idx >= 1 && idx <= 3) ++zero_dups;
+    }
+    EXPECT_LE(zero_dups, 1);
+
+    gpr::Coord band(3, base.size());
+    band.row(0) = displaced(-0.4).transpose();
+    band.row(1) = displaced(0.0).transpose();
+    band.row(2) = displaced(0.4).transpose();
+
+    const int dropped = session.boundActiveSetToBandDpp(band, 4, 1e-12);
+    EXPECT_GE(dropped, 3);
+    EXPECT_LE(session.training_obs.R.rows(), 4);
+    EXPECT_TRUE(
+        gpr::neb::detail::hasPosition(session.training_obs, displaced(-0.4)));
+    EXPECT_TRUE(
+        gpr::neb::detail::hasPosition(session.training_obs, displaced(0.4)));
+    EXPECT_TRUE(
+        gpr::neb::detail::hasPosition(session.training_obs, displaced(2.2)));
+}

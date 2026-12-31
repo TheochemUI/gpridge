@@ -10,7 +10,10 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <vector>
+
+#include "../linalg/SafeMath.h"
 
 namespace gpr {
 namespace neb {
@@ -31,6 +34,11 @@ class LocalCartesianGP {
 public:
     LocalCartesianGP(Eigen::Index input_dim,
                      std::vector<Eigen::Index> gradient_dofs);
+    LocalCartesianGP(const LocalCartesianGP& other);
+    LocalCartesianGP& operator=(const LocalCartesianGP& other);
+    LocalCartesianGP(LocalCartesianGP&&) noexcept = default;
+    LocalCartesianGP& operator=(LocalCartesianGP&&) noexcept = default;
+    ~LocalCartesianGP() = default;
 
     Eigen::Index inputDim() const noexcept
     {
@@ -187,6 +195,7 @@ private:
     // Rows of the current factor and the observations they cover.
     Eigen::Index factored_obs_ = 0;
     bool structure_changed_ = true;
+    std::optional<safemath::SpdFactor> spd_factor_;
     Eigen::MatrixXd L_;
     Eigen::VectorXd alpha_;
 };

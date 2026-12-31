@@ -1226,6 +1226,21 @@ public:
     [[nodiscard]] std::vector<int> farthestPointObservationRows(
         const Observation& observation, int count) const;
 
+    /// @brief Certified greedy MAP-DPP observation selection on the fitted
+    /// stationary energy kernel Gram matrix, conditioned on @p protected_rows.
+    ///
+    /// Computes the symmetric positive-semidefinite energy kernel matrix
+    /// `K_ij = magn * exp(-0.5 * d_ij^2)` from the fitted covariance metric
+    /// and selects up to @p count rows maximizing `log det(K_SS)` via
+    /// `rgsafemath` certified rank-1 Schur updates, stopping early when the
+    /// largest remaining Schur residual is `<= min_gain`. Returned row indices
+    /// are sorted in ascending order. Returns an empty vector when the
+    /// covariance parameters are unavailable or @p count <= 0.
+    [[nodiscard]] std::vector<int> selectDppObservationRows(
+        const Observation& observation, int count,
+        const std::vector<char>& protected_rows = {}, double min_gain = 0.0,
+        double* log_det_out = nullptr) const;
+
     /**
      * @brief Per-observation influence on the band posterior.
      *
@@ -2642,6 +2657,11 @@ public:
     [[nodiscard]] int getOptimizationSubsetHistory() const noexcept
     {
         return fps_options.history;
+    }
+    /// @brief Number of latest configurations protected by FPS/DPP subset selection.
+    [[nodiscard]] int getOptimizationLatestPoints() const noexcept
+    {
+        return fps_options.latest_points;
     }
     /// Policy for a subset fit that does not converge. True (default) refits
     /// on every retained row with every length scale active, which swaps the

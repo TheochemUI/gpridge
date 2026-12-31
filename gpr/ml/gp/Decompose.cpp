@@ -13,6 +13,7 @@
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../auxiliary/MinImage.h"
 #include "../../linalg/ExactSchur.h"
+#include "../../linalg/SafeMath.h"
 #include "../GaussianProcessRegression.h"
 #ifdef GPR_LINALG_KOKKOS
 #include "../../linalg/KokkosMolecularPosterior.h"
@@ -4013,31 +4014,42 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
         const Eigen::Index k_eff = right_block.rows();
         Eigen::MatrixXd border_old = left_block.transpose();
-        L.triangularView<Eigen::Lower>().solveInPlace(border_old);
-        Eigen::MatrixXd schur(k_eff, k_eff);
-        // A constant energy covariance can dwarf the conditional variance.
-        // Accumulate the small Schur block at wider precision so cancellation
-        // does not discard the likelihood noise. The large triangular solve
-        // retains the backend's dense arithmetic and no wider matrix is kept.
-        for (Eigen::Index col = 0; col < k_eff; ++col) {
-            for (Eigen::Index row = col; row < k_eff; ++row) {
-                long double value =
-                    0.5L * (static_cast<long double>(right_block(row, col)) +
-                            static_cast<long double>(right_block(col, row)));
-                for (Eigen::Index i = 0; i < m_old; ++i)
-                    value -= static_cast<long double>(border_old(i, row)) *
-                             static_cast<long double>(border_old(i, col));
-                schur(row, col) = schur(col, row) = static_cast<double>(value);
-            }
+        Eigen::MatrixXd schur_lower(k_eff, k_eff);
+        try {
+            // Certified compensated triangular solve L * border_old =
+            // left_block^T, exact single-rounding Schur complement
+            // S = sym(right_block) - border_old^T * border_old, and certified
+            // rgsafemath Cholesky of the k_eff x k_eff Schur block. A constant
+            // energy covariance can dwarf the conditional variance; exact
+            // residual accumulation preserves the likelihood noise across
+            // every architecture without holding a wider matrix.
+            safemath::trsmDot2Cm(/*upper=*/false, /*unit_diag=*/false,
+                                 /*transpose=*/false, /*sub_free=*/false, L,
+                                 border_old);
+            if (!border_old.allFinite()) return false;
+            const Eigen::MatrixXd sym_right =
+                0.5 * (right_block + right_block.transpose());
+            const Eigen::MatrixXd border_old_t = border_old.transpose();
+            Eigen::MatrixXd schur = safemath::gemmExactResidual(
+                border_old_t, border_old, sym_right);
+            schur = 0.5 * (schur + schur.transpose());
+            if (!schur.allFinite()) return false;
+            const safemath::SpdFactor schur_factor(
+                schur.data(), static_cast<std::size_t>(k_eff),
+                safemath::SpdFactor::col_major);
+            const std::vector<double> schur_lower_vec =
+                schur_factor.lower(safemath::SpdFactor::col_major);
+            schur_lower = Eigen::Map<const Eigen::MatrixXd>(
+                schur_lower_vec.data(), k_eff, k_eff);
+        } catch (const std::exception&) {
+            return false;
         }
-        Eigen::LLT<Eigen::MatrixXd> schur_factor(schur);
-        if (schur_factor.info() != Eigen::Success) return false;
 
         const Eigen::Index m_new = m_old + k_eff;
         EigenMatrix factor = EigenMatrix::Zero(m_new, m_new);
         factor.topLeftCorner(m_old, m_old) = L;
         factor.bottomLeftCorner(k_eff, m_old) = border_old.transpose();
-        factor.bottomRightCorner(k_eff, k_eff) = schur_factor.matrixL();
+        factor.bottomRightCorner(k_eff, k_eff) = schur_lower;
         signature.valid = false;
         L = std::move(factor);
         retainTrainingCholeskyFactor();
