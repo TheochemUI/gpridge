@@ -1282,4 +1282,174 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
     EXPECT_GT(srhs[1], 0.0);
 }
 
+TEST(SafeMathTest, AdaptiveSpdQueriesNoiseFloorAndDualGate)
+{
+    using namespace gpr::safemath;
+
+    // 1. provesNoiseFloor: strictly SPD diagonal subtraction proves; tight or
+    //    overstated floor does not prove; shape mismatch throws.
+    Eigen::MatrixXd a_diag(3, 3);
+    a_diag << 4.0, 1.0, 0.5, 1.0, 10.0, 0.25, 0.5, 0.25, 100.0;
+    Eigen::VectorXd good_floor(3);
+    good_floor << 0.5, 2.0, 50.0;
+    EXPECT_TRUE(provesNoiseFloor(a_diag, good_floor));
+
+    Eigen::VectorXd tight_floor(3);
+    tight_floor << 4.0, 2.0, 50.0;
+    EXPECT_FALSE(provesNoiseFloor(a_diag, tight_floor));
+
+    EXPECT_THROW((void)provesNoiseFloor(a_diag, Eigen::VectorXd::Ones(2)),
+                 std::invalid_argument);
+
+    // 2. compensatedSpdResidual: survives 1e16 cancellation and keeps outputs
+    //    untouched on invalid input.
+    Eigen::MatrixXd a_res(2, 2);
+    a_res << 1.0e8, 1.0, 1.0, 2.0;
+    Eigen::VectorXd x_res(2);
+    x_res << 1.0e8, 3.25;
+    Eigen::VectorXd b_res(2);
+    b_res << 1.0e16 + 4.0, 1.0e8 + 10.0;
+    Eigen::VectorXd hi, lo, rad;
+    ASSERT_EQ(compensatedSpdResidual(a_res, b_res, x_res, hi, lo, rad),
+              SolveStatus::certified);
+    ASSERT_EQ(hi.size(), 2);
+    EXPECT_DOUBLE_EQ(hi(0) + lo(0), 0.75);
+    EXPECT_DOUBLE_EQ(hi(1) + lo(1), 3.5);
+    EXPECT_LE(rad(0), 1e-12);
+    EXPECT_LE(rad(1), 1e-12);
+
+    Eigen::MatrixXd asym = a_res;
+    asym(0, 1) = 2.0;
+    const Eigen::VectorXd saved_hi = hi;
+    EXPECT_EQ(compensatedSpdResidual(asym, b_res, x_res, hi, lo, rad),
+              SolveStatus::invalid_input);
+    EXPECT_EQ(hi, saved_hi);
+
+    // 3. roundedSpdQueries on ill-conditioned A = I + u u^T where the exact
+    //    solution x = b - u (u^T b) / (1 + u^T u) is known in closed form.
+    const int n = 8;
+    Eigen::VectorXd u(n);
+    for (int i = 0; i < n; ++i) u(i) = 1.0e4 * static_cast<double>(i + 1);
+    const Eigen::MatrixXd a_sm =
+        Eigen::MatrixXd::Identity(n, n) + u * u.transpose();
+    Eigen::VectorXd b_sm(n);
+    for (int i = 0; i < n; ++i) b_sm(i) = static_cast<double>((i + 1) * (i + 1));
+    Eigen::MatrixXd q_sm(n, 3);
+    for (int i = 0; i < n; ++i) {
+        q_sm(i, 0) = static_cast<double>(i + 1);
+        q_sm(i, 1) = (i % 2 == 0) ? 1.0 : -0.5;
+        q_sm(i, 2) = static_cast<double>(n - i);
+    }
+
+    const Eigen::LLT<Eigen::MatrixXd> llt_sm(a_sm);
+    ASSERT_EQ(llt_sm.info(), Eigen::Success);
+    auto solve_sm = [&](std::span<double> rhs) -> bool {
+        Eigen::Map<Eigen::VectorXd> v(rhs.data(), n);
+        v = llt_sm.solve(v);
+        return v.allFinite();
+    };
+
+    AdaptiveQueryOptions opts;
+    opts.verify_floor = true;
+    AdaptiveQueryStats stats{};
+    Eigen::VectorXd out_sm;
+    ASSERT_EQ(roundedSpdQueries(a_sm, b_sm, q_sm, out_sm, 0.5, solve_sm, opts,
+                                &stats),
+              SolveStatus::certified);
+    EXPECT_GE(stats.steps, 1u);
+    EXPECT_EQ(stats.undecided, 0u);
+    ASSERT_EQ(out_sm.size(), 3);
+
+    // Exact Sherman-Morrison formula in long double:
+    // q^T A^{-1} b = q^T b - (q^T u)(u^T b) / (1 + u^T u).
+    long double uu = 0.0L;
+    long double ub = 0.0L;
+    for (int i = 0; i < n; ++i) {
+        const long double ui = static_cast<long double>(u(i));
+        uu += ui * ui;
+        ub += ui * static_cast<long double>(b_sm(i));
+    }
+    const long double denom = 1.0L + uu;
+    for (int j = 0; j < 3; ++j) {
+        long double qb = 0.0L;
+        long double qu = 0.0L;
+        for (int i = 0; i < n; ++i) {
+            const long double qi = static_cast<long double>(q_sm(i, j));
+            qb += qi * static_cast<long double>(b_sm(i));
+            qu += qi * static_cast<long double>(u(i));
+        }
+        const double expected = static_cast<double>(qb - (qu * ub) / denom);
+        EXPECT_DOUBLE_EQ(out_sm(j), expected) << "query=" << j;
+    }
+
+    // Overstated floor rejected under verify_floor = true without clobbering.
+    const Eigen::VectorXd saved_out = out_sm;
+    EXPECT_EQ(roundedSpdQueries(a_sm, b_sm, q_sm, out_sm, 10.0, solve_sm, opts,
+                                &stats),
+              SolveStatus::inconclusive);
+    EXPECT_EQ(out_sm, saved_out);
+
+    // 4. roundedSpdQueriesDiag on a heteroscedastic matrix A = diag(d) + v v^T.
+    Eigen::VectorXd d_het(4);
+    d_het << 1.0e-6, 1.0, 1.0e3, 1.0e6;
+    Eigen::VectorXd v_het(4);
+    v_het << 0.25, -0.5, 1.5, -2.0;
+    const Eigen::MatrixXd a_het =
+        Eigen::MatrixXd(d_het.asDiagonal()) + v_het * v_het.transpose();
+    Eigen::VectorXd b_het(4);
+    b_het << 1.0, -2.0, 3.0, 4.0;
+    Eigen::MatrixXd q_het = Eigen::MatrixXd::Identity(4, 4);
+    const Eigen::LLT<Eigen::MatrixXd> llt_het(a_het);
+    ASSERT_EQ(llt_het.info(), Eigen::Success);
+    auto solve_het = [&](std::span<double> rhs) -> bool {
+        Eigen::Map<Eigen::VectorXd> v(rhs.data(), 4);
+        v = llt_het.solve(v);
+        return v.allFinite();
+    };
+    const Eigen::VectorXd diag_floor = 0.9 * d_het;
+    Eigen::VectorXd out_het;
+    AdaptiveQueryStats het_stats{};
+    ASSERT_EQ(roundedSpdQueriesDiag(a_het, b_het, q_het, out_het, diag_floor,
+                                    solve_het, opts, &het_stats),
+              SolveStatus::certified);
+    EXPECT_EQ(het_stats.undecided, 0u);
+    EXPECT_GE(het_stats.steps, 1u);
+
+    // Cross-check against roundedSpdQueries with scalar floor on same matrix.
+    Eigen::VectorXd out_het_scalar;
+    ASSERT_EQ(roundedSpdQueries(a_het, b_het, q_het, out_het_scalar,
+                                0.9 * d_het.minCoeff(), solve_het, opts),
+              SolveStatus::certified);
+    for (int j = 0; j < 4; ++j) {
+        EXPECT_DOUBLE_EQ(out_het(j), out_het_scalar(j)) << "het query=" << j;
+    }
+
+    // 5. certifySpdQueriesDual: sharp signed dual-residual contraction bound.
+    //    Choose A = diag(2, 2), b = (2, 0), q = (2, 0), x = (1 - e, 0),
+    //    z = (1 - e, 0) with e = 2^-28. Then r = s = (2e, 0), r^T s = 4e^2 > 0,
+    //    and exact q^T A^-1 b = 2. Center q^T x + z^T r = 2 - 2e^2, exact
+    //    remainder s^T A^-1 r = 2e^2 > 0, and signed interval for g = 2 is
+    //    [0, 2e^2], which lies strictly inside (2 - 2^-52, 2 + 2^-52) -> 2.0.
+    const Eigen::MatrixXd a_dual = 2.0 * Eigen::MatrixXd::Identity(2, 2);
+    const Eigen::VectorXd b_dual = (Eigen::VectorXd(2) << 2.0, 0.0).finished();
+    const double e = std::ldexp(1.0, -28);
+    const Eigen::VectorXd x_dual =
+        (Eigen::VectorXd(2) << 1.0 - e, 0.0).finished();
+    const Eigen::MatrixXd q_dual = b_dual;
+    const Eigen::MatrixXd z_dual = x_dual;
+    Eigen::VectorXd out_dual;
+    ASSERT_EQ(certifySpdQueriesDual(a_dual, b_dual, x_dual, q_dual, z_dual,
+                                    out_dual, 1.5, /*verify_floor=*/true),
+              SolveStatus::certified);
+    ASSERT_EQ(out_dual.size(), 1);
+    EXPECT_DOUBLE_EQ(out_dual(0), 2.0);
+
+    // Overstated floor rejected under verify_floor = true without modifying
+    // out.
+    EXPECT_EQ(certifySpdQueriesDual(a_dual, b_dual, x_dual, q_dual, z_dual,
+                                    out_dual, 2.5, /*verify_floor=*/true),
+              SolveStatus::inconclusive);
+    EXPECT_DOUBLE_EQ(out_dual(0), 2.0);
+}
+
 }  // namespace

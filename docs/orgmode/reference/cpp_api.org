@@ -99,7 +99,7 @@ The [[file:../explanation/observations.org][two-atom example]] shows the data be
    * - Wrap a differentiable ``rgdesc::Plan`` as a pullback coordinate chart
      - :doc:`../api/class_gpr_RgdescPullbackChart`
      - ``gpridge/RgdescPullbackChart.h``
-   * - Call certified numerical primitives (``rgsafemath`` v0.20.2)
+   * - Call certified numerical primitives (``rgsafemath`` v0.25.0)
      - :doc:`../api/namespace_gpr_safemath`
      - ``gpridge/SafeMath.h``
    * - Everything, by namespace
