@@ -266,6 +266,7 @@ public:
     void verifySellaInternalRelaxationWithAnalyticHvp();
     void verifySellaInternalSubsystemFallsBackToCartesian();
     void verifyForceStopCertificateLanczosCertifiesLargeSaddle();
+    void verifyAnalyticHvpCertifiesLanczosAndModeCurvature();
 
     atmd::AtomicDimer dimer;
 

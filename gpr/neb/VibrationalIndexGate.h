@@ -237,7 +237,9 @@ struct LanczosIndexResult {
 ///
 /// `force` maps a Cartesian geometry to its Cartesian gradient. When `hvp_gp`
 /// is non-null, evaluates analytic GP mean-Hessian vector products with zero
-/// true surface calls.
+/// true surface calls. When `hvp_gp` is null and `hvp_oracle` is non-null and
+/// callable, evaluates analytic oracle Hessian-vector products instead of
+/// finite-difference force pairs.
 LanczosIndexResult measureLanczosIndex(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
     double step, double move,
@@ -246,7 +248,7 @@ LanczosIndexResult measureLanczosIndex(
     const Eigen::VectorXi* frozen = nullptr,
     const Eigen::VectorXd* mode_hint = nullptr,
     gpr::GaussianProcessRegression* hvp_gp = nullptr, bool periodic = false,
-    bool anchored = false);
+    bool anchored = false, const NEBHvpOracle* hvp_oracle = nullptr);
 
 }  // namespace detail
 
@@ -448,7 +450,8 @@ inline constexpr double indexGateNoiseFloor() noexcept
     double stencil_step, const NEBOracle* oracle,
     const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
     gpr::optim::VibrationalStencil stencil =
-        gpr::optim::VibrationalStencil::Full);
+        gpr::optim::VibrationalStencil::Full,
+    const NEBHvpOracle* hvp_oracle = nullptr);
 
 /// Directions of a true-oracle Hessian stencil of a band geometry in the
 /// frame of `atoms` (masses, frozen atoms, cell), the same frame

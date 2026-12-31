@@ -1705,7 +1705,8 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
                            const gpr::Coord& orient,
                            const SearchSurface& surface,
                            const std::function<void(CliArgs&)>& configure,
-                           const char* trace)
+                           const char* trace,
+                           pot::PotentialWrapper::HvpFn hvp = nullptr)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
@@ -1716,6 +1717,15 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
         const double energy = surface(n, R, F);
         if (U) *U = energy;
     });
+    if (hvp) {
+        potential.setHvp([&actual, hvp = std::move(hvp)](
+                             long n, const double* R, const int* Z,
+                             const double* dir, double* hv,
+                             const double* box) {
+            ++actual;
+            hvp(n, R, Z, dir, hv, box);
+        });
+    }
 
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -2130,6 +2140,86 @@ TEST(GprdCliTest, StandaloneForceStopLanczosWithoutOracleStencilFlag)
     EXPECT_NE(json.find("\"oracle_calls\":" + std::to_string(cert_calls)),
               std::string::npos)
         << json;
+}
+
+TEST(GprdCliTest, StandaloneForceStopLanczosUsesAnalyticHvpWhenAvailable)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::AtomsConfiguration atoms;
+    atoms.positions = Eigen::MatrixXd::Zero(1, kDof);
+    atoms.id.resize(1, kAtoms);
+    atoms.atomicNrs.resize(1, kAtoms);
+    atoms.type.resize(1, kAtoms);
+    atoms.is_frozen.resize(1, kAtoms);
+    atoms.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+    for (int i = 0; i < kAtoms; ++i) {
+        atoms.positions(0, 3 * i) = 1.4 * i;
+        atoms.positions(0, 3 * i + 1) = 0.25 * (i % 3);
+        atoms.positions(0, 3 * i + 2) = 0.15 * (i % 2);
+        atoms.id(0, i) = i;
+        atoms.atomicNrs(0, i) = 6;
+        atoms.type(0, i) = 0;
+        atoms.is_frozen(0, i) = MOVING_ATOM;
+    }
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    const Eigen::VectorXd center = atoms.positions.row(0).transpose();
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(center, atoms.atomic_masses);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.2 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    gpr::Coord orient(1, kDof);
+    orient.row(0) = basis.col(0).normalized().transpose();
+
+    const SearchSurface surface = [&](long n, const double* R, double* F) {
+        const Eigen::Map<const Eigen::VectorXd> pos(R, 3 * n);
+        Eigen::Map<Eigen::VectorXd> force(F, 3 * n);
+        const Eigen::VectorXd dx = pos - center;
+        const Eigen::VectorXd g = H * dx;
+        force = -g;
+        return 0.5 * dx.dot(g);
+    };
+    long hvp_calls = 0;
+    const pot::PotentialWrapper::HvpFn hvp =
+        [&](long n, const double*, const int*, const double* dir,
+            double* hv_out, const double*) {
+            ++hvp_calls;
+            const Eigen::Map<const Eigen::VectorXd> v(dir, 3 * n);
+            Eigen::Map<Eigen::VectorXd>(hv_out, 3 * n) = H * v;
+        };
+
+    const gpr_test::TemporaryDirectory tmp("gprd-lanczos-hvp");
+    const std::filesystem::path pos_path = tmp.path() / "pos.con";
+
+    const auto run = runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.pos_file = pos_path.string();
+            cli.force_stop_certificate = true;
+            cli.vibrational_stencil = "lanczos";
+            cli.oracle_stencil_output.clear();
+        },
+        "gpridge_gprd_lanczos_hvp_test_out.h5", hvp);
+
+    EXPECT_TRUE(run.stencil_ok) << run.text;
+    EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                            "higher_order=0"),
+              std::string::npos)
+        << run.text;
+    const long cert_calls = printedOracleCalls(run.text, "certificate");
+    ASSERT_GT(cert_calls, 0) << run.text;
+    EXPECT_GE(hvp_calls, cert_calls);
+    EXPECT_LT(cert_calls, 2 * (kDof - 6)) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") + cert_calls,
+              run.actual)
+        << run.text;
+    EXPECT_EQ(run.provider, static_cast<std::size_t>(run.actual)) << run.text;
 }
 
 // The two moving atoms of the row rest on a point with two negative modes.

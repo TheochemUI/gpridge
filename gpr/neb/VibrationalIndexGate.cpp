@@ -201,11 +201,39 @@ struct ProjectedLanczosCtx {
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>* force =
         nullptr;
     gpr::GaussianProcessRegression* hvp_gp = nullptr;
+    const NEBHvpOracle* hvp_oracle = nullptr;
     Eigen::Index n_vib = 0;
     double pad_curv = 1.0e4;
     int calls = 0;
     std::exception_ptr exception;
 };
+
+Eigen::VectorXd evaluateRootHvp(const Eigen::VectorXd& pos,
+                                const Eigen::VectorXd& dir,
+                                const NEBHvpOracle& hvp)
+{
+    const Eigen::VectorXd p = detail::broadcastRootVector(pos);
+    const Eigen::VectorXd d = detail::broadcastRootVector(dir);
+    int rank = 0;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int mpi_down = 0;
+        MPI_Finalized(&mpi_down);
+        if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    }
+#endif
+    Eigen::VectorXd local_hv;
+    if (rank == 0) {
+        try {
+            local_hv = hvp(p, d);
+        } catch (...) {
+            local_hv.resize(0);
+        }
+    }
+    return detail::broadcastRootVector(local_hv);
+}
 
 rgsaddle_status_t projectedLanczosSurfaceCallback(
     void* user, rgsaddle_surface_request_t* req) noexcept
@@ -267,9 +295,12 @@ int projectedLanczosHvpCallback(void* user, int64_t n_dof,
                                 double* action) noexcept
 {
     auto* ctx = static_cast<ProjectedLanczosCtx*>(user);
-    if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis || !ctx->hvp_gp ||
-        n_dof < 1 || position == nullptr || vector == nullptr ||
-        action == nullptr)
+    const bool has_oracle_hvp =
+        ctx != nullptr && ctx->hvp_oracle != nullptr &&
+        static_cast<bool>(*ctx->hvp_oracle);
+    if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis ||
+        (ctx->hvp_gp == nullptr && !has_oracle_hvp) || n_dof < 1 ||
+        position == nullptr || vector == nullptr || action == nullptr)
         return RGSADDLE_INVALID_PARAMETER;
     const Eigen::Index n_pad = static_cast<Eigen::Index>(n_dof);
     const Eigen::Index n_vib = ctx->n_vib;
@@ -288,12 +319,18 @@ int projectedLanczosHvpCallback(void* user, int64_t n_dof,
             const double d_norm = d_cart.norm();
             if (d_norm > 0.0) {
                 if (!std::isfinite(d_norm)) return RGSADDLE_NON_FINITE;
-                gpr::Coord at_pos(1, dof);
-                at_pos.row(0) = ctx->center->transpose();
                 Eigen::VectorXd hv;
-                if (!ctx->hvp_gp->calculateMeanHessianVectorDispatched(
-                        at_pos, d_cart / d_norm, hv))
-                    return RGSADDLE_SURFACE_FAILED;
+                if (ctx->hvp_gp != nullptr) {
+                    gpr::Coord at_pos(1, dof);
+                    at_pos.row(0) = ctx->center->transpose();
+                    if (!ctx->hvp_gp->calculateMeanHessianVectorDispatched(
+                            at_pos, d_cart / d_norm, hv))
+                        return RGSADDLE_SURFACE_FAILED;
+                } else {
+                    ctx->calls += 1;
+                    hv = (*ctx->hvp_oracle)(*ctx->center, d_cart / d_norm);
+                    if (hv.size() != dof) return RGSADDLE_SURFACE_FAILED;
+                }
                 if (hv.size() != dof || !hv.allFinite())
                     return RGSADDLE_NON_FINITE;
                 a_red.head(n_vib) = d_norm * (ctx->basis->transpose() *
@@ -345,7 +382,7 @@ LanczosIndexResult measureLanczosIndex(
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& force,
     const Eigen::VectorXd* center_gradient, const Eigen::VectorXi* frozen,
     const Eigen::VectorXd* mode_hint, gpr::GaussianProcessRegression* hvp_gp,
-    bool periodic, bool anchored)
+    bool periodic, bool anchored, const NEBHvpOracle* hvp_oracle)
 {
     LanczosIndexResult result;
     auto& out = result.measurement;
@@ -371,7 +408,10 @@ LanczosIndexResult measureLanczosIndex(
         out.reason = "no vibrational coordinates";
         return result;
     }
-    if (hvp_gp == nullptr && !force) {
+    const bool use_oracle_hvp = hvp_gp == nullptr && hvp_oracle != nullptr &&
+                                static_cast<bool>(*hvp_oracle);
+    const bool use_hvp = hvp_gp != nullptr || use_oracle_hvp;
+    if (!use_hvp && !force) {
         out.reason = "no force oracle for block-Lanczos";
         return result;
     }
@@ -435,7 +475,7 @@ LanczosIndexResult measureLanczosIndex(
     int center_calls = 0;
     if (valid_grad) {
         center_grad_full = *center_gradient;
-    } else if (hvp_gp == nullptr) {
+    } else if (hvp_gp == nullptr && force) {
         center_grad_full = force(positions);
         center_calls = 1;
         if (center_grad_full.size() != dof || !center_grad_full.allFinite()) {
@@ -481,16 +521,17 @@ LanczosIndexResult measureLanczosIndex(
     ctx.g0_vib = &g0_vib;
     ctx.force = &force;
     ctx.hvp_gp = hvp_gp;
+    ctx.hvp_oracle = use_oracle_hvp ? hvp_oracle : nullptr;
     ctx.n_vib = static_cast<Eigen::Index>(n_vib);
     ctx.pad_curv = pad_curv;
 
     rgsaddle_saddle_index_t report{};
     const int rc = client.saddleIndexWithModes(
         &check, pad_atoms, y0.data(), g0_red.data(), hint_ptr, nullptr,
-        hvp_gp != nullptr ? nullptr : &projectedLanczosSurfaceCallback,
-        hvp_gp != nullptr ? nullptr : &ctx,
-        hvp_gp != nullptr ? &projectedLanczosHvpCallback : nullptr,
-        hvp_gp != nullptr ? &ctx : nullptr, &report, curv_buf.data(), capacity,
+        use_hvp ? nullptr : &projectedLanczosSurfaceCallback,
+        use_hvp ? nullptr : &ctx,
+        use_hvp ? &projectedLanczosHvpCallback : nullptr,
+        use_hvp ? &ctx : nullptr, &report, curv_buf.data(), capacity,
         modes_buf.data(), capacity);
     if (ctx.exception) std::rethrow_exception(ctx.exception);
 
@@ -613,7 +654,8 @@ VibrationalIndexDecision decideVibrationalIndex(
     const gpr::AtomsConfiguration* atoms, gpr::GaussianProcessRegression* gp,
     double variance, double variance_threshold, double move,
     double stencil_step, const NEBOracle* oracle, const NEBBatchOracle* batch,
-    Eigen::Index batch_chunk, gpr::optim::VibrationalStencil stencil)
+    Eigen::Index batch_chunk, gpr::optim::VibrationalStencil stencil,
+    const NEBHvpOracle* hvp_oracle)
 {
     VibrationalIndexDecision decision;
     const Frame frame = frameFor(positions, atoms);
@@ -730,10 +772,17 @@ VibrationalIndexDecision decideVibrationalIndex(
                     surrogate_mode_hint.allFinite()
                 ? &surrogate_mode_hint
                 : nullptr;
+        NEBHvpOracle root_hvp;
+        if (hvp_oracle != nullptr && *hvp_oracle) {
+            root_hvp = [hvp_oracle](const Eigen::VectorXd& pos,
+                                    const Eigen::VectorXd& dir) {
+                return evaluateRootHvp(pos, dir, *hvp_oracle);
+            };
+        }
         const auto lanczos = detail::measureLanczosIndex(
             x, frame.masses, stencil_step, move, force_fn, gradient_ptr,
-            frame.frozen_ptr, hint_ptr, nullptr, frame.periodic,
-            frame.anchored);
+            frame.frozen_ptr, hint_ptr, nullptr, frame.periodic, frame.anchored,
+            root_hvp ? &root_hvp : nullptr);
         const auto& measured = lanczos.measurement;
         if (!measured.measured) return decision;
         auto truth = fromMeasurement(measured, "true", measured.force_calls,
@@ -1179,10 +1228,36 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                         mode_hint.norm() > 0.0
                     ? &mode_hint
                     : nullptr;
+            NEBHvpOracle root_hvp;
+            if (config.hvp_oracle) {
+                bool hvp_ready = true;
+                if (config.has_hvp_oracle) {
+                    int rank = 0;
+#ifdef GPR_HAVE_MPI
+                    int mpi_up = 0;
+                    MPI_Initialized(&mpi_up);
+                    if (mpi_up) {
+                        int mpi_down = 0;
+                        MPI_Finalized(&mpi_down);
+                        if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                    }
+#endif
+                    Eigen::VectorXd flag(1);
+                    flag(0) =
+                        (rank == 0 && config.has_hvp_oracle()) ? 1.0 : 0.0;
+                    hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
+                }
+                if (hvp_ready) {
+                    root_hvp = [&config](const Eigen::VectorXd& pos,
+                                         const Eigen::VectorXd& dir) {
+                        return evaluateRootHvp(pos, dir, config.hvp_oracle);
+                    };
+                }
+            }
             const auto lanczos = detail::measureLanczosIndex(
                 x, frame.masses, step, step, force_fn, gradient,
                 frame.frozen_ptr, hint_ptr, nullptr, frame.periodic,
-                frame.anchored);
+                frame.anchored, root_hvp ? &root_hvp : nullptr);
             latest = lanczos.measurement;
             lanczos_modes = lanczos.modes;
             stencil = CartesianOracleStencil{};

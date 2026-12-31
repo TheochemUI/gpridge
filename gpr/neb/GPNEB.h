@@ -91,6 +91,16 @@ using NEBBatchOracle =
         const std::vector<Eigen::VectorXd>& positions)>;
 
 /**
+ * @brief Analytic Hessian-vector product oracle: (positions, direction) ->
+ *        H(positions) * direction (d(grad E)/dR * direction).
+ *
+ * Returns an empty vector when analytic HVP is unavailable on the underlying
+ * potential so callers can fall back to finite differences.
+ */
+using NEBHvpOracle = std::function<Eigen::VectorXd(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction)>;
+
+/**
  * @brief Posterior variance estimator for one joint oracle observation.
  *
  * The returned record contains the energy variance and every gradient
@@ -251,6 +261,13 @@ struct GPNEBConfig {
     /// point. Not used while ~oracle_evaluation_context~ is set, since
     /// that hook acts per point.
     NEBBatchOracle batch_oracle;
+    /// Optional analytic Hessian-vector product oracle: when set and
+    /// active, block-Lanczos certification evaluates exact H(x) * v instead
+    /// of finite-difference force pairs.
+    NEBHvpOracle hvp_oracle;
+    /// Optional capability predicate for lazy potentials behind `hvp_oracle`.
+    /// When unset, a non-empty `hvp_oracle` is treated as available.
+    std::function<bool()> has_hvp_oracle;
     /// pot::OracleBatchLayout::chunk for every oracle step: 0 shares the
     /// points out one by one and evaluates a rank's points in one call;
     /// K cuts a step into contiguous chunks of K points, so an engine

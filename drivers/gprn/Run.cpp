@@ -710,6 +710,8 @@ int runGprn(int argc, char** argv)
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
     config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(oracle_state);
+    config.has_hvp_oracle = gpr::neb::makeLazyPotentialHasHvp(oracle_state);
+    config.hvp_oracle = gpr::neb::makeLazyPotentialHvpOracle(oracle_state);
     if (band_is_packed) {
         config.batch_oracle =
             [oracle](const std::vector<Eigen::VectorXd>& positions) {
@@ -719,6 +721,30 @@ int runGprn(int argc, char** argv)
                     out.push_back(oracle(row));
                 return out;
             };
+        const auto full_hvp = config.hvp_oracle;
+        config.hvp_oracle = [full_hvp, full_reactant_positions,
+                             moving_file_index](
+                                const Eigen::VectorXd& moving_pos,
+                                const Eigen::VectorXd& moving_dir)
+            -> Eigen::VectorXd {
+            Eigen::VectorXd full_pos = full_reactant_positions;
+            Eigen::VectorXd full_dir =
+                Eigen::VectorXd::Zero(full_reactant_positions.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                full_pos.segment<3>(3 * moving_file_index[k]) =
+                    moving_pos.segment<3>(3 * static_cast<Eigen::Index>(k));
+                full_dir.segment<3>(3 * moving_file_index[k]) =
+                    moving_dir.segment<3>(3 * static_cast<Eigen::Index>(k));
+            }
+            const Eigen::VectorXd full_hv = full_hvp(full_pos, full_dir);
+            if (full_hv.size() != full_reactant_positions.size()) return {};
+            Eigen::VectorXd moving_hv(moving_pos.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                moving_hv.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    full_hv.segment<3>(3 * moving_file_index[k]);
+            }
+            return moving_hv;
+        };
     }
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;

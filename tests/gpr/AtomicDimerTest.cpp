@@ -16523,6 +16523,96 @@ void AtomicDimerTest::verifyForceStopCertificateLanczosCertifiesLargeSaddle()
     EXPECT_GT(std::abs(dimer.orient_final.row(0).dot(u0)), 0.99);
 }
 
+void AtomicDimerTest::verifyAnalyticHvpCertifiesLanczosAndModeCurvature()
+{
+    initializeRecoveryCommunicator();
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::Coord reference = gpr::Coord::Zero(1, kDof);
+    for (int i = 0; i < kAtoms; ++i) {
+        reference(0, 3 * i) = 1.5 * i;
+        reference(0, 3 * i + 1) = 0.2 * (i % 3);
+        reference(0, 3 * i + 2) = 0.1 * (i % 2);
+    }
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    dimer.atoms_config.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(
+        reference.row(0).transpose(), dimer.atoms_config.atomic_masses);
+    ASSERT_EQ(basis.rows(), kDof);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.15 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd u0 = basis.col(0).normalized();
+
+    std::size_t force_calls = 0;
+    std::size_t hvp_calls = 0;
+    pot::PotentialWrapper oracle(
+        [reference, H, &force_calls](long N, const double* R, const int*,
+                                     double* F, double* U, double*,
+                                     const double*) {
+            ++force_calls;
+            const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+            const Eigen::VectorXd dx = x - reference.row(0).transpose();
+            const Eigen::VectorXd grad = H * dx;
+            *U = 0.5 * dx.dot(grad);
+            Eigen::Map<Eigen::VectorXd>(F, 3 * N) = -grad;
+        });
+    oracle.setHvp([H, &hvp_calls](long N, const double*, const int*,
+                                  const double* dir, double* hv_out,
+                                  const double*) {
+        ++hvp_calls;
+        const Eigen::Map<const Eigen::VectorXd> v(dir, 3 * N);
+        Eigen::Map<Eigen::VectorXd>(hv_out, 3 * N) = H * v;
+    });
+
+    gpr::Observation midpoint;
+    midpoint.R = reference;
+    midpoint.E = gpr::FieldMatrixd::Zero(1, 1);
+    midpoint.G = gpr::Coord::Zero(1, kDof);
+    dimer.middle_point_final = midpoint;
+    dimer.orient_final = u0.transpose();
+    dimer.stop_citeria_dimer.force = 0.01;
+    dimer.setVibrationalStencil(gpr::optim::VibrationalStencil::Lanczos);
+
+    int calls = 0;
+    EXPECT_TRUE(dimer.certifyStoppedForce(oracle, 1.0e-4, calls));
+    EXPECT_EQ(totalRecoveryCalls(force_calls), 0u);
+    EXPECT_GT(totalRecoveryCalls(hvp_calls), 0u);
+    EXPECT_EQ(static_cast<std::size_t>(calls), totalRecoveryCalls(hvp_calls));
+    EXPECT_LT(calls, 2 * (kDof - 6));
+    EXPECT_NEAR(dimer.getFinalCurvature(), -1.5, 1.0e-8);
+    ASSERT_EQ(dimer.orient_final.cols(), kDof);
+    EXPECT_GT(std::abs(dimer.orient_final.row(0).dot(u0)), 0.999);
+
+    // Analytic mode refinement and curvature refinement also avoid displaced
+    // force probes when analytic HVP is available.
+    const std::size_t before_refine_hvp = hvp_calls;
+    gpr::Coord orientation =
+        (0.8 * u0 + 0.6 * basis.col(1).normalized()).normalized().transpose();
+    dimer.transition_param.rotrem_thresh = 0.0;
+    dimer.project_measured_rotations_ = true;
+    dimer.stop_citeria_dimer.angle_rotation = 1.0e-6;
+    bool certified = false;
+    for (int round = 0; round < 3 && !certified; ++round)
+        certified = dimer.refineMeasuredMode(midpoint, orientation, oracle);
+    EXPECT_TRUE(certified);
+    EXPECT_EQ(totalRecoveryCalls(force_calls), 0u);
+    EXPECT_GT(totalRecoveryCalls(hvp_calls - before_refine_hvp), 0u);
+    EXPECT_NEAR(dimer.latest_mode_curvature_, -1.5, 1.0e-8);
+    EXPECT_GT(std::abs(orientation.row(0).dot(u0)), 0.999);
+
+    const std::size_t before_curv_hvp = hvp_calls;
+    dimer.latest_mode_curvature_ = -1.2;
+    dimer.refineMeasuredModeCurvature(midpoint, orientation, -1.5, oracle);
+    EXPECT_EQ(totalRecoveryCalls(force_calls), 0u);
+    EXPECT_EQ(totalRecoveryCalls(hvp_calls - before_curv_hvp), 1u);
+    EXPECT_NEAR(dimer.latest_mode_curvature_, -1.5, 1.0e-8);
+}
+
 TEST_F(AtomicDimerTest, SellaInternalRelaxationUsesAutoInternalAndAnalyticHvp)
 {
     verifySellaInternalRelaxationWithAnalyticHvp();
@@ -16536,6 +16626,11 @@ TEST_F(AtomicDimerTest, SellaInternalSubsystemFallsBackToCartesian)
 TEST_F(AtomicDimerTest, ForceStopCertificateLanczosCertifiesLargeSaddle)
 {
     verifyForceStopCertificateLanczosCertifiesLargeSaddle();
+}
+
+TEST_F(AtomicDimerTest, AnalyticHvpCertifiesLanczosAndModeCurvature)
+{
+    verifyAnalyticHvpCertifiesLanczosAndModeCurvature();
 }
 
 } /* namespace tests */

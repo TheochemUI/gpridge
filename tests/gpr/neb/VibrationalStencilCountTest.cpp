@@ -887,3 +887,133 @@ TEST(VibrationalStencilCount,
     EXPECT_LE(aligned_calls, unseeded_calls);
     EXPECT_LT(aligned_calls, 2 * n_vib);
 }
+
+TEST(VibrationalStencilCount,
+     LanczosAnalyticHvpUsesExactActionsWithoutForceProbes)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    Eigen::VectorXd center = Eigen::VectorXd::Zero(kDof);
+    for (int i = 0; i < kAtoms; ++i) {
+        center(3 * i) = 1.5 * i;
+        center(3 * i + 1) = 0.2 * (i % 3);
+        center(3 * i + 2) = 0.1 * (i % 2);
+    }
+    const Eigen::VectorXd m = Eigen::VectorXd::Ones(kAtoms);
+    const Eigen::MatrixXd basis = gpr::optim::vibrationalComplement(center, m);
+    ASSERT_EQ(basis.rows(), kDof);
+    const Eigen::Index n_vib = basis.cols();
+    ASSERT_EQ(n_vib, kDof - 6);
+
+    Eigen::VectorXd diag_vib(n_vib);
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < n_vib; ++i)
+        diag_vib(i) = 2.0 + 0.15 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    const Eigen::VectorXd u0 = basis.col(0).normalized();
+    const Eigen::VectorXd g0 = Eigen::VectorXd::Zero(kDof);
+
+    int force_calls = 0;
+    int hvp_calls = 0;
+    const auto grad_fn = [&](const Eigen::VectorXd& x) {
+        ++force_calls;
+        return Eigen::VectorXd(H * (x - center));
+    };
+    const gpr::neb::NEBHvpOracle hvp_oracle =
+        [&](const Eigen::VectorXd&, const Eigen::VectorXd& dir) {
+            ++hvp_calls;
+            return Eigen::VectorXd(H * dir);
+        };
+
+    const auto measured = gpr::neb::detail::measureLanczosIndex(
+        center, m, kStep, kMove, grad_fn, &g0, nullptr, nullptr, nullptr, false,
+        false, &hvp_oracle);
+    ASSERT_TRUE(measured.measurement.measured) << measured.measurement.reason;
+    EXPECT_TRUE(measured.measurement.pass);
+    EXPECT_EQ(measured.measurement.negative, 1);
+    EXPECT_EQ(measured.measurement.unresolved, 0);
+    EXPECT_EQ(force_calls, 0);
+    EXPECT_GT(hvp_calls, 0);
+    EXPECT_EQ(measured.measurement.force_calls, hvp_calls);
+    EXPECT_LT(hvp_calls, 2 * n_vib);
+    ASSERT_GE(measured.measurement.curvatures.size(), 1);
+    EXPECT_NEAR(measured.measurement.curvatures(0), -1.5, 1.0e-8);
+
+    // decideVibrationalIndex with Lanczos and analytic HVP uses zero force
+    // probes when the center gradient is supplied.
+    int decide_force_calls = 0;
+    int decide_hvp_calls = 0;
+    gpr::neb::NEBOracle decide_oracle = [&](const Eigen::VectorXd& x) {
+        ++decide_force_calls;
+        const Eigen::VectorXd dx = x - center;
+        const Eigen::VectorXd g = H * dx;
+        return std::pair<double, Eigen::VectorXd>{0.5 * dx.dot(g), g};
+    };
+    gpr::neb::NEBHvpOracle decide_hvp =
+        [&](const Eigen::VectorXd&, const Eigen::VectorXd& dir) {
+            ++decide_hvp_calls;
+            return Eigen::VectorXd(H * dir);
+        };
+    gpr::AtomsConfiguration atoms = frameOf(m);
+    const auto decision = gpr::neb::decideVibrationalIndex(
+        center, g0, &atoms, nullptr, std::numeric_limits<double>::quiet_NaN(),
+        1.0e-6, kMove, kStep, &decide_oracle, nullptr, 0,
+        gpr::optim::VibrationalStencil::Lanczos, &decide_hvp);
+    ASSERT_TRUE(decision.checked);
+    EXPECT_TRUE(decision.accept);
+    EXPECT_EQ(decision.negative, 1);
+    EXPECT_EQ(decide_force_calls, 0);
+    EXPECT_GT(decide_hvp_calls, 0);
+    EXPECT_EQ(decision.true_calls, decide_hvp_calls);
+
+    // certifyForceStoppedNeb with config.hvp_oracle uses zero force probes.
+    gpr::neb::resetForceStopStencilCache();
+    int cert_force_calls = 0;
+    int cert_hvp_calls = 0;
+    gpr::neb::NEBOracle cert_oracle = [&](const Eigen::VectorXd& x) {
+        ++cert_force_calls;
+        const Eigen::VectorXd dx = x - center;
+        const Eigen::VectorXd g = H * dx;
+        return std::pair<double, Eigen::VectorXd>{0.5 * dx.dot(g), g};
+    };
+    gpr::neb::GPNEBConfig config;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = kStep;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Lanczos;
+    config.has_hvp_oracle = []() { return true; };
+    config.hvp_oracle = [&](const Eigen::VectorXd&,
+                            const Eigen::VectorXd& dir) {
+        ++cert_hvp_calls;
+        return Eigen::VectorXd(H * dir);
+    };
+
+    const Eigen::VectorXd shift = 0.5 * u0;
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path = std::make_unique<gpr::neb::NEBPath>(center - shift,
+                                                      center + shift, 1);
+    result.path->image(0).energy = -0.2;
+    result.path->image(0).gradient = g0;
+    result.path->image(0).evaluated = true;
+    result.path->image(1).energy = 0.0;
+    result.path->image(1).gradient = g0;
+    result.path->image(1).evaluated = true;
+    result.path->image(2).energy = -0.2;
+    result.path->image(2).gradient = g0;
+    result.path->image(2).evaluated = true;
+
+    gpr::neb::certifyForceStoppedNeb(result, cert_oracle, config, &atoms);
+    EXPECT_TRUE(result.converged);
+    EXPECT_TRUE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 1);
+    EXPECT_EQ(result.index_unresolved, 0);
+    EXPECT_EQ(cert_force_calls, 0);
+    EXPECT_GT(cert_hvp_calls, 0);
+    EXPECT_EQ(result.force_stop_certificate_calls, cert_hvp_calls);
+    ASSERT_EQ(result.force_stop_modes.rows(), kDof);
+    ASSERT_GE(result.force_stop_modes.cols(), 1);
+    EXPECT_GT(std::abs(result.force_stop_modes.col(0).dot(u0)), 0.999);
+}

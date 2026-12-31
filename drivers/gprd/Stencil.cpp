@@ -476,11 +476,47 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             rec_energy.push_back(observed.energy.front());
             return g;
         };
+        gpr::neb::NEBHvpOracle hvp_fn;
+        if (potential.hasHvp()) {
+            hvp_fn = [&](const Eigen::VectorXd& point,
+                         const Eigen::VectorXd& dir) {
+                const Eigen::VectorXd p =
+                    gpr::neb::detail::broadcastRootVector(point);
+                const Eigen::VectorXd d =
+                    gpr::neb::detail::broadcastRootVector(dir);
+                int rank = 0;
+#ifdef GPR_HAVE_MPI
+                int mpi_up = 0;
+                MPI_Initialized(&mpi_up);
+                if (mpi_up) {
+                    int mpi_down = 0;
+                    MPI_Finalized(&mpi_down);
+                    if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                }
+#endif
+                Eigen::VectorXd local_hv;
+                if (rank == 0 && !dimer.wallClockLimitReached()) {
+                    try {
+                        ++local_calls;
+                        local_hv = Eigen::VectorXd::Constant(
+                            p.size(),
+                            std::numeric_limits<double>::quiet_NaN());
+                        potential.hvp(static_cast<long>(numbers.size()),
+                                      p.data(), numbers.data(), d.data(),
+                                      local_hv.data(), cell.data());
+                        if (!local_hv.allFinite()) local_hv.resize(0);
+                    } catch (...) {
+                        local_hv.resize(0);
+                    }
+                }
+                return gpr::neb::detail::broadcastRootVector(local_hv);
+            };
+        }
         const auto lanczos = gpr::neb::detail::measureLanczosIndex(
             x, masses, cli.oracle_stencil_step, cli.oracle_stencil_step,
             force_fn, reuse ? &center_grad : nullptr,
             any_frozen ? &frozen_flags : nullptr, hint_ptr, nullptr, periodic,
-            anchored);
+            anchored, hvp_fn ? &hvp_fn : nullptr);
         stencil_local_calls = local_calls;
 
         stencil.displacement = cli.oracle_stencil_step;

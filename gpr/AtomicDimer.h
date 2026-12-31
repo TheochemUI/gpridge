@@ -1455,6 +1455,9 @@ private:
     bool recordMeasuredModeCertificate(const gpr::Observation& midpoint,
                                        const gpr::Coord& orientation,
                                        const gpr::Observation& endpoint);
+    bool recordAnalyticModeCertificate(const gpr::Observation& midpoint,
+                                       const gpr::Coord& orientation,
+                                       const Eigen::VectorXd& hv);
     /// Resolve a GP higher-index hint using measured forces. False requests
     /// another fit and relaxation from the returned measured recovery point.
     bool resolveAdditionalNegativeMode(const gpr::Observation& midpoint,
@@ -1560,6 +1563,13 @@ private:
     bool acquireAccurateProbe(gpr::Observation& obs,
                               pot::PotentialWrapper& general_potential,
                               Eigen::Index batch_chunk, std::string& failure);
+    /// Evaluate an exact analytic energy Hessian-vector product H(pos) * dir
+    /// on the moving-atom subspace through `potential.hvp(...)`, counting one
+    /// oracle call and keeping all MPI ranks synchronized.
+    bool evaluateAccurateHvp(const Eigen::VectorXd& moving_pos,
+                             const Eigen::VectorXd& moving_dir,
+                             pot::PotentialWrapper& potential,
+                             Eigen::VectorXd& hv_out);
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);
@@ -1897,6 +1907,7 @@ private:
     Eigen::MatrixXd measured_rotation_physical_;
     Eigen::MatrixXd measured_rotation_basis_;
     Eigen::MatrixXd measured_rotation_actions_;
+    Eigen::VectorXd last_measured_mode_action_;
     // The measured action has no component outside the retained subspace;
     // its best measured mode is passed to the independent index stencil.
     bool measured_rotation_stationary_ = false;
