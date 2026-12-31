@@ -148,9 +148,25 @@ void setUpProblemFromCon(
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
     int report_level_override = -1, bool seed_con_forces = false,
-    const char* gp_state_path = nullptr, int max_outer_iterations = -1);
+    const char* gp_state_path = nullptr, int max_outer_iterations = -1,
+    bool otgpd_preset = false);
 
 CliArgs parseCli(int argc, char** argv);
+
+/// @brief Set the command-line options of the OTGPD preset.
+///
+/// Selects the gprd_zbl model, a dense factorization without nugget or
+/// extra prior, no observation cap and no index recovery. Throws
+/// std::invalid_argument for an explicit flag that contradicts the preset.
+void applyOtgpdCliDefaults(CliArgs& cli);
+
+/// @brief Write the dimer and GP settings of the OTGPD preset.
+///
+/// Call after gpr::applyGprdDimerDefaults. The report level and the
+/// frozen-atom radius keep the values in @p parameters. With
+/// @c otgpd_preset true, setUpProblemFromCon derives the degrees of freedom
+/// of the Student-t prior from the geometry and selects the OTGPD search.
+void applyOtgpdParameters(gpr::InputParameters& parameters);
 
 /// @brief Map a `rgmin:<method>` spelling onto a solver that gprd admits.
 ///
@@ -295,6 +311,7 @@ struct CliArgs {
     /// the complete stencil cannot certify positive.
     int weak_mode_continuations = 3;
     std::string config_file;  // --config params.bin
+    std::string preset;       // --preset otgpd; empty selects no preset
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
@@ -333,6 +350,7 @@ struct CliArgs {
     // search stops at force convergence and an independent validation of the
     // returned point carries the index.
     bool dimer_index_recovery = true;
+    bool dimer_index_recovery_provided = false;
     // --force-stop-certificate: certify the midpoint the force loop stopped
     // on with a Cartesian stencil, refining and escaping a higher-order
     // point. Off unless asked; --oracle-stencil asks for it. Without it the
@@ -407,7 +425,11 @@ struct CliArgs {
     std::string
         hyperparameter_objective;   // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
+    bool use_hssvd_provided = false;
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
+    bool principled_nugget_provided = false;
+    bool ls_prior_provided = false;
+    bool subset_failure_escalation_provided = false;
     // --gp-subset-failure-escalation: refit on every row after a failed
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
@@ -453,6 +475,7 @@ struct CliArgs {
     bool lognormal_magn_prior = false;
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
+    bool model_profile_provided = false;
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -470,6 +493,7 @@ struct CliArgs {
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;     // --gp-variance-subset (-1 = footprint)
     int gp_max_observations = 128;  // --gp-max-observations (0 = unbounded)
+    bool gp_max_observations_provided = false;
     int report_level =
         gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>
     bool report_level_provided = false;

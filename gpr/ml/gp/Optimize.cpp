@@ -849,6 +849,16 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
         // A failed stationarity check can still leave a feasible improvement
         // of the same MAP objective. Preserve it without reporting convergence.
+        if (failedOptimizer && otgpd_fit_) {
+            if (report_level >= 1) {
+                log_man << "Numerical optimization failed. Aborting "
+                           "optimization attempts.\n";
+            }
+            setParameters(optimized_parameters.allFinite()
+                              ? optimized_parameters
+                              : attempt_input);
+            break;
+        }
         if (failedOptimizer) {
             // A rejected L-BFGS recovery already put the feasible SCG point
             // in optimized_parameters. Keeping attempt_input here would
@@ -1037,7 +1047,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // gradient-implied output-scale floor. Do not seed magnSigma2: that
     // point is not stationary, and a gate on the derivative bound rewrites
     // fits that already predict the force.
-    recoverCollapsedOutputScale(observation);
+    if (!otgpd_fit_) recoverCollapsedOutputScale(observation);
 }
 
 bool GaussianProcessRegression::posteriorMissesObservedForces(
@@ -1920,7 +1930,7 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         frame.saved_length_scales = sexpat_cov_func->getLengthScaleRef();
     }
 
-    if (disable_output_normalization_) {
+    if (disable_output_normalization_ && !otgpd_fit_) {
         // Center the energy block first (standardizeTargets divides by
         // y_scale_ == 1 under this flag, so it centers only). RMS-scaling
         // RAW absolute targets makes the frame scale |mean(E)|-sized: the
@@ -2587,8 +2597,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // past one length scale, the kernel's own support scale. A single row is
     // the limit of that case and is treated alike on request.
     const Eigen::Index fewest_rows = single_row_holds_length_scales_ ? 1 : 2;
-    if (scg_opt_settings.active_parameters.empty() && sexpat_cov_func &&
-        opt_observation.R.rows() >= fewest_rows &&
+    if (!otgpd_fit_ && scg_opt_settings.active_parameters.empty() &&
+        sexpat_cov_func && opt_observation.R.rows() >= fewest_rows &&
         !sexpat_cov_func->usesManifoldChart() &&
         sexpat_cov_func->getLengthScaleRef().size() > 0) {
         FieldMatrixd scores;
@@ -2662,7 +2672,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
     double log_lengthscale_lower = -std::numeric_limits<double>::infinity();
-    if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
+    if (!otgpd_fit_ && opt_observation.R.rows() > 0 &&
+        opt_observation.R.cols() > 0) {
         aux::Distance distance;
         FieldMatrixd dist;
         FieldMatrixd unit_lengthscale(1, 1);
@@ -2924,6 +2935,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
         map_objective_config.use_magn_ceiling = false;
         map_objective_config.use_tail_lower_barrier = false;
+    }
+    if (otgpd_fit_) {
+        map_objective_config.barrier_only = true;
+        map_objective_config.barrier_strength =
+            std::min(current_barrier_strength, 0.5);
+        map_objective_config.use_magn_ceiling = true;
+        map_objective_config.max_log_magnSigma2 = std::log(2.0);
+        if (report_level >= 1) {
+            log_man << "Effective barrier strength "
+                    << map_objective_config.barrier_strength << "\n"
+                    << "Barrier at " << map_objective_config.max_log_magnSigma2
+                    << "\n";
+        }
     }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
@@ -3460,7 +3484,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 scg_stalled_ = false;
                 scg_stall_scope_ = {};
             }
-            if (scg_stalled_) {
+            if (scg_stalled_ && !otgpd_fit_) {
                 const bool failed = run_alternative(
                     std::min(scg_opt_settings.common.tolerance_func,
                              scg_opt_settings.common.tolerance_sol));
@@ -3485,6 +3509,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             rgmin_physical_work += optimizer.physicalObjectiveWork();
         }
         if constexpr (kUsesScg<Optimizer>) {
+            if (otgpd_fit_) {
+                last_fit_evaluations_ = static_cast<std::size_t>(std::max(
+                    0, PhaseTimers::objective_count - objective_count_before));
+                last_fit_budget_evaluations_ = last_fit_evaluations_;
+                return optimizer.failedOptim;
+            }
             const double gradient_tolerance =
                 std::min(scg_opt_settings.common.tolerance_func,
                          scg_opt_settings.common.tolerance_sol);

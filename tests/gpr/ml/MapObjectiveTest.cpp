@@ -808,3 +808,51 @@ TEST(MapObjectiveTest, PenaltyHessianVectorAddsToTheProductItIsGiven)
     mapPenaltyHessianVector(w, direction, cfg, short_product);
     EXPECT_TRUE(short_product.array().isNaN().all());
 }
+
+TEST(MapObjectiveTest, BarrierOnlyKeepsTheCeilingTermAlone)
+{
+    auto cfg = makeFixtureConfig(gpr::MapPriorWeightMode::Full);
+    EXPECT_FALSE(cfg.barrier_only);
+    cfg.barrier_only = true;
+    cfg.max_log_magnSigma2 = std::log(2.0);
+    cfg.barrier_strength = 0.02;
+    Eigen::VectorXd w = fixtureW();
+    const double gap = cfg.max_log_magnSigma2 - w(0);
+
+    double energy = 1.5;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(w.size());
+    applyMapPenalty(w, cfg, energy, &gradient);
+    EXPECT_NEAR(energy, 1.5 - 0.02 * std::log(gap), 1e-14);
+    EXPECT_NEAR(gradient(0), 0.02 / gap, 1e-14);
+    EXPECT_EQ(gradient.tail(2).norm(), 0.0);
+
+    Eigen::VectorXd only = Eigen::VectorXd::Zero(w.size());
+    EXPECT_TRUE(applyMapPenaltyGradient(w, cfg, only));
+    EXPECT_EQ((only - gradient).norm(), 0.0);
+
+    const Eigen::VectorXd ones = Eigen::VectorXd::Ones(w.size());
+    EXPECT_NEAR(mapPenaltyDirectionalCurvature(w, ones, cfg),
+                0.02 / (gap * gap), 1e-14);
+
+    w(0) = cfg.max_log_magnSigma2 - 1e-10;
+    const Eigen::VectorXd before = w;
+    funcmin::restoreMapAmplitudeFeasibility(w, cfg);
+    EXPECT_EQ((w - before).norm(), 0.0);
+    const Eigen::VectorXd carried = gradient;
+    energy = 1.5;
+    applyMapPenalty(w, cfg, energy, &gradient);
+    EXPECT_EQ(energy, std::numeric_limits<double>::infinity());
+    EXPECT_EQ((gradient - carried).norm(), 0.0);
+    only = carried;
+    EXPECT_TRUE(applyMapPenaltyGradient(w, cfg, only));
+    EXPECT_EQ((only - carried).norm(), 0.0);
+
+    const double open_gap = 1e-6;
+    w(0) = cfg.max_log_magnSigma2 - open_gap;
+    energy = 1.5;
+    gradient.setZero();
+    applyMapPenalty(w, cfg, energy, &gradient);
+    EXPECT_NEAR(energy, 1.5 - 0.02 * std::log(open_gap), 1e-12);
+    EXPECT_NEAR(gradient(0), 0.02 / open_gap, 1e-6);
+    EXPECT_EQ(gradient.tail(2).norm(), 0.0);
+}

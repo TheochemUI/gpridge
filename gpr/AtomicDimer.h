@@ -1729,6 +1729,23 @@ private:
         gpr::Observation& middle_point, gpr::Coord& orient,
         pot::PotentialWrapper& potential);
 
+    void fitOtgpdModel(bool reseed);
+    bool rotateOtgpdDimer(double stop_criteria, gpr::Coord& orient,
+                          gpr::LBFGSInfo& rot_info,
+                          gpr::Observation& middle_point,
+                          gpr::Observation& approx_obs);
+    std::pair<double, gpr::Coord> performOtgpdIterations(
+        gpr::Observation& middle_point, gpr::Coord& orient,
+        pot::PotentialWrapper& potential);
+    double performOtgpdRelaxation(double stop_dimer_gp,
+                                  gpr::Observation& middle_point,
+                                  gpr::Coord& orient, gpr::Coord& R_latest_conv,
+                                  gpr::Coord& R_previous,
+                                  gpr::Coord& orient_latest_conv,
+                                  gpr::Coord& orient_previous,
+                                  gpr::Coord& R_new, gpr::Index_t& num_esmax,
+                                  gpr::Index_t& num_es1, size_t outer_iter_idx);
+
     // Returns curvature
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
@@ -2537,6 +2554,19 @@ public:
     {
         likelihood_noise_floor_sigma2_ = floor_sigma2;
     }
+    /// @brief Follow the search of the published OTGPD method.
+    ///
+    /// Selects the OTGPD fit of the owned surrogate and the published
+    /// control flow: a refit in every phase, a max-component surrogate stop,
+    /// rejection of steps outside the trust region, a restart from the last
+    /// surrogate-converged dimer, and every measured midpoint kept. The
+    /// search stops on the force and skips certifyExecuteForceStop.
+    void setOtgpdSearch(bool enabled);
+    [[nodiscard]] bool otgpdSearch() const noexcept
+    {
+        return otgpd_search_;
+    }
+
     /// Model profile for the SELF-OWNED surrogate built by ~initialize~
     /// from ~empty_obs~. An attached external GP keeps its owner's
     /// profile; the fresh-bootstrap burst must run the same coherent
@@ -2713,6 +2743,7 @@ private:
         std::numeric_limits<double>::quiet_NaN();
     gpr::GPModelProfile self_owned_model_profile_ =
         gpr::GPModelProfile::EXTENDED;
+    bool otgpd_search_ = false;
     bool self_owned_use_zbl_prior_mean_ = false;
     bool self_owned_use_ff_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;

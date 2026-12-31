@@ -3124,3 +3124,498 @@ TEST(GprdCliTest, RgminMethodHonorsViewLengthAndRefusesNul)
     text.push_back('x');
     expectRefusedRgminMethod(text);
 }
+
+namespace {
+
+struct PresetAtom {
+    const char* symbol;
+    double mass;
+    int frozen;
+};
+
+std::filesystem::path writePresetGeometry(const std::filesystem::path& dir,
+                                          const std::vector<PresetAtom>& atoms)
+{
+    const auto path = dir / "pos.con";
+    std::ofstream out(path);
+    out << "otgpd preset geometry\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+        << atoms.size() << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        if (i) out << ' ';
+        out << '1';
+    }
+    out << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        if (i) out << ' ';
+        out << atoms[i].mass;
+    }
+    out << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        out << atoms[i].symbol << "\nCoordinates of Component " << (i + 1)
+            << '\n'
+            << (0.4 * static_cast<double>(i)) << " 0 0 " << atoms[i].frozen
+            << ' ' << (i + 1) << '\n';
+    }
+    return path;
+}
+
+CliArgs parsePresetArgs(const std::vector<std::string>& flags)
+{
+    std::vector<std::string> storage;
+    storage.reserve(flags.size() + 1);
+    storage.emplace_back("gprd");
+    storage.insert(storage.end(), flags.begin(), flags.end());
+    std::vector<char*> argv;
+    argv.reserve(storage.size());
+    for (auto& word: storage)
+        argv.push_back(word.data());
+    return parseCli(static_cast<int>(argv.size()), argv.data());
+}
+
+void loadPreset(const std::filesystem::path& geometry, CliArgs& cli,
+                gpr::InputParameters& parameters, atmd::AtomicDimer& dimer)
+{
+    gpr::CanonicalDimerDefaultOptions defaults =
+        gpr::gprdUnflaggedDimerOptions();
+    defaults.report_level = cli.report_level;
+    defaults.actdist_fro = cli.actdist_fro;
+    defaults.evict_frozen = cli.evict_frozen ? 1 : 0;
+    defaults.nn_frozen = cli.nn_frozen;
+    defaults.nn_auto = cli.nn_auto ? 1 : 0;
+    gpr::applyGprdDimerDefaults(parameters, defaults);
+    if (cli.preset == "otgpd") applyOtgpdParameters(parameters);
+    setUpProblemFromCon(
+        geometry.c_str(), nullptr, nullptr, dimer, parameters, nullptr, nullptr,
+        nullptr, nullptr, false, false,
+        cli.curvature_mode.empty() ? nullptr : cli.curvature_mode.c_str(),
+        cli.report_level_provided ? cli.report_level : -1, false, nullptr,
+        cli.max_outer_iterations, cli.preset == "otgpd");
+    applyGpCliOptions(cli, dimer);
+    applyDimerCliOptions(cli, dimer);
+}
+
+void expectCampaignValues(const CliArgs& cli,
+                          const gpr::InputParameters& parameters,
+                          atmd::AtomicDimer& dimer, double prior_nu)
+{
+    EXPECT_EQ(cli.preset, "otgpd");
+    EXPECT_EQ(cli.model_profile, "gprd_zbl");
+    EXPECT_FALSE(cli.use_hssvd);
+    EXPECT_EQ(cli.gp_max_observations, 0);
+    EXPECT_FALSE(cli.dimer_index_recovery);
+    EXPECT_FALSE(cli.principled_nugget);
+    EXPECT_FALSE(cli.ls_prior);
+    EXPECT_FALSE(cli.subset_failure_escalation);
+    EXPECT_TRUE(dimer.otgpdSearch());
+    EXPECT_TRUE(cli.hyperparameter_mode.empty());
+
+    EXPECT_DOUBLE_EQ(parameters.dimer_sep.value, 0.01);
+    EXPECT_EQ(parameters.method_rot.value, "LBFGS_alg");
+    EXPECT_EQ(parameters.method_trans.value, "LBFGS_alg");
+    EXPECT_DOUBLE_EQ(parameters.param_trans.value[0], 0.1);
+    EXPECT_DOUBLE_EQ(parameters.param_trans.value[1], 0.05);
+    EXPECT_DOUBLE_EQ(parameters.rotation_removal_projection_threshold.value,
+                     50000.0);
+    EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 30.3);
+    EXPECT_DOUBLE_EQ(parameters.T_dimer.value, 0.01);
+    EXPECT_EQ(parameters.convergence_force_norm.value, 0);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_init.value, 0.0873);
+    EXPECT_EQ(parameters.num_iter_initrot.value, 6);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_gp.value, 0.1);
+    EXPECT_EQ(parameters.num_iter_rot_gp.value, 10);
+    EXPECT_EQ(parameters.divisor_T_dimer_gp.value, 10);
+    EXPECT_DOUBLE_EQ(parameters.disp_max.value, 0.5);
+    EXPECT_DOUBLE_EQ(parameters.ratio_at_limit.value, 2.0 / 3.0);
+    EXPECT_EQ(parameters.num_bigiter.value, 300);
+    EXPECT_EQ(parameters.num_iter.value, 200);
+    EXPECT_EQ(parameters.islarge_num_iter.value, 1);
+    EXPECT_EQ(parameters.eval_image1.value, 0);
+    EXPECT_EQ(parameters.initrot_nogp.value, 0);
+    EXPECT_FALSE(parameters.use_prune.value);
+    EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-7);
+    EXPECT_DOUBLE_EQ(parameters.sigma2.value, 1e-5);
+    EXPECT_DOUBLE_EQ(parameters.jitter_sigma2.value, 0.0);
+    EXPECT_DOUBLE_EQ(parameters.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(parameters.prior_nu.value, prior_nu);
+    EXPECT_DOUBLE_EQ(parameters.prior_s2.value, 1.0);
+    EXPECT_EQ(parameters.optimization_alg.value, "SCG_opt");
+    EXPECT_EQ(parameters.max_iter.value, 400);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_func.value, 1e-2);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_sol.value, 1e-2);
+    EXPECT_DOUBLE_EQ(parameters.lambda.value, 100.0);
+    EXPECT_DOUBLE_EQ(parameters.lambda_limit.value, 1e16);
+    EXPECT_EQ(parameters.es_dist_metric.value, DistanceMetricType::EMD);
+    EXPECT_DOUBLE_EQ(parameters.es_threshold.value, 0.4);
+    EXPECT_TRUE(parameters.es_use_adaptive_threshold.value);
+    EXPECT_DOUBLE_EQ(parameters.es_t_min.value, 0.15);
+    EXPECT_DOUBLE_EQ(parameters.es_delta_explore.value, 0.35);
+    EXPECT_EQ(parameters.es_half_life.value, 50);
+    EXPECT_DOUBLE_EQ(parameters.es_adaptive_A.value, 1.3);
+    EXPECT_DOUBLE_EQ(parameters.es_adaptive_floor.value, 0.25);
+    EXPECT_EQ(parameters.fps_metric.value, DistanceMetricType::EMD);
+    EXPECT_EQ(parameters.fps_history.value, 10);
+
+    EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.01);
+    EXPECT_FALSE(dimer.getEvaluateImage1EachPhase());
+    EXPECT_EQ(dimer.maxObservations(), 0);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_FALSE(gp->getHssvdBackend());
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_FALSE(gp->activePosteriorRefitsEnabled());
+    EXPECT_DOUBLE_EQ(gp->getSigma2(), 1e-7);
+    EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 1e-5);
+    EXPECT_DOUBLE_EQ(
+        gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+        prior_nu);
+    EXPECT_EQ(gp->getOptimizationSubsetHistory(), 10);
+    EXPECT_FALSE(gp->getPrincipledNugget());
+    EXPECT_FALSE(gp->subsetFailureEscalation());
+    EXPECT_FALSE(gp->getUseLsPrior());
+    EXPECT_TRUE(gp->otgpdFit());
+    EXPECT_FALSE(gp->getFitStepStop());
+    EXPECT_FALSE(gp->getObjectiveStationaritySkipAuto());
+    EXPECT_DOUBLE_EQ(gp->getLengthscaleFloor(), 0.0);
+}
+
+std::string presetError(const std::vector<std::string>& flags)
+{
+    try {
+        parsePresetArgs(flags);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+    return {};
+}
+
+}  // namespace
+
+TEST(GprdCliTest, OtgpdPresetInstallsTheCampaign)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-campaign");
+    const auto geometry = writePresetGeometry(dir.path(), {{"H", 1.008, 0}});
+    auto cli =
+        parsePresetArgs({"--preset", "otgpd", "--pos", geometry.string()});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+    expectCampaignValues(cli, parameters, dimer, 28.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetPriorNuCountsMovingElements)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-nu");
+    auto expect_nu = [&](const std::vector<PresetAtom>& atoms, double nu) {
+        const auto geometry = writePresetGeometry(dir.path(), atoms);
+        auto cli =
+            parsePresetArgs({"--preset", "otgpd", "--pos", geometry.string()});
+        gpr::InputParameters parameters;
+        atmd::AtomicDimer dimer;
+        loadPreset(geometry, cli, parameters, dimer);
+        EXPECT_DOUBLE_EQ(parameters.prior_nu.value, nu);
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        EXPECT_DOUBLE_EQ(
+            gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+            nu);
+    };
+    expect_nu({{"H", 1.008, 0}}, 28.0);
+    expect_nu({{"H", 1.008, 0}, {"Cu", 63.546, 1}, {"O", 15.999, 0}}, 28.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"Cu", 63.546, 1}},
+              28.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"B", 10.81, 0}},
+              32.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"B", 10.81, 0},
+               {"Cu", 63.546, 1}},
+              32.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetExplicitFlagsWinInEitherOrder)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-order");
+    const auto geometry = writePresetGeometry(dir.path(), {{"Ne", 20.180, 0}});
+    const std::vector<std::string> flags = {
+        "--gp-hssvd",
+        "false",
+        "--gp-model-profile",
+        "gprd_zbl",
+        "--principled-nugget",
+        "false",
+        "--converged-force",
+        "0.2",
+        "--max-outer-iterations",
+        "25",
+        "--actdist-fro",
+        "12.5",
+        "--report-level",
+        "0",
+        "--convergence-force-norm",
+        "linf",
+        "--hyperparameter-mode",
+        "scg",
+        "--curvature-mode",
+        "exact",
+        "--profile-energy-split",
+        "true",
+        "--profile-gradient-split",
+        "false",
+        "--gp-pair-cutoff",
+        "0",
+        "--gp-seed-noise",
+        "destination",
+        "--secant-seed-curvature",
+        "false",
+        "--dimer-hssvd-analytic-curvature",
+        "false",
+        "--dimer-imspe-soft-threshold",
+        "0",
+    };
+    std::vector<std::string> preset_first = {"--preset", "otgpd", "--pos",
+                                             geometry.string()};
+    preset_first.insert(preset_first.end(), flags.begin(), flags.end());
+    std::vector<std::string> preset_last = {"--pos", geometry.string()};
+    preset_last.insert(preset_last.end(), flags.begin(), flags.end());
+    preset_last.push_back("--preset");
+    preset_last.push_back("otgpd");
+
+    for (const auto& order: {preset_first, preset_last}) {
+        auto cli = parsePresetArgs(order);
+        gpr::InputParameters parameters;
+        atmd::AtomicDimer dimer;
+        loadPreset(geometry, cli, parameters, dimer);
+
+        EXPECT_EQ(cli.report_level, 0);
+        EXPECT_TRUE(cli.report_level_provided);
+        EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 12.5);
+        EXPECT_EQ(parameters.num_bigiter.value, 25);
+        const Eigen::RowVector3d gradient(3.0, 4.0, 0.0);
+        EXPECT_DOUBLE_EQ(
+            dimer.convergenceForceNorm(Eigen::RowVectorXd(), gradient), 4.0);
+        EXPECT_EQ(parameters.report_level.value, 0);
+        EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-7);
+        EXPECT_DOUBLE_EQ(parameters.prior_nu.value, 28.0);
+        EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.2);
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        EXPECT_TRUE(gp->otgpdFit());
+        EXPECT_FALSE(gp->getFitStepStop());
+        EXPECT_FALSE(gp->getObjectiveStationaritySkipAuto());
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::SCG);
+        EXPECT_EQ(parameters.curvature_mode.value, "exact");
+        EXPECT_TRUE(cli.profile_energy_split);
+        EXPECT_FALSE(cli.profile_gradient_split);
+        EXPECT_TRUE(gp->getProfileEnergySplit());
+        EXPECT_FALSE(gp->getProfileGradientSplit());
+        EXPECT_DOUBLE_EQ(cli.gp_pair_cutoff, 0.0);
+    }
+}
+
+TEST(GprdCliTest, OtgpdPresetRejectsFlagsThatChangeTheMethod)
+{
+    const std::vector<std::vector<std::string>> conflicts = {
+        {"--gp-hssvd", "true"},
+        {"--gp-model-profile", "extended"},
+        {"--gp-max-observations", "128"},
+        {"--dimer-index-recovery", "true"},
+        {"--principled-nugget", "true"},
+        {"--ls-prior", "true"},
+        {"--gp-subset-failure-escalation", "true"},
+        {"--gp-model-profile", "nope"},
+        {"--hyperparameter-mode", "rgmin:lbfgs"},
+        {"--hyperparameter-objective", "loo"},
+        {"--hyperparameter-objective", "local-loo"},
+        {"--uncertainty-mode", "laplace"},
+        {"--curvature-mode", "finite_difference"},
+        {"--gp-environment-types", "types.txt"},
+        {"--gp-pair-cutoff", "2"},
+        {"--secant-seed-curvature", "true"},
+        {"--secant-hessian-consistency", "true"},
+        {"--dimer-imspe-soft-threshold", "0.2"},
+        {"--dimer-pre-oracle-emd-near-skip", "true"},
+        {"--dimer-hssvd-analytic-curvature", "true"},
+        {"--gp-seed-noise", "archive"},
+        {"--gp-fit-warm-start"},
+        {"--theta-shift-skip-auto", "true"},
+        {"--gp-zbl-prior-mean", "true"},
+        {"--gp-ff-prior-mean", "true"},
+        {"--gp-init", "saved.gpr"},
+        {"--restart", "saved.gpr"},
+        {"--gp-seed-archive", "seeds"},
+        {"--variance-accept-tau", "0.1"},
+        {"--eval-image1-each-phase", "true"},
+        {"--gp-map-warm-start", "true"},
+        {"--gp-map-warm-start"},
+        {"--gp-metric-kernel-only", "true"},
+        {"--gp-ls-seed-chemical-floor", "true"},
+        {"--gp-prior-mean-statistic", "max"},
+        {"--gp-output-scale-floor", "true"},
+        {"--dimer-project-rotations", "false"},
+        {"--dimer-energy-floor", "1.5"},
+    };
+    for (const auto& conflict: conflicts) {
+        for (const bool preset_first: {true, false}) {
+            std::vector<std::string> flags;
+            if (preset_first) {
+                flags = {"--preset", "otgpd", "--pos", "pos.con"};
+                flags.insert(flags.end(), conflict.begin(), conflict.end());
+            } else {
+                flags = {"--pos", "pos.con"};
+                flags.insert(flags.end(), conflict.begin(), conflict.end());
+                flags.push_back("--preset");
+                flags.push_back("otgpd");
+            }
+            const auto error = presetError(flags);
+            EXPECT_NE(error.find(conflict[0]), std::string::npos)
+                << conflict[0];
+            EXPECT_NE(error.find("--preset"), std::string::npos) << conflict[0];
+        }
+    }
+}
+
+TEST(GprdCliTest, ClassicProfileKeepsItsFitStopsWithoutThePreset)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-classic");
+    const auto geometry = writePresetGeometry(dir.path(), {{"H", 1.008, 0}});
+    auto cli = parsePresetArgs(
+        {"--pos", geometry.string(), "--gp-model-profile", "gprd_zbl"});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_FALSE(gp->otgpdFit());
+    EXPECT_TRUE(gp->getFitStepStop());
+    EXPECT_TRUE(gp->getObjectiveStationaritySkipAuto());
+    EXPECT_GT(gp->getLengthscaleFloor(), 0.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetAcceptsFlagsThatMatchTheMethod)
+{
+    const std::vector<std::vector<std::string>> matching = {
+        {"--gp-hssvd", "false"},
+        {"--gp-model-profile", "gprd_zbl"},
+        {"--gp-max-observations", "0"},
+        {"--dimer-index-recovery", "false"},
+        {"--principled-nugget", "false"},
+        {"--ls-prior", "false"},
+        {"--gp-subset-failure-escalation", "false"},
+        {"--hyperparameter-mode", "scg"},
+        {"--hyperparameter-objective", "nlml"},
+        {"--uncertainty-mode", "map"},
+        {"--gp-metric-kernel", "off"},
+        {"--eval-image1-each-phase", "false"},
+        {"--gp-map-warm-start", "false"},
+        {"--gp-metric-kernel-only", "false"},
+        {"--gp-ls-seed-chemical-floor", "false"},
+        {"--gp-prior-mean-statistic", "mean"},
+        {"--gp-output-scale-floor", "false"},
+        {"--dimer-project-rotations", "true"},
+    };
+    for (const auto& match: matching) {
+        for (const bool preset_first: {true, false}) {
+            std::vector<std::string> flags;
+            if (preset_first) {
+                flags = {"--preset", "otgpd", "--pos", "pos.con"};
+                flags.insert(flags.end(), match.begin(), match.end());
+            } else {
+                flags = {"--pos", "pos.con"};
+                flags.insert(flags.end(), match.begin(), match.end());
+                flags.push_back("--preset");
+                flags.push_back("otgpd");
+            }
+            EXPECT_TRUE(presetError(flags).empty()) << match[0];
+        }
+    }
+}
+
+TEST(GprdCliTest, OtgpdPresetRejectsOtherValuesAndAMissingGeometry)
+{
+    const auto other = presetError({"--preset", "other", "--pos", "pos.con"});
+    EXPECT_NE(other.find("--preset"), std::string::npos);
+    EXPECT_NE(other.find("other"), std::string::npos);
+
+    const auto folded = presetError({"--preset", "OTGPD", "--pos", "pos.con"});
+    EXPECT_NE(folded.find("--preset"), std::string::npos);
+
+    const auto missing = presetError({"--preset", "otgpd"});
+    EXPECT_NE(missing.find("--preset"), std::string::npos);
+    EXPECT_NE(missing.find("--pos"), std::string::npos);
+
+    const auto with_config = presetError(
+        {"--preset", "otgpd", "--config", "params.toml", "--pos", "pos.con"});
+    EXPECT_NE(with_config.find("--preset"), std::string::npos);
+    EXPECT_NE(with_config.find("--config"), std::string::npos);
+
+    const auto config_first = presetError(
+        {"--config", "params.toml", "--preset", "otgpd", "--pos", "pos.con"});
+    EXPECT_NE(config_first.find("--preset"), std::string::npos);
+    EXPECT_NE(config_first.find("--config"), std::string::npos);
+}
+
+TEST(GprdCliTest, OtgpdPresetLeavesAnUnflaggedRunAlone)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-plain");
+    const auto geometry =
+        writePresetGeometry(dir.path(), {{"H", 1.008, 0}, {"O", 15.999, 0}});
+    auto cli = parsePresetArgs({"--pos", geometry.string()});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+
+    EXPECT_TRUE(cli.preset.empty());
+    EXPECT_FALSE(dimer.otgpdSearch());
+    EXPECT_FALSE(dimer.getGPRModel()->otgpdFit());
+    EXPECT_EQ(cli.model_profile, "extended");
+    EXPECT_TRUE(cli.use_hssvd);
+    EXPECT_EQ(cli.gp_max_observations, 128);
+    EXPECT_TRUE(cli.dimer_index_recovery);
+    EXPECT_TRUE(cli.principled_nugget);
+    EXPECT_TRUE(cli.ls_prior);
+    EXPECT_TRUE(cli.subset_failure_escalation);
+    EXPECT_DOUBLE_EQ(parameters.T_dimer.value, 0.1);
+    EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 30.3);
+    EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.jitter_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.prior_nu.value, 20.0);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_gp.value, 0.01);
+    EXPECT_EQ(parameters.num_iter_rot_gp.value, 0);
+    EXPECT_EQ(parameters.islarge_num_iter.value, 2);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_func.value, 1e-3);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_sol.value, 1e-3);
+    EXPECT_DOUBLE_EQ(parameters.es_threshold.value, 1.2);
+    EXPECT_FALSE(parameters.es_use_adaptive_threshold.value);
+    EXPECT_EQ(parameters.num_bigiter.value, 300);
+    EXPECT_EQ(parameters.fps_history.value, 10);
+    EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.1);
+    EXPECT_TRUE(dimer.getEvaluateImage1EachPhase());
+    EXPECT_EQ(dimer.maxObservations(), 128);
+    EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::EXTENDED);
+    EXPECT_TRUE(gp->getHssvdBackend());
+    EXPECT_DOUBLE_EQ(
+        gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+        20.0);
+    EXPECT_TRUE(gp->getPrincipledNugget());
+    EXPECT_TRUE(gp->subsetFailureEscalation());
+}

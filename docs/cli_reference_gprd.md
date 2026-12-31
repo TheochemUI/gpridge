@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 152 options.
+The page lists 153 options.
 
 ## Build and invoke
 
@@ -40,6 +40,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--pos <FILE>` | path | unset | Input positions file. |
 | `--config <FILE>` | path | unset | config/parameters file (.bin etc). |
+| `--preset <NAME>` | string | unset | Named dimer method. `otgpd` follows the published OTGPD method (doi:10.1002/cphc.202500730) with the settings of its campaign. The GP fits raw targets with a constant kernel, range-based seeds and a log barrier on the signal variance. The dimer refits in every phase, rejects steps outside the adaptive EMD trust region, keeps every observation and stops when the L2 force norm falls below 0.01 eV/A. It measures no stencil at that stop, so the oracle count holds the dimer evaluations only. Rotation, translation and the SCG fit run on rgmin, so trajectories and force-call counts can differ from the original code. `--converged-force`, `--max-outer-iterations`, `--convergence-force-norm`, `--actdist-fro` and `--report-level` override the preset. The preset refuses a fixed list of flags that contradict it, among them `--gp-hssvd true`, `--eval-image1-each-phase true`, another `--gp-model-profile`, other optimizers, priors and seeds. Flags outside that list apply as usual. The preset requires `--pos` and cannot be combined with `--config`. Any other value is an error. |
 | `--orient <FILE>` | path | unset | Orientation file. |
 | `--gp-environment-types <FILE>` | path | unset | Fixed environment types: atom index, atomic number, and type per row. |
 | `--gp-population-prior <FILE>` | path | unset | Population prior table of log length scales per element pair (gpr/prior/PopulationPrior.h). |

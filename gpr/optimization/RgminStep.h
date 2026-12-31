@@ -79,6 +79,22 @@ public:
         resetHistory();
     }
 
+    /// @brief Use the step policy of the published OTGPD dimer.
+    ///
+    /// The history holds @p memory pairs, the caller clips after the rigid
+    /// projection, and a clipped step drops the history. Zero restores the
+    /// default policy.
+    void setOtgpdPolicy(std::size_t memory)
+    {
+        release();
+        otgpd_policy_ = memory > 0;
+        memory_ = memory > 0 ? memory : 20;
+    }
+    [[nodiscard]] bool otgpdPolicy() const noexcept
+    {
+        return otgpd_policy_;
+    }
+
     [[nodiscard]] bool ready() const noexcept
     {
         return solver_ != nullptr;
@@ -235,6 +251,7 @@ private:
     rgmin_solver_t* solver_ = nullptr;
     std::size_t n_ = 0;
     std::size_t memory_ = 20;
+    bool otgpd_policy_ = false;
     Eigen::VectorXd previous_x_;
     Eigen::VectorXd previous_g_;
     Objective previous_objective_ = Objective::Unspecified;

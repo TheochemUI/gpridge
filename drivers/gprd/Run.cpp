@@ -101,6 +101,7 @@ int runGprd(int argc, char** argv)
         dimer_defaults.nn_frozen = cli.nn_frozen;
         dimer_defaults.nn_auto = cli.nn_auto ? 1 : 0;
         gpr::applyGprdDimerDefaults(parameters, dimer_defaults);
+        if (cli.preset == "otgpd") applyOtgpdParameters(parameters);
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
@@ -145,7 +146,7 @@ int runGprd(int argc, char** argv)
             cli.report_level_provided ? cli.report_level : -1,
             cli.gp_seed_con_forces,
             gp_state_path.empty() ? nullptr : gp_state_path.c_str(),
-            cli.max_outer_iterations);
+            cli.max_outer_iterations, cli.preset == "otgpd");
         std::copy_n(parameters.cell_dimensions.value, validation_cell.size(),
                     validation_cell.begin());
         applyGpCliOptions(cli, atomic_dimer);

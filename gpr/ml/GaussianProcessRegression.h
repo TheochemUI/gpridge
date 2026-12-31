@@ -439,6 +439,26 @@ public:
         return model_profile_;
     }
 
+    /// @brief Follow the GP fit of the published OTGPD method.
+    ///
+    /// Installs the GPRD_ZBL profile and fits raw targets with the constant
+    /// kernel, the range-based seeds and priors, the log barrier below
+    /// magnSigma2 = 2, no length-scale floor and no fallback after SCG.
+    /// Call again after any later change of the fit options.
+    void setOtgpdFit(bool enabled);
+    [[nodiscard]] bool otgpdFit() const noexcept
+    {
+        return otgpd_fit_;
+    }
+    [[nodiscard]] bool getFitStepStop() const noexcept
+    {
+        return fit_step_stop_;
+    }
+    [[nodiscard]] double lastObjectiveFrameScaleForTesting() const noexcept
+    {
+        return last_objective_frame_scale_;
+    }
+
     /// Fit an additive atomic-environment posterior to complete physical
     /// energy and Cartesian-gradient observations. Refits optimize the full
     /// atomic parameter vector; pair-length active-refit masks do not apply.
@@ -4818,6 +4838,7 @@ private:
     bool ls_seed_chemical_floor_ = false;
     bool single_row_holds_length_scales_ = false;
     bool principled_nugget_ = false;
+    bool otgpd_fit_ = false;
     bool use_pair_local_tiles_ =
         std::getenv("GPR_PAIR_LOCAL_TILES") == nullptr ||
         std::strcmp(std::getenv("GPR_PAIR_LOCAL_TILES"), "0") != 0;

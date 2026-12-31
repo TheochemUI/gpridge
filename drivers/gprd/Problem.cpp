@@ -2,7 +2,9 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include <algorithm>
 #include <cstdlib>
+#include <set>
 
 #include "drivers/gprd/Gprd.h"
 
@@ -152,6 +154,25 @@ DimerSeedReport dimer_seed;
 
 bool gp_state_write_failed = false;
 
+namespace {
+
+// max(28, 2(n+1)) for the n element pairs of the moving atoms.
+double otgpdMovingElementPriorNu(const gpr::AtomsConfiguration& atoms)
+{
+    std::set<int> elements;
+    const Eigen::Index count = atoms.atomicNrs.size();
+    const bool flagged = atoms.is_frozen.size() == count;
+    for (Eigen::Index i = 0; i < count; ++i) {
+        if (flagged && atoms.is_frozen(0, i) != MOVING_ATOM) continue;
+        elements.insert(static_cast<int>(atoms.atomicNrs(0, i)));
+    }
+    const int k = static_cast<int>(elements.size());
+    const int pairs = k * (k + 1) / 2;
+    return static_cast<double>(std::max(28, 2 * (pairs + 1)));
+}
+
+}  // namespace
+
 void setUpProblemFromCon(
     const char* con_file, const char* config_file, const char* orient_file,
     atmd::AtomicDimer& atomic_dimer, gpr::InputParameters& parameters,
@@ -159,7 +180,7 @@ void setUpProblemFromCon(
     const char* seed_archive_dir, const char* environment_types_path,
     bool check_gradient, bool gp_nonperiodic, const char* curvature_mode,
     int report_level_override, bool seed_con_forces, const char* gp_state_path,
-    int max_outer_iterations)
+    int max_outer_iterations, bool otgpd_preset)
 {
     // Load parameters
 #ifdef USE_CAPNP
@@ -462,6 +483,10 @@ void setUpProblemFromCon(
         dimer_seed.hash = gpr::sha256File(gp_state_path);
     }
 
+    if (otgpd_preset) {
+        parameters.prior_nu.value = otgpdMovingElementPriorNu(atoms_config);
+        atomic_dimer.setOtgpdSearch(true);
+    }
     if (max_outer_iterations > 0)
         parameters.num_bigiter.value = max_outer_iterations;
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,

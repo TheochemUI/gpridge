@@ -3,6 +3,8 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <stdexcept>
+#include <string>
 
 #include "drivers/gprd/Gprd.h"
 #include "gpr/ml/RgminOpt.h"
@@ -239,6 +241,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 
     applyHyperparameterMode(cli, dimer);
+    if (cli.preset == "otgpd") dimer.setOtgpdSearch(true);
 }
 
 /// Start the dimer's kernel from the band that placed the guess: the
@@ -456,6 +459,152 @@ void applyNwchemSafeGpDefaults(CliArgs& cli)
 {
     if (cli.potential != "nwchem") return;
     cli.hssvd_dual_lapack_rrr = false;
+}
+
+void applyOtgpdCliDefaults(CliArgs& cli)
+{
+    const auto refuse = [](bool conflict, const char* flag) {
+        if (conflict)
+            throw std::invalid_argument(std::string(flag) +
+                                        " conflicts with --preset otgpd");
+    };
+    if (cli.model_profile_provided) {
+        bool published_profile = false;
+        try {
+            published_profile = parseModelProfile(cli.model_profile) ==
+                                gpr::GPModelProfile::GPRD_ZBL;
+        } catch (const std::invalid_argument&) {
+            published_profile = false;
+        }
+        refuse(!published_profile, "--gp-model-profile");
+    }
+    refuse(cli.use_hssvd_provided && cli.use_hssvd, "--gp-hssvd");
+    refuse(cli.gp_max_observations_provided && cli.gp_max_observations != 0,
+           "--gp-max-observations");
+    refuse(cli.dimer_index_recovery_provided && cli.dimer_index_recovery,
+           "--dimer-index-recovery");
+    refuse(cli.principled_nugget_provided && cli.principled_nugget,
+           "--principled-nugget");
+    refuse(cli.ls_prior_provided && cli.ls_prior, "--ls-prior");
+    refuse(
+        cli.subset_failure_escalation_provided && cli.subset_failure_escalation,
+        "--gp-subset-failure-escalation");
+    refuse(!cli.hyperparameter_mode.empty() && cli.hyperparameter_mode != "scg",
+           "--hyperparameter-mode");
+    refuse(!cli.hyperparameter_objective.empty() &&
+               parseHyperparameterObjectiveMode(cli.hyperparameter_objective) !=
+                   gpr::HyperparameterObjectiveMode::NLML,
+           "--hyperparameter-objective");
+    refuse(!cli.curvature_mode.empty() && cli.curvature_mode != "exact",
+           "--curvature-mode");
+    refuse(!cli.uncertainty_mode.empty() && cli.uncertainty_mode != "map",
+           "--uncertainty-mode");
+    refuse(cli.theta_shift_skip_auto, "--theta-shift-skip-auto");
+    refuse(cli.theta_shift_skip_tol > 0.0, "--theta-shift-skip-tol");
+    refuse(cli.skip_unchanged_subset_fit, "--gp-skip-unchanged-subset-fit");
+    refuse(cli.gp_anneal_stage, "--gp-anneal-stage");
+    refuse(cli.rff_features != 0, "--rff-features");
+    refuse(cli.learn_noise, "--gp-learn-noise");
+    refuse(cli.use_zbl_prior_mean, "--gp-zbl-prior-mean");
+    refuse(cli.use_ff_prior_mean, "--gp-ff-prior-mean");
+    refuse(cli.lognormal_magn_prior, "--gp-lognormal-magn-prior");
+    refuse(!cli.gp_population_prior.empty(), "--gp-population-prior");
+    refuse(cli.gp_active_posterior, "--gp-active-posterior");
+    refuse(cli.gp_atomic_environments, "--gp-atomic-environments");
+    refuse(cli.gp_environment_residuals, "--gp-environment-residuals");
+    refuse(cli.gp_additive_pair_residuals, "--gp-additive-pair-residuals");
+    refuse(cli.gp_metric_kernel != "off", "--gp-metric-kernel");
+    refuse(!cli.gp_environment_types.empty(), "--gp-environment-types");
+    refuse(cli.gp_pair_cutoff != 0.0, "--gp-pair-cutoff");
+    refuse(cli.use_rigid_null_deflation, "--gp-rigid-null-deflation");
+    refuse(cli.robust_nu > 0.0, "--gp-robust-nu");
+    refuse(cli.secant_quadratic_mean, "--secant-quadratic-mean");
+    refuse(cli.secant_seed_curvature, "--secant-seed-curvature");
+    refuse(cli.secant_hessian_consistency, "--secant-hessian-consistency");
+    refuse(cli.uncertainty_aware_rotation, "--uncertainty-aware-rotation");
+    refuse(cli.variance_accept_tau > 0.0, "--variance-accept-tau");
+    refuse(cli.variance_accept_tau_relative > 0.0,
+           "--variance-accept-tau-relative");
+    refuse(cli.dimer_imspe_soft_threshold > 0.0,
+           "--dimer-imspe-soft-threshold");
+    refuse(cli.dimer_pre_oracle_emd_near_skip,
+           "--dimer-pre-oracle-emd-near-skip");
+    refuse(cli.dimer_hssvd_analytic_curvature > 0,
+           "--dimer-hssvd-analytic-curvature");
+    refuse(cli.gp_seed_con_forces, "--gp-seed-con-forces");
+    refuse(cli.gp_seed_noise == "archive", "--gp-seed-noise");
+    refuse(cli.dimer_kappa_beta != 0.0, "--dimer-kappa-beta");
+    refuse(!cli.gp_seed_archive.empty(), "--gp-seed-archive");
+    refuse(!cli.gp_init.empty(), "--gp-init");
+    refuse(!cli.restart.empty(), "--restart");
+    refuse(!cli.gp_fit_only.empty(), "--gp-fit-only");
+    refuse(cli.gp_fit_warm_start, "--gp-fit-warm-start");
+    refuse(cli.gp_fit_full_data, "--gp-fit-full-data");
+    refuse(cli.gp_fit_check_gradient, "--gp-fit-check-gradient");
+    refuse(cli.eval_image1_each_phase > 0, "--eval-image1-each-phase");
+    refuse(cli.gp_map_warm_start, "--gp-map-warm-start");
+    refuse(cli.gp_metric_kernel_only, "--gp-metric-kernel-only");
+    refuse(cli.gp_ls_seed_chemical_floor, "--gp-ls-seed-chemical-floor");
+    refuse(cli.gp_prior_mean_statistic != "mean", "--gp-prior-mean-statistic");
+    refuse(cli.output_scale_floor, "--gp-output-scale-floor");
+    refuse(!cli.dimer_project_rotations, "--dimer-project-rotations");
+    refuse(!std::isnan(cli.dimer_energy_floor), "--dimer-energy-floor");
+
+    cli.model_profile = "gprd_zbl";
+    cli.use_hssvd = false;
+    cli.gp_max_observations = 0;
+    cli.dimer_index_recovery = false;
+    cli.principled_nugget = false;
+    cli.ls_prior = false;
+    cli.subset_failure_escalation = false;
+}
+
+void applyOtgpdParameters(gpr::InputParameters& parameters)
+{
+    parameters.dimer_sep.value = 0.01;
+    parameters.method_rot.value = "LBFGS_alg";
+    parameters.method_trans.value = "LBFGS_alg";
+    parameters.param_trans.value[0] = 0.1;
+    parameters.param_trans.value[1] = 0.05;
+    parameters.rotation_removal_projection_threshold.value = 50000;
+    parameters.T_dimer.value = 0.01;
+    parameters.convergence_force_norm.value =
+        static_cast<int>(ConvergenceNormType::L2_NORM);
+    parameters.T_anglerot_init.value = 0.0873;
+    parameters.num_iter_initrot.value = 6;
+    parameters.T_anglerot_gp.value = 0.1;
+    parameters.num_iter_rot_gp.value = 10;
+    parameters.divisor_T_dimer_gp.value = 10;
+    parameters.disp_max.value = 0.5;
+    parameters.ratio_at_limit.value = 2.0 / 3.0;
+    parameters.num_bigiter.value = 300;
+    parameters.num_iter.value = 200;
+    parameters.islarge_num_iter.value = 1;
+    parameters.eval_image1.value = 0;
+    // The published code ignored initrot_nogp and rotated on the GP.
+    parameters.initrot_nogp.value = 0;
+    parameters.use_prune.value = false;
+    parameters.gp_sigma2.value = 1e-7;
+    parameters.sigma2.value = 1e-5;
+    parameters.jitter_sigma2.value = 0;
+    parameters.prior_mu.value = 0;
+    parameters.prior_s2.value = 1;
+    parameters.optimization_alg.value = "SCG_opt";
+    parameters.max_iter.value = 400;
+    parameters.tolerance_func.value = 1e-2;
+    parameters.tolerance_sol.value = 1e-2;
+    parameters.lambda.value = 100;
+    parameters.lambda_limit.value = 1e16;
+    parameters.es_dist_metric.value = DistanceMetricType::EMD;
+    parameters.es_threshold.value = 0.4;
+    parameters.es_use_adaptive_threshold.value = true;
+    parameters.es_t_min.value = 0.15;
+    parameters.es_delta_explore.value = 0.35;
+    parameters.es_half_life.value = 50;
+    parameters.es_adaptive_A.value = 1.3;
+    parameters.es_adaptive_floor.value = 0.25;
+    parameters.fps_metric.value = DistanceMetricType::EMD;
+    parameters.fps_history.value = 10;
 }
 
 }  // namespace gprd::driver

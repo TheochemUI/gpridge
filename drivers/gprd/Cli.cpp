@@ -125,6 +125,21 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.config_file = value;
                    }));
+    parser.add(Option("--preset")
+                   .argName("NAME")
+                   .help("named dimer method; otgpd follows the published "
+                         "OTGPD method with its GP fit, trust region and "
+                         "campaign settings. Rotation, translation and the "
+                         "SCG fit run on rgmin, so trajectories and "
+                         "force-call counts can differ from the original "
+                         "code. Rejects --config and listed conflicts such "
+                         "as --gp-hssvd true. Requires --pos")
+                   .handler([&](std::string_view value) {
+                       if (value != "otgpd")
+                           throw std::invalid_argument(
+                               "unknown --preset value: " + std::string(value));
+                       args.preset = std::string(value);
+                   }));
     parser.add(Option("--orient")
                    .argName("FILE")
                    .help("orientation file")
@@ -246,6 +261,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_index_recovery =
                            parseCliBool("--dimer-index-recovery", value);
+                       args.dimer_index_recovery_provided = true;
                    }));
     parser.add(
         Option("--dimer-index-frequency-resolution")
@@ -742,6 +758,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_max_observations =
                            std::max(0, parseCliInt(value));
+                       args.gp_max_observations_provided = true;
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
@@ -885,6 +902,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
             .handler([&](std::optional<std::string_view> v) {
                 args.use_hssvd = !v || parseCliBool("--gp-hssvd", *v);
+                args.use_hssvd_provided = true;
             }));
     parser.add(Option("--principled-nugget")
                    .argName("[BOOL]")
@@ -894,6 +912,7 @@ CliArgs parseCli(int argc, char** argv)
                        args.principled_nugget =
                            !value ||
                            parseCliBool("--principled-nugget", *value);
+                       args.principled_nugget_provided = true;
                    }));
     parser.add(Option("--gp-subset-failure-escalation")
                    .argName("[BOOL]")
@@ -907,6 +926,7 @@ CliArgs parseCli(int argc, char** argv)
                            !value ||
                            parseCliBool("--gp-subset-failure-escalation",
                                         *value);
+                       args.subset_failure_escalation_provided = true;
                    }));
     parser.add(Option("--gp-skip-unchanged-subset-fit")
                    .argName("[BOOL]")
@@ -1074,6 +1094,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("ls-prior [true|false] (bare=true, default true)")
                    .handler([&](std::optional<std::string_view> v) {
                        args.ls_prior = !v || parseCliBool("--ls-prior", *v);
+                       args.ls_prior_provided = true;
                    }));
     parser.add(Option("--gp-lognormal-magn-prior")
                    .argName("[BOOL]")
@@ -1088,6 +1109,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("gp-model-profile {chemgp|gprd_zbl|extended}")
                    .handler([&](std::string_view value) {
                        args.model_profile = std::string(value);
+                       args.model_profile_provided = true;
                    }));
 
     parser.add(Option("--use-psis-laplace")
@@ -1203,6 +1225,15 @@ CliArgs parseCli(int argc, char** argv)
         std::cerr << colorizer.error(ex.message()) << '\n';
         std::cerr << colorizer.warning(parser.formatUsage(progname)) << '\n';
         std::exit(1);
+    }
+
+    if (!args.preset.empty()) {
+        if (args.pos_file.empty())
+            throw std::invalid_argument("--preset requires --pos");
+        if (!args.config_file.empty())
+            throw std::invalid_argument(
+                "--preset cannot be combined with --config");
+        applyOtgpdCliDefaults(args);
     }
 
 #ifdef USE_CAPNP

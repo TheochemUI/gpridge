@@ -12,6 +12,54 @@
 
 namespace funcmin {
 
+#if RGMIN_ABI_VERSION_MINOR >= 81
+struct AcceptedScgPoint {
+    std::vector<double> value;
+    double objective = 0.0;
+    double tolerance_sol = 0.0;
+    double tolerance_func = 0.0;
+    bool seen = false;
+    bool stopped = false;
+};
+
+// The published OTGPD fit stops on the first accepted step that meets
+// either tolerance, with an absolute objective change.
+extern "C" inline rgmin_observer_action_t gpr_rgmin_scg_otgpd_observer(
+    void* user, size_t, const double* x, size_t n, double objective, double,
+    double)
+{
+    auto* accepted = static_cast<AcceptedScgPoint*>(user);
+    if (accepted == nullptr || x == nullptr || accepted->value.size() != n)
+        return RGMIN_OBSERVER_CONTINUE;
+    double step = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        step = std::max(step, std::abs(x[i] - accepted->value[i]));
+    const double change = std::abs(objective - accepted->objective);
+    std::copy_n(x, n, accepted->value.begin());
+    accepted->objective = objective;
+    accepted->seen = true;
+    if (step < accepted->tolerance_sol || change < accepted->tolerance_func) {
+        accepted->stopped = true;
+        return RGMIN_OBSERVER_STOP;
+    }
+    return RGMIN_OBSERVER_CONTINUE;
+}
+
+// rgmin evaluates the start point first; keep that value for the observer.
+template <typename Ctx>
+rgmin_status_t rgminOtgpdEval(void* user, const DLManagedTensorVersioned* x,
+                              double* value_out) noexcept
+{
+    auto* ctx = static_cast<Ctx*>(user);
+    const rgmin_status_t st = rgminEval<Ctx>(user, x, value_out);
+    if (ctx->start_value != nullptr) {
+        *ctx->start_value = *value_out;
+        ctx->start_value = nullptr;
+    }
+    return st;
+}
+#endif
+
 template <typename ClassName, typename FuncName>
 void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
@@ -65,10 +113,25 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         return;
     }
 
+    rgmin_eval_fn eval = &rgminEval<Ctx>;
     rgmin_control_t ctrl{};
     // rgmin_minimize_scg still reads 0 as unlimited and stops its own
     // plateau inside that one-shot. A positive budget is the caller's.
     ctrl.maxiter = static_cast<size_t>(settings.common.max_iter);
+#if RGMIN_ABI_VERSION_MINOR >= 81
+    const bool keep_accepted =
+        objective_config != nullptr && objective_config->barrier_only;
+    AcceptedScgPoint accepted;
+    if (keep_accepted) {
+        accepted.value = wbuf;
+        accepted.tolerance_sol = settings.common.tolerance_sol;
+        accepted.tolerance_func = settings.common.tolerance_func;
+        ctx.start_value = &accepted.objective;
+        eval = &rgminOtgpdEval<Ctx>;
+        ctrl.observer = gpr_rgmin_scg_otgpd_observer;
+        ctrl.observer_user = &accepted;
+    }
+#endif
     // Rust run_scg also stops on ||g||_2 < gtol. Leave gtol inert so
     // only ScgParams.tol_sol / tol_func apply.
     ctrl.gtol = 0.0;
@@ -83,6 +146,13 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     params.lambda_limit = settings.lambda_limit;
     params.tol_sol = settings.common.tolerance_sol;
     params.tol_func = settings.common.tolerance_func;
+#if RGMIN_ABI_VERSION_MINOR >= 81
+    if (keep_accepted) {
+        // The observer owns both tests.
+        params.tol_sol = 0.0;
+        params.tol_func = 0.0;
+    }
+#endif
     params.conjugacy = RGMIN_CONJUGACY_LIU_STOREY;
 
     rgmin_scg_options_t options{};
@@ -92,7 +162,7 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     rgmin_report_t report{};
     const rgmin_status_t st = rgmin_minimize_scg_with_options(
-        &rgminEval<Ctx>, &rgminGrad<Ctx>,
+        eval, &rgminGrad<Ctx>,
         hessian_vector_curvature ? &rgminNlmlHessianVectorCurv<Ctx>
         : ctx.exact_curvature    ? &rgminCurv<Ctx>
                                  : nullptr,
@@ -111,8 +181,21 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                        "finite_difference probe took the later curvatures\n";
         }
     }
+#if RGMIN_ABI_VERSION_MINOR >= 81
+    const bool point_written = st == RGMIN_SUCCESS ||
+                               st == RGMIN_NOT_CONVERGED ||
+                               st == RGMIN_UNMET_STOP;
+    if (keep_accepted && accepted.seen && !point_written &&
+        accepted.value.size() == wbuf.size()) {
+        std::copy(accepted.value.begin(), accepted.value.end(), wbuf.begin());
+    }
+#endif
     if (ctx.failure.failed()) {
         if (settings.common.report_level >= 1) ctx.failure.report();
+#if RGMIN_ABI_VERSION_MINOR >= 81
+        if (keep_accepted && accepted.seen)
+            w = Eigen::Map<Eigen::VectorXd>(wbuf.data(), w.size());
+#endif
         failedOptim = true;
         return;
     }
@@ -128,10 +211,14 @@ void RgminScg::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // tolerance, the noise floor, or the energy tolerance. A spent budget
     // is a different stop. Treating every steps >= maxiter report as a
     // budget also sends a converged fit to the L-BFGS fallback.
-    const bool stop_held = report.stop == RGMIN_STOP_TOLERANCE ||
-                           report.stop == RGMIN_STOP_NOISE_FLOOR ||
-                           report.stop == RGMIN_STOP_STEP_TOLERANCE ||
-                           report.stop == RGMIN_STOP_ENERGY_TOLERANCE;
+    const bool stop_held =
+#if RGMIN_ABI_VERSION_MINOR >= 81
+        accepted.stopped ||
+#endif
+        report.stop == RGMIN_STOP_TOLERANCE ||
+        report.stop == RGMIN_STOP_NOISE_FLOOR ||
+        report.stop == RGMIN_STOP_STEP_TOLERANCE ||
+        report.stop == RGMIN_STOP_ENERGY_TOLERANCE;
     if (ctrl.maxiter > 0 && report.steps >= ctrl.maxiter && !stop_held) {
         failedOptim = true;
         exhaustedIterationBudget = true;

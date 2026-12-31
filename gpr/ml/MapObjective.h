@@ -30,6 +30,8 @@ struct MapObjectiveConfig {
     double barrier_strength = 0.0;
     bool use_magn_ceiling = false;
     double max_log_magnSigma2 = 0.0;
+    /// @brief Apply the magnitude ceiling alone, with no MAP prior terms.
+    bool barrier_only = false;
     bool use_tail_lower_barrier = false;
     double tail_lower_barrier = -std::numeric_limits<double>::infinity();
     gpr::MapPriorWeightMode weight_mode = gpr::MapPriorWeightMode::Annealed;
@@ -111,6 +113,23 @@ inline constexpr double kMapStudentTNu = 4.0;
 inline constexpr double kMapStudentTSigmaSq = 1.0;
 inline constexpr double kMapStudentTNorm = 0.5 * (kMapStudentTNu + 1.0);
 
+/// @brief Smallest gap to the ceiling that the OTGPD barrier admits.
+inline constexpr double kOtgpdBarrierGap = 1e-9;
+
+/// @brief Add -strength * log(gap) to the energy and its slope to w(0).
+///
+/// Returns false and leaves both unchanged when the gap is too small.
+inline bool addOtgpdBarrier(const Eigen::VectorXd& w,
+                            const MapObjectiveConfig& cfg, double& energy,
+                            Eigen::VectorXd* gradient)
+{
+    const double gap = cfg.max_log_magnSigma2 - w(0);
+    if (!(gap > kOtgpdBarrierGap)) return false;
+    energy -= cfg.barrier_strength * std::log(gap);
+    if (gradient != nullptr) (*gradient)(0) += cfg.barrier_strength / gap;
+    return true;
+}
+
 inline double mapHalfCauchyASq(double signal_variance) noexcept
 {
     return 2.0 * signal_variance;
@@ -135,7 +154,8 @@ inline double mapMaxLogMagnSigma2(double signal_variance) noexcept
 inline void restoreMapAmplitudeFeasibility(Eigen::VectorXd& w,
                                            const MapObjectiveConfig& cfg)
 {
-    if (cfg.use_magn_ceiling && w.size() > 0 && w.allFinite() &&
+    if (cfg.use_magn_ceiling && !cfg.barrier_only && w.size() > 0 &&
+        w.allFinite() &&
         !detail::isLogBarrierInterior(cfg.max_log_magnSigma2 - w(0)) &&
         (cfg.active_parameters.empty() || cfg.active_parameters.front())) {
         w(0) = std::log(mapHalfCauchyASq(cfg.signal_variance));
@@ -408,6 +428,11 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
         return;
     }
     if (w.size() == 0) return;
+    if (cfg.barrier_only) {
+        if (!addOtgpdBarrier(w, cfg, energy, gradient))
+            energy = std::numeric_limits<double>::infinity();
+        return;
+    }
 
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
@@ -620,6 +645,13 @@ inline bool applyMapPenaltyGradient(const Eigen::VectorXd& w,
                                     Eigen::VectorXd& gradient)
 {
     if (gradient.size() != w.size() || w.size() == 0) return false;
+    if (cfg.barrier_only) {
+        double ignored_energy = 0.0;
+        addOtgpdBarrier(w, cfg, ignored_energy, &gradient);
+        if (gradient.allFinite()) return true;
+        gradient.setZero();
+        return false;
+    }
 
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);
@@ -753,6 +785,9 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
                                              const MapObjectiveConfig& cfg)
 {
     if (w.size() == 0 || direction.size() != w.size()) return 0.0;
+    if (cfg.barrier_only)
+        return detail::logBarrierDirectionalCurvature(
+            cfg.max_log_magnSigma2 - w(0), -direction(0), cfg.barrier_strength);
 
     const double bayes_prior_weight = mapBayesPriorWeight(cfg);
     const double half_cauchy_A_sq = mapHalfCauchyASq(cfg.signal_variance);

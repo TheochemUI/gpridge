@@ -181,6 +181,24 @@ void Dimer::translateWithForce(const gpr::Coord& positions,
     const Eigen::VectorXd x_before = x;
     const Eigen::VectorXd g =
         -Eigen::Map<const Eigen::VectorXd>(F_trans.data(), n);
+    if (session.otgpdPolicy()) {
+        if (!session.step(x, g, 0.0, 0.01) && !session.step(x, g, 0.0, 0.01))
+            return;
+        Eigen::VectorXd step = x_before - x;
+        if (!this->is_subsystem) {
+            Eigen::VectorXd projected = step;
+            const double removed =
+                project_out_rot_trans_with_feedback(R, projected);
+            if (!(removed > param_trans.rotrem_thresh)) step = projected;
+        }
+        const double length = step.stableNorm();
+        if (length > param_trans.max_step_length) {
+            step *= param_trans.max_step_length / length;
+            session.forget();
+        }
+        Eigen::Map<Eigen::VectorXd>(R.data(), R.size()) -= step;
+        return;
+    }
     // A refusal after a pushed pair forgets the whole session, so the
     // retry is the empty-memory step from the same point. A second refusal
     // is a zero or unusable force, and the dimer stays where it is.

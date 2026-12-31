@@ -74,6 +74,7 @@
 
 #include "../../backend/DistributionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
+#include "../auxiliary/Distance.h"
 #include "../auxiliary/InverseDistanceDescriptor.h"
 
 namespace gpr {
@@ -1869,14 +1870,31 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
         configureExactCompositeKernel();
     // Refits use the objective stationarity test (Newton decrement under
     // SCG's solution tolerance), and fits stop at that same step scale.
-    setFitStepStop(true);
-    setObjectiveStationaritySkipAuto(true);
+    setFitStepStop(!otgpd_fit_);
+    setObjectiveStationaritySkipAuto(!otgpd_fit_);
 
     // Residual ZBL prior mean stays an independent CLI/config flag: the
     // frozen gprd_zbl input.dat defaults leave it off; enabling it is a
     // deliberate residual-mean choice on top of the classic kernel.
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+}
+
+void GaussianProcessRegression::setOtgpdFit(bool enabled)
+{
+    otgpd_fit_ = enabled;
+    if (!enabled) return;
+    setModelProfile(GPModelProfile::GPRD_ZBL);
+    setHssvdBackend(false);
+    setPrincipledNugget(false);
+    setUseLsPrior(false);
+    setSubsetFailureEscalation(false);
+    setSkipUnchangedSubsetFit(false);
+    setObjectiveStationaritySkipThreshold(0.0);
+    setActivePosteriorRefits(false);
+    setLengthscaleFloor(0.0);
+    scg_stalled_ = false;
+    scg_stall_scope_ = {};
 }
 
 // Per-pairtype descriptor spread (see the declaration in
@@ -2040,6 +2058,57 @@ void GaussianProcessRegression::setHyperparameters(
     // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
     // predictions. The signal scale is the unbiased target variance when a
     // Bayesian hyperparameter bracketing path needs it.
+    if (otgpd_fit_ && has_energy && has_positions) {
+        requirePositiveFinitePriorParameter(
+            "Student-t prior", "nu",
+            sexpat_cov_func->getPriorParametersSqrtt().getNu());
+        y_mean_ = 0.0;
+        y_scale_ = 1.0;
+        y_mean_frozen_ = true;
+        publishVirtualObservationNoiseScale();
+        if (lik_gaussian != nullptr)
+            last_effective_training_sigma2_ = lik_gaussian->getSigma2();
+        const double energy_mean = all_obs.E.mean();
+        const double range_y = all_obs.E.maxCoeff() - all_obs.E.minCoeff();
+        aux::Distance distance;
+        FieldMatrixd dist;
+        FieldMatrixd unit_lengthscale(1, 1);
+        unit_lengthscale.setConstant(1.0);
+        distance.dist_at(all_obs.R, all_obs.R, conf_info, unit_lengthscale,
+                         dist);
+        const double range_x = dist.size() > 0 ? dist.maxCoeff() : 0.0;
+        math::DistributionFunctions distribution;
+        if (update_const_cf_param)
+            const_cov_fun->setConstSigma2(
+                std::max(1.0, energy_mean * energy_mean));
+        if (update_sexpat_cf_param) {
+            if (update_const_cf_param) {
+                const double amplitude =
+                    distribution.normalCDFInverse(0.75, 0.0, range_y / 3.0);
+                sexpat_cov_func->setMagnSigma2(amplitude * amplitude);
+            }
+            sexpat_cov_func->getLengthScaleRef().setConstant(
+                1, conf_info.n_pt,
+                distribution.normalCDFInverse(0.75, 0.0, range_x / 3.0));
+            sexpat_cov_func->clearHierarchicalPrior();
+            sexpat_cov_func->clearPcLengthScalePrior();
+        }
+        if (update_sqrt_prior_param) {
+            prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+            prior_parameters.setS2(
+                std::max(1.0, (range_y / 3.0) * (range_y / 3.0)));
+            sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+        }
+        prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
+        prior_parameters.setS2(
+            std::max(1.0, (range_x / 3.0) * (range_x / 3.0)));
+        sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+        ++laplace_model_revision_;
+        laplace_posterior_.reset();
+        variance_solve_cache_.clear();
+        return;
+    }
+
     const double captured_fitted_likelihood =
         lik_gaussian != nullptr ? fittedLikelihoodNoiseVariance()
                                 : std::numeric_limits<double>::quiet_NaN();
