@@ -20,6 +20,7 @@
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
+#include "../../linalg/LocalExecutor.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
@@ -1160,6 +1161,181 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         EG_R.data() + N_im, N_im, D);
 
     ++num_of_potential_calls;
+}
+
+bool GaussianProcessRegression::canCertifyPosteriorMeanPrediction() const
+{
+    if (atomic_environment_model_ || active_posterior_ ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP || use_hssvd_backend_ ||
+        hasDevicePosterior()) {
+        return false;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_ && scalapack_state_->training_cholesky_is_distributed)
+        return false;
+#endif
+    if (y_scale_ != 1.0 || y_mean_ != 0.0 || priorMeanActive() ||
+        secant_quadratic_prior_active_) {
+        return false;
+    }
+    const Eigen::Index n = R_matrix.rows();
+    if (n <= 0 || R_matrix.cols() <= 0 || R_indices.size() != n ||
+        energy_and_gradient.size() != n || !energy_and_gradient.allFinite() ||
+        sexpat_cov_func == nullptr) {
+        return false;
+    }
+    if (descriptor_predictor_ready_ &&
+        hssvd_dual_predict_weights_.size() == n &&
+        hssvd_train_qtil_.rows() > 0) {
+        return false;
+    }
+    if (rigid_deflation_.isActiveForFullOrder(n) ||
+        !hasTrainingCholeskyFactor(n) || L.rows() != n || L.cols() != n ||
+        !L.allFinite()) {
+        return false;
+    }
+    return true;
+}
+
+bool GaussianProcessRegression::tryPredictCertifiedPotential(
+    Observation& query, safemath::AdaptiveQueryOptions options,
+    safemath::AdaptiveQueryStats* stats)
+{
+    if (stats != nullptr) *stats = safemath::AdaptiveQueryStats{};
+    reconcilePredictiveFactorWithHyperparameters();
+    if (!canCertifyPosteriorMeanPrediction()) return false;
+    if (options.max_steps == 0) return false;
+    if (query.R.rows() <= 0 || query.R.cols() != R_matrix.cols() ||
+        !query.R.allFinite()) {
+        return false;
+    }
+
+    const Eigen::Index n = R_matrix.rows();
+    const Eigen::Index N_im = query.R.rows();
+    const Eigen::Index D = query.R.cols();
+    const Eigen::Index eg_need = N_im * (D + 1);
+    if (eg_need <= 0) return false;
+
+    const bool saved_cov_evaluated = is_training_cov_matrix_evaluated;
+    struct RestoreCovFlag {
+        bool& flag;
+        bool saved;
+        ~RestoreCovFlag()
+        {
+            flag = saved;
+        }
+    } restore_cov_flag{is_training_cov_matrix_evaluated, saved_cov_evaluated};
+
+    EigenMatrix K;
+    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K,
+                                     /*serial_per_rank=*/true,
+                                     /*include_constant=*/true,
+                                     /*include_noise=*/false);
+    if (K.rows() != n || K.cols() != n || !K.allFinite()) return false;
+    if (hasTrainingPermutation())
+        K = gpr::permuteSymmetricMatrix(K, training_permutation_);
+    K = K.selfadjointView<Eigen::Lower>();
+
+    Eigen::VectorXd d_noise =
+        lik_gaussian != nullptr
+            ? lik_gaussian->evaluateTrainingVariance(R_matrix)
+            : Eigen::VectorXd::Zero(n);
+    if (d_noise.size() != n || !d_noise.allFinite()) return false;
+    if (hasTrainingPermutation()) d_noise = permuteTrainingVector(d_noise);
+    if (jitter_sigma2 > 0.0) d_noise.array() += jitter_sigma2;
+    if (use_correction_) {
+        const double K_sum = (K.diagonal() + d_noise).sum();
+        const double denom = 1.0 / correction_eps_ -
+                             static_cast<double>(n) * static_cast<double>(n);
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            if (!std::isfinite(corr)) return false;
+            d_noise.array() += corr;
+        }
+    }
+    if ((d_noise.array() <= 0.0).any() || !d_noise.allFinite()) return false;
+    K.diagonal() += d_noise;
+    if (!K.allFinite()) return false;
+
+    const double min_noise = d_noise.minCoeff();
+    const double max_noise = d_noise.maxCoeff();
+    const bool uniform_noise = (min_noise == max_noise);
+    constexpr double kFloorScales[2] = {0.99, 0.5};
+
+    double proved_scalar_floor = 0.0;
+    Eigen::VectorXd proved_diag_floor;
+    bool floor_proved = false;
+    if (uniform_noise) {
+        for (const double scale: kFloorScales) {
+            const double g = scale * min_noise;
+            if (std::isfinite(g) && g > 0.0 &&
+                safemath::provesPositiveDefinite(K, -g)) {
+                proved_scalar_floor = g;
+                floor_proved = true;
+                break;
+            }
+        }
+    } else {
+        for (const double scale: kFloorScales) {
+            const Eigen::VectorXd candidate = scale * d_noise;
+            if ((candidate.array() > 0.0).all() && candidate.allFinite() &&
+                safemath::provesNoiseFloor(K, candidate)) {
+                proved_diag_floor = candidate;
+                floor_proved = true;
+                break;
+            }
+        }
+    }
+    if (!floor_proved) return false;
+
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+    const EigenMatrix KK = trainingCrossCovarianceInFactorRows(
+        R_mod, R_mod_ind, /*serial_per_rank=*/true);
+    if (KK.rows() != n || KK.cols() != eg_need || !KK.allFinite()) return false;
+
+    const Eigen::VectorXd y_ordered =
+        hasTrainingPermutation() ? permuteTrainingVector(energy_and_gradient)
+                                 : energy_and_gradient;
+    if (y_ordered.size() != n || !y_ordered.allFinite()) return false;
+
+    const auto solver = trainingSolver();
+    auto apply_solver = [&](std::span<double> rhs) -> bool {
+        if (rhs.size() != static_cast<std::size_t>(n)) return false;
+        Eigen::Map<Eigen::VectorXd> vec(rhs.data(), n);
+        const Eigen::VectorXd solved = solver.solve(vec);
+        if (solved.size() != n || !solved.allFinite()) return false;
+        vec = solved;
+        return true;
+    };
+
+    safemath::AdaptiveQueryOptions query_opts = options;
+    query_opts.verify_floor = false;
+    Eigen::VectorXd EG_R;
+    const safemath::SolveStatus status =
+        uniform_noise
+            ? safemath::roundedSpdQueries(
+                  K, y_ordered, KK, EG_R, proved_scalar_floor, apply_solver,
+                  query_opts, stats, linalg::LocalExecutor().coarseTasks())
+            : safemath::roundedSpdQueriesDiag(
+                  K, y_ordered, KK, EG_R, proved_diag_floor, apply_solver,
+                  query_opts, stats, linalg::LocalExecutor().coarseTasks());
+    if (status != safemath::SolveStatus::certified || EG_R.size() != eg_need ||
+        !EG_R.allFinite()) {
+        return false;
+    }
+
+    query.E.resize(1, N_im);
+    query.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
+    query.G.resize(N_im, D);
+    query.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                             Eigen::Dynamic, Eigen::ColMajor>>(
+        EG_R.data() + N_im, N_im, D);
+    ++num_of_potential_calls;
+    return true;
 }
 
 void GaussianProcessRegression::calculatePotentialDispatched(

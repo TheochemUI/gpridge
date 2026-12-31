@@ -60,6 +60,7 @@
 #include "gpr/Enums.h"
 #include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
@@ -1331,6 +1332,28 @@ public:
      * @param image1 Observation at image 1
      */
     void calculatePotential(Observation& image1);
+
+    /**
+     * @brief True when the fitted posterior supports certified nearest-even
+     *        binary64 mean predictions through the adaptive SPD query ledger.
+     */
+    [[nodiscard]] bool canCertifyPosteriorMeanPrediction() const;
+
+    /**
+     * @brief Predict energy and gradient with certified nearest-even binary64
+     *        rounding for every query channel `k_*^T K^{-1} y`.
+     *
+     * Uses the dense MAP Cholesky factor as the iterative preconditioner inside
+     * `gpr::safemath::roundedSpdQueries` (uniform noise) or
+     * `gpr::safemath::roundedSpdQueriesDiag` (heteroscedastic noise) after
+     * proving a positive noise floor on the assembled training Gram matrix.
+     * Writes `query.E` and `query.G` and increments the potential-call counter
+     * only when every channel is certified; leaves `query` untouched and
+     * returns `false` otherwise.
+     */
+    [[nodiscard]] bool tryPredictCertifiedPotential(
+        Observation& query, safemath::AdaptiveQueryOptions options = {},
+        safemath::AdaptiveQueryStats* stats = nullptr);
 
     struct PreparedHssvdHessianVector {
         Coord R;
