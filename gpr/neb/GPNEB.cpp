@@ -8697,6 +8697,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
     }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
+    gp.setEnvironmentResidualDescriptor(
+        GaussianProcessRegression::environmentResidualDescriptorFromName(
+            config.environment_residual_descriptor));
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setMetricKernel(GaussianProcessRegression::metricKernelChartFromName(
                            config.metric_kernel),

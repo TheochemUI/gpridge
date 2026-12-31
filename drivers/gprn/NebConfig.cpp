@@ -266,6 +266,11 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                                      cli.gp_environment_residuals ||
                                      cli.gp_metric_kernel != "off";
     config.environment_residuals = cli.gp_environment_residuals;
+    (void)gpr::GaussianProcessRegression::
+        environmentResidualDescriptorFromName(
+            cli.gp_environment_residual_descriptor);
+    config.environment_residual_descriptor =
+        cli.gp_environment_residual_descriptor;
     (void)gpr::GaussianProcessRegression::metricKernelChartFromName(
         cli.gp_metric_kernel);
     config.metric_kernel = cli.gp_metric_kernel;

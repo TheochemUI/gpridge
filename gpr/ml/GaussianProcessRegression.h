@@ -580,12 +580,33 @@ public:
     {
         return active_posterior_refits_;
     }
-    /// Compare pair, SOAP and pair+SOAP corrections on the same conditional
-    /// observations. SOAP is selected only if NLML and geometry LOO improve.
+    /// @brief Atomic environment descriptor used by `--gp-environment-residuals`.
+    enum class EnvironmentResidualDescriptor { Soap, Ace };
+    /// Compare pair, environment (SOAP or ACE) and pair+environment
+    /// corrections on the same conditional observations. Selected only if NLML
+    /// and geometry LOO improve.
     void setEnvironmentResiduals(bool enabled);
     [[nodiscard]] bool environmentResidualsEnabled() const noexcept
     {
         return environment_residuals_;
+    }
+    /// @brief Select the descriptor (SOAP or ACE) used when
+    /// `setEnvironmentResiduals(true)` fits atomic environment corrections.
+    void setEnvironmentResidualDescriptor(
+        EnvironmentResidualDescriptor descriptor);
+    [[nodiscard]] EnvironmentResidualDescriptor environmentResidualDescriptor()
+        const noexcept
+    {
+        return environment_residual_descriptor_;
+    }
+    /// @brief Parse the environment residual descriptor name (`soap` or `ace`).
+    [[nodiscard]] static EnvironmentResidualDescriptor
+    environmentResidualDescriptorFromName(std::string_view name)
+    {
+        if (name == "soap") return EnvironmentResidualDescriptor::Soap;
+        if (name == "ace") return EnvironmentResidualDescriptor::Ace;
+        throw std::invalid_argument(
+            "the environment residual descriptor must be soap or ace");
     }
     /// Compare an additive two-body correction, one squared-exponential per
     /// chemical pair type on the inverse distance summed over the pairs,
@@ -4527,6 +4548,8 @@ private:
     Observation full_fit_observations_;
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
+    EnvironmentResidualDescriptor environment_residual_descriptor_ =
+        EnvironmentResidualDescriptor::Soap;
     bool additive_pair_residuals_ = false;
     MetricKernelChart metric_kernel_chart_ = MetricKernelChart::Off;
     bool metric_kernel_only_ = false;

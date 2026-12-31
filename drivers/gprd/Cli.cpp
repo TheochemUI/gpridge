@@ -180,8 +180,10 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
-                   .help("fixed environment types: atom index, atomic number, "
-                         "and type per row")
+                   .help("fixed environment types from a file (atom index, "
+                         "atomic number, and type per row) or an in-process "
+                         "C++ descriptor (knn, soap, ace, knn+soap, knn+ace, "
+                         "or rgdesc:<spec>)")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
                    }));
@@ -280,12 +282,24 @@ CliArgs parseCli(int argc, char** argv)
             }));
     parser.add(Option("--gp-environment-residuals")
                    .argName("BOOL")
-                   .help("compare pair, SOAP and pair+SOAP active corrections "
-                         "using conditional NLML and whole-geometry LOO")
+                   .help("compare pair, environment (SOAP or ACE) and "
+                         "pair+environment active corrections using "
+                         "conditional NLML and whole-geometry LOO")
                    .handler([&](std::string_view value) {
                        args.gp_environment_residuals =
                            parseCliBool("--gp-environment-residuals", value);
                    }));
+    parser.add(
+        Option("--gp-environment-residual-descriptor")
+            .argName("DESC")
+            .help("atomic environment descriptor used when "
+                  "--gp-environment-residuals is enabled (soap or ace; "
+                  "ACE requires rgdesc; default soap)")
+            .handler([&](std::string_view value) {
+                (void)gpr::GaussianProcessRegression::
+                    environmentResidualDescriptorFromName(value);
+                args.gp_environment_residual_descriptor = std::string(value);
+            }));
     parser.add(
         Option("--gp-metric-kernel")
             .argName("CHART")

@@ -244,7 +244,7 @@ TEST(GprnCliTest, PairCutoffOptionsRetainAnUnboundedDefault)
 
 TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
 {
-    std::array<char*, 7> argv = {
+    std::array<char*, 9> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),
         const_cast<char*>("r.con"),
@@ -252,10 +252,28 @@ TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
         const_cast<char*>("p.con"),
         const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
     };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_FALSE(defaults.gp_environment_residuals);
+    EXPECT_EQ(defaults.gp_environment_residual_descriptor, "soap");
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
-    EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
+    EXPECT_EQ(selected.gp_environment_residual_descriptor, "ace");
+    const auto lines = cliArgLines(selected);
+    EXPECT_NE(std::find(lines.begin(), lines.end(),
+                        "gp_environment_residual_descriptor=ace"),
+              lines.end());
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(selected, frame, frame, config);
+    EXPECT_EQ(config.environment_residual_descriptor, "ace");
+
+    auto invalid = selected;
+    invalid.gp_environment_residual_descriptor = "unknown";
+    EXPECT_THROW(applyCliToNebConfig(invalid, frame, frame, config),
+                 std::invalid_argument);
 }
 
 TEST(GprnCliTest, MetricKernelIsSelectable)

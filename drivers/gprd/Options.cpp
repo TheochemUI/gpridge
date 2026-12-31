@@ -209,6 +209,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
+    gp->setEnvironmentResidualDescriptor(
+        gpr::GaussianProcessRegression::environmentResidualDescriptorFromName(
+            cli.gp_environment_residual_descriptor));
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     gp->setMetricKernel(
         gpr::GaussianProcessRegression::metricKernelChartFromName(

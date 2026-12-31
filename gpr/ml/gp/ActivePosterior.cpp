@@ -1021,6 +1021,22 @@ void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
     if (enabled) active_posterior_refits_ = true;
 }
 
+void GaussianProcessRegression::setEnvironmentResidualDescriptor(
+    EnvironmentResidualDescriptor descriptor)
+{
+#if !defined(GPR_HAS_RGDESC)
+    if (descriptor == EnvironmentResidualDescriptor::Ace)
+        throw std::invalid_argument(
+            "ACE environment residual fitting requires rgdesc support");
+#endif
+    if (descriptor != environment_residual_descriptor_) {
+        active_posterior_.reset();
+        active_kernel_evidence_.clear();
+        ++factor_epoch_;
+    }
+    environment_residual_descriptor_ = descriptor;
+}
+
 void GaussianProcessRegression::setMetricKernel(MetricKernelChart chart,
                                                 bool only)
 {
@@ -1973,8 +1989,21 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
+#if defined(GPR_HAS_RGDESC)
+    const bool use_ace = environment_residual_descriptor_ ==
+                         EnvironmentResidualDescriptor::Ace;
+    const auto descriptor = ActiveEnvironmentDescriptor::forConfiguration(
+        atoms_config, 4.0, true,
+        use_ace ? RgdescEnvironmentDescriptor::Kind::Ace
+                : RgdescEnvironmentDescriptor::Kind::Soap);
+    const char* env_name = use_ace ? "ace" : "soap";
+    const char* pair_env_name = use_ace ? "pair+ace" : "pair+soap";
+#else
     const auto descriptor =
         ActiveEnvironmentDescriptor::forConfiguration(atoms_config);
+    const char* env_name = "soap";
+    const char* pair_env_name = "pair+soap";
+#endif
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
     std::vector<AtomicEnvironments> environments;
@@ -2229,7 +2258,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             state.posterior = std::move(posterior);
             state.kernel_projection = std::move(objective.projection);
             state.includes_pair = include_pairs;
-            state.kernel_name = include_pairs ? "pair+soap" : "soap";
+            state.kernel_name = include_pairs ? pair_env_name : env_name;
             state.environment_kernel =
                 std::make_shared<SpeciesEnvironmentKernel>(
                     descriptor, objective.lengths(theta),
@@ -2252,7 +2281,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? "pair+soap" : "soap", nlml, loo, optimized,
+            {include_pairs ? pair_env_name : env_name, nlml, loo, optimized,
              selected, default_initial, initial, value, warm_start_used,
              objective.evaluations});
     }

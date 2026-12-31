@@ -215,8 +215,8 @@ void setUpProblemFromCon(
     }
 
     if (environment_types_path) {
-        gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms_config,
-                                          parameters);
+        gpr::io::loadEnvironmentAtomTypesOrDescriptor(environment_types_path,
+                                                      atoms_config, parameters);
         std::cout << "GP environment pair types: " << atoms_config.n_pt
                   << " tied to " << atoms_config.n_base_pt
                   << " base pair types\n";

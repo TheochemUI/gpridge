@@ -562,7 +562,7 @@ endif
 
 rgdesc_dep = dependency(
     'rgdesc',
-    version: '>=0.4.1',
+    version: '>=0.5.3',
     fallback: ['rgdesc', 'rgdesc_dep'],
     required: get_option('use_rgdesc'),
 )
@@ -1463,6 +1463,7 @@ gpridge_sources = files(
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
     'gpr/auxiliary/InternalCoordinates.cpp',
+    'gpr/auxiliary/EnvironmentAtomTypes.cpp',
     'gpr/auxiliary/ReactiveAtomTypes.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
@@ -4733,6 +4734,7 @@ if get_option('do_install')
             'CutoffNeighbors.h',
             'Distance.h',
             'ElementPairContactFloor.h',
+            'EnvironmentAtomTypes.h',
             'ForceNorm.h',
             'Gradient.h',
             'InternalCoordinates.h',

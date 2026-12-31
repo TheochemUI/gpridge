@@ -904,16 +904,20 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default false preserves the Cartesian pair kernel and its chemical "
      "length scales."},
     {"GP model", "--gp-environment-types <file>",
-     "Fixed atom environment types: one index, atomic number, and type per "
-     "row. "
+     "Fixed atom environment types from a file (index, atomic number, type "
+     "per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, "
+     "knn+ace, or rgdesc:<spec>) computed from the endpoints. "
      "Preserves atomic numbers and selects the Cartesian pair kernel."},
     {"GP model", "--gp-active-posterior <bool>",
      "Fit active corrections to the retained full GP when minimum-mode "
      "predictions remain trusted. Default false."},
     {"GP model", "--gp-environment-residuals <bool>",
-     "Enable active corrections and compare pair, SOAP and pair+SOAP using "
-     "conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). "
-     "Default false."},
+     "Enable active corrections and compare pair, environment (SOAP or ACE) "
+     "and pair+environment using conditional NLML and whole-geometry LOO. "
+     "Uses rgdesc (or featomic for SOAP). Default false."},
+    {"GP model", "--gp-environment-residual-descriptor <soap|ace>",
+     "Atomic environment descriptor used when --gp-environment-residuals is "
+     "enabled (soap or ace). ACE requires rgdesc. Default soap."},
     {"GP model", "--gp-metric-kernel <off|soap|ace|morse>",
      "Enable active corrections and add the Matern pullback kernel of the "
      "named descriptor chart, whose gradient covariance is the ridge "

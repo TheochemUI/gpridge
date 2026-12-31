@@ -1150,25 +1150,49 @@ TEST(GprdCliTest, MetricKernelIsSelectable)
 
 TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 {
-    std::array<char*, 5> argv = {
+    std::array<char*, 7> argv = {
         const_cast<char*>("gprd"),
         const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
     };
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_FALSE(defaults.gp_environment_residuals);
+    EXPECT_EQ(defaults.gp_environment_residual_descriptor, "soap");
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
-    EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
+    EXPECT_EQ(selected.gp_environment_residual_descriptor, "ace");
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
+    auto soap_selected = selected;
+    soap_selected.gp_environment_residual_descriptor = "soap";
 #if defined(GPR_USE_FEATOMIC) || defined(GPR_HAS_RGDESC)
+    applyGpCliOptions(soap_selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
+    EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Soap);
+#else
+    EXPECT_THROW(applyGpCliOptions(soap_selected, dimer),
+                 std::invalid_argument);
+#endif
+#if defined(GPR_HAS_RGDESC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
     EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Ace);
 #else
     EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
 #endif
+    auto invalid = selected;
+    invalid.gp_environment_residual_descriptor = "unknown";
+    EXPECT_THROW(applyGpCliOptions(invalid, dimer), std::invalid_argument);
 }
 
 TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)

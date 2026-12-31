@@ -298,6 +298,7 @@ struct CliArgs {
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    std::string gp_environment_residual_descriptor = "soap";
     std::string gp_metric_kernel = "off";
     bool gp_metric_kernel_only = false;
     bool gp_atomic_environments = false;

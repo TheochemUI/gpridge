@@ -356,6 +356,7 @@ flags = [
   "--gp-max-observations",
   "--gp-atomic-environments",
   "--gp-environment-residuals",
+  "--gp-environment-residual-descriptor",
   "--gp-metric-kernel",
   "--gp-metric-kernel-only",
   "--gp-additive-pair-residuals",

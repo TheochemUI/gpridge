@@ -729,6 +729,8 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // Descriptor of the environment residual candidate: soap (default) or ace.
+    std::string environment_residual_descriptor = "soap";
     // Descriptor chart of the pullback-metric correction kernel: off, soap,
     // ace or morse. With metric_kernel_only it replaces the other candidates.
     std::string metric_kernel = "off";
