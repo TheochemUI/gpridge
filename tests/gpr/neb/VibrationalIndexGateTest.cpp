@@ -424,6 +424,32 @@ TEST(VibrationalIndexGate, LanczosDecideVibrationalIndexUsesTrueBlockLanczos)
     EXPECT_GT(decision.true_calls, 0);
 }
 
+TEST(VibrationalIndexGate, LanczosReportsStiffDiatomicStretchAbovePadding)
+{
+    Eigen::VectorXd pos(6);
+    pos << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const Eigen::Vector2d masses(1.0, 1.0);
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
+    int calls = 0;
+    const gpr::neb::NEBHvpOracle action =
+        [&](const Eigen::VectorXd&, const Eigen::VectorXd& direction)
+        -> Eigen::VectorXd {
+        ++calls;
+        return 24000.0 * direction;
+    };
+    const auto result = gpr::neb::detail::measureLanczosIndex(
+        pos, masses, 1.0e-3, 0.05, {}, &center, nullptr, nullptr, nullptr,
+        false, false, &action);
+    const auto& measured = result.measurement;
+    ASSERT_TRUE(measured.measured) << measured.reason;
+    ASSERT_EQ(measured.curvatures.size(), 1);
+    EXPECT_NEAR(measured.curvatures(0), 24000.0, 1.0e-9);
+    EXPECT_FALSE(measured.pass);
+    EXPECT_EQ(measured.positive, 1);
+    EXPECT_GT(calls, 0);
+    EXPECT_EQ(measured.force_calls, calls);
+}
+
 TEST(VibrationalIndexGate, LanczosProjectsRigidRotationsOnNonStationaryDiatomic)
 {
     // Radial double well V(r) = 4 (r - 1)^2 (r - 2)^2 on two atoms, saddle
