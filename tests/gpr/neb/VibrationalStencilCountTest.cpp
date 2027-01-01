@@ -658,13 +658,28 @@ TEST(VibrationalStencilCount, HandedModesLeaveFrozenAtomsInPlace)
         config.ci_stencil_step = kStep;
         gpr::neb::NEBOracle oracle = surface.oracle(every_atom);
         gpr::neb::GPNEBResult measured = stoppedAt(saddle);
+        gpr::neb::ActiveLearningSession session;
+        gpr::neb::shareForceStopStencilCache(&session, measured);
         gpr::neb::certifyForceStoppedNeb(measured, oracle, config,
                                          &surface.atoms);
+        ASSERT_GT(measured.force_stop_certificate_calls, 0);
 
         config.saddle_stage_follows = true;
+        gpr::neb::GPNEBResult independent = stoppedAt(saddle);
+        gpr::neb::ActiveLearningSession other;
+        gpr::neb::shareForceStopStencilCache(&other, independent);
+        gpr::neb::certifyForceStoppedNeb(independent, oracle, config,
+                                         &surface.atoms);
+        EXPECT_TRUE(independent.force_stop_deferred);
+        EXPECT_EQ(independent.force_stop_modes.size(), 0);
+        EXPECT_EQ(independent.force_stop_certificate_calls, 0);
+
         gpr::neb::GPNEBResult handed = stoppedAt(saddle);
+        gpr::neb::shareForceStopStencilCache(&session, handed);
         gpr::neb::certifyForceStoppedNeb(handed, oracle, config,
                                          &surface.atoms);
+        EXPECT_FALSE(handed.force_stop_deferred);
+        EXPECT_EQ(handed.force_stop_certificate_calls, 0);
         ASSERT_EQ(handed.force_stop_modes.rows(), saddle.size());
         ASSERT_EQ(handed.force_stop_modes.cols(), 4);
         // The four softest moving coordinates, in their order.
