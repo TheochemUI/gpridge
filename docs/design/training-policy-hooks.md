@@ -13,14 +13,16 @@ allocate. `DefaultTrainingPolicy` answers with the flags the engine already
 computed, so a search that is handed one matches a search that is handed
 nothing.
 
-The current C ABI is 2.0 (`GPR_C_ABI_MINOR` is 0). The 1.28 addition is the
+The current C ABI is 2.1 (`GPR_C_ABI_MINOR` is 1). The 1.28 addition is the
 C form of the row selection for the dimer: `gpr_training_config_t` carries a
 `gpr_retain_rows_fn` callback, its user data and the FPS-EMD training-set
 bound `max_observations`, and `gpr_dimer_search_training` installs the callback
 as the dimer's `retain_training_rows`. The 1.29 addition,
 `gpr_model_set_fit_rows` and `gpr_model_get_fit_rows`, bounds the rows of a
 hyperparameter fit and leaves the training set alone. The 1.30 addition,
-the surrogate trained on Hessians (`gpr_hgp_*`), is a model of its own. None of the additions
+the surrogate trained on Hessians (`gpr_hgp_*`), is a model of its own. The C ABI 2.1 functions
+`gpr_set_prior_mean_potential` and `gpr_model_set_prior_mean_potential`
+select an rgpot potential for the residual mean. None of the additions
 from 1.18 through 1.27 touches this interface: the 1.18
 `gpr_minimize_request_max_inner_steps`, the 1.19 posterior solver selector,
 `gpr_model_set_hssvd_backend`, `gpr_model_get_hssvd_backend` and

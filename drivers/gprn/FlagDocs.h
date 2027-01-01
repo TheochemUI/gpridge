@@ -25,6 +25,9 @@ struct FlagDoc {
 };
 
 constexpr FlagDoc kFlagDocs[] = {
+    {"Program", "--version",
+     "Print the library version, the commit when the build recorded one, "
+     "and the versions of the linked libraries."},
     // -- NEB core --------------------------------------------------
     {"NEB core", "--reactant <r.con>",
      "Reactant endpoint geometry (required)."},
@@ -398,6 +401,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
      "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-prior-mean-potential <NAME[:PARAMETERS]>",
+     "rgpot potential used as the residual prior mean. Empty selects "
+     "none, which is the default. NAME is an rgpot backend and "
+     "PARAMETERS are key=value pairs the backend reads."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",
@@ -1037,6 +1044,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
+    {"Diagnostics", "--params <file>",
+     "Repeat the command stored in a resolved-parameter record. The file "
+     "is the only argument."},
     {"Diagnostics", "--no-cite",
      "Suppress end-of-run citation banner on standard error. Default off. "
      "GPRIDGE_NO_CITE=1 also suppresses it."},

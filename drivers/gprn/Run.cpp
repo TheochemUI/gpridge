@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "drivers/gprn/Gprn.h"
+#include "gpr/prior/PotentialPriorMean.h"
 
 namespace gprn::driver {
 
@@ -109,6 +110,7 @@ int runGprn(int argc, char** argv)
     gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
 
+    gpr::cli::DriverRecord record("gprn", argc, argv);
     auto cli = parseCli(argc, argv);
     gpr::linalg::configureStablePosteriorVariance(
         cli.stable_posterior_variance);
@@ -137,6 +139,7 @@ int runGprn(int argc, char** argv)
         gpr::abi::writeStartup(std::cout, cli.gp_anneal_stage,
                                cli.linalg_threads);
 
+    prepareRecord(record, cli, log_rank == 0);
     auto reactant = loadCon(cli.reactant_file);
     auto product = loadCon(cli.product_file);
     if (cli.gp_nonperiodic) {
@@ -663,6 +666,25 @@ int runGprn(int argc, char** argv)
                 }
             });
     };
+
+    gpr::cli::checkResidualMean(cli.gp_prior_mean_potential, cli.potential, [&] {
+        gpr::AtomsConfiguration frame;
+        const auto n = static_cast<Eigen::Index>(full_atomic_numbers.size());
+        frame.atomicNrs.resize(1, n);
+        for (Eigen::Index i = 0; i < n; ++i)
+            frame.atomicNrs(0, i) = full_atomic_numbers[static_cast<std::size_t>(i)];
+        frame.positions = full_reactant_positions.transpose();
+        if (reactant.has_cell)
+            std::copy(reactant.box.begin(), reactant.box.end(), frame.cell);
+        if (!moving_file_index.empty()) {
+            frame.is_frozen.setConstant(1, n, FROZEN_ATOM);
+            for (const auto i: moving_file_index)
+                frame.is_frozen(0, i) = MOVING_ATOM;
+        }
+        auto evaluator = potential_factory();
+        return gpr::priors::priorMeanRepeatsOracle(
+            frame, cli.gp_prior_mean_potential, cli.potential, evaluator);
+    });
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
@@ -1568,6 +1590,7 @@ int runGprn(int argc, char** argv)
             static_cast<int>(local_search_calls)));
     const int oracle_to_conv = oracle_summary.to_convergence;
     const int total_oracle = oracle_summary.total;
+    long driver_calls = total_oracle;
     // A run is only converged if the transition state it REPORTS was
     // evaluated on the true PES. Without this a band can stop on a
     // climbing image whose energy is the surrogate's guess, and the
@@ -1611,6 +1634,15 @@ int runGprn(int argc, char** argv)
                   << "% of wall, " << oracle_to_conv
                   << " calls); GP/host time: "
                   << (elapsed_s - search_oracle_seconds) << "s\n";
+        if (!cli.gp_prior_mean_potential.empty() && session_owner) {
+            const double prior_seconds = session_owner->gp.priorMeanSeconds();
+            std::cout << "Prior mean time: " << prior_seconds << "s ("
+                      << (elapsed_s > 0.0 ? 100.0 * prior_seconds / elapsed_s
+                                          : 0.0)
+                      << "% of wall, "
+                      << session_owner->gp.priorMeanEvaluations()
+                      << " evaluations)\n";
+        }
         // Where the host time went, from the model's phase timers: the
         // hyperparameter objective (one covariance assembly and factor
         // per evaluation), the factorizations of the conditioned model,
@@ -2236,7 +2268,7 @@ int runGprn(int argc, char** argv)
         // Add its provider delta once to the communicator-wide count.
         const long post_search_calls =
             pot::oracleEvaluations() - local_search_calls;
-        const long driver_calls = total_oracle + post_search_calls;
+        driver_calls += post_search_calls;
         std::cout << "Oracle calls (driver total): " << driver_calls
                   << "  (post_search=" << post_search_calls << ")\n";
         if (tracking_run) {
@@ -2496,6 +2528,7 @@ int runGprn(int argc, char** argv)
                       << '\n';
         }
     }
+    if (!record.write(driver_calls)) output_write_failed = true;
 #ifdef GPR_LINALG_SCALAPACK
     // Every rank retains its process group until the output writer finishes.
     if (mpi_active) MPI_Barrier(MPI_COMM_WORLD);

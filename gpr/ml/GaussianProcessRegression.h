@@ -96,6 +96,10 @@ namespace tests {
 class GaussianProcessRegressionTest;
 }
 
+namespace priors {
+class PotentialPriorMean;
+}
+
 namespace laplace {
 class SteinVariational;  // fwd
 }
@@ -2223,10 +2227,12 @@ public:
         return kappa_max_;
     }
 
+    /// @brief Select the physical mean as one validated configuration.
+    void setPhysicalPriorMeans(bool zbl, bool morse, const std::string& spec);
+
     void setUseZBLPriorMean(bool use)
     {
-        use_zbl_prior_mean_ = use;
-        configureZBLPriorMean(atoms_config);
+        setPhysicalPriorMeans(use, use_ff_prior_mean_, prior_mean_potential_);
     }
     [[nodiscard]] bool getUseZBLPriorMean() const noexcept
     {
@@ -2238,8 +2244,7 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
-        use_ff_prior_mean_ = use;
-        configureFFPriorMean(atoms_config);
+        setPhysicalPriorMeans(use_zbl_prior_mean_, use, prior_mean_potential_);
     }
     /// Quadratic mean carried by an accepted true-force secant. When a ZBL or
     /// Morse prior is already active the quadratic is the residual of that
@@ -2288,6 +2293,18 @@ public:
     {
         return use_ff_prior_mean_;
     }
+
+    /// @brief Residual prior mean from an rgpot potential spec.
+    ///
+    /// Empty restores the compiled default, which is no potential mean.
+    /// The spec cannot be combined with the ZBL or Morse prior mean.
+    void setPriorMeanPotential(const std::string& spec);
+    [[nodiscard]] const std::string& priorMeanPotential() const noexcept
+    {
+        return prior_mean_potential_;
+    }
+    [[nodiscard]] std::uint64_t priorMeanEvaluations() const noexcept;
+    [[nodiscard]] double priorMeanSeconds() const noexcept;
 
     void setLogTrainingGeometry(bool enabled) noexcept
     {
@@ -2934,6 +2951,14 @@ public:
     [[nodiscard]] const char* lastFitStopReason() const noexcept
     {
         return last_fit_stop_reason_;
+    }
+
+    /// Last raw marginal-likelihood objective of the current fit, before
+    /// the MAP penalty. Non-finite when that evaluation was. NaN before
+    /// the fit evaluates one.
+    [[nodiscard]] double lastMarginalLikelihood() const noexcept
+    {
+        return last_marginal_likelihood_;
     }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
@@ -4573,6 +4598,7 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    std::string atomic_environment_potential_mean_;
     PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
         PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
@@ -4965,6 +4991,8 @@ private:
         /// them. The release set is the objective; the dimension is not.
         bool length_scale_ties = false;
         std::vector<bool> released_length_scales;
+        /// Empty unless the residual mean is an rgpot potential.
+        std::string potential_prior_mean;
 
         [[nodiscard]] bool operator==(const ScgStallScope&) const = default;
     };
@@ -4972,6 +5000,12 @@ private:
     int last_fit_iterations_ = 0;
     int last_fit_restarts_ = 0;
     const char* last_fit_stop_reason_ = "unset";
+    double last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
+
+    void rememberMarginalLikelihood(double value) noexcept
+    {
+        last_marginal_likelihood_ = value;
+    }
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
     /// gradient above tolerance once; subsequent fits on the same objective
@@ -5244,6 +5278,8 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    std::string prior_mean_potential_;
+    std::unique_ptr<priors::PotentialPriorMean> potential_prior_mean_;
     bool secant_quadratic_prior_active_ = false;
     Eigen::VectorXd secant_reference_position_;
     Eigen::VectorXd secant_reference_gradient_;
@@ -5255,8 +5291,12 @@ private:
                                    Eigen::VectorXd& targets) const;
     void addSecantQuadraticPrior(Observation& observation) const;
     void addPhysicalPriorToObservation(Observation& observation) const;
-    void configureZBLPriorMean(const AtomsConfiguration& conf_info);
-    void configureFFPriorMean(const AtomsConfiguration& conf_info);
+    std::uint64_t prior_evaluations_ = 0;
+    double prior_seconds_ = 0.0;
+    void configurePhysicalPriorMeans(const AtomsConfiguration& frame,
+                                     bool zbl, bool morse,
+                                     const std::string& spec);
+    void dropFactorForPriorMeanChange();
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
         return use_zbl_prior_mean_ && zbl_prior_mean_ &&
@@ -5266,10 +5306,17 @@ private:
     {
         return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
-    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool potentialPriorMeanActive() const noexcept
+    {
+        return static_cast<bool>(potential_prior_mean_);
+    }
+    /// Potential, else Morse, else ZBL. The potential spec is refused when
+    /// either of the other two is on, so an inactive potential leaves the
+    /// Morse-then-ZBL choice unchanged.
     [[nodiscard]] bool priorMeanActive() const noexcept
     {
-        return ffPriorMeanActive() || zblPriorMeanActive();
+        return potentialPriorMeanActive() || ffPriorMeanActive() ||
+               zblPriorMeanActive();
     }
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,

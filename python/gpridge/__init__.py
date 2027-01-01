@@ -209,6 +209,7 @@ try:
         potential_leps,
         potential_lj,
         potential_muller_brown,
+        set_prior_mean_potential,
         set_training_product,
         train_phase_read,
         train_phase_read_leaves,
@@ -420,6 +421,7 @@ __all__ = [
     # Worker budget, training products and build introspection
     "set_linalg_threads",
     "pair_distance_matrix",
+    "set_prior_mean_potential",
     "set_training_product",
     "training_product_configured",
     "check_model_package",

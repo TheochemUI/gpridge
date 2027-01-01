@@ -40,9 +40,28 @@ gpridge_args = []
 gpridge_args += ['-ftls-model=global-dynamic']
 # gpr_version() reports the project version, so the two cannot drift. A
 # header rather than a compile argument: a version change rebuilds one file.
+git_commit = ''
+git_describe = find_program('git', required: false)
+if git_describe.found()
+    git_rev = run_command(
+        git_describe,
+        '-C',
+        meson.project_source_root(),
+        'rev-parse',
+        '--short=12',
+        'HEAD',
+        check: false,
+    )
+    if git_rev.returncode() == 0
+        git_commit = git_rev.stdout().strip()
+    endif
+endif
 configure_file(
     output: 'gpridge_version.h',
-    configuration: {'GPRIDGE_VERSION': '"' + meson.project_version() + '"'},
+    configuration: {
+        'GPRIDGE_VERSION': '"' + meson.project_version() + '"',
+        'GPRIDGE_GIT_COMMIT': '"' + git_commit + '"',
+    },
 )
 
 # Set before any target is declared, not beside the schema subdir further
@@ -1200,7 +1219,11 @@ if distributed_linalg_backend
             scalapack_dep = declare_dependency(link_args: _scalapack_link)
         endif
     else
-        scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+        scalapack_dep = dependency(
+            'scalapack',
+            method: 'cmake',
+            required: false,
+        )
         if not scalapack_dep.found()
             # -l only: an absolute /usr/lib/libscalapack.so becomes a host RPATH.
             _scalapack_link = ['-lscalapack']
@@ -1310,7 +1333,12 @@ endif
 if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
     gpridge_args += ['-DGPR_HAVE_CUTLASS']
-    cuda_dep = dependency('cuda', version: '>=10', required: true, static: false)
+    cuda_dep = dependency(
+        'cuda',
+        version: '>=10',
+        required: true,
+        static: false,
+    )
     gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
     gpridge_deps += gpulite_dep
     gpridge_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
@@ -1408,6 +1436,7 @@ gpridge_sources = files(
     'gpr/potentials/AotiPackageIsa.cpp',
     'gpr/potentials/EngineRegistry.cpp',
     'gpr/potentials/RgpotFactory.cpp',
+    'gpr/potentials/NamedPotential.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/RuntimeManifest.cpp',
@@ -1535,6 +1564,8 @@ gpridge_sources = files(
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/QuadraticFrame.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
+    'gpr/prior/PotentialPriorMean.cpp',
+    'gpr/cli/ResolvedParams.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
@@ -2313,8 +2344,7 @@ endif
 # leaves no OpenMP flag or runtime on librgpot or its consumers.
 _rgpot_opts += [
     'use_openmp=' + (
-        (get_option('use_openmp')
-        or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
     ),
 ]
 rgpot_engine_abi_stamp_source = files(
@@ -2433,6 +2463,7 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+_rgpot_version = rgpot_dep.version()
 # rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
 # umbrella library links that runtime itself. When this project is not using
 # OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which keeps
@@ -2887,7 +2918,9 @@ foreach _line : run_command(_rustc, '-vV', check: true).stdout().split(
     endif
 endforeach
 if _rgsaddle_rust_host == ''
-    error('rustc did not report its host target, so librgsaddle cannot be built')
+    error(
+        'rustc did not report its host target, so librgsaddle cannot be built',
+    )
 endif
 _rgsaddle_linker_key = 'CARGO_TARGET_' + _rgsaddle_rust_host.to_upper().replace(
     '-',
@@ -3560,10 +3593,32 @@ if openblas_responses.length() > 0
     ]
 endif
 
+# Always the wrap's toml++, never an installed one: no release has the
+# parser fixes that the wrap pins.
+tomlplusplus_dep = subproject('tomlplusplus').get_variable(
+    'tomlplusplus_dep',
+)
+nlohmann_json_dep = dependency(
+    'nlohmann_json',
+    fallback: ['nlohmann_json', 'nlohmann_json_dep'],
+)
+
+configure_file(
+    input: 'gpr/cli/ResolvedSchema.h.in',
+    output: 'gpr_resolved_schema.h',
+    configuration: {
+        'RGPOT_VERSION': _rgpot_version,
+        'SCHEMA': fs.read('schema/resolved_params.schema.json'),
+    },
+)
+
 libgpridge = library(
     'gpridge',
     gpridge_sources,
-    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep,
+    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep + [
+        tomlplusplus_dep,
+        nlohmann_json_dep,
+    ],
     cpp_args: gpridge_args,
     cuda_args: gpridge_cuda_args,
     link_with: gpridge_link_with,
@@ -3709,15 +3764,6 @@ endif
 
 if get_option('use_capnp')
     subdir('schema')
-    # Always the wrap's toml++, never an installed one: no release has the
-    # parser fixes that the wrap pins.
-    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
-        'tomlplusplus_dep',
-    )
-    nlohmann_json_dep = dependency(
-        'nlohmann_json',
-        fallback: ['nlohmann_json', 'nlohmann_json_dep'],
-    )
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
@@ -3792,6 +3838,7 @@ if build_drivers
     # compiling the driver a second time. (Not a static library, for the
     # reason given at ira_align_sources above.)
     gprd_driver_sources = files(
+        'drivers/gprd/ArgLines.cpp',
         'drivers/gprd/Cli.cpp',
         'drivers/gprd/Options.cpp',
         'drivers/gprd/Problem.cpp',
@@ -3799,6 +3846,7 @@ if build_drivers
         'drivers/gprd/Run.cpp',
         'drivers/gprd/Search.cpp',
         'drivers/gprd/Stencil.cpp',
+        'drivers/gprd/WriteResolved.cpp',
     )
     gprd = executable(
         'gprd',
@@ -3850,6 +3898,7 @@ if build_drivers
         'drivers/gprn/Output.cpp',
         'drivers/gprn/Run.cpp',
         'drivers/gprn/Setup.cpp',
+        'drivers/gprn/WriteResolved.cpp',
     ) + ira_align_sources
     gprn = executable(
         'gprn',

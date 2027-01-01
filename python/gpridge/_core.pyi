@@ -83,6 +83,8 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG = 0
     INLA = 1
     MAP_LBFGS = 2
+    RGMIN_SCG = 3
+    RGMIN_OPT = 4
 
 class HyperparameterObjectiveMode(IntEnum):
     """Hyperparameter objective used to score theta."""
@@ -1589,6 +1591,13 @@ class GaussianProcessRegression:
     def rigid_null_deflation_enabled(self) -> bool:
         """Return whether rigid-motion nullspace deflation is enabled."""
         ...
+    def set_prior_mean_potential(self, spec: str) -> None:
+        """Rgpot potential used as the residual prior mean.
+
+        Empty clears it. Combining it with the ZBL or Morse prior mean
+        raises ``InvalidArgumentError`` and leaves the previous mean.
+        """
+        ...
     def set_fit_rows(self, rows: int) -> None:
         """Set how many training observations the hyperparameter fit uses at
         most. 0 fits on every one, and the fit is then independent of their
@@ -1659,6 +1668,11 @@ class GaussianProcessRegression:
         stopped it, or it failed before the cap. A chemistry-factorized grid
         that selects a scale reports library. An atomic-environment fit
         reports budget or library for that optimizer.
+        """
+        ...
+    def fit_kept(self) -> tuple[bool, str, float, list[float]]:
+        """Whether the last train kept its length scales, the stop reason,
+        the last likelihood and those scales.
         """
         ...
     def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -2437,6 +2451,48 @@ def neb_request_vibrational_stencil(mode: int) -> None:
     discard a pending request."""
     ...
 
+def neb_request_rgmin_method(name: str) -> None:
+    """Status: rgmin method of the next RGMIN_OPT band on this thread."""
+    ...
+
+def neb_request_restart(path: str) -> None:
+    """Status: restart the next band from this archive."""
+    ...
+
+def build_report() -> str:
+    """Library version, the commit when the build recorded one, and the
+    versions of the linked libraries."""
+    ...
+
+def tile_threads() -> int:
+    """Requested kernel-tile threads."""
+    ...
+
+def set_tile_threads(threads: int) -> None:
+    """Status: kernel tile threads."""
+    ...
+
+class NamedPotential:
+    def __init__(self, name: str, parameters: str) -> None: ...
+    def energy(
+        self, positions: np.ndarray, atomic_nrs: np.ndarray, box: np.ndarray
+    ) -> float: ...
+
+def potential_from_name(name: str, parameters: str) -> NamedPotential:
+    """Status: a named rgpot potential or a runtime engine library."""
+    ...
+
+def minimize_potential(
+    pot: NamedPotential,
+    atomic_nrs: np.ndarray,
+    box: np.ndarray,
+    x_init: np.ndarray,
+    atoms: AtomsConfig,
+    max_iter: int,
+) -> tuple[list[float], float, list[float], bool, int]:
+    """Status: gp_minimize on a named potential."""
+    ...
+
 def neb_search_potential(
     potential: PotentialWrapper,
     atomic_numbers: NDArray[np.int32],
@@ -2751,6 +2807,13 @@ def set_linalg_threads(threads: int) -> None:
     Call this before constructing models. Workers share tiles and panels.
     Each Eigen or OpenBLAS product uses one thread. This also sets the
     OpenMP team size. A value below 1 raises ``InvalidArgumentError``.
+    """
+    ...
+
+def set_prior_mean_potential(spec: str) -> None:
+    """Thread-local rgpot potential used as the residual prior mean.
+
+    Empty clears it. A search that builds its own model reads it.
     """
     ...
 

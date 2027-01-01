@@ -4,10 +4,14 @@
 
 #include <charconv>
 #include <cstdlib>
+#include <iostream>
+#include <string>
 
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
+#include "gpr/capi/gpridge_c.h"
 #include "managers/io/TomlConfigLoader.h"
+#include "gpr/cli/ResolvedParams.h"
 
 namespace gprn::driver {
 
@@ -213,6 +217,7 @@ CliArgs parseCli(int argc, char** argv)
     using Argum::Parser;
 
     CliArgs a;
+    a.supplied_fields = gpr::cli::explicitFields(argc, argv);
     // Backing storage for CliArgs's raw `const char*` fields. A deque
     // never invalidates existing element addresses on further
     // insertion (unlike vector, which can move/reallocate), so pointers
@@ -315,21 +320,29 @@ CliArgs parseCli(int argc, char** argv)
     };
     auto strOpt = [&](const char* name, std::string& field) {
         parser.add(Option(name).argName("VALUE").handler(
-            [&field, toStr](std::string_view v) { field = toStr(v); }));
+            [&field, toStr](std::string_view v) {
+                field = toStr(v);
+            }));
     };
     auto cstrOpt = [&](const char* name, const char*& field) {
-        parser.add(
-            Option(name).argName("VALUE").handler([&field](std::string_view v) {
+        parser.add(Option(name).argName("VALUE").handler(
+            [&field](std::string_view v) {
                 str_storage.emplace_back(v);
                 field = str_storage.back().c_str();
             }));
     };
     auto flagFalse = [&](const char* name, bool& field) {
-        parser.add(Option(name).handler([&field] { field = false; }));
+        parser.add(Option(name).handler([&field] {
+            field = false;
+        }));
     };
 
     parser.add(Option("--help", "-h").handler([&] {
         printGroupedHelp(argc > 0 ? argv[0] : "gprn");
+        std::exit(0);
+    }));
+    parser.add(Option("--version").handler([&] {
+        std::cout << gpr_build_report();
         std::exit(0);
     }));
     parser.add(Option("--predict-sum")
@@ -350,9 +363,18 @@ CliArgs parseCli(int argc, char** argv)
         a.verbose = true;
         a.quiet = false;
     }));
-    parser.add(
-        Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
-    parser.add(Option("--no-cite").handler([&] { a.no_cite = true; }));
+    parser.add(Option("--dump-cli-args").handler([&] {
+        a.dump_cli_args = true;
+    }));
+    // The run reads the record before parseCli. Reaching this handler means
+    // the file was not the whole command.
+    parser.add(Option("--params").argName("FILE").handler([](std::string_view) {
+        std::cerr << "Error: --params FILE is the whole command\n";
+        std::exit(1);
+    }));
+    parser.add(Option("--no-cite").handler([&] {
+        a.no_cite = true;
+    }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);
@@ -623,6 +645,7 @@ CliArgs parseCli(int argc, char** argv)
     boolOpt("--gp-zbl-prior-mean", a.use_zbl_prior_mean);
     boolOpt("--gp-rigid-null-deflation", a.use_rigid_null_deflation);
     boolOpt("--gp-ff-prior-mean", a.use_ff_prior_mean);
+    strOpt("--gp-prior-mean-potential", a.gp_prior_mean_potential);
     boolOpt("--gp-learn-noise", a.gp_learn_noise);
     doubleOpt("--gp-robust-nu", a.gp_robust_nu);
     boolOpt("--gp-fit-step-stop", a.gp_fit_step_stop);
@@ -1103,6 +1126,7 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("use_zbl_prior_mean", bstr(a.use_zbl_prior_mean));
     add("use_rigid_null_deflation", bstr(a.use_rigid_null_deflation));
     add("use_ff_prior_mean", bstr(a.use_ff_prior_mean));
+    add("gp_prior_mean_potential", a.gp_prior_mean_potential);
     add("gp_learn_noise", bstr(a.gp_learn_noise));
     add("gp_robust_nu", dstr(a.gp_robust_nu));
     add("gp_fit_step_stop", bstr(a.gp_fit_step_stop));
@@ -1200,6 +1224,19 @@ void dumpCliArgs(const CliArgs& a)
     for (const auto& line: cliArgLines(a))
         std::cout << line << "\n";
     gpr::abi::writeStartup(std::cout, a.gp_anneal_stage, a.linalg_threads);
+}
+
+std::vector<gpr::cli::ResolvedField> resolvedCliFields(const CliArgs& cli,
+                                                       bool from_params)
+{
+    auto settings = [](const CliArgs& a) {
+        auto lines = cliArgLines(a);
+        lines.push_back("gp_init=" + a.gp_init);
+        lines.push_back("restart=" + a.restart);
+        return lines;
+    };
+    return gpr::cli::resolveFields(settings(cli), settings(CliArgs{}),
+                                   cli.supplied_fields, from_params);
 }
 
 }  // namespace gprn::driver

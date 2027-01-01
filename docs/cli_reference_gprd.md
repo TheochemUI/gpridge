@@ -122,6 +122,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels (default=false; requires `--principled-nugget` false; unsupported on ScaLAPACK). |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
+| `--gp-prior-mean-potential <NAME[:PARAMETERS]>` | string | unset | Rgpot potential used as the residual prior mean; empty selects none. |
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
 | `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
 | `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |
@@ -216,6 +217,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--help` | flag | off | Show this help message and exit. |
 | `--version` | flag | off | Print version information. |
+| `--params <FILE>` | path | unset | Repeat the command stored in a resolved-parameter record. The file is the only argument. |
 | `--no-cite` | flag | off | Suppress end-of-run citation banner on standard error (`GPRIDGE_NO_CITE=1` also suppresses it). |
 | `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
 | `--profile-dimer-times [<BOOL>]` | bool | `false` | Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search. |
