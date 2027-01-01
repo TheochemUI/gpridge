@@ -2063,7 +2063,8 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     for (int i = 0; i < initial.numImages(); ++i) {
         const auto& x = initial.image(i).positions;
         const auto [energy, gradient] = mb_oracle(x);
-        ASSERT_TRUE(kernel.add(x, energy, gradient, kernel.sameInputDistance()));
+        ASSERT_TRUE(
+            kernel.add(x, energy, gradient, kernel.sameInputDistance()));
     }
     kernel.setHyperparametersFromData(3.0);
     ASSERT_TRUE(std::isfinite(kernel.fit(20)));
