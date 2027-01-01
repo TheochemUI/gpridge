@@ -6932,6 +6932,18 @@ TEST(GPNEBTest, CertifiedDppActiveSetPruningPreservesAnchorsAndDropsDuplicates)
     }
     EXPECT_LE(zero_dups, 1);
 
+    // Six requested slots cannot add a sixth independent geometry.
+    const auto independent = session.gp.selectDppObservationRows(
+        session.training_obs, 6, protected_rows, 1e-12, &log_det);
+    ASSERT_EQ(independent.size(), 5u);
+    EXPECT_TRUE(std::isfinite(log_det));
+    EXPECT_EQ(std::count_if(independent.begin(), independent.end(),
+                            [](int row) { return row >= 1 && row <= 3; }),
+              1);
+    for (int row: {0, 4, 5, 6}) {
+        EXPECT_EQ(std::count(independent.begin(), independent.end(), row), 1);
+    }
+
     gpr::Coord band(3, base.size());
     band.row(0) = displaced(-0.4).transpose();
     band.row(1) = displaced(0.0).transpose();
