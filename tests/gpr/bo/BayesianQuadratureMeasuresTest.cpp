@@ -301,6 +301,48 @@ TEST(BayesianQuadratureMeasures, UncertaintyComponentsStaySeparateFromLoo)
                 std::abs(report.variance) + report.numerical_abs_tolerance);
 }
 
+TEST(BayesianQuadratureMeasures, OneObservationSeparatesTheModelFromCalibration)
+{
+    using namespace gpr::bo;
+    BayesianQuadratureConfig config;
+    config.hyper_mode = BayesianQuadratureHyperMode::Fixed;
+    config.basis = BayesianQuadratureBasis::None;
+    config.magn_sigma2 = 1.0;
+    config.lengthscale = 1.25;
+    config.jitter_sigma2 = 0.0;
+    BayesianQuadratureModel model(config);
+    const Eigen::MatrixXd x = Eigen::MatrixXd::Constant(1, 1, 0.5);
+    const Eigen::VectorXd noise = Eigen::VectorXd::Zero(1);
+    BayesianQuadratureMeasure box;
+    box.lower = Eigen::VectorXd::Zero(1);
+    box.upper = Eigen::VectorXd::Ones(1);
+    BayesianQuadratureMeasure gaussian;
+    gaussian.kind = BayesianQuadratureMeasureKind::Gaussian;
+    gaussian.mean = Eigen::VectorXd::Constant(1, 0.5);
+    gaussian.covariance = Eigen::MatrixXd::Constant(1, 1, 0.125);
+    for (const auto& measure: {box, gaussian}) {
+        // K = [1]. For a unit observation the integral mean is the kernel
+        // mean. One fused subtraction gives an independent rounded answer.
+        model.train(x, Eigen::VectorXd::Ones(1), noise);
+        const auto unit = model.integrateReport(measure);
+        const double expected = std::fma(-unit.mean, unit.mean,
+                                         unit.prior_integral_variance);
+        ASSERT_GT(expected, 0.0);
+        EXPECT_EQ(unit.gp_variance, expected);
+        EXPECT_EQ(unit.variance_model, expected);
+        EXPECT_EQ(unit.variance, expected);
+        model.train(x, Eigen::VectorXd::Constant(1, 4.0), noise);
+        const auto scaled = model.integrateReport(measure);
+        EXPECT_EQ(scaled.mean, 4.0 * unit.mean);
+        EXPECT_EQ(scaled.loo_calibration_scale, 4.0);
+        EXPECT_EQ(scaled.variance, 16.0 * expected);
+        EXPECT_EQ(scaled.epistemic_variance, scaled.variance);
+        EXPECT_EQ(scaled.variance_model, expected);
+        EXPECT_EQ(scaled.gp_variance, expected);
+        EXPECT_EQ(scaled.observation_noise_variance, 0.0);
+    }
+}
+
 TEST(BayesianQuadratureMeasures, IsotropicMaternMixtureMatchesTheClosedForm)
 {
     const auto& rule = gpr::bo::matern32Mixture();
