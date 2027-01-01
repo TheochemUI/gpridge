@@ -695,6 +695,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
     if (hasDevicePosterior()) return joint_marginal();
 #endif
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return joint_marginal();
+    if (predictionEnergyReference().size() != 0) return joint_marginal();
 
 #ifdef GPR_LINALG_SCALAPACK
     // hasTrainingCholeskyFactor accepts EITHER an n-by-n dense L or a

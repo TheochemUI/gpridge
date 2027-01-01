@@ -404,9 +404,9 @@ template <typename Derived>
  *
  *     ||L^T z - w||^2 + 2 z^T (L w - b) + z^T E z.
  *
- * Write u = |L|^T |z|. The triangular and Cholesky backward error bounds
+ * Write u = abs(L)^T abs(z). The triangular and Cholesky backward error bounds
  * (Higham, Theorems 8.5 and 10.3) bound the last two terms above by
- * 2 gamma_m |w|^T u + gamma_{m+1} u^T u. Using z from the transpose solve
+ * 2 gamma_m abs(w)^T u + gamma_{m+1} u^T u. Using z from the transpose solve
  * makes the first term small. The certificate measures that residual
  * explicitly, so even an inaccurate z gives a valid bound. No norm of
  * the inverse enters. A direction orthogonal to this query can be close

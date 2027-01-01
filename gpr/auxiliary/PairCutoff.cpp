@@ -163,8 +163,18 @@ std::vector<CutoffPairFeatures> radialPairFeatures(
                 configuration.pairtype(first_type, second_type);
             if (type < 0 || type >= configuration.n_pt) continue;
             Eigen::Vector3d displacement;
-            box.displacement(points.data() + 3 * second,
-                             points.data() + 3 * first, displacement.data());
+            if (second < moving) {
+                // Match PairLocalKernel and SexpatOperator by querying
+                // moving-moving pairs in canonical low -> high index order.
+                box.displacement(points.data() + 3 * first,
+                                 points.data() + 3 * second,
+                                 displacement.data());
+                displacement = -displacement;
+            } else {
+                box.displacement(points.data() + 3 * second,
+                                 points.data() + 3 * first,
+                                 displacement.data());
+            }
             const double radius = displacement.norm();
             if (configuration.pair_cutoff > 0.0 &&
                 radius >= configuration.pair_cutoff)
