@@ -30,7 +30,7 @@ changelog management.
 
 ### Changed
 
-- Pin signed upstream releases: `rgsafemath` `v0.27.1` (`1d4d452aec3c7cf7df5d8132d879a32223a6d256`, Meson floor `>=0.26.0`), `rgmin` `v2.5.0` (`f8472350ad7d7835dfc3a0ed70974f9b4d23f2a4`), `rgpot` `v4.3.0` (`46dc0112061cfe9ac0b6767f6897f58b38c86557`), `rgsaddle` `v4.2.0` (`373462547d41b55bdd25fa1864f1e9756482f9bf`), and `rgdesc` `v0.5.4` (`b7f7cee27ee14899e91d6f1b2cbbc59f86f9792a`), matching `rgconf`, `linkcell`, and `minimage` headers across the stack.
+- The build uses `rgsafemath` `v0.27.1` (`1d4d452aec3c7cf7df5d8132d879a32223a6d256`, Meson floor `>=0.27.1`), `rgmin` `v2.5.0` (`f8472350ad7d7835dfc3a0ed70974f9b4d23f2a4`), `rgpot` `v4.3.0` (`46dc0112061cfe9ac0b6767f6897f58b38c86557`), `rgsaddle` `v4.2.0` (`373462547d41b55bdd25fa1864f1e9756482f9bf`), and `rgdesc` `v0.6.0` (`417be2ad461f036637055591d3aacc5ebb11af60`).
 - Seed `certifyForceStoppedNeb` block-Lanczos certification with the climbing-image band tangent (and lowest negative GP surrogate Hessian mode when available) instead of starting from an unseeded Krylov direction.
 - GPRidge and the training product libraries use the installed `rgsafemath` ABI. Host Gram products reuse packed rows across tile workers, write the same correctly rounded result to both triangles, and avoid a second worker dispatch when a small Gram matrix fits in a short row copy.
 - GPRidge and `rgmin` use `readcon-core` 0.27.4 so CON checkpoints can retain distinct isotope masses for atoms of the same element.
