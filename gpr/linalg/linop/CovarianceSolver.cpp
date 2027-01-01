@@ -215,8 +215,7 @@ Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
 {
 #ifdef GPR_LINALG_KOKKOS
     // Use the same resident factor for the mean and the variance.
-    if (resident_)
-        return diagonalFromWhitened(resident_->forward(B), prior);
+    if (resident_) return diagonalFromWhitened(resident_->forward(B), prior);
 #endif
     return backend_.bordered_cholesky_diagonal(factor_, B, prior);
 }

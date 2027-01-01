@@ -428,7 +428,10 @@ public:
     }
 
     /// @brief Exact sums that distributed owners combine before rounding.
-    [[nodiscard]] auto& sums() { return rows_; }
+    [[nodiscard]] auto& sums()
+    {
+        return rows_;
+    }
 
     /// @brief Test a finite negative pivot against the absolute error bound.
     [[nodiscard]] bool encloses(const Eigen::Ref<const Eigen::VectorXd>& w,
@@ -480,7 +483,8 @@ private:
  * @f$\gamma_n K_{qq,jj}@f$ from a length-@f$n@f$ dot product followed by a
  * cancellation.
  */
-template <typename Derived, typename RelativeError, typename ColumnBound = std::nullptr_t>
+template <typename Derived, typename RelativeError,
+          typename ColumnBound = std::nullptr_t>
 [[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonalWith(
     const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened,
     RelativeError&& relative_error, ColumnBound column_bound = nullptr)
@@ -541,15 +545,18 @@ template <typename Derived, typename FactorDerived>
 {
     if (factor.size() == 0) return borderedCholeskyDiagonal(prior, whitened);
     if (factor.rows() != factor.cols() || factor.rows() != whitened.rows())
-        throw std::invalid_argument("Schur factor and whitened row counts disagree");
+        throw std::invalid_argument(
+            "Schur factor and whitened row counts disagree");
     return borderedCholeskyDiagonalWith(
-        prior, whitened, [&] { return denseCholeskySchurRelativeError(factor); },
+        prior, whitened,
+        [&] { return denseCholeskySchurRelativeError(factor); },
         [&](Eigen::Index column, double pivot, double signal) {
             if (!(factor.diagonal().array() > 0.0).all()) return false;
             const Eigen::VectorXd w = whitened.col(column);
-            const Eigen::VectorXd z = factor.transpose()
-                                          .template triangularView<Eigen::Upper>()
-                                          .solve(w);
+            const Eigen::VectorXd z =
+                factor.transpose()
+                    .template triangularView<Eigen::Upper>()
+                    .solve(w);
             if (!z.allFinite()) return false;
             SchurQueryBound bound(w.size());
             for (Eigen::Index col = 0; col < w.size(); ++col)

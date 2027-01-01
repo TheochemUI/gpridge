@@ -1305,9 +1305,11 @@ inline bool cachedSchurQueryBound(const Eigen::Ref<const Eigen::VectorXd>& w,
     for (int j = 0; j < cols; ++j) {
         const int col = st.global_index_for_local(j, desc[5], col_coord, npcol);
         for (int i = 0; i < rows; ++i) {
-            const int row = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            const int row =
+                st.global_index_for_local(i, desc[4], row_coord, nprow);
             if (row < col) continue;
-            const double l = st.cached_L()[i + static_cast<std::size_t>(j) * desc[8]];
+            const double l =
+                st.cached_L()[i + static_cast<std::size_t>(j) * desc[8]];
             bound.add(col, l, z(row, 0));
         }
     }
@@ -1329,7 +1331,8 @@ inline Eigen::VectorXd gatherSchurColumn(const std::vector<double>& data,
         const int j = st.local_index_for_global(col, desc[5], col_coord, npcol);
         const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
         for (int i = 0; i < rows; ++i) {
-            const int row = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            const int row =
+                st.global_index_for_local(i, desc[4], row_coord, nprow);
             values[static_cast<std::size_t>(row)].add(
                 data[i + static_cast<std::size_t>(j) * desc[8]]);
         }
@@ -1350,7 +1353,8 @@ inline void requireCachedFactorSchurDiagonal(Eigen::VectorXd& diagonal,
 {
     for (Eigen::Index j = 0; j < diagonal.size(); ++j) {
         if (diagonal(j) < 0.0 &&
-            cachedSchurQueryBound(column(static_cast<int>(j)), diagonal(j), prior(j), st))
+            cachedSchurQueryBound(column(static_cast<int>(j)), diagonal(j),
+                                  prior(j), st))
             diagonal(j) = 0.0;
     }
     requireStableSchurDiagonal(
@@ -1444,8 +1448,9 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     if (prior != nullptr && posterior_diagonal != nullptr) {
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
-        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m, st,
-                                         [&](int col) { return solved.col(col); });
+        requireCachedFactorSchurDiagonal(
+            *posterior_diagonal, *prior, m, st,
+            [&](int col) { return solved.col(col); });
     }
     return canonical::gramTiles(solved, local_desc_b[4]);
 }
