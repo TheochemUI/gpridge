@@ -163,7 +163,8 @@ struct NodeIntegral {
 // pass so the whitened vectors can be released after each node.
 struct IntegralMoments {
     std::vector<double> means;
-    linalg::ExactAccumulator<2> mean, prior, explained, shift, noise, gp, epistemic;
+    linalg::ExactAccumulator<2> mean, prior, explained, shift, noise, gp,
+        epistemic;
     BayesianQuadratureIntegralReport report;
 
     explicit IntegralMoments(std::size_t count)
@@ -186,11 +187,10 @@ struct IntegralMoments {
         report.loo_calibration_scale +=
             posterior.weight * (posterior.loo_scale - 1.0);
         report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
-        const double roundoff =
-            kVarianceRoundoffFactor *
-            std::numeric_limits<double>::epsilon() *
-            (node.prior_variance + node.explained_variance +
-             std::abs(node.mean_shift_variance));
+        const double roundoff = kVarianceRoundoffFactor *
+                                std::numeric_limits<double>::epsilon() *
+                                (node.prior_variance + node.explained_variance +
+                                 std::abs(node.mean_shift_variance));
         report.numerical_abs_tolerance =
             std::max(report.numerical_abs_tolerance, roundoff);
         report.tp_variance_scale +=
@@ -200,7 +200,8 @@ struct IntegralMoments {
         report.effective_nugget += posterior.weight * posterior.nugget;
     }
 
-    BayesianQuadratureIntegralReport finish(const std::vector<Posterior>& posteriors)
+    BayesianQuadratureIntegralReport finish(
+        const std::vector<Posterior>& posteriors)
     {
         report.mean = mean.value();
         report.prior_integral_variance = prior.value();
@@ -2356,7 +2357,8 @@ public:
             integral_mean.addProduct(node.weights[i], targets[i]);
             noise.addTripleProduct(
                 node.weights[i], node.weights[i],
-                posterior.noise_scale * (noises[i] + posterior.extra_noise_variance));
+                posterior.noise_scale *
+                    (noises[i] + posterior.extra_noise_variance));
         }
         node.mean = integral_mean.value();
         if (!std::isfinite(node.mean)) {
@@ -2407,7 +2409,8 @@ public:
         }
         // A Student-t amplitude is part of the model. The LOO diagnostic
         // scales the reported uncertainty only for fixed-amplitude fits.
-        const double model = posterior.student_t ? node.variance : node.raw_variance;
+        const double model =
+            posterior.student_t ? node.variance : node.raw_variance;
         node.aleatoric_variance = std::min(node.aleatoric_variance, model);
         node.gp_variance = model - node.aleatoric_variance;
         node.epistemic_variance = node.variance - node.aleatoric_variance;
