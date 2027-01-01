@@ -4809,9 +4809,9 @@ Eigen::VectorXd StableBasisND::applyStatisticalInverse(
 }
 
 bool StableBasisND::tryPosteriorErrorGram(const Eigen::MatrixXd& cross,
-                                           const Eigen::MatrixXd& prior,
-                                           double noise,
-                                           Eigen::MatrixXd& covariance) const
+                                          const Eigen::MatrixXd& prior,
+                                          double noise,
+                                          Eigen::MatrixXd& covariance) const
 {
     const Eigen::Index n = numObs();
     const Eigen::Index q = prior.rows();
@@ -4850,7 +4850,8 @@ bool StableBasisND::tryPosteriorErrorGram(const Eigen::MatrixXd& cross,
                          static_cast<double>(joint.rows()) *
                          joint.cwiseAbs().rowwise().sum().maxCoeff();
     if (!std::isfinite(bound) || spectrum.minCoeff() < -bound) return false;
-    root.array().rowwise() *= spectrum.cwiseMax(0.0).cwiseSqrt().transpose().array();
+    root.array().rowwise() *=
+        spectrum.cwiseMax(0.0).cwiseSqrt().transpose().array();
     const Eigen::MatrixXd recovered = linalg::certifiedTrainingGram(root);
     if (!recovered.allFinite() ||
         (recovered - joint).cwiseAbs().maxCoeff() > bound)

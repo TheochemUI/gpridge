@@ -740,13 +740,13 @@ public:
     Eigen::VectorXd applyStatisticalInverse(const Eigen::VectorXd& rhs,
                                             double noise) const;
 
-    /// @brief Evaluate a local conditional covariance as a prediction error Gram.
-    /// The original kernel must be available. A joint covariance outside
+    /// @brief Evaluate a local conditional covariance as a prediction error
+    /// Gram. The original kernel must be available. A joint covariance outside
     /// the eigensolver's backward error leaves the output unchanged.
     [[nodiscard]] bool tryPosteriorErrorGram(const Eigen::MatrixXd& cross,
-                                              const Eigen::MatrixXd& prior,
-                                              double noise,
-                                              Eigen::MatrixXd& covariance) const;
+                                             const Eigen::MatrixXd& prior,
+                                             double noise,
+                                             Eigen::MatrixXd& covariance) const;
 
     /// @brief Variance of a linear action on a joint query covariance,
     /// evaluated by the same nonnegative eigenmode decomposition.
