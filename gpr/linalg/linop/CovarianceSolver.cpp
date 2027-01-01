@@ -214,16 +214,32 @@ Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
     const EigenMatrix& B, const Eigen::VectorXd& prior) const
 {
 #ifdef GPR_LINALG_KOKKOS
-    // The resident factor is the one whiten, solve and quadraticDiagonal
-    // use, so the variance must come from it too: the host factor_ can be
-    // empty, or a different factorization than the mean's.
-    if (resident_) {
-        return borderedCholeskyDiagonalWith(prior, resident_->forward(B), [&] {
-            return resident_->schurRelativeError();
-        });
-    }
+    // Use the same resident factor for the mean and the variance.
+    if (resident_)
+        return diagonalFromWhitened(resident_->forward(B), prior);
 #endif
     return backend_.bordered_cholesky_diagonal(factor_, B, prior);
+}
+
+Eigen::VectorXd DenseCholeskySolver::diagonalFromWhitened(
+    const EigenMatrix& solved, const Eigen::VectorXd& prior) const
+{
+#ifdef GPR_LINALG_KOKKOS
+    if (resident_)
+        return borderedCholeskyDiagonalWith(
+            prior, solved, [&] { return resident_->schurRelativeError(); });
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+    if (factor_.size() == 0 && backend_.distributed().has_cached_L() &&
+        backend_.distributed().cached_n() == solved.rows())
+        return borderedCholeskyDiagonalWith(
+            prior, solved, [&] { return schurRelativeError(); },
+            [&](Eigen::Index col, double pivot, double signal) {
+                return cachedSchurQueryBound(solved.col(col), pivot, signal,
+                                             backend_.distributed());
+            });
+#endif
+    return borderedCholeskyDiagonal(prior, solved, factor_);
 }
 
 double DenseCholeskySolver::schurRelativeError() const

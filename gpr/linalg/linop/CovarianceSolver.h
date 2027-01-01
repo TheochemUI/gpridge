@@ -130,6 +130,9 @@ public:
      */
     [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
         const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
+    /// @brief Check the pivots of a block already whitened by this factor.
+    [[nodiscard]] Eigen::VectorXd diagonalFromWhitened(
+        const EigenMatrix& solved, const Eigen::VectorXd& prior) const;
 
     /**
      * @brief Relative forward error of a Schur complement that this factor's
