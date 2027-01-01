@@ -149,6 +149,16 @@ private:
         return fn != nullptr;
     }
 
+    static void* open_adjacent(const std::string& self_dir) noexcept
+    {
+        const std::string sibling = self_dir + "/libscalapack.so";
+        void* handle = dlopen(sibling.c_str(), RTLD_NOW | RTLD_GLOBAL);
+        if (handle != nullptr) return handle;
+        const std::string build_stripped =
+            self_dir + "/subprojects/scalapack_stripped/libscalapack.so";
+        return dlopen(build_stripped.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    }
+
     ScalapackLib()
     {
         // Prefer an adjacent stripped libscalapack.so beside libgpridge.so
@@ -156,24 +166,35 @@ private:
         // builds do not load an unstripped conda libscalapack.so that pulls
         // libopenblas.so.0 into RTLD_GLOBAL via libblas.so.3/liblapack.so.3.
         Dl_info self_info{};
+        std::string self_path;
+        std::string self_dir;
         if (dladdr(reinterpret_cast<const void*>(&ScalapackLib::instance),
                    &self_info) != 0 &&
             self_info.dli_fname != nullptr) {
-            std::string self_path(self_info.dli_fname);
+            self_path = self_info.dli_fname;
             const auto slash = self_path.rfind('/');
             if (slash != std::string::npos) {
-                const std::string self_dir = self_path.substr(0, slash);
-                const std::string sibling = self_dir + "/libscalapack.so";
-                handle_ = dlopen(sibling.c_str(), RTLD_NOW | RTLD_GLOBAL);
-                if (!handle_) {
-                    const std::string build_stripped =
-                        self_dir +
-                        "/subprojects/scalapack_stripped/libscalapack.so";
-                    handle_ =
-                        dlopen(build_stripped.c_str(), RTLD_NOW | RTLD_GLOBAL);
+                self_dir = self_path.substr(0, slash);
+                handle_ = open_adjacent(self_dir);
+            }
+        }
+#ifdef RTLD_NOLOAD
+        // A host that loads libgpridge.so or a plugin linking it (such as
+        // Python _core.so or ctypes.CDLL on libgpr_engine.so) with RTLD_LOCAL
+        // hides libgpridge's private gpridge_blas_* aliases and linked libmpi
+        // from dlopen(libscalapack.so, RTLD_NOW | RTLD_GLOBAL). Promote the
+        // already-loaded object to RTLD_GLOBAL and retry before falling back.
+        if (!handle_ && !self_path.empty()) {
+            void* promoted =
+                dlopen(self_path.c_str(), RTLD_NOW | RTLD_NOLOAD | RTLD_GLOBAL);
+            if (promoted != nullptr) {
+                dlclose(promoted);
+                if (!self_dir.empty()) {
+                    handle_ = open_adjacent(self_dir);
                 }
             }
         }
+#endif
         // conda-forge scalapack 2.1.0 bundles BLACS into libscalapack.so; try
         // the bare soname and common ABI versions. RTLD_GLOBAL so the loaded
         // ScaLAPACK resolves MPI against this process's linked libmpi.
