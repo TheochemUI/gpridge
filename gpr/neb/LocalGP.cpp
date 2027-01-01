@@ -240,43 +240,54 @@ void LocalCartesianGP::Kernel::fill(const Eigen::VectorXd& x,
     if (out.rows() == 1 && !dout) return;
     const double inv4 = inv2 * inv2;
     out.col(0).segment(1, dim) = (-k * inv2) * r;
-    out.block(1, 1, dim, dim) = (-k * inv4) * (r * r.transpose());
-    out.block(1, 1, dim, dim).diagonal().array() += k * inv2;
+    // Materialize r_i r_j before scaling. Reassociation of a scaled
+    // outer product can make the two halves differ by a rounding.
+    auto dyad = out.block(1, 1, dim, dim);
+    dyad.noalias() = r * r.transpose();
     if (dout) {
         auto& d = *dout;
         d(0, 0) = k * q;
         d.row(0).segment(1, dim) = (k * (q - 2.0) * inv2) * r.transpose();
         d.col(0).segment(1, dim) = (-k * (q - 2.0) * inv2) * r;
-        d.block(1, 1, dim, dim) = (-k * (q - 4.0) * inv4) * (r * r.transpose());
+        d.block(1, 1, dim, dim) = (-k * (q - 4.0) * inv4) * dyad;
         d.block(1, 1, dim, dim).diagonal().array() += k * (q - 2.0) * inv2;
     }
+    dyad *= -k * inv4;
+    dyad.diagonal().array() += k * inv2;
 }
 
 void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
-                                Eigen::MatrixXd* dK_dlogell) const
+                                Eigen::MatrixXd* dK_dlogell,
+                                Eigen::MatrixXd* cross) const
 {
-    const Eigen::Index n = rows();
     const Eigen::Index b = block();
-    K.resize(n, n);
-    if (dK_dlogell) dK_dlogell->resize(n, n);
     const Eigen::Index count = static_cast<Eigen::Index>(obs_.size());
+    const Eigen::Index start = cross ? factored_obs_ : 0;
+    const Eigen::Index n = (count - start) * b;
+    K.resize(n, n);
+    if (cross) cross->resize(n, start * b);
+    if (dK_dlogell) dK_dlogell->resize(n, n);
     Kernel kernel(sf2, ell, dim_);
-    for (Eigen::Index a = 0; a < count; ++a) {
+    // In both the full and bordered factorizations, the later observation
+    // is the row. The old-new rectangle and the new triangle meet at start.
+    for (Eigen::Index a = start; a < count; ++a) {
         const auto& first = obs_[static_cast<std::size_t>(a)];
-        for (Eigen::Index c = a; c < count; ++c) {
+        const Eigen::Index row = (a - start) * b;
+        for (Eigen::Index c = 0; c < start; ++c)
+            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
+                        cross->block(row, c * b, b, b));
+        for (Eigen::Index c = start; c <= a; ++c) {
+            const Eigen::Index col = (c - start) * b;
+            auto block = K.block(row, col, b, b);
             std::optional<Eigen::Ref<Eigen::MatrixXd>> derivative;
             if (dK_dlogell)
-                derivative.emplace(dK_dlogell->block(a * b, c * b, b, b));
+                derivative.emplace(dK_dlogell->block(row, col, b, b));
             kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
-                        K.block(a * b, c * b, b, b),
-                        derivative ? &*derivative : nullptr);
-            if (c != a) {
-                K.block(c * b, a * b, b, b) =
-                    K.block(a * b, c * b, b, b).transpose();
-                if (derivative)
-                    dK_dlogell->block(c * b, a * b, b, b) =
-                        derivative->transpose();
-            }
+                        block, derivative ? &*derivative : nullptr);
+            if (row == col) continue;
+            K.block(col, row, b, b) = block.transpose();
+            if (derivative)
+                dK_dlogell->block(col, row, b, b) = derivative->transpose();
         }
     }
     applyNoise(K);
@@ -526,19 +537,8 @@ bool LocalCartesianGP::appendCondition()
     if (n_new <= 0 || n_old <= 0 || spd_factor_.use_count() != 1 ||
         spd_factor_->dimension() != static_cast<std::size_t>(n_old))
         return false;
-    Eigen::MatrixXd Kno(n_new, n_old), Knn(n_new, n_new);
-    Kernel kernel(sf2_, ell_, dim_);
-    for (Eigen::Index a = factored_obs_; a < count; ++a) {
-        const auto& first = obs_[static_cast<std::size_t>(a)];
-        const Eigen::Index ra = (a - factored_obs_) * b;
-        for (Eigen::Index c = 0; c < factored_obs_; ++c)
-            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
-                        Kno.block(ra, c * b, b, b));
-        for (Eigen::Index c = factored_obs_; c < count; ++c)
-            kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
-                        Knn.block(ra, (c - factored_obs_) * b, b, b));
-    }
-    applyNoise(Knn);
+    Eigen::MatrixXd Kno, Knn;
+    assemble(sf2_, ell_, Knn, nullptr, &Kno);
     // Certified rank-b Cholesky bordering: L_new = [L 0; B C] with
     // B = Kno L^{-T} and C C^T = Knn - B B^T. On error the factor stays intact.
     try {
