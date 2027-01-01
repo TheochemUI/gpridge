@@ -639,6 +639,22 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
     return training_inverse_diagonal_;
 }
 
+EigenMatrix GaussianProcessRegression::trainingLowerForTesting() const
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_->training_cholesky_is_distributed) {
+        const auto& state = backend().distributed();
+        if (!state.cached_L_owned_by(this) || state.cached_n() <= 0) return {};
+        const int n = state.cached_n();
+        EigenMatrix lower = state.gather(state.cached_L(), state.cached_L_desc(),
+                                         n, n, true);
+        lower.template triangularView<Eigen::StrictlyUpper>().setZero();
+        return lower;
+    }
+#endif
+    return getL().template triangularView<Eigen::Lower>();
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 EigenMatrix GaussianProcessRegression::wholeRankCachedCholeskyFactor() const
 {

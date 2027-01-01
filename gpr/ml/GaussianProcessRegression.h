@@ -3022,27 +3022,24 @@ public:
         return false;
 #endif
     }
-    /// The training covariance C. Under a resident device posterior the
-    /// host matrix is not kept; L L^T of the downloaded factor stands in and
-    /// reproduces C to the rounding of the factorization.
+    /// @brief Copy this model's active lower factor for diagnostics.
+    /// Collective when the factor is distributed across MPI ranks.
+    [[nodiscard]] EigenMatrix trainingLowerForTesting() const;
+
+    /// @brief Return the training covariance, reconstructing it from the
+    /// active factor when the backend keeps no dense host copy.
+    /// Collective when the factor is distributed across MPI ranks.
     [[nodiscard]] EigenMatrix trainingCovarianceForTesting() const
     {
 #ifdef GPR_LINALG_KOKKOS
         if (hasDevicePosterior()) {
-            const EigenMatrix lower =
-                getL().template triangularView<Eigen::Lower>();
+            const EigenMatrix lower = trainingLowerForTesting();
             return lower * lower.transpose();
         }
 #endif
-#ifdef GPR_LINALG_SCALAPACK
-        if (C.rows() == 0) {
-            const EigenMatrix lower = wholeRankCachedCholeskyFactor();
-            if (lower.rows() > 0 && lower.cols() == lower.rows()) {
-                return lower * lower.transpose();
-            }
-        }
-#endif
-        return C;
+        if (C.rows() > 0) return C;
+        const EigenMatrix lower = trainingLowerForTesting();
+        return lower * lower.transpose();
     }
     [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()
         const noexcept
