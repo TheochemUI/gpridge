@@ -101,8 +101,18 @@ bool subtractStableBasisProjectedCrossCovariance(
     // than the mean. The spectrum-derived condition floor raises sigma2
     // only where machine precision cannot resolve the spectrum.
     const double sigma2_eff = basis.conditionFlooredNoise(total_sigma2);
+    const bool full_rank_noiseless =
+        total_sigma2 == 0.0 && sigma2_eff == 0.0 && psi.rows() > 0 &&
+        psi.cols() == psi.rows() && singular_values.size() == psi.cols() &&
+        (singular_values.array() > 0.0).all() &&
+        (singular_values.array().square() > 0.0).all() &&
+        basis.droppedEigenvalueMax() == 0.0;
+    if (!std::isfinite(sigma2_eff) ||
+        (!(sigma2_eff > 0.0) && !full_rank_noiseless))
+        return false;
     const Eigen::ArrayXd inv_projected =
         (singular_values.array().square() + sigma2_eff).inverse();
+    if (!inv_projected.isFinite().all()) return false;
     // (K + sigma2 I)^-1 k* = Psi diag(1/(s^2 + sigma2)) Psi^T k*
     //                        + w_c (k* - Psi Psi^T k*).
     // The second term is the complement of the retained basis, weighted by
@@ -113,7 +123,6 @@ bool subtractStableBasisProjectedCrossCovariance(
     // subtraction) left the training-row latent variance 1.66x the explicit
     // posterior on the CuH2 fixture, because the complement carries the k*
     // mass of the near-null directions that the noise alone resolves.
-    if (!(sigma2_eff > 0.0) || !std::isfinite(sigma2_eff)) return false;
     if (contracted_mean) {
         if (Kright.cols() != 1) return false;
         // Both residual factors contribute (I - Psi Psi^T). Keeping the
@@ -129,7 +138,8 @@ bool subtractStableBasisProjectedCrossCovariance(
     // The observation diagonal is checked after applying the training-row
     // identity. A covariance between different queries can have either sign.
     if (&Kstar == &Kright) {
-        K_post = basis.posteriorCovariance(Kstar, prior, sigma2_eff);
+        K_post = basis.posteriorCovariance(Kstar, prior, sigma2_eff,
+                                           full_rank_noiseless);
         return true;
     }
     // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R.
@@ -1330,7 +1340,8 @@ void GaussianProcessRegression::
             if (diagonal_only) {
                 K_post = hssvd_basis_.posteriorVarianceDiagonal(
                     cross_covariance, prior.col(0),
-                    hssvd_basis_.conditionFlooredNoise(total_sigma2));
+                    hssvd_basis_.conditionFlooredNoise(total_sigma2),
+                    total_sigma2 == 0.0);
             } else if (!subtractStableBasisProjectedCovariance(
                            hssvd_basis_, cross_covariance, prior, total_sigma2,
                            K_post, n_query)) {
