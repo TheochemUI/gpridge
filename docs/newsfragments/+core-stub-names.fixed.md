@@ -1,0 +1,1 @@
+The type stub of `gpridge._core` names `AtomsConfiguration` in `minimize_potential`, lists `AtomicDimer.preserve_seed_kernel` and documents `NamedPotential`. A test compares the public names of the stub with the compiled module.
