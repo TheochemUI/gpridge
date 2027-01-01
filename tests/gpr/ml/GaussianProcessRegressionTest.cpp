@@ -24941,6 +24941,30 @@ TEST_F(HssvdVarianceCancellationTest,
     }
 }
 
+TEST_F(HssvdVarianceCancellationTest,
+       NoiselessObservationHasNoLatentUncertaintyAtTheMeasuredSites)
+{
+    const CancellationVariance trained =
+        predict(0.0, 0.0, 1.0e-6, 0.05, 1.0e-3, 1.0, false, true);
+    ASSERT_TRUE(trained.built);
+    ASSERT_EQ(trained.energy.size(), 3);
+    ASSERT_EQ(trained.gradient.size(), 18);
+    EXPECT_TRUE(trained.energy.isZero(0.0));
+    EXPECT_TRUE(trained.gradient.isZero(0.0));
+
+    gpr::EigenMatrix positions = x1.topRows(2);
+    positions(1, 0) += 0.03;
+    gpr::EigenMatrix joint;
+    this->calculateObservationPosteriorCovariance(positions, joint);
+    ASSERT_EQ(joint.rows(), 2 * (positions.cols() + 1));
+    ASSERT_EQ(joint.cols(), joint.rows());
+    for (Eigen::Index row = 0; row < joint.rows(); row += 2) {
+        EXPECT_TRUE(joint.row(row).isZero(0.0));
+        EXPECT_TRUE(joint.col(row).isZero(0.0));
+    }
+    EXPECT_GT(joint(1, 1), 0.0);
+}
+
 // The local HS-SVD covariance subtracts a Schur complement on a local basis
 // and used to return it as computed, with negative diagonal entries where it
 // cancels. It is floored through the same certificate as the global one: no
