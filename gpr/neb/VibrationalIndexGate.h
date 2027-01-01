@@ -122,13 +122,10 @@ namespace detail {
 // Frozen coordinates constrain the span of the measured directions. A
 // projection of an arbitrary displacement onto the moving rows could add
 // a direction for which the oracle never supplied an action.
-inline gpr::optim::StencilIndex frameIndex(const Eigen::MatrixXd& columns,
-                                           const Eigen::VectorXd& positions,
-                                           const Eigen::VectorXd& masses,
-                                           const Eigen::VectorXi* frozen,
-                                           bool anchored,
-                                           const Eigen::MatrixXd* measured,
-                                           bool periodic = false)
+inline gpr::optim::StencilIndex frameIndex(
+    const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& masses, const Eigen::VectorXi* frozen, bool anchored,
+    const Eigen::MatrixXd* measured, bool periodic = false)
 {
     using gpr::optim::analyzeStencilIndex;
     if (anchored || !frozen || (frozen->array() == 0).all())
@@ -407,9 +404,9 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     if (orient == nullptr || orient->size() != dof || !orient->allFinite()) {
         if (center.size() == dof && center.allFinite()) orient = &center;
     }
-    auto measured = indexFromCartesianColumns(
-        columns, positions, masses, move, orient, frozen, false, &directions,
-        periodic);
+    auto measured =
+        indexFromCartesianColumns(columns, positions, masses, move, orient,
+                                  frozen, false, &directions, periodic);
     measured.force_calls = out.force_calls;
     return measured;
 }

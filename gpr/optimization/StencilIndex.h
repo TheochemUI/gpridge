@@ -184,7 +184,8 @@ inline StencilIndex analyzeStencilIndex(
             if (anchored) {
                 vibrational = std::move(image);
             } else {
-                vibrational = vibrationalComplement(positions, masses, periodic);
+                vibrational =
+                    vibrationalComplement(positions, masses, periodic);
                 if (vibrational.rows() != dof) return out;
                 const double outside =
                     (vibrational - image * (image.transpose() * vibrational))
