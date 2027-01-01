@@ -5,7 +5,6 @@
 #include "FactorizedLikelihood.h"
 
 #include <numbers>
-#include <rgsafemath_log.hpp>
 #include <rgsafemath_scalar.hpp>
 #include <stdexcept>
 
@@ -64,7 +63,7 @@ double FactorizedLikelihood::evaluateTP(double noise_variance, double a,
     double log_det;
     const double s = computeS(noise_variance, &log_det);
     return 0.5 * log_det +
-           0.5 * (2.0 * a + n_) * rgsafemath::log1p_table(s / (2.0 * b));
+           0.5 * (2.0 * a + n_) * safemath::ln1pCertified(s / (2.0 * b));
 }
 
 double FactorizedLikelihood::analyticalPrefactor(double noise_variance) const

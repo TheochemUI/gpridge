@@ -119,7 +119,13 @@ TEST(LocalCartesianGP, AcceptedFactorMatchesFreshConditioning)
     for (const int steps: {0, 4}) {
         for (double signal: {1.0, 0.3, 1.0e7}) {
             gp.setHyperparameters(signal, 0.84);
+            const double before = gp.negativeLogMarginalLikelihood();
             const double fitted = gp.fit(steps);
+            if (steps == 0) {
+                EXPECT_EQ(gp.signalVariance(), signal);
+                EXPECT_EQ(gp.lengthScale(), 0.84);
+                EXPECT_EQ(fitted, before);
+            }
             ASSERT_TRUE(gp.ready());
             EXPECT_EQ(fitted, gp.negativeLogMarginalLikelihood());
             double energy, fresh;
