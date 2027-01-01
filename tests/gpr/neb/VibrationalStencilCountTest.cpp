@@ -42,8 +42,8 @@ struct PairSurface {
 
     Eigen::Vector3d offset(int i, int j, const Eigen::Vector3d& bond) const
     {
-        return bond - (reference.segment<3>(3 * j) -
-                       reference.segment<3>(3 * i));
+        return bond -
+               (reference.segment<3>(3 * j) - reference.segment<3>(3 * i));
     }
 
     Eigen::VectorXd gradient(const Eigen::VectorXd& x) const
@@ -148,8 +148,8 @@ gpr::neb::VibrationalIndexMeasurement cartesianReference(
             (surface.gradient(plus) - surface.gradient(minus)) / (2.0 * kStep);
     }
     const Eigen::VectorXd g = surface.gradient(x);
-    return gpr::neb::indexFromCartesianColumns(columns, x, m, kMove, &g,
-                                               frozen, false, nullptr, periodic);
+    return gpr::neb::indexFromCartesianColumns(columns, x, m, kMove, &g, frozen,
+                                               false, nullptr, periodic);
 }
 
 struct Counted {
@@ -404,7 +404,8 @@ TEST(VibrationalStencilCount, AFixedCellRetainsAnUnstableRotation)
         Eigen::VectorXd d = point - x;
         const Eigen::Vector3d mean =
             (d.head<3>() + d.segment<3>(3) + d.tail<3>()) / 3.0;
-        for (int i = 0; i < 3; ++i) d.segment<3>(3 * i) -= mean;
+        for (int i = 0; i < 3; ++i)
+            d.segment<3>(3 * i) -= mean;
         return Eigen::VectorXd(2.0 * d - 6.0 * stretch.dot(d) * stretch -
                                4.0 * turn.dot(d) * turn);
     };

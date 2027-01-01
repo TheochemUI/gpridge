@@ -945,8 +945,9 @@ VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::MatrixXd columns = stencilHessianColumns(oracle_stencil);
     if (columns.rows() != positions.size()) return decision;
     const auto measured = indexFromCartesianColumns(
-        columns, positions, frame.masses, move, gradient_ptr, frame.frozenMask(),
-        frame.anchored, &oracle_stencil.directions, frame.periodic);
+        columns, positions, frame.masses, move, gradient_ptr,
+        frame.frozenMask(), frame.anchored, &oracle_stencil.directions,
+        frame.periodic);
     auto truth = fromMeasurement(measured, "true", true_calls, variance,
                                  variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
