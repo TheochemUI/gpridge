@@ -4,26 +4,27 @@
 
 /**
  * @file SafeMath.h
- * @brief Certified numerical primitives from rgsafemath v0.20.2.
+ * @brief Certified numerical primitives from rgsafemath v0.27.1.
  *
  * Exposes singularity-free Kahan Sec. 12 full and acute axis angles (with
  * optional fused norms), subspace principal angles, Machler (2012)
  * cancellation-free `log1mexp`, cancellation-free `log_sinh_positive`,
  * `log_add_exp`, `log_sum_exp`, harmonic bead phase deficit, certified
  * elementary and special functions (`ln`, `lnFast`, `ln1p`, `log2`, `log10`,
- * `exp`, `expScalar`, `expArray`, `fmaScalar`, `expm1`, `atan`, `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`,
- * `erfcx`, `erfcx_deriv`, `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`,
- * `tan`, `sincos`, `sinh`, `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`,
- * `atanh`, `pow`, `hypot`, `cbrt`, `sinhc`, `asinc` =
- * `arccos(x)/sqrt(1-x^2)` and its derivative, `phi1`, `phi2`, Lambert
- * `W_0`/`W_{-1}`), certified statistical distributions (`ln_gamma`, standard
- * normal PDF/CDF/SF/quantile/ISF, `ln_beta`, regularized incomplete beta and
- * gamma tails, beta quantiles, Student-t CDF/SF/quantile), Blue
- * overflow/underflow-safe Euclidean norms, fused norm+dot, batched row norms
- * and row dots, Welford population and sample variance, compensated summation
- * and dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`, `FastAccSum`,
- * `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`, `trsmDot2Cm`), exact
- * sum sign, streaming and one-shot rank-invariant superaccumulator reductions
+ * `exp`, `expScalar`, `expArray`, `fmaScalar`, `expm1`, `atan`,
+ * `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`, `erfcx`, `erfcx_deriv`,
+ * `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`, `tan`, `sincos`, `sinh`,
+ * `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`, `atanh`, `pow`, `hypot`,
+ * `cbrt`, `sinhc`, `asinc` = `arccos(x)/sqrt(1-x^2)` and its derivative,
+ * `phi1`, `phi2`, Lambert `W_0`/`W_{-1}`), certified statistical distributions
+ * (`ln_gamma`, standard normal PDF/CDF/SF/quantile/ISF, `ln_beta`, regularized
+ * incomplete beta and gamma tails, beta quantiles, Student-t CDF/SF/quantile),
+ * Blue overflow/underflow-safe Euclidean norms, fused norm+dot, batched row
+ * norms and row dots, Welford population and sample variance, compensated
+ * summation and dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`,
+ * `FastAccSum`, `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`,
+ * `trsmDot2Cm`), exact sum sign, streaming and one-shot rank-invariant
+ * superaccumulator reductions
  * (`ReproAccumulator`/`ReproAcc`), compensated polynomial evaluation
  * (`CompHorner`, `CompClenshaw`), Kahan quadratic solver and triangle area,
  * robust complex division, overflow-safe Givens rotations, DGKS two-pass MGS
@@ -31,8 +32,11 @@
  * slice kernels, Layer-1 certified enclosures (`divisionCutoffGe`,
  * `affineNormSqCmp`, `exactWeightedDot`, `logdetMomentBounds`,
  * `erfcxMomentsCertified`, `erfcxGapCertified`, `rowAbsUpperCm`,
- * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors and
- * positive-definiteness proofs (`SpdFactor`, `provesPositiveDefinite`),
+ * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors,
+ * positive-definiteness and noise-floor proofs, compensated SPD residuals, and
+ * adaptive correctly-rounded SPD query certificates (`SpdFactor`,
+ * `provesPositiveDefinite`, `provesNoiseFloor`, `compensatedSpdResidual`,
+ * `roundedSpdQueries`, `roundedSpdQueriesDiag`, `certifySpdQueriesDual`),
  * subtraction-free GTH elimination and solves (`gthEliminateFront`,
  * `gthSymEliminateFront`, `gthSolveCm`, `gthSymSolveCm`), compensated CSR
  * residuals (`csrDot2Residual`), NUMA page placement (`placeLocal`), and
@@ -41,6 +45,8 @@
  */
 #ifndef GPR_LINALG_SAFEMATH_H_
 #define GPR_LINALG_SAFEMATH_H_
+
+#include <rgsafemath_exp.h>
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -57,7 +63,8 @@
 #include <optional>
 #include <rgsafemath.hpp>
 #include <rgsafemath_exact.hpp>
-#include <rgsafemath_exp.h>
+#include <rgsafemath_solve.hpp>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -76,6 +83,15 @@ namespace detail {
 {
     return rgsafemath::detail::round_barrier(x);
 }
+
+struct SerialRows {
+    template <class Work>
+    void operator()(std::size_t n, Work&& work) const
+    {
+        for (std::size_t i = 0; i < n; ++i)
+            work(i);
+    }
+};
 
 }  // namespace detail
 
@@ -139,7 +155,8 @@ struct ErfcxGapResult {
     std::uint32_t method = 0;
 };
 
-/// @brief Outward Neumann-series inverse error bounds for `||I - A Z||_inf < 1`.
+/// @brief Outward Neumann-series inverse error bounds for `||I - A Z||_inf <
+/// 1`.
 struct InverseResidualBound {
     double r_inf = 0.0;
     double z_inf = 0.0;
@@ -561,7 +578,8 @@ template <typename DerivedA, typename DerivedB>
     return rgsafemath_exp_scalar(x);
 }
 
-/// @brief Header-only vectorized binary64 exponential (`out[i] = expScalar(xs[i])`).
+/// @brief Header-only vectorized binary64 exponential (`out[i] =
+/// expScalar(xs[i])`).
 ///
 /// Uses 4-wide AVX2+FMA when supported by the CPU. `out` may equal `xs` for
 /// in-place evaluation and must not otherwise overlap.
@@ -796,7 +814,8 @@ inline double oneMinusSum(const double* probs, std::size_t n) noexcept
     return rgsafemath_normal_quantile_certified(p);
 }
 
-/// @brief Certified standard normal inverse survival function `Phi^{-1}(1 - q)`.
+/// @brief Certified standard normal inverse survival function `Phi^{-1}(1 -
+/// q)`.
 [[nodiscard]] inline double normalIsfCertified(double q) noexcept
 {
     return rgsafemath_normal_isf_certified(q);
@@ -1223,7 +1242,8 @@ inline void sinhcoshSlice(const double* xs, std::size_t n, double* s_out,
 {
     if (n == 0) return;
     if (xs == nullptr || (s_out != nullptr && s_out == c_out)) {
-        throw std::invalid_argument("safemath::sinhcoshSlice invalid arguments");
+        throw std::invalid_argument(
+            "safemath::sinhcoshSlice invalid arguments");
     }
     rgsafemath_sinhcosh_slice(xs, n, s_out, c_out);
 }
@@ -1551,7 +1571,7 @@ inline bool softmaxWeights(const double* log_weights, std::size_t n,
     return true;
 }
 
-/// @brief Status codes shared with rgsafemath v0.20.2 (`RGSAFEMATH_ERR_*`).
+/// @brief Status codes shared with rgsafemath v0.26.0 (`RGSAFEMATH_ERR_*`).
 inline constexpr std::int32_t kStatusOk = 0;
 inline constexpr std::int32_t kStatusInvalidArg = 1;
 inline constexpr std::int32_t kStatusShape = 2;
@@ -2394,9 +2414,9 @@ inline SpdRefineResult spdSolveRefine(const Eigen::MatrixXd& a,
                                          const Eigen::Vector3i& s,
                                          double radius)
 {
-    const std::array<std::int32_t, 3> shift = {
-        static_cast<std::int32_t>(s[0]), static_cast<std::int32_t>(s[1]),
-        static_cast<std::int32_t>(s[2])};
+    const std::array<std::int32_t, 3> shift = {static_cast<std::int32_t>(s[0]),
+                                               static_cast<std::int32_t>(s[1]),
+                                               static_cast<std::int32_t>(s[2])};
     return affineNormSqCmp(p.data(), q.data(), h.data(), shift.data(), radius);
 }
 
@@ -2517,7 +2537,8 @@ inline void fmaResidualBoundCm(const Eigen::MatrixXd& a,
     const std::int32_t rc = rgsafemath_fma_residual_bound_cm(
         m, k, n, m == 0 || k == 0 ? nullptr : a.data(),
         k == 0 || n == 0 ? nullptr : b.data(),
-        m == 0 || n == 0 ? nullptr : c.data(), m == 0 ? nullptr : row_abs.data(),
+        m == 0 || n == 0 ? nullptr : c.data(),
+        m == 0 ? nullptr : row_abs.data(),
         m == 0 || n == 0 ? nullptr : r_out.data(),
         m == 0 || n == 0 ? nullptr : e_out.data());
     if (rc != RGSAFEMATH_OK) {
@@ -2586,6 +2607,180 @@ using SpdFactor = ::rgsafemath::SpdFactor;
     return proved == 1;
 }
 
+/// @brief Outcome of a certified solve or query certificate from rgsafemath.
+using SolveStatus = ::rgsafemath::SolveStatus;
+
+/// @brief Options controlling adaptive correctly-rounded SPD query refinement.
+using AdaptiveQueryOptions = ::rgsafemath::AdaptiveQueryOptions;
+
+/// @brief Diagnostics from one adaptive correctly-rounded SPD query solve.
+using AdaptiveQueryStats = ::rgsafemath::AdaptiveQueryStats;
+
+/// @brief Certify that `a - diag(floor)` is strictly symmetric positive
+/// definite from the lower triangle of `a`. Returning `false` makes no
+/// negative statement.
+[[nodiscard]] inline bool provesNoiseFloor(const Eigen::MatrixXd& a,
+                                           const Eigen::VectorXd& floor)
+{
+    if (a.rows() != a.cols() || floor.size() != a.rows()) {
+        throw std::invalid_argument(
+            "safemath::provesNoiseFloor shape mismatch");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    std::int32_t proved = 0;
+    const std::int32_t rc = rgsafemath_proves_noise_floor(
+        n == 0 ? nullptr : a.data(), n, RGSAFEMATH_ORDER_COL_MAJOR,
+        n == 0 ? nullptr : floor.data(), &proved);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::provesNoiseFloor failed");
+    }
+    return proved == 1;
+}
+
+/// @brief Compute a twofold compensated residual `r = b - a * x` with rigorous
+/// componentwise error radii `|r_i - (hi_i + lo_i)| <= radius_i`.
+///
+/// Only `SolveStatus::certified` modifies `hi`, `lo`, and `radius`.
+template <class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus compensatedSpdResidual(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& x, Eigen::VectorXd& hi, Eigen::VectorXd& lo,
+    Eigen::VectorXd& radius, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        x.size() != a.rows()) {
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    Eigen::VectorXd hi_buf(a.rows());
+    Eigen::VectorXd lo_buf(a.rows());
+    Eigen::VectorXd rad_buf(a.rows());
+    const SolveStatus status = ::rgsafemath::compensated_spd_residual_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(x.data(), n),
+        std::span<double>(hi_buf.data(), n),
+        std::span<double>(lo_buf.data(), n),
+        std::span<double>(rad_buf.data(), n), std::move(rows));
+    if (status == SolveStatus::certified) {
+        hi = std::move(hi_buf);
+        lo = std::move(lo_buf);
+        radius = std::move(rad_buf);
+    }
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` under a positive scalar floor `a >= floor * I`.
+///
+/// `solve` replaces a length-`n` residual `std::span<double>` in place with an
+/// approximate solution of `a * delta = r` and returns `true` on success. Only
+/// `SolveStatus::certified` modifies `result`.
+template <class Solve, class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus roundedSpdQueries(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::MatrixXd& queries, Eigen::VectorXd& result, double floor,
+    Solve&& solve, AdaptiveQueryOptions options = {},
+    AdaptiveQueryStats* stats = nullptr, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        queries.rows() != a.rows() || queries.cols() <= 0) {
+        if (stats != nullptr) {
+            *stats = AdaptiveQueryStats{};
+            stats->undecided = queries.cols() > 0
+                                   ? static_cast<std::size_t>(queries.cols())
+                                   : 0;
+        }
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::rounded_spd_queries_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<double>(out.data(), k), floor, std::forward<Solve>(solve),
+        options, stats, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` under a positive diagonal floor
+/// `a >= diag(diag_floor)`.
+///
+/// Preferred over `roundedSpdQueries` for heteroscedastic observation noise.
+/// Only `SolveStatus::certified` modifies `result`.
+template <class Solve, class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus roundedSpdQueriesDiag(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::MatrixXd& queries, Eigen::VectorXd& result,
+    const Eigen::VectorXd& diag_floor, Solve&& solve,
+    AdaptiveQueryOptions options = {}, AdaptiveQueryStats* stats = nullptr,
+    Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        queries.rows() != a.rows() || queries.cols() <= 0 ||
+        diag_floor.size() != a.rows()) {
+        if (stats != nullptr) {
+            *stats = AdaptiveQueryStats{};
+            stats->undecided = queries.cols() > 0
+                                   ? static_cast<std::size_t>(queries.cols())
+                                   : 0;
+        }
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::rounded_spd_queries_diag_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<double>(out.data(), k),
+        std::span<const double>(diag_floor.data(), n),
+        std::forward<Solve>(solve), options, stats, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` from approximate primal `x` and dual solves
+/// `dual_solves` using the sharp signed dual-residual contraction bound.
+///
+/// Only `SolveStatus::certified` modifies `result`.
+template <class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus certifySpdQueriesDual(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& x, const Eigen::MatrixXd& queries,
+    const Eigen::MatrixXd& dual_solves, Eigen::VectorXd& result, double floor,
+    bool verify_floor = false, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        x.size() != a.rows() || queries.rows() != a.rows() ||
+        queries.cols() <= 0 || dual_solves.rows() != a.rows() ||
+        dual_solves.cols() != queries.cols()) {
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::certify_spd_queries_dual_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(x.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<const double>(dual_solves.data(),
+                                static_cast<std::size_t>(dual_solves.size())),
+        std::span<double>(out.data(), k), floor, verify_floor, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
+}
+
 /// @brief Exact power-of-two equilibration factor for a maximum rate magnitude.
 [[nodiscard]] inline double equilibratePow2(double max_rate) noexcept
 {
@@ -2640,9 +2835,8 @@ inline void csrDot2Residual(const std::size_t* indptr,
                             std::size_t rhs_cols, double* out_r,
                             double* out_abs)
 {
-    const std::int32_t rc =
-        rgsafemath_csr_dot2_residual(indptr, indices, data, nnz, x, b, m,
-                                     n_cols, rhs_cols, out_r, out_abs);
+    const std::int32_t rc = rgsafemath_csr_dot2_residual(
+        indptr, indices, data, nnz, x, b, m, n_cols, rhs_cols, out_r, out_abs);
     detail::throwGevStatus(rc, "safemath::csrDot2Residual failed");
 }
 
@@ -2690,6 +2884,230 @@ inline void gthSymSolveCm(const double* low, std::size_t p, std::size_t ld,
     const std::int32_t rc =
         rgsafemath_gth_sym_solve_cm(low, p, ld, pivot, b, nrhs, ldb);
     detail::throwGevStatus(rc, "safemath::gthSymSolveCm failed");
+}
+
+/// @brief Number of elements `n * (n + 1) / 2` in a row-major packed lower
+/// triangle of order `n`.
+[[nodiscard]] inline std::size_t spdPackedLen(std::size_t n)
+{
+    std::size_t out = 0;
+    const std::int32_t rc = rgsafemath_spd_packed_len(n, &out);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::spdPackedLen overflow");
+    }
+    return out;
+}
+
+/// @brief Pack the lower triangle of square `a` in row-major order
+/// (`a(i, j)` for `0 <= j <= i < n`).
+[[nodiscard]] inline std::vector<double> packLowerRowMajor(
+    const Eigen::MatrixXd& a)
+{
+    if (a.rows() != a.cols()) {
+        throw std::invalid_argument(
+            "safemath::packLowerRowMajor non-square matrix");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    std::vector<double> packed(spdPackedLen(n));
+    std::size_t pos = 0;
+    for (Eigen::Index i = 0; i < a.rows(); ++i) {
+        for (Eigen::Index j = 0; j <= i; ++j) {
+            packed[pos++] = a(i, j);
+        }
+    }
+    return packed;
+}
+
+/// @brief Compensated `Dot2` triangular solve against a row-major packed lower
+/// triangle `lower_packed` (`L X = B` when `!transpose`, `L^T X = B` when
+/// `transpose`), updating column-major `b` in place.
+inline void packedTrsmDot2(bool transpose, const double* lower_packed,
+                           std::size_t n, Eigen::MatrixXd& b)
+{
+    if (static_cast<std::size_t>(b.rows()) != n) {
+        throw std::invalid_argument("safemath::packedTrsmDot2 shape mismatch");
+    }
+    if (n == 0 || b.cols() == 0) return;
+    const std::int32_t rc = rgsafemath_packed_trsm_dot2(
+        transpose ? 1u : 0u, lower_packed, n, b.data(), b.data(),
+        static_cast<std::size_t>(b.cols()), RGSAFEMATH_ORDER_COL_MAJOR);
+    detail::throwGevStatus(rc, "safemath::packedTrsmDot2 failed");
+}
+
+/// @brief Certified non-negative rank-1 Schur diagonal residual
+/// `diag_orig - sum_{t < len} c_row[t]^2`.
+[[nodiscard]] inline double schurRank1ResidualCertified(
+    double diag_orig, const double* c_row, std::size_t len) noexcept
+{
+    return rgsafemath_schur_rank1_residual_certified(diag_orig, c_row, len);
+}
+
+/// @brief One certified incremental Cholesky rank-1 Schur update step for
+/// `pivot`, updating row-major `c_mat` (`n x stride`) and `d2` (`n`) in place
+/// and returning `ln(d2_pivot)`.
+[[nodiscard]] inline double schurRank1UpdateCertified(
+    const Eigen::VectorXd& diag_orig, const Eigen::VectorXd& kernel_col,
+    std::vector<double>& c_mat, Eigen::VectorXd& d2, std::size_t stride,
+    std::size_t step, std::size_t pivot)
+{
+    const auto n = static_cast<std::size_t>(diag_orig.size());
+    if (static_cast<std::size_t>(kernel_col.size()) != n ||
+        static_cast<std::size_t>(d2.size()) != n || stride == 0 ||
+        n > std::numeric_limits<std::size_t>::max() / stride ||
+        c_mat.size() != n * stride || step >= stride || pivot >= n) {
+        throw std::invalid_argument(
+            "safemath::schurRank1UpdateCertified shape mismatch");
+    }
+    double log_gain = 0.0;
+    const std::int32_t rc = rgsafemath_schur_rank1_update_certified(
+        diag_orig.data(), kernel_col.data(), c_mat.data(), d2.data(), n, stride,
+        step, pivot, &log_gain);
+    detail::throwGevStatus(rc, "safemath::schurRank1UpdateCertified failed");
+    return log_gain;
+}
+
+/// @brief Output of certified greedy MAP-DPP selection.
+struct DppMapResult {
+    std::vector<std::size_t> selected;
+    std::vector<double> gains;
+    double log_det = 0.0;
+};
+
+/// @brief Certified greedy MAP-DPP subset selection on a symmetric PSD column-
+/// major kernel matrix `kernel` (`n x n`), reading only its lower triangle.
+///
+/// Stops after `min(max_select, n)` items or once the largest remaining
+/// certified Schur residual is `<= min_gain`. Ties break to the lowest index.
+[[nodiscard]] inline DppMapResult dppGreedyMapCertified(
+    const Eigen::MatrixXd& kernel, std::size_t max_select,
+    double min_gain = 0.0)
+{
+    if (kernel.rows() != kernel.cols()) {
+        throw std::invalid_argument(
+            "safemath::dppGreedyMapCertified non-square kernel");
+    }
+    if (!std::isfinite(min_gain) || min_gain < 0.0) {
+        throw std::invalid_argument(
+            "safemath::dppGreedyMapCertified invalid min_gain");
+    }
+    const auto n = static_cast<std::size_t>(kernel.rows());
+    const std::size_t k_lim = std::min(max_select, n);
+    DppMapResult out;
+    if (k_lim == 0) return out;
+    out.selected.resize(k_lim);
+    out.gains.resize(k_lim);
+    std::size_t count = 0;
+    const std::int32_t rc = rgsafemath_dpp_greedy_map_certified(
+        kernel.data(), n, RGSAFEMATH_ORDER_COL_MAJOR, max_select, min_gain,
+        out.selected.data(), out.gains.data(), &count, &out.log_det);
+    detail::throwGevStatus(rc, "safemath::dppGreedyMapCertified failed");
+    out.selected.resize(count);
+    out.gains.resize(count);
+    return out;
+}
+
+/// @brief Certified greedy MAP-DPP selection conditioned on `required` items.
+///
+/// Conditions the Schur residuals on each unique valid index in `required`
+/// using `rgsafemath_schur_rank1_update_certified` (retaining linearly
+/// dependent anchors with gain `0.0`), then greedily picks remaining items
+/// whose certified Schur residual exceeds `min_gain` until `min(max_select, n)`
+/// items are selected. Delegates to `dppGreedyMapCertified` when `required` is
+/// empty.
+[[nodiscard]] inline DppMapResult dppConditionedGreedyMapCertified(
+    const Eigen::MatrixXd& kernel, const std::vector<std::size_t>& required,
+    std::size_t max_select, double min_gain = 0.0)
+{
+    if (required.empty()) {
+        return dppGreedyMapCertified(kernel, max_select, min_gain);
+    }
+    if (kernel.rows() != kernel.cols()) {
+        throw std::invalid_argument(
+            "safemath::dppConditionedGreedyMapCertified non-square kernel");
+    }
+    if (!std::isfinite(min_gain) || min_gain < 0.0) {
+        throw std::invalid_argument(
+            "safemath::dppConditionedGreedyMapCertified invalid min_gain");
+    }
+    const auto n = static_cast<std::size_t>(kernel.rows());
+    const std::size_t k_lim = std::min(max_select, n);
+    DppMapResult out;
+    if (k_lim == 0) return out;
+
+    Eigen::VectorXd diag_orig(static_cast<Eigen::Index>(n));
+    for (std::size_t i = 0; i < n; ++i) {
+        const double v =
+            kernel(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i));
+        if (!std::isfinite(v) || v < 0.0) {
+            throw PivotBreakdown(i);
+        }
+        diag_orig(static_cast<Eigen::Index>(i)) = v;
+    }
+    Eigen::VectorXd d2 = diag_orig;
+    std::vector<double> c_mat(n * k_lim, 0.0);
+    Eigen::VectorXd col(static_cast<Eigen::Index>(n));
+    std::vector<std::uint8_t> chosen(n, 0);
+    std::vector<double> log_gains;
+    log_gains.reserve(k_lim);
+    out.selected.reserve(k_lim);
+    out.gains.reserve(k_lim);
+
+    auto extract_col = [&](std::size_t pivot) {
+        const auto p = static_cast<Eigen::Index>(pivot);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto row = static_cast<Eigen::Index>(i);
+            col(row) = row >= p ? kernel(row, p) : kernel(p, row);
+        }
+    };
+
+    std::size_t cholesky_step = 0;
+    for (const std::size_t idx: required) {
+        if (idx >= n || chosen[idx]) continue;
+        if (out.selected.size() >= k_lim) break;
+        chosen[idx] = 1;
+        out.selected.push_back(idx);
+        const double pivot_d2 = d2(static_cast<Eigen::Index>(idx));
+        if (std::isfinite(pivot_d2) && pivot_d2 > 0.0) {
+            extract_col(idx);
+            const double lg = schurRank1UpdateCertified(
+                diag_orig, col, c_mat, d2, k_lim, cholesky_step++, idx);
+            out.gains.push_back(pivot_d2);
+            log_gains.push_back(lg);
+        } else {
+            out.gains.push_back(0.0);
+            d2(static_cast<Eigen::Index>(idx)) = 0.0;
+        }
+    }
+
+    while (out.selected.size() < k_lim) {
+        std::size_t best_idx = n;
+        double best_val = min_gain;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (chosen[i]) continue;
+            const double val = d2(static_cast<Eigen::Index>(i));
+            if (!std::isfinite(val)) {
+                throw std::invalid_argument(
+                    "safemath::dppConditionedGreedyMapCertified non-finite "
+                    "residual");
+            }
+            if (val > best_val) {
+                best_val = val;
+                best_idx = i;
+            }
+        }
+        if (best_idx == n || !(best_val > 0.0)) break;
+        chosen[best_idx] = 1;
+        out.selected.push_back(best_idx);
+        out.gains.push_back(best_val);
+        extract_col(best_idx);
+        const double lg = schurRank1UpdateCertified(
+            diag_orig, col, c_mat, d2, k_lim, cholesky_step++, best_idx);
+        log_gains.push_back(lg);
+    }
+
+    out.log_det =
+        log_gains.empty() ? 0.0 : sum2(log_gains.data(), log_gains.size());
+    return out;
 }
 
 }  // namespace gpr::safemath

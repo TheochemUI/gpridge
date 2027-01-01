@@ -208,12 +208,11 @@ Author: Rohit Goswami <rgoswami@ieee.org>
  endif()
 --- a/scripts/meson_cargo_build.py
 +++ b/scripts/meson_cargo_build.py
-@@ -180,23 +180,29 @@
+@@ -314,20 +314,29 @@
      return ":".join([libdir, *parts])
  
  
 -def _linux_libstdcxx_dir() -> str | None:
--    """Directory `g++` uses for libstdc++.so. clang's link does not search it."""
 +def _linux_libstdcxx_dir(env: dict[str, str] | None = None) -> str | None:
 +    """Directory CXX (or host `g++`) uses for libstdc++.so."""
      if not sys.platform.startswith("linux"):
@@ -228,9 +227,7 @@ Author: Rohit Goswami <rgoswami@ieee.org>
 -    if not path or path == "libstdc++.so":
 -        return None
 -    parent = Path(path).parent
--    if not parent.is_dir():
--        return None
--    return str(parent)
+-    return str(parent) if parent.is_dir() else None
 +    candidates: list[list[str]] = []
 +    cxx = (env or os.environ).get("CXX", "").strip()
 +    if cxx:
@@ -252,10 +249,10 @@ Author: Rohit Goswami <rgoswami@ieee.org>
 +    return None
  
  
- def _shared_link_args(shared_name: str) -> list[str]:
-@@ -277,7 +283,7 @@
-     if cxx_link:
-         library_path = _host_libstdcxx_library_path(
+ def shared_link_args(
+@@ -749,7 +758,7 @@
+     if cxx_args:
+         library_path = host_libstdcxx_library_path(
              cargo_target,
 -            _linux_libstdcxx_dir(),
 +            _linux_libstdcxx_dir(env),

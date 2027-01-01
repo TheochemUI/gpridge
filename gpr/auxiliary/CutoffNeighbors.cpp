@@ -86,8 +86,7 @@ std::vector<CutoffPair> cutoffNeighbors(const double* positions,
                     const double n2 =
                         std::max(1.0, std::floor(widths[2] / edge));
                     if (n0 <= kMaxAxisBins && n1 <= kMaxAxisBins &&
-                        n2 <= kMaxAxisBins &&
-                        n0 * n1 * n2 <= max_total_bins) {
+                        n2 <= kMaxAxisBins && n0 * n1 * n2 <= max_total_bins) {
                         break;
                     }
                     edge = std::min(edge * 2.0, longest);

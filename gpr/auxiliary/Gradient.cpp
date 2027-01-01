@@ -232,6 +232,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
     const Eigen::Index x1_off_j = 3 * static_cast<Eigen::Index>(ind.j);
     const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const bool forward_pair = ind.i < ind.j;
+    const Eigen::Index x2_off_low = forward_pair ? x2_off_i : x2_off_j;
+    const Eigen::Index x2_off_high = forward_pair ? x2_off_j : x2_off_i;
+    const Eigen::Index x1_off_low = forward_pair ? x1_off_i : x1_off_j;
+    const Eigen::Index x1_off_high = forward_pair ? x1_off_j : x1_off_i;
     const int dx2 = static_cast<int>(direction_x2);
     const int dx1 = static_cast<int>(direction_x1);
     const gpr::geometry::PairBox box(conf_info.cell);
@@ -243,13 +248,16 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     // numerator in deriv2, then transform in place with the vectorized
     // 1/sqrt + cube (the expensive transcendental, SIMD-wide). Bit-identical
     // to r=sqrt(r2); invr=1/r; deriv=num*invr^3.
+    // Query PairBox in canonical index order (low -> high) so moving-atom
+    // gradients stay antisymmetric on Wigner-Seitz half-box ties and match
+    // PairLocalKernel and SexpatOperator.
     for (Eigen::Index m = 0; m < n2; ++m) {
-        const double* p2j = x2_data + m * x2_cols + x2_off_j;
-        const double* p2i = x2_data + m * x2_cols + x2_off_i;
+        const double* p2_low = x2_data + m * x2_cols + x2_off_low;
+        const double* p2_high = x2_data + m * x2_cols + x2_off_high;
         double dr[3];
-        box.displacement(p2i, p2j, dr);
+        box.displacement(p2_low, p2_high, dr);
         double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
-        double num = -dr[dx2];  // numerator: i - j
+        double num = forward_pair ? -dr[dx2] : dr[dx2];  // numerator: i - j
         floorPairSquare(r2, num);
         invr2[m] = r2;
         deriv2[m] = num;
@@ -326,12 +334,12 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         // over 4096 mixed structured and random inputs, zero differing
         // elements in both outputs.
         for (Eigen::Index n = 0; n < n1; ++n) {
-            const double* p1j = x1_data + n * x1_cols + x1_off_j;
-            const double* p1i = x1_data + n * x1_cols + x1_off_i;
+            const double* p1_low = x1_data + n * x1_cols + x1_off_low;
+            const double* p1_high = x1_data + n * x1_cols + x1_off_high;
             double dr[3];
-            box.displacement(p1i, p1j, dr);
+            box.displacement(p1_low, p1_high, dr);
             double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
-            double num = -dr[dx1];
+            double num = forward_pair ? -dr[dx1] : dr[dx1];
             floorPairSquare(r2, num);
             invr1_arr[static_cast<size_t>(n)] = r2;
             deriv_x1_arr[static_cast<size_t>(n)] = num;
@@ -359,14 +367,15 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 #endif
 
     for (Eigen::Index n = 0; n < n1; ++n) {
-        const double* p1j = x1_data + n * x1_cols + x1_off_j;
-        const double* p1i = x1_data + n * x1_cols + x1_off_i;
+        const double* p1_low = x1_data + n * x1_cols + x1_off_low;
+        const double* p1_high = x1_data + n * x1_cols + x1_off_high;
         double dr[3];
-        box.displacement(p1i, p1j, dr);
+        box.displacement(p1_low, p1_high, dr);
         const double r2 = dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2];
         double invr1 = 0.0;
         double deriv_x1 = 0.0;
-        inverseDistanceFactors(r2, -dr[dx1], invr1, deriv_x1);
+        inverseDistanceFactors(r2, forward_pair ? -dr[dx1] : dr[dx1], invr1,
+                               deriv_x1);
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 

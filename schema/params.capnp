@@ -58,9 +58,10 @@ $Cxx.namespace("gpr::schema");
 # initialization rejects a non-positive nu or s2 by name.
 # 6, Uncertainty.stablePosteriorVariance and GprModel.useRigidNullDeflation.
 # 7, InputParameters.gpInit.
+# 8, DimerParams.useSellaInternal and VibrationalStencil.lanczos.
 # =====================================================================
 
-const currentSchemaVersion :UInt16 = 7;
+const currentSchemaVersion :UInt16 = 8;
 
 # ---------------------------------------------------------------------
 # Reusable enums (shared across dimer + NEB + GP)
@@ -164,13 +165,16 @@ enum IrcSaddleHessian {
   model @1;     # --irc-saddle-hessian model
 }
 
-# Coordinates a true-oracle Hessian stencil displaces.
+# Coordinates a true-oracle Hessian stencil displaces, or the solver that
+# certifies the saddle index.
 # full measures every Cartesian coordinate. vibrational measures only
 # the vibrational directions and can call a borderline mode resolved
-# where full calls it unresolved.
+# where full calls it unresolved. lanczos certifies the lowest curvatures
+# with rgsaddle's block-Lanczos solver.
 enum VibrationalStencil {
   full @0;          # --vibrational-stencil full
   vibrational @1;   # --vibrational-stencil vibrational
+  lanczos @2;       # --vibrational-stencil lanczos
 }
 
 # Acquisition strategy for image selection. Maps to
@@ -396,9 +400,9 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
-  # Schema version 6: cancellation-free posterior variance reductions for
-  # the whole process.
-  stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
+  # Reserved since all predictions use the bordered pivot. Readers ignore
+  # this field. Its ordinal stays assigned to the version 6 declaration.
+  stablePosteriorVariance @7 :Bool = false;
 }
 
 # ---------------------------------------------------------------------
@@ -502,6 +506,10 @@ struct DimerParams {
   # Oracle Hessian stencil. Default full reproduces the stencil that
   # measures every Cartesian coordinate.
   vibrationalStencil @15 :VibrationalStencil = full; # --vibrational-stencil
+
+  # Surrogate saddle relaxation with rgsaddle automatic redundant-internal
+  # Sella P-RFO and analytic GP Hessian-vector products.
+  useSellaInternal @16 :Bool = false; # --use-sella-internal
 }
 
 # L-BFGS controls for the NEB inner relaxation. Maps to the

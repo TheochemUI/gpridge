@@ -300,13 +300,17 @@ class GPLocalBand:
             if name == "vibrational_stencil" and isinstance(value, str):
                 from gpridge._core import VibrationalStencil
 
+                stencil_map = {
+                    "full": VibrationalStencil.Full,
+                    "vibrational": VibrationalStencil.Vibrational,
+                    "lanczos": VibrationalStencil.Lanczos,
+                }
                 key = value.lower()
-                if key == "full":
-                    value = VibrationalStencil.Full
-                elif key == "vibrational":
-                    value = VibrationalStencil.Vibrational
-                else:
-                    raise ValueError("vibrational_stencil must be full or vibrational")
+                if key not in stencil_map:
+                    raise ValueError(
+                        "vibrational_stencil must be full, vibrational, or lanczos"
+                    )
+                value = stencil_map[key]
             setattr(cfg, name, value)
         return cfg
 

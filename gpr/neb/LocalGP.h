@@ -10,10 +10,35 @@
 #include <cmath>
 #include <deque>
 #include <functional>
+#include <memory>
+#include <stdexcept>
 #include <vector>
+
+#include "../linalg/ExactSum.h"
+#include "../linalg/SafeMath.h"
 
 namespace gpr {
 namespace neb {
+
+/// @brief Squared distance on the full input, including nonlocal atoms.
+/// The live window, its history and the likelihood use the same reduction.
+inline double localSquaredDistance(const Eigen::VectorXd& x,
+                                   const Eigen::VectorXd& y)
+{
+    if (x.size() != y.size())
+        throw std::invalid_argument("local GP input dimensions differ");
+    linalg::ExactAccumulator<2> sum;
+    for (Eigen::Index i = 0; i < x.size(); ++i)
+        sum.addSquare(x(i) - y(i));
+    return sum.value();
+}
+
+/// @brief Distance for the spacing seed and the duplicate threshold.
+inline double localInputDistance(const Eigen::VectorXd& x,
+                                 const Eigen::VectorXd& y)
+{
+    return std::sqrt(localSquaredDistance(x, y));
+}
 
 /**
  * @brief Squared-exponential Gaussian process with partial gradients.
@@ -31,6 +56,11 @@ class LocalCartesianGP {
 public:
     LocalCartesianGP(Eigen::Index input_dim,
                      std::vector<Eigen::Index> gradient_dofs);
+    LocalCartesianGP(const LocalCartesianGP&) = default;
+    LocalCartesianGP& operator=(const LocalCartesianGP&) = default;
+    LocalCartesianGP(LocalCartesianGP&&) noexcept = default;
+    LocalCartesianGP& operator=(LocalCartesianGP&&) noexcept = default;
+    ~LocalCartesianGP() = default;
 
     Eigen::Index inputDim() const noexcept
     {
@@ -96,7 +126,8 @@ public:
 
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
-    /// condition. Returns the negative log marginal likelihood.
+    /// condition. A zero iteration budget preserves the supplied kernel.
+    /// Returns the negative log marginal likelihood of the retained model.
     double fit(int max_iterations,
                const std::function<bool()>& stop_requested = {});
 
@@ -155,19 +186,19 @@ private:
     bool localPosition(const Eigen::VectorXd& x, Eigen::VectorXd& local) const;
     struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
-                  Eigen::MatrixXd* dK_dlogell) const;
+                  Eigen::MatrixXd* dK_dlogell,
+                  Eigen::MatrixXd* cross = nullptr) const;
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
                     bool energy_only) const;
-    void applyNoise(Eigen::MatrixXd& K, double sign) const;
+    void applyNoise(Eigen::MatrixXd& K) const;
     struct ObjectiveFactor;
     Eigen::Vector2d logParameters() const;
-    double evaluateObjective(const Eigen::Vector2d& theta,
-                             Eigen::Vector2d* gradient,
+    double evaluateObjective(double sf2, double ell, Eigen::Vector2d* gradient,
                              ObjectiveFactor* factor = nullptr) const;
     Eigen::VectorXd targets(double mean) const;
     void conditionTargets();
     double meanStatistic() const;
-    void acceptFactor();
+    void acceptFactor(ObjectiveFactor* fitted = nullptr);
     void fullCondition();
     bool appendCondition();
 
@@ -187,7 +218,8 @@ private:
     // Rows of the current factor and the observations they cover.
     Eigen::Index factored_obs_ = 0;
     bool structure_changed_ = true;
-    Eigen::MatrixXd L_;
+    // Copies share the factor for solves. Only a sole owner can border it.
+    std::shared_ptr<safemath::SpdFactor> spd_factor_;
     Eigen::VectorXd alpha_;
 };
 
@@ -226,7 +258,7 @@ inline bool retainLocalObservation(std::deque<LocalObservation>& rows,
         if (!reach_ok || row.x.size() != incoming.x.size() ||
             row.gradient.size() != incoming.gradient.size())
             continue;
-        const double dist = (row.x - incoming.x).norm();
+        const double dist = localInputDistance(row.x, incoming.x);
         if (std::isfinite(dist) && dist <= reach) {
             row = incoming;
             return true;

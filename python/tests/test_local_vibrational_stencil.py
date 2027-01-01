@@ -57,6 +57,9 @@ def _band(**options):
         ("FULL", VibrationalStencil.Full),
         ("vibrational", VibrationalStencil.Vibrational),
         ("Vibrational", VibrationalStencil.Vibrational),
+        ("lanczos", VibrationalStencil.Lanczos),
+        ("Lanczos", VibrationalStencil.Lanczos),
+        ("LANCZOS", VibrationalStencil.Lanczos),
     ],
 )
 def test_vibrational_stencil_accepts_valid_strings(text, expected):
@@ -66,7 +69,11 @@ def test_vibrational_stencil_accepts_valid_strings(text, expected):
 
 @pytest.mark.parametrize(
     "mode",
-    [VibrationalStencil.Full, VibrationalStencil.Vibrational],
+    [
+        VibrationalStencil.Full,
+        VibrationalStencil.Vibrational,
+        VibrationalStencil.Lanczos,
+    ],
 )
 def test_vibrational_stencil_accepts_the_enum(mode):
     cfg = _band(vibrational_stencil=mode).config(fmax=0.05, steps=1, norm=None)
@@ -76,6 +83,32 @@ def test_vibrational_stencil_accepts_the_enum(mode):
 def test_vibrational_stencil_rejects_a_bad_value():
     band = _band(vibrational_stencil="cartesian")
     with pytest.raises(
-        ValueError, match="vibrational_stencil must be full or vibrational"
+        ValueError,
+        match="vibrational_stencil must be full, vibrational, or lanczos",
     ):
         band.config(fmax=0.05, steps=1, norm=None)
+
+
+def test_dimer_and_session_vibrational_stencil_validation():
+    from gpridge import GPDimer, GPNEBSession
+
+    atoms = _Atoms()
+    with pytest.raises(
+        ValueError,
+        match="vibrational_stencil must be full, vibrational, or lanczos",
+    ):
+        GPDimer(atoms, oracle=object(), gp=object(), vibrational_stencil="cartesian")
+
+    images = [atoms, atoms.copy(), atoms.copy()]
+    with pytest.raises(
+        ValueError,
+        match="vibrational_stencil must be full, vibrational, or lanczos",
+    ):
+        GPNEBSession(
+            images, oracle=object(), gp=object(), vibrational_stencil="cartesian"
+        )
+
+    session = GPNEBSession(
+        images, oracle=object(), gp=object(), vibrational_stencil="LANCZOS"
+    )
+    assert session.vibrational_stencil == "lanczos"

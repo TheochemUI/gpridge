@@ -29,6 +29,7 @@
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 #include <nanobind/trampoline.h>
 
@@ -880,6 +881,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.profile_gradient_split.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "profile_dimer_times") {
       p.profile_dimer_times.value = cast_param<bool>(key, val_obj, "bool");
+    } else if (key == "use_sella_internal") {
+      p.use_sella_internal.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_training_geometry") {
       p.log_training_geometry.value = cast_param<bool>(key, val_obj, "bool");
     } else if (key == "log_rank_block_cholesky") {
@@ -2125,6 +2128,28 @@ void present_energy_column(gpr::Observation &observation) {
 
 } // namespace
 
+struct NamedPotential {
+  gpr_potential_t handle = nullptr;
+
+  NamedPotential(const std::string &name, const std::string &parameters) {
+    handle = gpr_potential_from_name(name.c_str(), parameters.c_str());
+    if (handle == nullptr)
+      raise_for_c_status(gpr_last_status());
+  }
+
+  NamedPotential(const NamedPotential &) = delete;
+  NamedPotential &operator=(const NamedPotential &) = delete;
+  NamedPotential(NamedPotential &&other) noexcept : handle(other.handle) {
+    other.handle = nullptr;
+  }
+  NamedPotential &operator=(NamedPotential &&) = delete;
+
+  ~NamedPotential() {
+    if (handle != nullptr)
+      gpr_potential_destroy(handle);
+  }
+};
+
 void bindTracedIrc(nb::module_ &m);
 
 NB_MODULE(_core, m) {
@@ -2192,7 +2217,9 @@ NB_MODULE(_core, m) {
       "MAP_LBFGS selects rgmin's L-BFGS. Values are not renumbered.")
       .value("SCG", gpr::HyperparameterOptimizationMode::SCG)
       .value("INLA", gpr::HyperparameterOptimizationMode::INLA)
-      .value("MAP_LBFGS", gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+      .value("MAP_LBFGS", gpr::HyperparameterOptimizationMode::MAP_LBFGS)
+      .value("RGMIN_SCG", gpr::HyperparameterOptimizationMode::RGMIN_SCG)
+      .value("RGMIN_OPT", gpr::HyperparameterOptimizationMode::RGMIN_OPT);
 
   nb::enum_<gpr::HyperparameterObjectiveMode>(
       m, "HyperparameterObjectiveMode", nb::is_arithmetic(),
@@ -2698,13 +2725,14 @@ NB_MODULE(_core, m) {
             if (!gpr::optim::parseVibrationalStencil(
                     nb::cast<std::string>(mode), parsed))
               throw std::invalid_argument(
-                  "vibrational_stencil must be full or vibrational");
+                  "vibrational_stencil must be full, vibrational, or lanczos");
             self.setVibrationalStencil(parsed);
           },
           "mode"_a,
           "full measures every coordinate of the force-stop stencil. "
           "vibrational measures only the vibrational directions and can "
-          "resolve a borderline mode that full leaves unresolved. A lone "
+          "resolve a borderline mode that full leaves unresolved. lanczos "
+          "certifies the index with rgsaddle block-Lanczos. A lone "
           "atom is measured in every coordinate either way.")
       .def(
           "get_termination_reason",
@@ -2801,6 +2829,13 @@ NB_MODULE(_core, m) {
            "enabled"_a, "Enable dimer phase timing output.")
       .def("get_profile_dimer_times", &atmd::AtomicDimer::getProfileDimerTimes,
            "Return whether dimer phase timing output is enabled.")
+      .def("set_use_sella_internal", &atmd::AtomicDimer::setUseSellaInternal,
+           "enabled"_a,
+           "Use automatic redundant-internal Sella partitioned-RFO with "
+           "analytic GP HVP for surrogate relaxation.")
+      .def("get_use_sella_internal", &atmd::AtomicDimer::useSellaInternal,
+           "Return whether automatic internal Sella surrogate relaxation is "
+           "enabled.")
       .def("get_active_set_change_count",
            &atmd::AtomicDimer::activeSetChangeCount,
            "Number of times activateFrozenAtoms grew the active frozen set\n"
@@ -3758,6 +3793,19 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::rigidNullDeflationEnabled,
            "Return whether rigid-motion nullspace deflation is enabled.")
       .def(
+          "set_prior_mean_potential",
+          [](gpr::GaussianProcessRegression &gp, const std::string &spec) {
+            try {
+              gp.setPriorMeanPotential(spec);
+            } catch (const std::invalid_argument &e) {
+              raise_gpridge("InvalidArgumentError", e.what());
+            }
+          },
+          "spec"_a,
+          "Rgpot potential used as the residual prior mean. Empty clears it. "
+          "Combining it with the ZBL or Morse prior mean raises "
+          "InvalidArgumentError and leaves the previous mean in place.")
+      .def(
           "set_fit_rows",
           [](gpr::GaussianProcessRegression &gp, int rows) {
             if (rows < 0) {
@@ -3870,6 +3918,22 @@ NB_MODULE(_core, m) {
           "chemistry-factorized grid that selects a scale reports library. "
           "An atomic-environment fit reports budget or library for that "
           "optimizer.")
+      .def(
+          "fit_kept",
+          [](const gpr::GaussianProcessRegression &gp) {
+            const auto &ref =
+                gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+            std::vector<double> scales(static_cast<std::size_t>(ref.size()));
+            for (Eigen::Index i = 0; i < ref.size(); ++i)
+              scales[static_cast<std::size_t>(i)] = ref(i);
+            const char *reason = gp.lastFitStopReason();
+            return nb::make_tuple(gp.failedOptim(),
+                                  reason != nullptr ? std::string(reason)
+                                                    : std::string("unset"),
+                                  gp.lastMarginalLikelihood(), scales);
+          },
+          "Whether the last train kept its length scales, the stop reason, "
+          "the last likelihood and those scales.")
       .def(
           "predict_hessian",
           [](gpr::GaussianProcessRegression &gp,
@@ -4379,7 +4443,8 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::vibrational_stencil,
               "full measures every coordinate. vibrational measures only "
               "the vibrational directions and can resolve a borderline mode "
-              "that full leaves unresolved.")
+              "that full leaves unresolved. lanczos runs rgsaddle "
+              "block-Lanczos index certification.")
       .def_rw("band_leak_bound", &gpr::neb::GPNEBConfig::band_leak_bound)
       .def_rw("first_attempt_wall_seconds",
               &gpr::neb::GPNEBConfig::first_attempt_wall_seconds)
@@ -5050,9 +5115,11 @@ NB_MODULE(_core, m) {
 
   nb::enum_<gpr::optim::VibrationalStencil>(
       m, "VibrationalStencil", nb::is_arithmetic(),
-      "Coordinates a true-oracle Hessian stencil displaces.")
+      "Coordinates a true-oracle Hessian stencil displaces, or block-Lanczos "
+      "certification.")
       .value("Full", gpr::optim::VibrationalStencil::Full)
-      .value("Vibrational", gpr::optim::VibrationalStencil::Vibrational);
+      .value("Vibrational", gpr::optim::VibrationalStencil::Vibrational)
+      .value("Lanczos", gpr::optim::VibrationalStencil::Lanczos);
 
   nb::enum_<gpr::neb::PeriodicBandInitial>(
       m, "PeriodicBandInitial", nb::is_arithmetic(),
@@ -5102,7 +5169,8 @@ NB_MODULE(_core, m) {
       .def_rw("vibrational_stencil",
               &gpr_local_band_config_t::vibrational_stencil,
               "0 measures every coordinate. 1 measures the vibrational "
-              "directions. Any other value is rejected.")
+              "directions. 2 runs block-Lanczos index certification. "
+              "Any other value is rejected.")
       .def_rw("certificate_step", &gpr_local_band_config_t::certificate_step);
 
   nb::class_<gpr_periodic_band_config_t>(
@@ -5164,10 +5232,113 @@ NB_MODULE(_core, m) {
       "mode"_a,
       "Stencil of the next non-local NEB search on this thread.\n\n"
       "0 measures every coordinate. 1 measures the vibrational directions\n"
-      "and can resolve a borderline mode that 0 leaves unresolved. A local\n"
+      "and can resolve a borderline mode that 0 leaves unresolved. 2 runs\n"
+      "rgsaddle block-Lanczos index certification. A local\n"
       "or periodic band takes LocalBandConfig.vibrational_stencil instead.\n"
       "gp_neb and run_ocineb take GPNEBConfig.vibrational_stencil and\n"
       "discard a pending request.");
+
+  m.def(
+      "neb_request_rgmin_method",
+      [](const std::string &name) {
+        const int rc = gpr_neb_request_rgmin_method(name.c_str());
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "name"_a,
+      "Status: rgmin method of the next RGMIN_OPT band on this thread.");
+
+  m.def(
+      "neb_request_restart",
+      [](const std::string &path) {
+        const int rc = gpr_neb_request_restart(path.c_str());
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "path"_a, "Status: restart the next band from this archive.");
+
+  m.def(
+      "build_report", []() { return std::string(gpr_build_report()); },
+      "Library version, the commit when the build recorded one, and the "
+      "versions of the linked libraries.");
+
+  m.def(
+      "tile_threads", []() { return gpr_tile_threads(); },
+      "Requested kernel-tile threads.");
+
+  m.def(
+      "set_tile_threads",
+      [](int threads) {
+        const int rc = gpr_set_tile_threads(threads);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+      },
+      "threads"_a, "Status: kernel tile threads.");
+
+  nb::class_<NamedPotential>(m, "NamedPotential")
+      .def(nb::init<const std::string &, const std::string &>(), "name"_a,
+           "parameters"_a)
+      .def(
+          "energy",
+          [](NamedPotential &pot,
+             nb::ndarray<const double, nb::numpy> positions,
+             nb::ndarray<const int, nb::numpy> atomic_nrs,
+             nb::ndarray<const double, nb::numpy> box) {
+            if (positions.size() == 0 || positions.size() % 3 != 0)
+              throw std::invalid_argument(
+                  "positions length must be a positive multiple of 3");
+            const int n_atoms = static_cast<int>(positions.size() / 3);
+            if (atomic_nrs.size() < static_cast<std::size_t>(n_atoms) ||
+                box.size() < 9)
+              throw std::invalid_argument(
+                  "atomic numbers and a 9-vector box are required");
+            std::vector<double> force(positions.size(), 0.0);
+            double energy = 0.0;
+            const int rc = gpr_potential_force(
+                pot.handle, n_atoms, positions.data(), atomic_nrs.data(),
+                force.data(), &energy, nullptr, box.data());
+            if (rc != GPR_SUCCESS)
+              raise_for_c_status(rc);
+            return energy;
+          },
+          "positions"_a, "atomic_nrs"_a, "box"_a);
+
+  m.def(
+      "potential_from_name",
+      [](const std::string &name, const std::string &parameters) {
+        return std::make_unique<NamedPotential>(name, parameters);
+      },
+      "name"_a, "parameters"_a,
+      "Status: a named rgpot potential or a runtime engine library.");
+
+  m.def(
+      "minimize_potential",
+      [](NamedPotential &pot, nb::ndarray<const int, nb::numpy> atomic_nrs,
+         nb::ndarray<const double, nb::numpy> box,
+         nb::ndarray<const double, nb::numpy> x_init,
+         const gpr::AtomsConfiguration &atoms, int max_iter) {
+        if (x_init.size() == 0 || x_init.size() % 3 != 0)
+          throw std::invalid_argument(
+              "x_init length must be a positive multiple of 3");
+        CAtomsPtr raw = make_c_atoms_from_config(atoms);
+        gpr_minimize_config_t cfg = gpr_minimize_config_defaults();
+        cfg.max_iter = max_iter;
+        cfg.verbose = 0;
+        std::vector<double> x_final(x_init.size());
+        std::vector<double> g_final(x_init.size());
+        double energy = 0.0;
+        int converged = 0;
+        int calls = 0;
+        const int rc = gpr_minimize_potential(
+            pot.handle, atomic_nrs.data(), box.data(), x_init.data(),
+            static_cast<int>(x_init.size()), raw.get(), &cfg, x_final.data(),
+            &energy, g_final.data(), &converged, &calls);
+        if (rc != GPR_SUCCESS)
+          raise_for_c_status(rc);
+        return nb::make_tuple(x_final, energy, g_final, converged != 0, calls);
+      },
+      "pot"_a, "atomic_nrs"_a, "box"_a, "x_init"_a, "atoms"_a, "max_iter"_a,
+      "Status: gp_minimize on a named potential.");
 
   m.def(
       "neb_search_potential",
@@ -5964,6 +6135,15 @@ NB_MODULE(_core, m) {
       "thread per product. Workers share the tiles and panels of a\n"
       "factorization or solve. With OpenMP this also sets the team size\n"
       "for kernel and Hessian assembly.");
+  m.def(
+      "set_prior_mean_potential",
+      [](const std::string &spec) {
+        if (gpr_set_prior_mean_potential(spec.c_str()) != GPR_SUCCESS)
+          raise_gpridge("InternalError", "prior mean potential was refused");
+      },
+      "spec"_a,
+      "Thread-local rgpot potential used as the residual prior mean. "
+      "Empty clears it. A search that builds its own model reads it.");
   m.def(
       "set_training_product",
       [](const std::string &spec) {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,7 @@
 #endif
 
 #include "../../drivers/gprd/Gprd.h"
+#include "../../drivers/gprd/ResolvedRun.h"
 
 using namespace gprd::driver;
 
@@ -1149,25 +1151,49 @@ TEST(GprdCliTest, MetricKernelIsSelectable)
 
 TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 {
-    std::array<char*, 5> argv = {
+    std::array<char*, 7> argv = {
         const_cast<char*>("gprd"),
         const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
     };
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_FALSE(defaults.gp_environment_residuals);
+    EXPECT_EQ(defaults.gp_environment_residual_descriptor, "soap");
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
-    EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
+    EXPECT_EQ(selected.gp_environment_residual_descriptor, "ace");
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
+    auto soap_selected = selected;
+    soap_selected.gp_environment_residual_descriptor = "soap";
 #if defined(GPR_USE_FEATOMIC) || defined(GPR_HAS_RGDESC)
+    applyGpCliOptions(soap_selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
+    EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Soap);
+#else
+    EXPECT_THROW(applyGpCliOptions(soap_selected, dimer),
+                 std::invalid_argument);
+#endif
+#if defined(GPR_HAS_RGDESC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
     EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Ace);
 #else
     EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
 #endif
+    auto invalid = selected;
+    invalid.gp_environment_residual_descriptor = "unknown";
+    EXPECT_THROW(applyGpCliOptions(invalid, dimer), std::invalid_argument);
 }
 
 TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)
@@ -1592,6 +1618,28 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
     }
 }
 
+TEST(GprdCliTest, ClassicProfileKeepsExplicitLocalWindows)
+{
+    std::vector<const char*> flags = {
+        "gprd",     "--pos",
+        "pos.con",  "--gp-model-profile",
+        "gprd_zbl", "--gp-hssvd-local-active-set-size",
+        "7",        "--gp-hssvd-local-posterior-active-set-size",
+        "128"};
+    std::vector<char*> argv;
+    for (auto flag: flags)
+        argv.push_back(const_cast<char*>(flag));
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyGpCliOptions(parseCli(static_cast<int>(argv.size()), argv.data()),
+                      dimer);
+    const auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(gp->getHssvdLocalActiveSetSize(), 7);
+    EXPECT_EQ(gp->getHssvdLocalPosteriorActiveSetSize(), 128);
+}
+
 // The published default arm is MAP, which is what an omitted
 // --uncertainty-mode leaves in place. A positive --rff-features count is
 // part of that request. Classic profiles still clear a fixed count; they
@@ -1704,7 +1752,8 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
                            const gpr::Coord& orient,
                            const SearchSurface& surface,
                            const std::function<void(CliArgs&)>& configure,
-                           const char* trace)
+                           const char* trace,
+                           pot::PotentialWrapper::HvpFn hvp = nullptr)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
@@ -1715,6 +1764,14 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
         const double energy = surface(n, R, F);
         if (U) *U = energy;
     });
+    if (hvp) {
+        potential.setHvp([&actual, hvp = std::move(hvp)](
+                             long n, const double* R, const int* Z,
+                             const double* dir, double* hv, const double* box) {
+            ++actual;
+            hvp(n, R, Z, dir, hv, box);
+        });
+    }
 
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -1773,15 +1830,16 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
     gpr::Observation init_mid;
     init_mid.R = atoms.atoms_mov.positions;
 
-    atmd::AtomicDimer dimer;
-    dimer.setHdf5TracePath(trace);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms);
-
     CliArgs cli;
     cli.oracle_stencil_step = 1e-3;
     cli.dimer_index_recovery = false;
     cli.weak_mode_continuations = 0;
     configure(cli);
+    params.gp_nonperiodic.value = cli.gp_nonperiodic;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath(trace);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
     // A stencil file that the test names goes into a directory of this run.
     const gpr_test::TemporaryDirectory directory("gprd-search");
     if (!cli.oracle_stencil_output.empty())
@@ -1860,7 +1918,15 @@ EscapeSurfaceRun runEscapeSurface(
     atoms.n_pt = 1;
     gpr::Coord orient = gpr::Coord::Zero(1, 9);
     orient(0, 0) = 1.0;
-    return runSearch(atoms, orient, surface, configure, trace);
+    // Only the three molecular bond lengths enter this surface. The
+    // enclosing box supplies no restoring torque.
+    return runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.gp_nonperiodic = true;
+            configure(cli);
+        },
+        trace);
 }
 
 /// The count printed on one "Oracle calls (LABEL): N" line, or -1.
@@ -2027,7 +2093,7 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
     orient(0, 0) = 1.0;
     const auto surface = springsAtTheStart(
         atoms, {-1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 0.5, -20.0, 1.0}, 0.0);
-    for (const char* stencil: {"full", "vibrational"}) {
+    for (const char* stencil: {"full", "vibrational", "lanczos"}) {
         SCOPED_TRACE(stencil);
         const auto run = runSearch(
             atoms, orient, surface,
@@ -2045,6 +2111,174 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
     }
 }
 
+TEST(GprdCliTest, StandaloneForceStopLanczosWithoutOracleStencilFlag)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::AtomsConfiguration atoms;
+    atoms.positions = Eigen::MatrixXd::Zero(1, kDof);
+    atoms.id.resize(1, kAtoms);
+    atoms.atomicNrs.resize(1, kAtoms);
+    atoms.type.resize(1, kAtoms);
+    atoms.is_frozen.resize(1, kAtoms);
+    atoms.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+    for (int i = 0; i < kAtoms; ++i) {
+        atoms.positions(0, 3 * i) = 1.4 * i;
+        atoms.positions(0, 3 * i + 1) = 0.25 * (i % 3);
+        atoms.positions(0, 3 * i + 2) = 0.15 * (i % 2);
+        atoms.id(0, i) = i;
+        atoms.atomicNrs(0, i) = 6;
+        atoms.type(0, i) = 0;
+        atoms.is_frozen(0, i) = MOVING_ATOM;
+    }
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    const Eigen::VectorXd center = atoms.positions.row(0).transpose();
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(center, atoms.atomic_masses);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.2 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    gpr::Coord orient(1, kDof);
+    orient.row(0) = basis.col(0).normalized().transpose();
+
+    const SearchSurface surface = [&](long n, const double* R, double* F) {
+        const Eigen::Map<const Eigen::VectorXd> pos(R, 3 * n);
+        Eigen::Map<Eigen::VectorXd> force(F, 3 * n);
+        const Eigen::VectorXd dx = pos - center;
+        const Eigen::VectorXd g = H * dx;
+        force = -g;
+        return 0.5 * dx.dot(g);
+    };
+
+    const gpr_test::TemporaryDirectory tmp("gprd-lanczos");
+    const std::filesystem::path pos_path = tmp.path() / "pos.con";
+    const std::filesystem::path stencil_path =
+        tmp.path() / "oracle-stencil.json";
+
+    const auto run = runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.pos_file = pos_path.string();
+            cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
+            cli.vibrational_stencil = "lanczos";
+            cli.oracle_stencil_output.clear();
+        },
+        "gpridge_gprd_lanczos_standalone_test_out.h5");
+
+    EXPECT_TRUE(run.stencil_ok) << run.text;
+    EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                            "higher_order=0"),
+              std::string::npos)
+        << run.text;
+    const long cert_calls = printedOracleCalls(run.text, "certificate");
+    ASSERT_GT(cert_calls, 0) << run.text;
+    // Matrix-free Lanczos must use strictly fewer calls than the 2*(3N-6)
+    // vibrational finite-difference fallback.
+    EXPECT_LT(cert_calls, 2 * (kDof - 6)) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") + cert_calls,
+              run.actual)
+        << run.text;
+    ASSERT_TRUE(std::filesystem::exists(stencil_path));
+    std::ifstream in(stencil_path);
+    const std::string json((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    EXPECT_NE(json.find("\"complete\":true"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"first_order\":true"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"higher_order\":false"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"index\":\"first_order\""), std::string::npos)
+        << json;
+    EXPECT_NE(json.find("\"oracle_calls\":" + std::to_string(cert_calls)),
+              std::string::npos)
+        << json;
+}
+
+TEST(GprdCliTest, StandaloneForceStopLanczosUsesAnalyticHvpWhenAvailable)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::AtomsConfiguration atoms;
+    atoms.positions = Eigen::MatrixXd::Zero(1, kDof);
+    atoms.id.resize(1, kAtoms);
+    atoms.atomicNrs.resize(1, kAtoms);
+    atoms.type.resize(1, kAtoms);
+    atoms.is_frozen.resize(1, kAtoms);
+    atoms.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+    for (int i = 0; i < kAtoms; ++i) {
+        atoms.positions(0, 3 * i) = 1.4 * i;
+        atoms.positions(0, 3 * i + 1) = 0.25 * (i % 3);
+        atoms.positions(0, 3 * i + 2) = 0.15 * (i % 2);
+        atoms.id(0, i) = i;
+        atoms.atomicNrs(0, i) = 6;
+        atoms.type(0, i) = 0;
+        atoms.is_frozen(0, i) = MOVING_ATOM;
+    }
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    const Eigen::VectorXd center = atoms.positions.row(0).transpose();
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(center, atoms.atomic_masses);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.2 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    gpr::Coord orient(1, kDof);
+    orient.row(0) = basis.col(0).normalized().transpose();
+
+    const SearchSurface surface = [&](long n, const double* R, double* F) {
+        const Eigen::Map<const Eigen::VectorXd> pos(R, 3 * n);
+        Eigen::Map<Eigen::VectorXd> force(F, 3 * n);
+        const Eigen::VectorXd dx = pos - center;
+        const Eigen::VectorXd g = H * dx;
+        force = -g;
+        return 0.5 * dx.dot(g);
+    };
+    long hvp_calls = 0;
+    const pot::PotentialWrapper::HvpFn hvp =
+        [&](long n, const double*, const int*, const double* dir,
+            double* hv_out, const double*) {
+            ++hvp_calls;
+            const Eigen::Map<const Eigen::VectorXd> v(dir, 3 * n);
+            Eigen::Map<Eigen::VectorXd>(hv_out, 3 * n) = H * v;
+        };
+
+    const gpr_test::TemporaryDirectory tmp("gprd-lanczos-hvp");
+    const std::filesystem::path pos_path = tmp.path() / "pos.con";
+
+    const auto run = runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.pos_file = pos_path.string();
+            cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
+            cli.vibrational_stencil = "lanczos";
+            cli.oracle_stencil_output.clear();
+        },
+        "gpridge_gprd_lanczos_hvp_test_out.h5", hvp);
+
+    EXPECT_TRUE(run.stencil_ok) << run.text;
+    EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                            "higher_order=0"),
+              std::string::npos)
+        << run.text;
+    const long cert_calls = printedOracleCalls(run.text, "certificate");
+    ASSERT_GT(cert_calls, 0) << run.text;
+    EXPECT_GE(hvp_calls, cert_calls);
+    EXPECT_LT(cert_calls, 2 * (kDof - 6)) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") + cert_calls,
+              run.actual)
+        << run.text;
+    EXPECT_EQ(run.provider, static_cast<std::size_t>(run.actual)) << run.text;
+}
+
 // The two moving atoms of the row rest on a point with two negative modes.
 // The stencil measures the frame of every atom and the search moves two of
 // them: it leaves that point, as it does without a frozen atom, and ends on a
@@ -2056,7 +2290,7 @@ TEST(GprdCliTest, HigherOrderPointBesideAFrozenAtomIsLeft)
     orient(0, 0) = 1.0;
     const auto surface = springsAtTheStart(
         atoms, {-2.0, -1.0, 8.0, 8.0, 8.0, 8.0, 1.0, 1.0, 1.0}, 400.0);
-    for (const char* stencil: {"full", "vibrational"}) {
+    for (const char* stencil: {"full", "vibrational", "lanczos"}) {
         SCOPED_TRACE(stencil);
         const auto run = runSearch(
             atoms, orient, surface,
@@ -2984,4 +3218,701 @@ TEST(GprdCliTest, NoCiteFlagIsParsedAndSuppressesCitations)
         EXPECT_NE(emitted.str().find("--no-cite"), std::string::npos);
         EXPECT_NE(emitted.str().find("GPRIDGE_NO_CITE=1"), std::string::npos);
     }
+}
+
+namespace {
+
+struct NamedRgminMethod {
+    const char* name;
+    rgmin_method_t method;
+};
+
+constexpr NamedRgminMethod kAdmittedRgminMethods[] = {
+    {"lbfgs", RGMIN_LBFGS},
+    {"bfgs", RGMIN_BFGS},
+    {"sr1", RGMIN_SR1},
+    {"sr2", RGMIN_SR2},
+    {"steepest", RGMIN_STEEPEST},
+    {"adam", RGMIN_ADAM},
+    {"bb", RGMIN_BB},
+    {"fire", RGMIN_FIRE},
+    {"fire2", RGMIN_FIRE2},
+    {"dogleg", RGMIN_DOGLEG},
+    {"polak_ribiere", RGMIN_POLAK_RIBIERE},
+    {"fletcher_reeves", RGMIN_FLETCHER_REEVES},
+    {"hestenes_stiefel", RGMIN_HESTENES_STIEFEL},
+    {"dai_yuan", RGMIN_DAI_YUAN},
+    {"conjugate_descent", RGMIN_CONJUGATE_DESCENT},
+    {"hager_zhang", RGMIN_HAGER_ZHANG},
+    {"liu_storey", RGMIN_LIU_STOREY},
+    {"fr_pr", RGMIN_FR_PR},
+};
+
+void expectAdmittedRgminMethod(std::string_view name, rgmin_method_t expected)
+{
+    const rgmin_method_t sentinel =
+        expected == RGMIN_LBFGS ? RGMIN_BFGS : RGMIN_LBFGS;
+    rgmin_method_t out = sentinel;
+    EXPECT_TRUE(rgminMethodFromArg(name, out)) << std::string(name);
+    EXPECT_EQ(out, expected) << std::string(name);
+}
+
+void expectRefusedRgminMethod(std::string_view name)
+{
+    rgmin_method_t out = RGMIN_FIRE2;
+    EXPECT_FALSE(rgminMethodFromArg(name, out)) << std::string(name);
+    EXPECT_EQ(out, RGMIN_FIRE2) << std::string(name);
+}
+
+}  // namespace
+
+TEST(GprdCliTest, RgminMethodAdmitsEachKnownSpelling)
+{
+    static_assert(std::size(kAdmittedRgminMethods) == 18);
+    for (const auto& entry: kAdmittedRgminMethods)
+        expectAdmittedRgminMethod(entry.name, entry.method);
+}
+
+TEST(GprdCliTest, RgminMethodAcceptsAliasesAndFolding)
+{
+    const NamedRgminMethod aliases[] = {
+        {"sd", RGMIN_STEEPEST},         {"steepest_descent", RGMIN_STEEPEST},
+        {"cg", RGMIN_POLAK_RIBIERE},    {"pr", RGMIN_POLAK_RIBIERE},
+        {"fr", RGMIN_FLETCHER_REEVES},  {"hs", RGMIN_HESTENES_STIEFEL},
+        {"dy", RGMIN_DAI_YUAN},         {"cd", RGMIN_CONJUGATE_DESCENT},
+        {"hz", RGMIN_HAGER_ZHANG},      {"ls", RGMIN_LIU_STOREY},
+        {"barzilai_borwein", RGMIN_BB},
+    };
+    for (const auto& entry: aliases)
+        expectAdmittedRgminMethod(entry.name, entry.method);
+    for (const auto& entry: kAdmittedRgminMethods) {
+        std::string upper = entry.name;
+        std::string hyphen = entry.name;
+        std::string spaced = entry.name;
+        for (char& ch: upper) {
+            ch =
+                static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+        for (char& ch: hyphen) {
+            if (ch == '_') ch = '-';
+        }
+        for (char& ch: spaced) {
+            if (ch == '_') ch = ' ';
+        }
+        expectAdmittedRgminMethod(upper, entry.method);
+        expectAdmittedRgminMethod(hyphen, entry.method);
+        expectAdmittedRgminMethod(spaced, entry.method);
+    }
+}
+
+TEST(GprdCliTest, RgminMethodRefusesPsoNewtonRfoAndUnknown)
+{
+    for (const char* name:
+         {"pso", "PSO", "newton", "rfo", "Newton", "RFO", "not-a-method", ""}) {
+        expectRefusedRgminMethod(name);
+    }
+    expectRefusedRgminMethod("pr-plus");
+    atmd::AtomicDimer dimer;
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    gp->setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::SCG);
+    CliArgs cli;
+    cli.hyperparameter_mode = "rgmin:pso";
+    try {
+        applyHyperparameterMode(cli, dimer);
+        FAIL() << "pso was accepted";
+    } catch (const std::runtime_error& error) {
+        EXPECT_EQ(std::string(error.what()),
+                  "unknown rgmin method in --hyperparameter-mode: pso");
+    }
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    cli.hyperparameter_mode = "rgmin:newton";
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::runtime_error);
+    cli.hyperparameter_mode = std::string("rgmin:lbfgs\0x", 13);
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::runtime_error);
+    cli.hyperparameter_mode = "RGMIN:lbfgs";
+    EXPECT_THROW(applyHyperparameterMode(cli, dimer), std::invalid_argument);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    cli.hyperparameter_mode = "rgmin:sd";
+    applyHyperparameterMode(cli, dimer);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::RGMIN_OPT);
+    cli.hyperparameter_mode = "scg";
+    applyHyperparameterMode(cli, dimer);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+}
+
+TEST(GprdCliTest, RgminMethodHonorsViewLengthAndRefusesNul)
+{
+    const char raw[] = {'l', 'b', 'f', 'g', 's', 'X', 'X'};
+    expectAdmittedRgminMethod(std::string_view(raw, 5), RGMIN_LBFGS);
+    const char embedded[] = {'l', 'b', 'f', 'g', 's', '\0', 'x'};
+    expectRefusedRgminMethod(std::string_view(embedded, 7));
+    std::string text("lbfgs");
+    text.push_back('\0');
+    text.push_back('x');
+    expectRefusedRgminMethod(text);
+}
+
+namespace {
+
+struct PresetAtom {
+    const char* symbol;
+    double mass;
+    int frozen;
+};
+
+std::filesystem::path writePresetGeometry(const std::filesystem::path& dir,
+                                          const std::vector<PresetAtom>& atoms)
+{
+    const auto path = dir / "pos.con";
+    std::ofstream out(path);
+    out << "otgpd preset geometry\n0\n30 30 30\n90 90 90\n0 0\n0 0 0\n"
+        << atoms.size() << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        if (i) out << ' ';
+        out << '1';
+    }
+    out << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        if (i) out << ' ';
+        out << atoms[i].mass;
+    }
+    out << '\n';
+    for (std::size_t i = 0; i < atoms.size(); ++i) {
+        out << atoms[i].symbol << "\nCoordinates of Component " << (i + 1)
+            << '\n'
+            << (0.4 * static_cast<double>(i)) << " 0 0 " << atoms[i].frozen
+            << ' ' << (i + 1) << '\n';
+    }
+    return path;
+}
+
+CliArgs parsePresetArgs(const std::vector<std::string>& flags)
+{
+    std::vector<std::string> storage;
+    storage.reserve(flags.size() + 1);
+    storage.emplace_back("gprd");
+    storage.insert(storage.end(), flags.begin(), flags.end());
+    std::vector<char*> argv;
+    argv.reserve(storage.size());
+    for (auto& word: storage)
+        argv.push_back(word.data());
+    return parseCli(static_cast<int>(argv.size()), argv.data());
+}
+
+void loadPreset(const std::filesystem::path& geometry, CliArgs& cli,
+                gpr::InputParameters& parameters, atmd::AtomicDimer& dimer)
+{
+    gpr::CanonicalDimerDefaultOptions defaults =
+        gpr::gprdUnflaggedDimerOptions();
+    defaults.report_level = cli.report_level;
+    defaults.actdist_fro = cli.actdist_fro;
+    defaults.evict_frozen = cli.evict_frozen ? 1 : 0;
+    defaults.nn_frozen = cli.nn_frozen;
+    defaults.nn_auto = cli.nn_auto ? 1 : 0;
+    gpr::applyGprdDimerDefaults(parameters, defaults);
+    if (cli.preset == "otgpd") applyOtgpdParameters(parameters);
+    setUpProblemFromCon(
+        geometry.c_str(), nullptr, nullptr, dimer, parameters, nullptr, nullptr,
+        nullptr, nullptr, false, false,
+        cli.curvature_mode.empty() ? nullptr : cli.curvature_mode.c_str(),
+        cli.report_level_provided ? cli.report_level : -1, false, nullptr,
+        cli.max_outer_iterations, cli.preset == "otgpd");
+    applyGpCliOptions(cli, dimer);
+    applyDimerCliOptions(cli, dimer);
+}
+
+void expectCampaignValues(const CliArgs& cli,
+                          const gpr::InputParameters& parameters,
+                          atmd::AtomicDimer& dimer, double prior_nu)
+{
+    EXPECT_EQ(cli.preset, "otgpd");
+    EXPECT_EQ(cli.model_profile, "gprd_zbl");
+    EXPECT_FALSE(cli.use_hssvd);
+    EXPECT_EQ(cli.gp_max_observations, 0);
+    EXPECT_FALSE(cli.dimer_index_recovery);
+    EXPECT_FALSE(cli.principled_nugget);
+    EXPECT_FALSE(cli.ls_prior);
+    EXPECT_FALSE(cli.subset_failure_escalation);
+    EXPECT_TRUE(dimer.otgpdSearch());
+    EXPECT_TRUE(cli.hyperparameter_mode.empty());
+
+    EXPECT_DOUBLE_EQ(parameters.dimer_sep.value, 0.01);
+    EXPECT_EQ(parameters.method_rot.value, "LBFGS_alg");
+    EXPECT_EQ(parameters.method_trans.value, "LBFGS_alg");
+    EXPECT_DOUBLE_EQ(parameters.param_trans.value[0], 0.1);
+    EXPECT_DOUBLE_EQ(parameters.param_trans.value[1], 0.05);
+    EXPECT_DOUBLE_EQ(parameters.rotation_removal_projection_threshold.value,
+                     50000.0);
+    EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 30.3);
+    EXPECT_DOUBLE_EQ(parameters.T_dimer.value, 0.01);
+    EXPECT_EQ(parameters.convergence_force_norm.value, 0);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_init.value, 0.0873);
+    EXPECT_EQ(parameters.num_iter_initrot.value, 6);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_gp.value, 0.1);
+    EXPECT_EQ(parameters.num_iter_rot_gp.value, 10);
+    EXPECT_EQ(parameters.divisor_T_dimer_gp.value, 10);
+    EXPECT_DOUBLE_EQ(parameters.disp_max.value, 0.5);
+    EXPECT_DOUBLE_EQ(parameters.ratio_at_limit.value, 2.0 / 3.0);
+    EXPECT_EQ(parameters.num_bigiter.value, 300);
+    EXPECT_EQ(parameters.num_iter.value, 200);
+    EXPECT_EQ(parameters.islarge_num_iter.value, 1);
+    EXPECT_EQ(parameters.eval_image1.value, 0);
+    EXPECT_EQ(parameters.initrot_nogp.value, 0);
+    EXPECT_FALSE(parameters.use_prune.value);
+    EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-7);
+    EXPECT_DOUBLE_EQ(parameters.sigma2.value, 1e-5);
+    EXPECT_DOUBLE_EQ(parameters.jitter_sigma2.value, 0.0);
+    EXPECT_DOUBLE_EQ(parameters.prior_mu.value, 0.0);
+    EXPECT_DOUBLE_EQ(parameters.prior_nu.value, prior_nu);
+    EXPECT_DOUBLE_EQ(parameters.prior_s2.value, 1.0);
+    EXPECT_EQ(parameters.optimization_alg.value, "SCG_opt");
+    EXPECT_EQ(parameters.max_iter.value, 400);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_func.value, 1e-2);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_sol.value, 1e-2);
+    EXPECT_DOUBLE_EQ(parameters.lambda.value, 100.0);
+    EXPECT_DOUBLE_EQ(parameters.lambda_limit.value, 1e16);
+    EXPECT_EQ(parameters.es_dist_metric.value, DistanceMetricType::EMD);
+    EXPECT_DOUBLE_EQ(parameters.es_threshold.value, 0.4);
+    EXPECT_TRUE(parameters.es_use_adaptive_threshold.value);
+    EXPECT_DOUBLE_EQ(parameters.es_t_min.value, 0.15);
+    EXPECT_DOUBLE_EQ(parameters.es_delta_explore.value, 0.35);
+    EXPECT_EQ(parameters.es_half_life.value, 50);
+    EXPECT_DOUBLE_EQ(parameters.es_adaptive_A.value, 1.3);
+    EXPECT_DOUBLE_EQ(parameters.es_adaptive_floor.value, 0.25);
+    EXPECT_EQ(parameters.fps_metric.value, DistanceMetricType::EMD);
+    EXPECT_EQ(parameters.fps_history.value, 10);
+
+    EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.01);
+    EXPECT_FALSE(dimer.getEvaluateImage1EachPhase());
+    EXPECT_EQ(dimer.maxObservations(), 0);
+    EXPECT_FALSE(dimer.measuredIndexRecoveryEnabled());
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_FALSE(gp->getHssvdBackend());
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::SCG);
+    EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_FALSE(gp->activePosteriorRefitsEnabled());
+    EXPECT_DOUBLE_EQ(gp->getSigma2(), 1e-7);
+    EXPECT_DOUBLE_EQ(gp->getLikGaussian().getSigma2(), 1e-5);
+    EXPECT_DOUBLE_EQ(
+        gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+        prior_nu);
+    EXPECT_EQ(gp->getOptimizationSubsetHistory(), 10);
+    EXPECT_FALSE(gp->getPrincipledNugget());
+    EXPECT_FALSE(gp->subsetFailureEscalation());
+    EXPECT_FALSE(gp->getUseLsPrior());
+    EXPECT_TRUE(gp->otgpdFit());
+    EXPECT_FALSE(gp->getFitStepStop());
+    EXPECT_FALSE(gp->getObjectiveStationaritySkipAuto());
+    EXPECT_DOUBLE_EQ(gp->getLengthscaleFloor(), 0.0);
+}
+
+std::string presetError(const std::vector<std::string>& flags)
+{
+    try {
+        parsePresetArgs(flags);
+    } catch (const std::invalid_argument& error) {
+        return error.what();
+    }
+    return {};
+}
+
+}  // namespace
+
+TEST(GprdCliTest, OtgpdPresetInstallsTheCampaign)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-campaign");
+    const auto geometry = writePresetGeometry(dir.path(), {{"H", 1.008, 0}});
+    auto cli =
+        parsePresetArgs({"--preset", "otgpd", "--pos", geometry.string()});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+    expectCampaignValues(cli, parameters, dimer, 28.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetPriorNuCountsMovingElements)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-nu");
+    auto expect_nu = [&](const std::vector<PresetAtom>& atoms, double nu) {
+        const auto geometry = writePresetGeometry(dir.path(), atoms);
+        auto cli =
+            parsePresetArgs({"--preset", "otgpd", "--pos", geometry.string()});
+        gpr::InputParameters parameters;
+        atmd::AtomicDimer dimer;
+        loadPreset(geometry, cli, parameters, dimer);
+        EXPECT_DOUBLE_EQ(parameters.prior_nu.value, nu);
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        EXPECT_DOUBLE_EQ(
+            gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+            nu);
+    };
+    expect_nu({{"H", 1.008, 0}}, 28.0);
+    expect_nu({{"H", 1.008, 0}, {"Cu", 63.546, 1}, {"O", 15.999, 0}}, 28.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"Cu", 63.546, 1}},
+              28.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"B", 10.81, 0}},
+              32.0);
+    expect_nu({{"H", 1.008, 0},
+               {"He", 4.003, 0},
+               {"Li", 6.941, 0},
+               {"Be", 9.012, 0},
+               {"B", 10.81, 0},
+               {"Cu", 63.546, 1}},
+              32.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetExplicitFlagsWinInEitherOrder)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-order");
+    const auto geometry = writePresetGeometry(dir.path(), {{"Ne", 20.180, 0}});
+    const std::vector<std::string> flags = {
+        "--gp-hssvd",
+        "false",
+        "--gp-model-profile",
+        "gprd_zbl",
+        "--principled-nugget",
+        "false",
+        "--converged-force",
+        "0.2",
+        "--max-outer-iterations",
+        "25",
+        "--actdist-fro",
+        "12.5",
+        "--report-level",
+        "0",
+        "--convergence-force-norm",
+        "linf",
+        "--hyperparameter-mode",
+        "scg",
+        "--curvature-mode",
+        "exact",
+        "--profile-energy-split",
+        "true",
+        "--profile-gradient-split",
+        "false",
+        "--gp-pair-cutoff",
+        "0",
+        "--gp-seed-noise",
+        "destination",
+        "--secant-seed-curvature",
+        "false",
+        "--dimer-hssvd-analytic-curvature",
+        "false",
+        "--dimer-imspe-soft-threshold",
+        "0",
+    };
+    std::vector<std::string> preset_first = {"--preset", "otgpd", "--pos",
+                                             geometry.string()};
+    preset_first.insert(preset_first.end(), flags.begin(), flags.end());
+    std::vector<std::string> preset_last = {"--pos", geometry.string()};
+    preset_last.insert(preset_last.end(), flags.begin(), flags.end());
+    preset_last.push_back("--preset");
+    preset_last.push_back("otgpd");
+
+    for (const auto& order: {preset_first, preset_last}) {
+        auto cli = parsePresetArgs(order);
+        gpr::InputParameters parameters;
+        atmd::AtomicDimer dimer;
+        loadPreset(geometry, cli, parameters, dimer);
+
+        EXPECT_EQ(cli.report_level, 0);
+        EXPECT_TRUE(cli.report_level_provided);
+        EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 12.5);
+        EXPECT_EQ(parameters.num_bigiter.value, 25);
+        const Eigen::RowVector3d gradient(3.0, 4.0, 0.0);
+        EXPECT_DOUBLE_EQ(
+            dimer.convergenceForceNorm(Eigen::RowVectorXd(), gradient), 4.0);
+        EXPECT_EQ(parameters.report_level.value, 0);
+        EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-7);
+        EXPECT_DOUBLE_EQ(parameters.prior_nu.value, 28.0);
+        EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.2);
+        auto* gp = dimer.getGPRModel();
+        ASSERT_NE(gp, nullptr);
+        EXPECT_TRUE(gp->otgpdFit());
+        EXPECT_FALSE(gp->getFitStepStop());
+        EXPECT_FALSE(gp->getObjectiveStationaritySkipAuto());
+        EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::SCG);
+        EXPECT_EQ(parameters.curvature_mode.value, "exact");
+        EXPECT_TRUE(cli.profile_energy_split);
+        EXPECT_FALSE(cli.profile_gradient_split);
+        EXPECT_TRUE(gp->getProfileEnergySplit());
+        EXPECT_FALSE(gp->getProfileGradientSplit());
+        EXPECT_DOUBLE_EQ(cli.gp_pair_cutoff, 0.0);
+    }
+}
+
+TEST(GprdCliTest, OtgpdPresetRejectsFlagsThatChangeTheMethod)
+{
+    const std::vector<std::vector<std::string>> conflicts = {
+        {"--gp-hssvd", "true"},
+        {"--gp-model-profile", "extended"},
+        {"--gp-max-observations", "128"},
+        {"--dimer-index-recovery", "true"},
+        {"--principled-nugget", "true"},
+        {"--ls-prior", "true"},
+        {"--gp-subset-failure-escalation", "true"},
+        {"--gp-model-profile", "nope"},
+        {"--hyperparameter-mode", "rgmin:lbfgs"},
+        {"--hyperparameter-objective", "loo"},
+        {"--hyperparameter-objective", "local-loo"},
+        {"--uncertainty-mode", "laplace"},
+        {"--curvature-mode", "finite_difference"},
+        {"--gp-environment-types", "types.txt"},
+        {"--gp-pair-cutoff", "2"},
+        {"--secant-seed-curvature", "true"},
+        {"--secant-hessian-consistency", "true"},
+        {"--dimer-imspe-soft-threshold", "0.2"},
+        {"--dimer-pre-oracle-emd-near-skip", "true"},
+        {"--dimer-hssvd-analytic-curvature", "true"},
+        {"--gp-seed-noise", "archive"},
+        {"--gp-fit-warm-start"},
+        {"--theta-shift-skip-auto", "true"},
+        {"--gp-zbl-prior-mean", "true"},
+        {"--gp-ff-prior-mean", "true"},
+        {"--gp-init", "saved.gpr"},
+        {"--restart", "saved.gpr"},
+        {"--gp-seed-archive", "seeds"},
+        {"--variance-accept-tau", "0.1"},
+        {"--eval-image1-each-phase", "true"},
+        {"--gp-map-warm-start", "true"},
+        {"--gp-map-warm-start"},
+        {"--gp-metric-kernel-only", "true"},
+        {"--gp-ls-seed-chemical-floor", "true"},
+        {"--gp-prior-mean-statistic", "max"},
+        {"--gp-output-scale-floor", "true"},
+        {"--dimer-project-rotations", "false"},
+        {"--dimer-energy-floor", "1.5"},
+    };
+    for (const auto& conflict: conflicts) {
+        for (const bool preset_first: {true, false}) {
+            std::vector<std::string> flags;
+            if (preset_first) {
+                flags = {"--preset", "otgpd", "--pos", "pos.con"};
+                flags.insert(flags.end(), conflict.begin(), conflict.end());
+            } else {
+                flags = {"--pos", "pos.con"};
+                flags.insert(flags.end(), conflict.begin(), conflict.end());
+                flags.push_back("--preset");
+                flags.push_back("otgpd");
+            }
+            const auto error = presetError(flags);
+            EXPECT_NE(error.find(conflict[0]), std::string::npos)
+                << conflict[0];
+            EXPECT_NE(error.find("--preset"), std::string::npos) << conflict[0];
+        }
+    }
+}
+
+TEST(GprdCliTest, ClassicProfileKeepsItsFitStopsWithoutThePreset)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-classic");
+    const auto geometry = writePresetGeometry(dir.path(), {{"H", 1.008, 0}});
+    auto cli = parsePresetArgs(
+        {"--pos", geometry.string(), "--gp-model-profile", "gprd_zbl"});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_FALSE(gp->otgpdFit());
+    EXPECT_TRUE(gp->getFitStepStop());
+    EXPECT_TRUE(gp->getObjectiveStationaritySkipAuto());
+    EXPECT_GT(gp->getLengthscaleFloor(), 0.0);
+}
+
+TEST(GprdCliTest, OtgpdPresetAcceptsFlagsThatMatchTheMethod)
+{
+    const std::vector<std::vector<std::string>> matching = {
+        {"--gp-hssvd", "false"},
+        {"--gp-model-profile", "gprd_zbl"},
+        {"--gp-max-observations", "0"},
+        {"--dimer-index-recovery", "false"},
+        {"--principled-nugget", "false"},
+        {"--ls-prior", "false"},
+        {"--gp-subset-failure-escalation", "false"},
+        {"--hyperparameter-mode", "scg"},
+        {"--hyperparameter-objective", "nlml"},
+        {"--uncertainty-mode", "map"},
+        {"--gp-metric-kernel", "off"},
+        {"--eval-image1-each-phase", "false"},
+        {"--gp-map-warm-start", "false"},
+        {"--gp-metric-kernel-only", "false"},
+        {"--gp-ls-seed-chemical-floor", "false"},
+        {"--gp-prior-mean-statistic", "mean"},
+        {"--gp-output-scale-floor", "false"},
+        {"--dimer-project-rotations", "true"},
+    };
+    for (const auto& match: matching) {
+        for (const bool preset_first: {true, false}) {
+            std::vector<std::string> flags;
+            if (preset_first) {
+                flags = {"--preset", "otgpd", "--pos", "pos.con"};
+                flags.insert(flags.end(), match.begin(), match.end());
+            } else {
+                flags = {"--pos", "pos.con"};
+                flags.insert(flags.end(), match.begin(), match.end());
+                flags.push_back("--preset");
+                flags.push_back("otgpd");
+            }
+            EXPECT_TRUE(presetError(flags).empty()) << match[0];
+        }
+    }
+}
+
+TEST(GprdCliTest, OtgpdPresetRejectsOtherValuesAndAMissingGeometry)
+{
+    const auto other = presetError({"--preset", "other", "--pos", "pos.con"});
+    EXPECT_NE(other.find("--preset"), std::string::npos);
+    EXPECT_NE(other.find("other"), std::string::npos);
+
+    const auto folded = presetError({"--preset", "OTGPD", "--pos", "pos.con"});
+    EXPECT_NE(folded.find("--preset"), std::string::npos);
+
+    const auto missing = presetError({"--preset", "otgpd"});
+    EXPECT_NE(missing.find("--preset"), std::string::npos);
+    EXPECT_NE(missing.find("--pos"), std::string::npos);
+
+    const auto with_config = presetError(
+        {"--preset", "otgpd", "--config", "params.toml", "--pos", "pos.con"});
+    EXPECT_NE(with_config.find("--preset"), std::string::npos);
+    EXPECT_NE(with_config.find("--config"), std::string::npos);
+
+    const auto config_first = presetError(
+        {"--config", "params.toml", "--preset", "otgpd", "--pos", "pos.con"});
+    EXPECT_NE(config_first.find("--preset"), std::string::npos);
+    EXPECT_NE(config_first.find("--config"), std::string::npos);
+}
+
+TEST(GprdCliTest, OtgpdPresetLeavesAnUnflaggedRunAlone)
+{
+    gpr_test::TemporaryDirectory dir("otgpd-plain");
+    const auto geometry =
+        writePresetGeometry(dir.path(), {{"H", 1.008, 0}, {"O", 15.999, 0}});
+    auto cli = parsePresetArgs({"--pos", geometry.string()});
+    gpr::InputParameters parameters;
+    atmd::AtomicDimer dimer;
+    loadPreset(geometry, cli, parameters, dimer);
+
+    EXPECT_TRUE(cli.preset.empty());
+    EXPECT_FALSE(dimer.otgpdSearch());
+    EXPECT_FALSE(dimer.getGPRModel()->otgpdFit());
+    EXPECT_EQ(cli.model_profile, "extended");
+    EXPECT_TRUE(cli.use_hssvd);
+    EXPECT_EQ(cli.gp_max_observations, 128);
+    EXPECT_TRUE(cli.dimer_index_recovery);
+    EXPECT_TRUE(cli.principled_nugget);
+    EXPECT_TRUE(cli.ls_prior);
+    EXPECT_TRUE(cli.subset_failure_escalation);
+    EXPECT_DOUBLE_EQ(parameters.T_dimer.value, 0.1);
+    EXPECT_DOUBLE_EQ(parameters.actdist_fro.value, 30.3);
+    EXPECT_DOUBLE_EQ(parameters.gp_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.jitter_sigma2.value, 1e-4);
+    EXPECT_DOUBLE_EQ(parameters.prior_nu.value, 20.0);
+    EXPECT_DOUBLE_EQ(parameters.T_anglerot_gp.value, 0.01);
+    EXPECT_EQ(parameters.num_iter_rot_gp.value, 0);
+    EXPECT_EQ(parameters.islarge_num_iter.value, 2);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_func.value, 1e-3);
+    EXPECT_DOUBLE_EQ(parameters.tolerance_sol.value, 1e-3);
+    EXPECT_DOUBLE_EQ(parameters.es_threshold.value, 1.2);
+    EXPECT_FALSE(parameters.es_use_adaptive_threshold.value);
+    EXPECT_EQ(parameters.num_bigiter.value, 300);
+    EXPECT_EQ(parameters.fps_history.value, 10);
+    EXPECT_DOUBLE_EQ(dimer.getConvergenceForce(), 0.1);
+    EXPECT_TRUE(dimer.getEvaluateImage1EachPhase());
+    EXPECT_EQ(dimer.maxObservations(), 128);
+    EXPECT_TRUE(dimer.measuredIndexRecoveryEnabled());
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::EXTENDED);
+    EXPECT_TRUE(gp->getHssvdBackend());
+    EXPECT_DOUBLE_EQ(
+        gp->getSexpAtCovarianceFunction().getPriorParametersSqrtt().getNu(),
+        20.0);
+    EXPECT_TRUE(gp->getPrincipledNugget());
+    EXPECT_TRUE(gp->subsetFailureEscalation());
+}
+
+TEST(GprdCliTest, RecordsInternalCoordinatesAndTheResidualDescriptor)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    const auto lines = cliArgLines(cli);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(), "use_sella_internal=true"),
+              1);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(),
+                         "gp_environment_residual_descriptor=ace"),
+              1);
+}
+
+TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)
+{
+    std::array<char*, 3> default_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    const auto default_cli = parseCli(default_argv.size(), default_argv.data());
+    EXPECT_FALSE(default_cli.use_sella_internal);
+    EXPECT_FALSE(default_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer preserved;
+    configureSeedKernelDimer(preserved);
+    preserved.setUseSellaInternal(true);
+    applyDimerCliOptions(default_cli, preserved);
+    EXPECT_TRUE(preserved.useSellaInternal());
+
+    std::array<char*, 4> bare_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto bare_cli = parseCli(bare_argv.size(), bare_argv.data());
+    EXPECT_TRUE(bare_cli.use_sella_internal);
+    EXPECT_TRUE(bare_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer enabled;
+    configureSeedKernelDimer(enabled);
+    applyDimerCliOptions(bare_cli, enabled);
+    EXPECT_TRUE(enabled.useSellaInternal());
+
+    std::array<char*, 5> false_argv = {
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--use-sella-internal"),
+        const_cast<char*>("false"),
+    };
+    const auto false_cli = parseCli(false_argv.size(), false_argv.data());
+    EXPECT_FALSE(false_cli.use_sella_internal);
+    EXPECT_TRUE(false_cli.use_sella_internal_set);
+
+    applyDimerCliOptions(false_cli, enabled);
+    EXPECT_FALSE(enabled.useSellaInternal());
 }

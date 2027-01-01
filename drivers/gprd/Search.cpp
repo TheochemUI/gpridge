@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/prior/PotentialPriorMean.h"
 
 namespace gprd::driver {
 
@@ -12,11 +13,17 @@ namespace gprd::driver {
 // main
 // ---------------------------------------------------------------------------
 
-void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
+long executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         pot::PotentialWrapper& potential, CliArgs& cli,
                         std::array<double, 9>& validation_cell,
                         bool& oracle_stencil_ok)
 try {
+    gpr::cli::checkResidualMean(
+        cli.gp_prior_mean_potential, cli.potential, [&] {
+            return gpr::priors::priorMeanRepeatsOracle(
+                atomic_dimer.atoms_config, cli.gp_prior_mean_potential,
+                cli.potential, potential);
+        });
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
     atomic_dimer.setSecantHessianConfig(secantConfigFromCli(cli));
@@ -34,12 +41,10 @@ try {
         if (atomic_dimer.getRelaxationTerminationReason() ==
             atmd::DimerRelaxationTerminationReason::WallClockLimit) {
             oracle_stencil_ok = false;
-            reportDimerSearch(atomic_dimer, false);
-            return;
+            return reportDimerSearch(atomic_dimer, false);
         }
         if (!gpr::optim::forceStopCertificatePlanned(force_stop)) {
-            reportDimerSearch(atomic_dimer, true);
-            return;
+            return reportDimerSearch(atomic_dimer, true);
         }
         const bool force_already_under_tolerance =
             atomic_dimer.getConverged() &&
@@ -151,8 +156,7 @@ try {
             } else if (!outcome.certified) {
                 oracle_stencil_ok = false;
             }
-            reportDimerSearch(atomic_dimer, oracle_stencil_ok);
-            return;
+            return reportDimerSearch(atomic_dimer, oracle_stencil_ok);
         }
         break;
     }
@@ -428,11 +432,11 @@ try {
         }
         atomic_dimer.execute(potential);
     }
-    reportDimerSearch(atomic_dimer, oracle_stencil_ok);
+    return reportDimerSearch(atomic_dimer, oracle_stencil_ok);
 } catch (const gpr::WallClockLimitReached&) {
     atomic_dimer.stopForWallClockLimit();
     oracle_stencil_ok = false;
-    reportDimerSearch(atomic_dimer, false);
+    return reportDimerSearch(atomic_dimer, false);
 }
 
 }  // namespace gprd::driver

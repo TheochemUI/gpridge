@@ -984,7 +984,8 @@ struct UnitQuadratic {
 };
 
 void fitUnitQuadratic(funcmin::RgminScg& optimizer, Eigen::VectorXd& theta,
-                      double tolerance_sol, double tolerance_func, int max_iter)
+                      double tolerance_sol, double tolerance_func, int max_iter,
+                      bool barrier_only)
 {
     gpr::ScgOptimizationSettings settings;
     settings.common.max_iter = max_iter;
@@ -995,6 +996,11 @@ void fitUnitQuadratic(funcmin::RgminScg& optimizer, Eigen::VectorXd& theta,
     settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
     optimizer.setAlgorithmSettings(settings);
     funcmin::MapObjectiveConfig cfg;
+    if (barrier_only) {
+        cfg.barrier_only = true;
+        cfg.barrier_strength = 0.0;
+        cfg.max_log_magnSigma2 = 40.0;
+    }
     const gpr::EigenMatrix x(0, 0);
     const Eigen::VectorXd empty(0);
     UnitQuadratic objective;
@@ -1014,7 +1020,7 @@ TEST_F(SCGTest, RgminScgStepToleranceOnTheLastIterationIsConvergence)
     funcmin::RgminScg optimizer;
     Eigen::VectorXd theta(1);
     theta << 1.0;
-    fitUnitQuadratic(optimizer, theta, 0.2, 0.2, 1);
+    fitUnitQuadratic(optimizer, theta, 0.2, 0.2, 1, false);
     ASSERT_EQ(optimizer.completedIterations, 1);
     ASSERT_NEAR(theta(0), 10.0 / 11.0, 1e-8);
     EXPECT_FALSE(optimizer.failedOptim);
@@ -1028,11 +1034,86 @@ TEST_F(SCGTest, RgminScgSpentIterationBudgetStaysExhausted)
     funcmin::RgminScg optimizer;
     Eigen::VectorXd theta(1);
     theta << 1.0;
-    fitUnitQuadratic(optimizer, theta, 1e-8, 1e-8, 1);
+    fitUnitQuadratic(optimizer, theta, 1e-8, 1e-8, 1, false);
     EXPECT_EQ(optimizer.completedIterations, 1);
     EXPECT_TRUE(optimizer.failedOptim);
     EXPECT_TRUE(optimizer.exhaustedIterationBudget);
 }
+
+#if RGMIN_ABI_VERSION_MINOR >= 81
+TEST_F(SCGTest, RgminScgOtgpdStallKeepsTheLastAcceptedPoint)
+{
+    // The first accepted step of this quadratic moves 1 to 10/11.
+    // lambda_limit then stalls the run. rgmin writes no point on that
+    // stall. The barrier-only fit keeps 10/11.
+    funcmin::RgminScg optimizer;
+    Eigen::VectorXd theta(1);
+    theta << 1.0;
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 20;
+    settings.common.report_level = 0;
+    settings.common.tolerance_sol = 1e-8;
+    settings.common.tolerance_func = 1e-8;
+    settings.lambda = 10.0;
+    settings.lambda_limit = 1.0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    optimizer.setAlgorithmSettings(settings);
+    funcmin::MapObjectiveConfig cfg;
+    cfg.barrier_only = true;
+    cfg.barrier_strength = 0.0;
+    cfg.max_log_magnSigma2 = 40.0;
+    const gpr::EigenMatrix x(0, 0);
+    const Eigen::VectorXd empty(0);
+    UnitQuadratic objective;
+    optimizer.optimize(x, empty, empty, theta,
+                       &UnitQuadratic::evaluateEnergyAndGradient, objective,
+                       0.0, empty, &cfg);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_NEAR(theta(0), 10.0 / 11.0, 1e-8);
+}
+
+TEST_F(SCGTest, RgminScgOtgpdStopsWhenEitherToleranceHolds)
+{
+    // The first step moves 1/11 and lowers the objective by 0.087.
+    // Either test alone ends the fit, also on the last allowed iteration.
+    for (const int max_iter: {1, 50}) {
+        for (const bool by_step: {true, false}) {
+            funcmin::RgminScg optimizer;
+            Eigen::VectorXd theta(1);
+            theta << 1.0;
+            fitUnitQuadratic(optimizer, theta, by_step ? 0.2 : 1e-8,
+                             by_step ? 1e-8 : 0.2, max_iter, true);
+            EXPECT_EQ(optimizer.completedIterations, 1);
+            EXPECT_NEAR(theta(0), 10.0 / 11.0, 1e-8);
+            EXPECT_FALSE(optimizer.failedOptim);
+            EXPECT_FALSE(optimizer.exhaustedIterationBudget);
+        }
+    }
+}
+
+TEST_F(SCGTest, RgminScgOtgpdComparesWithThePreviousAcceptedValue)
+{
+    // The fifth step is the first to lower the objective by less than 0.05.
+    funcmin::RgminScg optimizer;
+    Eigen::VectorXd theta(1);
+    theta << 1.0;
+    fitUnitQuadratic(optimizer, theta, 1e-8, 0.05, 50, true);
+    EXPECT_FALSE(optimizer.failedOptim);
+    EXPECT_EQ(optimizer.completedIterations, 5);
+    EXPECT_NEAR(theta(0), 0.115625, 1e-5);
+}
+
+TEST_F(SCGTest, RgminScgOtgpdSpentIterationBudgetStaysExhausted)
+{
+    funcmin::RgminScg optimizer;
+    Eigen::VectorXd theta(1);
+    theta << 1.0;
+    fitUnitQuadratic(optimizer, theta, 1e-8, 1e-8, 1, true);
+    EXPECT_EQ(optimizer.completedIterations, 1);
+    EXPECT_TRUE(optimizer.failedOptim);
+    EXPECT_TRUE(optimizer.exhaustedIterationBudget);
+}
+#endif
 
 TEST_F(SCGTest, RgminScgReportsItsStepsWhenAStopRequestFollowsTheRun)
 {

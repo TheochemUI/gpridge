@@ -11,20 +11,18 @@ A surrogate instanton search is only as good as the reference it is compared wit
 The reference must use native energies, gradients and Hessians, count every potential call, and treat the rigid-body and phase modes of a molecule correctly.
 This page defines that reference calculation.
 
-*Status:* implemented as library code in =gpr/quantum/= and benchmark executables in =bench/quantum/=.
-No =gprn= or =gprd= flag runs it.
-It is a reference for benchmarks, not a search driver.
+*Status:* the reflected ring and the fixed-energy band are =optimize_arc= and =LineNebSession= in rginstanton.
+See [[https://rginstanton.rgoswami.me/line-neb.html][Host-stepped LI-NEB]], [[https://rginstanton.rgoswami.me/thermal.html][Instantons at a fixed temperature]] and [[file:../../howto/instanton_owners.org][Where the instanton units went]].
+The molecular geometry and the reduced Gaussian trace stay in =gpr/quantum/=.
+Recorded measurements stay in =bench/quantum/evidence/=.
 
 The C++ molecular reference calculation evaluates native energies, Cartesian energy gradients and physical force-difference Hessians.
 It checks the stationary path and its fluctuation factor separately.
 The implementation uses atomic units: coordinates in Bohr, masses in electron masses, energies in Hartree and hbar = 1.
 XYZ input passes through readcon; imported atom IDs restore trajectory order after CON species grouping.
 
-The benchmark executable is =bench/quantum/bench_cbe_instanton.cpp=.
-It refines the native CBE saddle, follows a nonzero canonical ring through temperature continuation in =optimizeReflectedPotentialPath= and measures its physical Hessians.
-For a multi-frame CON trajectory, =highest-energy-frame= selects the native maximum-energy frame as the saddle-refinement guess; the refined structure must still pass the index-one stationarity checks before a rate is evaluated.
-Reference preparation, path gradients, fluctuation gradients and wall times have separate counters.
-A native CBE gradient request uses 37 potential evaluations: one at the geometry and two for each of the 18 Cartesian coordinates, from central differences with a 1e-5 Bohr step (=native_energy_calls_per_gradient= and =gradient_difference_step_bohr= in =bench/quantum/bench_cbe_line_integral.cpp=).
+A native saddle refinement still has to pass the index-one stationarity checks before a rate is evaluated.
+Reference preparation, path gradients, fluctuation gradients and wall times have separate counters in the recorded measurements.
 
 The molecular DFT oracle consumes full-precision native task records and Cartesian analytic Hessians.
 The human-readable gradient table does not retain enough digits for stationary reference refinement.
@@ -230,7 +228,7 @@ Unlike the uniform formula above, this segment form allows unequal link duration
 It is exact for the supplied quadratic link Hessians, not for anharmonic fluctuations or unmeasured native curvatures.
 
 =reducePeriodicGaussianGLE= and =reduceGaussianSegmentsGLE= implement these two finite-dimensional Schur reductions.
-Their trace results can be supplied to =logImFSaddleFamilyRate= when the phase normal lies in the retained subspace.
+Their trace results can be supplied to =log_family_rate= in rginstanton when the phase normal lies in the retained subspace.
 The determinant identity is algebraic verification; it does not qualify a chosen active space, Gaussian bath, or native material curvature.
 
 An extended periodic material has a different rigid-mode and volume convention from an isolated nonlinear molecule.

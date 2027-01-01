@@ -4,9 +4,10 @@
 
 #include "GeodesicHeatEnergyForceKernel.h"
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/Eigenvalues>
 #include <cmath>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>

@@ -512,7 +512,7 @@ void InverseDistanceDescriptor::compute(const Coord& x,
                                     moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            phi(f++) = inversePowers(box.displacement(xi, xj), false).inv;
+            phi(f++) = inversePowers(box.displacement(xj, xi), false).inv;
         }
     }
 
@@ -563,7 +563,7 @@ void InverseDistanceDescriptor::computeWithJacobian(
                                     moving_pairtype(conf_info, i, j)))
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            Eigen::Vector3d delta = box.displacement(xi, xj);
+            Eigen::Vector3d delta = -box.displacement(xj, xi);
             const InversePowers inv = inversePowers(delta, false);
             const double inv_r = inv.inv;
             const double inv_r3 = inv.inv3;
@@ -644,7 +644,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = box.displacement(xi, xj);
+            Eigen::Vector3d delta = -box.displacement(xj, xi);
             Eigen::Vector3d delta_v = vj - vi;
             const InversePowers inv = inversePowers(delta, true);
             const double inv_r = inv.inv;
@@ -730,7 +730,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
                 continue;
             Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
             Eigen::Vector3d vi = direction_at(i);
-            Eigen::Vector3d delta = box.displacement(xi, xj);
+            Eigen::Vector3d delta = -box.displacement(xj, xi);
             Eigen::Vector3d delta_v = vj - vi;
             const InversePowers inv = inversePowers(delta, true);
             const double inv_r3 = inv.inv3;
@@ -864,7 +864,7 @@ void InverseDistanceDescriptor::computeWeightedHessianPairs(
             const double weight = feature_weights(f++);
             if (weight == 0.0) continue;
             const Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            const Eigen::Vector3d delta = box.displacement(xi, xj);
+            const Eigen::Vector3d delta = -box.displacement(xj, xi);
             const InversePowers inv = inversePowers(delta, true);
             const double inv_r3 = inv.inv3;
             const double inv_r5 = inv.inv5;

@@ -97,6 +97,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 
 #include "gpr/cli/CliNumber.h"
 #include "gpr/cli/PotentialOptions.h"
+#include "gpr/cli/ResolvedParams.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
 
@@ -148,10 +149,36 @@ void setUpProblemFromCon(
     const char* environment_types_path = nullptr, bool check_gradient = false,
     bool gp_nonperiodic = false, const char* curvature_mode = nullptr,
     int report_level_override = -1, bool seed_con_forces = false,
-    const char* gp_state_path = nullptr, int max_outer_iterations = -1);
+    const char* gp_state_path = nullptr, int max_outer_iterations = -1,
+    bool otgpd_preset = false);
 
 CliArgs parseCli(int argc, char** argv);
 
+/// @brief Set the command-line options of the OTGPD preset.
+///
+/// Selects the gprd_zbl model, a dense factorization without nugget or
+/// extra prior, no observation cap and no index recovery. Throws
+/// std::invalid_argument for an explicit flag that contradicts the preset.
+void applyOtgpdCliDefaults(CliArgs& cli);
+
+/// @brief Write the dimer and GP settings of the OTGPD preset.
+///
+/// Call after gpr::applyGprdDimerDefaults. The report level and the
+/// frozen-atom radius keep the values in @p parameters. With
+/// @c otgpd_preset true, setUpProblemFromCon derives the degrees of freedom
+/// of the Student-t prior from the geometry and selects the OTGPD search.
+void applyOtgpdParameters(gpr::InputParameters& parameters);
+
+/// @brief Map a `rgmin:<method>` spelling onto a solver that gprd admits.
+///
+/// funcmin::RgminOpt::methodFromName parses `name`, so rgmin aliases work,
+/// case is ignored, and hyphens, spaces and `_` match each other. gprd
+/// admits the same methods except RGMIN_PSO.
+///
+/// @param name Method name without the prefix. Need not be NUL-terminated.
+/// @param out Receives the method on success. Unchanged on failure.
+/// @return True for an admitted method. False for an unknown name, a name
+/// with an embedded NUL, or a method that gprd does not admit.
 bool rgminMethodFromArg(std::string_view name, rgmin_method_t& out);
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer);
@@ -192,7 +219,7 @@ MeasuredStencil& lastMeasuredStencil();
 
 long certificateCalls(const Eigen::VectorXd& reported_midpoint);
 
-void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified);
+long reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified);
 
 WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
                             const std::array<double, 9>& cell,
@@ -224,7 +251,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                                const gpr::Observation* raw_candidate = nullptr,
                                bool publish = true);
 
-void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
+long executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         pot::PotentialWrapper& potential, CliArgs& cli,
                         std::array<double, 9>& validation_cell,
                         bool& oracle_stencil_ok);
@@ -275,6 +302,7 @@ struct DimerSeedReport {
 // ---------------------------------------------------------------------------
 
 struct CliArgs {
+    std::set<std::string> supplied_fields;
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
@@ -285,9 +313,11 @@ struct CliArgs {
     /// the complete stencil cannot certify positive.
     int weak_mode_continuations = 3;
     std::string config_file;  // --config params.bin
+    std::string preset;       // --preset otgpd; empty selects no preset
     std::string gp_environment_types;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    std::string gp_environment_residual_descriptor = "soap";
     std::string gp_metric_kernel = "off";
     bool gp_metric_kernel_only = false;
     bool gp_atomic_environments = false;
@@ -323,6 +353,7 @@ struct CliArgs {
     // search stops at force convergence and an independent validation of the
     // returned point carries the index.
     bool dimer_index_recovery = true;
+    bool dimer_index_recovery_provided = false;
     // --force-stop-certificate: certify the midpoint the force loop stopped
     // on with a Cartesian stencil, refining and escaping a higher-order
     // point. Off unless asked; --oracle-stencil asks for it. Without it the
@@ -390,14 +421,17 @@ struct CliArgs {
     std::string environment_gpu_library;
     std::string training_product_library;
     std::string variance_convention = "latent";  // --gp-variance-convention
-    bool stable_posterior_variance = false;      // --stable-posterior-variance
     std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
-        hyperparameter_objective;   // --hyperparameter-objective nlml|loo
-    bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
+        hyperparameter_objective;  // --hyperparameter-objective nlml|loo
+    bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
+    bool use_hssvd_provided = false;
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
+    bool principled_nugget_provided = false;
+    bool ls_prior_provided = false;
+    bool subset_failure_escalation_provided = false;
     // --gp-subset-failure-escalation: refit on every row after a failed
     // subset fit (true) or keep the subset estimator (false)
     bool subset_failure_escalation = true;
@@ -431,6 +465,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
+    std::string gp_prior_mean_potential;    // --gp-prior-mean-potential
     bool learn_noise = false;               // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;                 // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this
@@ -443,6 +478,7 @@ struct CliArgs {
     bool lognormal_magn_prior = false;
     // --gp-model-profile chemgp|gprd_zbl|extended
     std::string model_profile = "extended";
+    bool model_profile_provided = false;
     double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -460,6 +496,7 @@ struct CliArgs {
     int gp_anneal_every = 0;             // --gp-anneal-every (0 = on evidence)
     int gp_variance_subset = 0;     // --gp-variance-subset (-1 = footprint)
     int gp_max_observations = 128;  // --gp-max-observations (0 = unbounded)
+    bool gp_max_observations_provided = false;
     int report_level =
         gpr::gprdUnflaggedDimerOptions().report_level;  // --report-level <N>
     bool report_level_provided = false;
@@ -470,6 +507,8 @@ struct CliArgs {
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
     int dimer_hssvd_analytic_curvature =
         -1;  // --dimer-hssvd-analytic-curvature [true|false]
+    bool use_sella_internal = false;  // --use-sella-internal [true|false]
+    bool use_sella_internal_set = false;
     // FPS-EMD is a hyperparameter subset (Goswami & Jonsson,
     // ChemPhysChem 27 (2025), doi:10.1002/cphc.202500730). It lives
     // in selectOptimizationSubset / fps_history: keep the two latest

@@ -86,7 +86,7 @@ public:
     void verifyTranslationHistoryResetsAtPhaseBoundary();
     void verifyKappaSaddleRefinement();
     void verifyDisabledIndexRecoveryMakesNoOracleProbes();
-    void verifyCurvatureUncertaintyUsesJointCovariance(bool stable);
+    void verifyCurvatureUncertaintyUsesJointCovariance();
     void verifyFailedContourPreviewRetainsModel();
     void verifyProjectedStepContractsToTheSurrogateSaddle();
     void verifyLocalRestartUsesCurrentCurvature();
@@ -263,6 +263,20 @@ public:
     void verifyMeasuredFallbackConsumesFittedCurvature(
         bool restart, bool external = false, bool unequal_masses = false);
     void verifyTraceFrameKeepsTheCrystallographicCell();
+    void prepareOtgpdSearch(bool enabled, double force_tolerance,
+                            gpr::Index_t outer_limit, int report_level = 0);
+    void verifyOtgpdFitSeeds();
+    void verifyOtgpdFitKeepsRawTargets();
+    void verifyOtgpdFitRefreshesPriorsWhenSexpatSeedStays();
+    void verifyOtgpdStopCriteria();
+    void verifyOtgpdRelaxation();
+    void verifyOtgpdSearchMeasuresEveryPhase();
+    void verifyOtgpdSearchStopsAtPhaseBudget();
+    void verifyOtgpdSeveralPairTypes();
+    void verifySellaInternalRelaxationWithAnalyticHvp();
+    void verifySellaInternalSubsystemFallsBackToCartesian();
+    void verifyForceStopCertificateLanczosCertifiesLargeSaddle();
+    void verifyAnalyticHvpCertifiesLanczosAndModeCurvature();
 
     atmd::AtomicDimer dimer;
 

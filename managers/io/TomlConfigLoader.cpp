@@ -402,12 +402,19 @@ void populateBand(const toml::table& root, WireBindings& bindings,
             neb.setIrcSaddleHessian(
                 wireEnum<gpr::schema::IrcSaddleHessian>(name));
         });
-    bindings.setIfPresent<std::string>(
-        *band, "vibrational_stencil",
-        "gpridge.bandExtensions.vibrationalStencil",
-        [neb](const auto& name) mutable {
-            neb.setVibrationalStencil(
-                wireEnum<gpr::schema::VibrationalStencil>(name));
+    setIfPresent<std::string>(
+        *band, "vibrational_stencil", [&](const std::string& raw) {
+            if (lowerCase(raw) == "lanczos") {
+                neb.setVibrationalStencil(
+                    gpr::schema::VibrationalStencil::LANCZOS);
+                return;
+            }
+            bindings.bind<std::string>(
+                "gpridge.bandExtensions.vibrationalStencil",
+                [neb](const auto& name) mutable {
+                    neb.setVibrationalStencil(
+                        wireEnum<gpr::schema::VibrationalStencil>(name));
+                });
         });
     bindings.setIfPresent<double>(
         *band, "converged_force",
@@ -881,8 +888,7 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
     rejectUnknownKeys(
         *table,
         {"mode", "variance_arm", "rff_features", "rff_force_tol_fraction",
-         "accept_tau", "accept_tau_relative", "inner_unc_relative",
-         "stable_posterior_variance"},
+         "accept_tau", "accept_tau_relative", "inner_unc_relative"},
         "uncertainty");
     auto options = params.getUncertainty();
     bindings.setIfPresent<std::string>(
@@ -955,11 +961,6 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
                                   [options](const auto& value) mutable {
                                       options.setInnerUncRelative(value);
                                   });
-    bindings.setIfPresent<bool>(*table, "stable_posterior_variance",
-                                "uncertainty.stablePosteriorVariance",
-                                [options](const auto& value) mutable {
-                                    options.setStablePosteriorVariance(value);
-                                });
 }
 
 void populateAcquisition(const toml::table& root, WireBindings& bindings,
@@ -1441,6 +1442,12 @@ void sanitizeForRgconf(toml::table& root)
         if (auto* norm = band->get_as<std::string>("convergence_force_norm");
             norm && norm->get().empty())
             norm->get() = "auto";
+        // rgconf's bandExtensions.vibrationalStencil catalog knows full and
+        // vibrational; erase lanczos before rgconf validation and keep the
+        // host wire value set directly above.
+        if (auto* stencil = band->get_as<std::string>("vibrational_stencil");
+            stencil && lowerCase(stencil->get()) == "lanczos")
+            band->erase("vibrational_stencil");
         // imageCount = nimages + 2, and the catalog bounds it to [3, 1000].
         // Out-of-band wire values (already checked against int32_t) stay on
         // the gpridge message without tripping rgconf's physical band limit.

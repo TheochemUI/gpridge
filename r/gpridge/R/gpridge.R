@@ -1,7 +1,7 @@
 #' Gaussian process saddle searches
 #'
 #' Calls the installed `libgpridge` C library. The solvers stay in that
-#' library. The exported wrappers cover C ABI 2.0. A failed library call
+#' library. The exported wrappers cover C ABI 2.1. A failed library call
 #' raises a condition of class
 #' `gpridge_error` (an R error) whose message is `gpr_last_error_message()`
 #' and whose `status` and `status_name` elements are the C status.
@@ -264,6 +264,51 @@ NULL
 #' @examples
 #' gpr_version()
 gpr_version <- function() .Call("gpridge_version", PACKAGE = "gpridge")
+
+#' Library version, commit and linked-library versions
+#'
+#' @return The text of `gpr_build_report`.
+#' @export
+gpr_build_report <- function() .Call("gpridge_build_report", PACKAGE = "gpridge")
+
+#' Requested kernel-tile threads
+#' @export
+gpr_tile_threads <- function() .Call("gpridge_tile_threads", PACKAGE = "gpridge")
+
+#' @export
+gpr_set_tile_threads <- function(threads) {
+  .Call("gpridge_set_tile_threads", as.integer(threads), PACKAGE = "gpridge")
+}
+
+#' @export
+gpr_neb_request_rgmin_method <- function(name) {
+  .Call("gpridge_neb_request_rgmin_method", as.character(name),
+        PACKAGE = "gpridge")
+}
+
+#' @export
+gpr_neb_request_restart <- function(path) {
+  .Call("gpridge_neb_request_restart", as.character(path), PACKAGE = "gpridge")
+}
+
+#' @export
+gpr_potential_from_name <- function(name, parameters = "") {
+  .Call("gpridge_potential_from_name", as.character(name),
+        as.character(parameters), PACKAGE = "gpridge")
+}
+
+#' @export
+gpr_model_fit_kept <- function(model) {
+  .Call("gpridge_model_fit_kept", model, PACKAGE = "gpridge")
+}
+
+#' @export
+gpr_minimize_potential <- function(pot, atomic_nrs, box, x_init, atoms,
+                                   max_iter = NULL) {
+  .Call("gpridge_minimize_potential", pot, as.integer(atomic_nrs),
+        as.numeric(box), as.numeric(x_init), atoms, max_iter,
+        PACKAGE = "gpridge")
+}
 
 #' Check the C ABI
 #'
@@ -1310,7 +1355,7 @@ fes_rate_path <- function(fes, path, reactant, product, diffusion,
 gpr_constants <- function() {
   list(
     GPR_C_ABI_MAJOR = 2L,
-    GPR_C_ABI_MINOR = 0L,
+    GPR_C_ABI_MINOR = 1L,
     GPR_SUCCESS = 0L,
     GPR_ERR_NULL_HANDLE = -1L,
     GPR_ERR_INVALID_ARG = -2L,
@@ -1382,6 +1427,9 @@ gpr_constants <- function() {
     GPR_UQ_LAPLACE_SLICE = 5L,
     GPR_HOPT_SCG = 0L,
     GPR_HOPT_INLA = 1L,
+    GPR_HOPT_MAP_LBFGS = 2L,
+    GPR_HOPT_RGMIN_SCG = 3L,
+    GPR_HOPT_RGMIN_OPT = 4L,
     GPR_HOBJ_NLML = 0L,
     GPR_HOBJ_LOO = 1L,
     GPR_PERIODIC_BAND_LINEAR = 0L,
@@ -1532,6 +1580,19 @@ set_linalg_threads <- function(threads) {
 #' @export
 set_training_product <- function(spec) {
   .Call("gpridge_set_training_product", as.character(spec), PACKAGE = "gpridge")
+  invisible(NULL)
+}
+
+#' Thread-local rgpot potential used as the residual prior mean
+#'
+#' An empty string clears the choice. A search that builds its own model
+#' reads it. The default is empty.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `NULL`, invisibly.
+#' @export
+set_prior_mean_potential <- function(spec) {
+  .Call("gpridge_set_prior_mean_potential", as.character(spec),
+        PACKAGE = "gpridge")
   invisible(NULL)
 }
 
@@ -1870,6 +1931,21 @@ model_rigid_null_deflation <- function(model) {
 #' @export
 model_set_fit_rows <- function(model, rows) {
   .Call("gpridge_model_set_fit_rows", model, as.integer(rows),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Rgpot potential used as the residual prior mean of one model
+#'
+#' An empty string clears it. The model must already be initialised.
+#' Combining the spec with the ZBL or Morse prior mean is an error and
+#' leaves the previous mean in place.
+#' @param model A `gpr_model` handle.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `model`, invisibly.
+#' @export
+model_set_prior_mean_potential <- function(model, spec) {
+  .Call("gpridge_model_set_prior_mean_potential", model, as.character(spec),
         PACKAGE = "gpridge")
   invisible(model)
 }

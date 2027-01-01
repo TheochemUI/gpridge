@@ -193,20 +193,18 @@ earlier cap, validated on one Baker cell, "over-regularizes systems whose
 WIDE spectrum is legitimate (vinyl-alcohol 14 regresses)" (commit =25b007554=),
 which is why the present nugget is a separate design.
 
-* What is not on develop
+* Inspect the variance at a query
 
-None of these is in the tree. Do not look for their flags.
+In the exact-kernel HS-SVD MAP model, use
+=gpr_model_get_noise_floor_report= to read the effective noise and the
+certificate gap. Call =gpr_model_predict_energy_variance_interval= with
+the Cartesian coordinates of the query geometries to obtain one lower and
+one upper bound per energy. The two calls share the factor. Other models
+return =GPR_ERR_UNSUPPORTED= and leave the output buffers untouched.
 
-- =--stable-posterior-variance= (pull request 275, open, branch
-  =fix/stable-posterior-variance-r3=): bordered Cholesky pivots and
-  non-negative eigenmode sums. The record says the default stays off because
-  the stable variance "changes search decisions in the 44-cell determinism
-  gate". No study that would promote it is recorded.
-- =gpr_model_predict_energy_variance_interval= (pull request 249, open) and
-  the noise-floor report of =feat/interval-floor-v2=. Both claim ABI minors
-  that develop has since used.
-- A descriptor-blind variance floor appears only in the ledger, with "no gain"
-  against develop (2026-11-13 19:59).
+For a Cholesky prediction, the prior and the squared entries of the
+triangular solve enter the same reduction. An invalid pivot raises an
+error. Changing the likelihood noise changes the model itself.
 
 * Choose a value
 

@@ -15,12 +15,17 @@
 namespace gpr {
 namespace priors {
 
-/// @brief Pair term of a prior Hessian: block acts on x_first - x_second. A
-/// negative second is a fixed partner, so the block acts on x_first alone.
+/// @brief Pair term of a prior Hessian.
+///
+/// When `cartesian` is false, `block` acts on x_first - x_second. A negative
+/// second is a fixed partner, so the block acts on x_first alone. When
+/// `cartesian` is true, `block` is the Cartesian Hessian block that adds
+/// at (first, second) and both indices are moving coordinates.
 struct PriorHessianPair {
-    Eigen::Index first;
-    Eigen::Index second;
-    Eigen::Matrix3d block;
+    Eigen::Index first = 0;
+    Eigen::Index second = 0;
+    Eigen::Matrix3d block = Eigen::Matrix3d::Zero();
+    bool cartesian = false;
 };
 
 /// @brief Apply physical prior curvature without forming a dense Hessian.
@@ -32,6 +37,12 @@ template <typename Derived>
     Eigen::MatrixXd result =
         Eigen::MatrixXd::Zero(directions.rows(), directions.cols());
     for (const auto& pair: pairs) {
+        if (pair.cartesian) {
+            if (pair.second < 0) continue;
+            result.middleRows(pair.first, 3) +=
+                pair.block * directions.middleRows(pair.second, 3);
+            continue;
+        }
         if (pair.second < 0) {
             result.middleRows(pair.first, 3) +=
                 pair.block * directions.middleRows(pair.first, 3);
@@ -51,6 +62,11 @@ inline void addPriorHessianPairs(const std::vector<PriorHessianPair>& pairs,
                                  Eigen::MatrixXd& hessian)
 {
     for (const auto& pair: pairs) {
+        if (pair.cartesian) {
+            if (pair.second < 0) continue;
+            hessian.block<3, 3>(pair.first, pair.second) += pair.block;
+            continue;
+        }
         hessian.block<3, 3>(pair.first, pair.first) += pair.block;
         if (pair.second < 0) continue;
         hessian.block<3, 3>(pair.first, pair.second) -= pair.block;

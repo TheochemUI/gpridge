@@ -31,24 +31,6 @@ namespace {
 
 using gpr::linalg::StableVarianceError;
 
-class StableScope {
-public:
-    explicit StableScope(bool enabled)
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(enabled);
-    }
-    ~StableScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-    StableScope(const StableScope&) = delete;
-    StableScope& operator=(const StableScope&) = delete;
-
-private:
-    bool previous_;
-};
-
 class SplitMix {
 public:
     explicit SplitMix(std::uint64_t seed) : state_(seed) { }
@@ -275,7 +257,6 @@ TEST(CholeskySchurTolerance, IllConditionedSolveRoundoffIsNotANegativeVariance)
     EXPECT_GT(relative, 4.0 * kEps);
     EXPECT_LT(relative, 1.0e-5);
 
-    const StableScope stable(true);
     gpr::linalg::BackendContext backend;
     Eigen::VectorXd diagonal;
     ASSERT_NO_THROW(diagonal = backend.bordered_cholesky_diagonal(
@@ -298,7 +279,7 @@ TEST(CholeskySchurTolerance, ANegativeSchurComplementBeyondTheBoundStillThrows)
     data.prior = all.prior.head(200);
     const double relative =
         gpr::linalg::denseCholeskySchurRelativeError(data.factor);
-    const StableScope stable(true);
+
     gpr::linalg::BackendContext backend;
     // The exact Schur complement is -scale * prior: negative by far more than
     // the solve can round, at 20 times the bound and at 1e-3 of the prior.
@@ -326,7 +307,7 @@ TEST(CholeskySchurTolerance, AWellConditionedFactorKeepsATightAllowance)
     const double relative =
         gpr::linalg::denseCholeskySchurRelativeError(factor);
     EXPECT_LT(relative, 1.0e-12);
-    const StableScope stable(true);
+
     gpr::linalg::BackendContext backend;
     Eigen::VectorXd prior(1);
     prior << norm * (1.0 - 1.0e-9);
@@ -411,7 +392,7 @@ TEST(CholeskySchurTolerance, ABoundOfOneOrMoreCertifiesNoDigit)
         std::isinf(gpr::linalg::denseCholeskySchurRelativeError(factor)));
 
     // A negative Schur complement of this factor is not clamped.
-    const StableScope stable(true);
+
     gpr::linalg::BackendContext backend;
     Eigen::MatrixXd cross(3, 1);
     cross << 1.0, 2.0, 3.0 * delta;
@@ -419,6 +400,28 @@ TEST(CholeskySchurTolerance, ABoundOfOneOrMoreCertifiesNoDigit)
     factor.triangularView<Eigen::Lower>().solveInPlace(whitened);
     Eigen::VectorXd prior(1);
     prior << whitened.squaredNorm() * (1.0 - 1.0e-9);
+    EXPECT_THROW((void)backend.bordered_cholesky_diagonal(factor, cross, prior),
+                 StableVarianceError);
+}
+
+TEST(CholeskySchurTolerance, AnUnobservedSoftDirectionLeavesAResolvedPivot)
+{
+    gpr::linalg::BackendContext backend;
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Identity(3, 3);
+    factor(2, 2) = 1.0e-14;
+    ASSERT_TRUE(
+        std::isinf(gpr::linalg::denseCholeskySchurRelativeError(factor)));
+    Eigen::MatrixXd cross = Eigen::MatrixXd::Zero(3, 2);
+    cross(0, 0) = 1.0;
+    cross(1, 0) = 1.0e-14;
+    cross(1, 1) = 0.5;
+    Eigen::VectorXd prior = Eigen::VectorXd::Ones(2);
+    const auto diagonal =
+        backend.bordered_cholesky_diagonal(factor, cross, prior);
+    ASSERT_EQ(diagonal.size(), 2);
+    EXPECT_EQ(diagonal(0), 0.0);
+    EXPECT_EQ(diagonal(1), 0.75);
+    prior(0) -= 1.0e-10;
     EXPECT_THROW((void)backend.bordered_cholesky_diagonal(factor, cross, prior),
                  StableVarianceError);
 }
@@ -489,7 +492,6 @@ TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)
     EXPECT_GT(relative, 4.0 * kEps);
     EXPECT_LT(relative, 1.0);
 
-    const StableScope stable(true);
     Eigen::VectorXd variance;
     ASSERT_NO_THROW(variance =
                         c.posterior->predictVariance(c.data.prior, c.cross));
@@ -503,37 +505,31 @@ TEST(CholeskySchurTolerance, TheConditionalPosteriorUsesTheFactorAllowance)
                  StableVarianceError);
 }
 
-TEST(CholeskySchurTolerance, TheConditionalPosteriorIsUnchangedWithStableOff)
+TEST(CholeskySchurTolerance, InvalidPriorCannotBeReturnedAsANegativeVariance)
 {
     const ConditionalCase c = conditionalCase();
-    ASSERT_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
     const Eigen::MatrixXd solved =
         c.posterior->whitenPredictionCrossCovariance(c.cross);
     const Eigen::VectorXd negative = c.data.prior * (1.0 - 1.0e-3);
-    Eigen::VectorXd variance;
-    ASSERT_NO_THROW(variance = c.posterior->predictVariance(negative, c.cross));
-    const Eigen::VectorXd old_formula =
+    const Eigen::VectorXd raw =
         negative - solved.colwise().squaredNorm().transpose();
-    ASSERT_EQ(variance.size(), old_formula.size());
-    for (Eigen::Index i = 0; i < variance.size(); ++i)
-        EXPECT_EQ(variance(i), old_formula(i)) << i;
-    EXPECT_LT(variance.minCoeff(), 0.0);
+    ASSERT_LT(raw.minCoeff(), 0.0);
+    EXPECT_THROW((void)c.posterior->predictVariance(negative, c.cross),
+                 StableVarianceError);
 }
 
-TEST(CholeskySchurTolerance, TheDefaultPathIsUnchangedWithStableVarianceOff)
+TEST(CholeskySchurTolerance, DefaultBackendPreservesTheBorderedSchurPivots)
 {
     const IllConditionedSchur& data = illConditionedCase();
-    ASSERT_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
     gpr::linalg::BackendContext backend;
     const Eigen::VectorXd diagonal =
         backend.bordered_cholesky_diagonal(data.factor, data.cross, data.prior);
     const Eigen::MatrixXd whitened =
         backend.forward_solve_mat(data.factor, data.cross);
-    const Eigen::VectorXd plain =
-        data.prior - whitened.colwise().squaredNorm().transpose();
-    ASSERT_EQ(diagonal.size(), plain.size());
-    for (Eigen::Index c = 0; c < plain.size(); ++c)
-        EXPECT_NEAR(diagonal(c), plain(c), 8.0 * kEps * data.prior(c));
+    const Eigen::VectorXd raw = roundedSchurDiagonal(whitened, data.prior);
+    ASSERT_EQ(diagonal.size(), raw.size());
+    for (Eigen::Index c = 0; c < raw.size(); ++c)
+        EXPECT_EQ(diagonal(c), std::max(0.0, raw(c)));
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -557,7 +553,6 @@ TEST(CholeskySchurTolerance, TheJointDistributedCovarianceUsesTheSameAllowance)
             .empty())
         << "the case no longer reaches the rounded solve error it exists for";
 
-    const StableScope stable(true);
     const int rows = static_cast<int>(data.cross.rows());
     const int columns = static_cast<int>(data.cross.cols());
     const auto joint = [&](const Eigen::VectorXd& prior,
@@ -607,7 +602,6 @@ TEST(CholeskySchurTolerance, AResidentFactorGetsTheHostAllowance)
     ASSERT_FALSE(columnsPastFourUlps(raw, data.prior).empty())
         << "the case no longer reaches the rounded solve error it exists for";
 
-    const StableScope stable(true);
     gpr::linalg::BackendContext backend;
     const gpr::EigenMatrix no_host_factor;
     const gpr::linalg::linop::DenseCholeskySolver solver(
@@ -663,7 +657,7 @@ TEST(CholeskySchurTolerance, EmptySubsetFactorReadsTheBackendCache)
 
     // Twenty ulps under the prior is inside the cached allowance and outside
     // the four-ulp fallback the empty host factor used to select.
-    const StableScope stable(true);
+
     Eigen::VectorXd prior(1);
     prior << 1.0;
     Eigen::MatrixXd whitened(1, 1);

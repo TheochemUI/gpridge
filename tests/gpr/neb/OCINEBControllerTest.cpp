@@ -5211,6 +5211,43 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetIsConditionDriven)
     EXPECT_LE(cfg.max_burst_displacement, 0.0);
 }
 
+TEST(OCINEBControllerTest, FreshDimerUsesBandFitBeforeTheFirstObservation)
+{
+    gpr::neb::GPNEBConfig band;
+    band.gp_setup = [](gpr::InputParameters& params,
+                       gpr::AtomsConfiguration& atoms) {
+        params = makeTwoAtomGPParams();
+        atoms = makeTwoAtomGPConfig();
+    };
+    band.model_profile = gpr::GPModelProfile::GPRD_ZBL;
+    band.hyperparameter_mode = gpr::HyperparameterOptimizationMode::RGMIN_OPT;
+    band.rgmin_method_set = true;
+    band.use_zbl_prior_mean = true;
+    band.use_ls_prior = true;
+    band.learn_likelihood_noise = false;
+    band.hssvd_local_posterior_active_set_size = 128;
+    const auto atoms = makeTwoAtomGPConfig();
+    auto middle = makeRows(1, 6);
+    middle.R = atoms.positions;
+    const Eigen::VectorXd direction = Eigen::VectorXd::Unit(6, 5);
+    atmd::AtomicDimer dimer;
+    gpr::neb::detail::initializeFreshDimer(
+        dimer, band, gpr::neb::OCINEBConfig{}, atoms, middle, direction);
+
+    auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              band.hyperparameter_mode);
+    EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::NLML);
+    EXPECT_EQ(gp->getModelProfile(), band.model_profile);
+    EXPECT_TRUE(gp->getUseZBLPriorMean());
+    EXPECT_TRUE(gp->getUseLsPrior());
+    EXPECT_FALSE(gp->getLikGaussian().getOptimizeSigma2());
+    EXPECT_EQ(gp->getHssvdLocalPosteriorActiveSetSize(), 128);
+    EXPECT_GT(gp->getLengthscaleFloor(), 0.0);
+}
+
 TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
 {
     gpr::neb::GPNEBConfig neb_cfg;

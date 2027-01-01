@@ -7,9 +7,10 @@
 
 #include <rgsaddle.h>
 
-#define GPR_RGSADDLE_MIN_ABI_MINOR 85
+#define GPR_RGSADDLE_MIN_ABI_MINOR 88
 #if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < GPR_RGSADDLE_MIN_ABI_MINOR
-#error "gpridge requires rgsaddle ABI 2 with IRC launch and trace support"
+#error \
+    "gpridge requires rgsaddle ABI 2.88 with frozen auto-internal Sella, batched block-Lanczos HVP/surface certification, and DLPack stepping"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.
@@ -27,5 +28,16 @@ typedef rgsaddle_index1_config_t gpr_rgsaddle_index1_config_t;
 typedef rgsaddle_kappa_config_t gpr_rgsaddle_kappa_config_t;
 typedef rgsaddle_kappa_report_t gpr_rgsaddle_kappa_report_t;
 typedef rgsaddle_hessian_fn gpr_rgsaddle_hessian_fn;
+typedef rgsaddle_topology_config_t gpr_rgsaddle_topology_config_t;
+typedef rgsaddle_minmode_hvp_fn gpr_rgsaddle_hvp_fn;
+typedef rgsaddle_minmode_hvp_batch_fn gpr_rgsaddle_hvp_batch_fn;
+typedef rgsaddle_saddle_check_t gpr_rgsaddle_saddle_check_t;
+typedef rgsaddle_saddle_index_t gpr_rgsaddle_saddle_index_t;
+typedef rgsaddle_dlpack_copy_fn gpr_rgsaddle_dlpack_copy_fn;
+typedef rgsaddle_dlpack_surface_request_t gpr_rgsaddle_dlpack_surface_request_t;
+typedef rgsaddle_dlpack_surface_fn gpr_rgsaddle_dlpack_surface_fn;
+typedef rgsaddle_dlpack_hvp_request_t gpr_rgsaddle_dlpack_hvp_request_t;
+typedef rgsaddle_dlpack_hvp_fn gpr_rgsaddle_dlpack_hvp_fn;
+typedef rgsaddle_dlpack_workspace_t gpr_rgsaddle_dlpack_workspace_t;
 
 #endif

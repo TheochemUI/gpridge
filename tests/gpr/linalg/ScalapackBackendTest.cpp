@@ -1760,12 +1760,9 @@ TEST(ScalapackBackendTest, EmptyTrainingPosteriorDiagonalIsThePrior)
     EXPECT_EQ((diagonal - prior).squaredNorm(), 0.0);
 
     // The diagonal-only stable entry point returns the prior as well.
-    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
-    gpr::linalg::configureStablePosteriorVariance(true);
     const Eigen::VectorXd only =
         workspace.bordered_cholesky_diagonal_distributed(
             no_factor, {}, descriptor, 0, queries, prior);
-    gpr::linalg::configureStablePosteriorVariance(previous);
     ASSERT_EQ(only.size(), queries);
     EXPECT_EQ((only - prior).squaredNorm(), 0.0);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify byte-identical bands across five grids and two thread controls."""
+"""Verify byte-identical bands across six grids and two thread controls."""
 
 from __future__ import annotations
 
@@ -15,9 +15,8 @@ from pathlib import Path
 
 CELLS = ("16_oxirane", "19_hnccs", "11_grignard")
 GRIDS_BY_RANKS = {
-    1: (1,),
-    2: (1, 2),
-    4: (2, 4),
+    ranks: tuple(rows for rows in range(1, ranks + 1) if ranks % rows == 0)
+    for ranks in (1, 2, 4)
 }
 THREADS = (1, 2, 4, 8)
 OMP_THREADS = (1, 2, 4, 8)
@@ -48,14 +47,22 @@ def main() -> int:
 
         for omp_threads in OMP_THREADS:
             env["OMP_NUM_THREADS"] = str(omp_threads)
-            for np in (1, 2, 4):
+            for np in (*GRIDS_BY_RANKS, 8):
+                filters = [
+                    "DeterministicRanksThreadsTest.LocalBandSharesTheOracleAcrossRanks"
+                ]
+                if np in GRIDS_BY_RANKS:
+                    filters.append(
+                        "DeterministicRanksThreadsTest."
+                        "OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads"
+                    )
                 cmd = [
                     args.mpiexec,
                     "-np",
                     str(np),
                     "--oversubscribe",
                     args.test_bin,
-                    "--gtest_filter=DeterministicRanksThreadsTest.OxiraneHnccsGrignardBandCallsAndHyperparametersBitIdenticalAcrossRanksGridsThreads",
+                    "--gtest_filter=" + ":".join(filters),
                 ]
                 proc = subprocess.run(
                     cmd,
@@ -68,6 +75,26 @@ def main() -> int:
                     sys.stderr.write(proc.stdout)
                     sys.stderr.write(proc.stderr)
                     return proc.returncode
+
+        reference = dump_dir / "local_np1_rank0_t1_o1.txt"
+        if not reference.is_file() or not reference.stat().st_size:
+            sys.stderr.write(f"missing local band reference: {reference}\n")
+            return 1
+        for np in (*GRIDS_BY_RANKS, 8):
+            for rank in range(np):
+                for threads in THREADS:
+                    for omp in OMP_THREADS:
+                        path = (
+                            dump_dir
+                            / f"local_np{np}_rank{rank}_t{threads}_o{omp}.txt"
+                        )
+                        if not path.is_file() or not filecmp.cmp(
+                            reference, path, shallow=False
+                        ):
+                            sys.stderr.write(
+                                f"local band mismatch or missing file: {path}\n"
+                            )
+                            return 1
 
         for cell in CELLS:
             ref = dump_dir / f"{cell}_np1_r1_t1_o1.con"

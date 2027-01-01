@@ -118,12 +118,9 @@ int main()
                     phi_err, sl_err);
         eps_ok = (phi_err < 1e-6) && (sl_err < 1e-6);
     }
-    // An in-range query cancels. The squared norm of the basis column rounds
-    // by about n eps / 2, so the raw diagonal can be more negative than one
-    // ulp of the prior. StableBasis.h returns that self-covariance residue
-    // at the local subtraction scale, 2 * eps * local_scale, and keeps the
-    // sign. local_scale is the absolute prior plus the absolute projected
-    // and complement terms.
+    // The first retained mode has latent variance 1 / s^2. Observation
+    // noise leaves a small positive variance, sigma^2 / (s^2 (s^2 + sigma^2)).
+    // Compare the joint and scalar paths with this independent identity.
     bool cancel_ok = false;
     bool biased_cancel_ok = false;
     bool cross_unclamped_ok = false;
@@ -140,15 +137,13 @@ int main()
         const double noise = basis.conditionFlooredNoise(sigma2);
         const double singular = basis.singularValues()(0);
         Eigen::MatrixXd prior(1, 1);
-        prior(0, 0) = 1.0 / (singular * singular + noise);
+        prior(0, 0) = 1.0 / (singular * singular);
         const Eigen::MatrixXd column = psi.col(0);
         Eigen::MatrixXd posterior;
         const bool ran = psi.cols() >= 1 && psi.cols() < psi.rows() &&
                          gpr::subtractStableBasisProjectedCrossCovariance(
                              basis, column, column, prior, sigma2, posterior);
-        const double projected = prior(0, 0);
-        // StableBasis.h: local_scale is |prior| + |projected term| +
-        // |complement term|. The bound is 2 * eps * local_scale.
+        const double projected = 1.0 / (singular * singular + noise);
         const Eigen::MatrixXd coeff = psi.transpose() * column;
         Eigen::MatrixXd term_residual = column - psi * coeff;
         term_residual.noalias() -= psi * (psi.transpose() * term_residual);
@@ -171,24 +166,16 @@ int main()
         const double cancellation_bound =
             kCancellationUlps * std::numeric_limits<double>::epsilon() *
             local_scale;
-        const double ulp =
-            std::numeric_limits<double>::epsilon() * std::abs(prior(0, 0));
-        Eigen::MatrixXd legacy = prior;
-        legacy(0, 0) -= projected_term;
-        if (complement_weight > 0.0) legacy(0, 0) -= complement_term;
-        const bool bitwise_legacy =
-            ran &&
-            std::memcmp(posterior.data(), legacy.data(), sizeof(double)) == 0;
-        // Exact cancellation is a valid in-range result. A negative residue
-        // stays, matches the legacy subtraction, and remains inside both the
-        // column-norm ulps and the local subtraction bound.
-        cancel_ok = ran && bitwise_legacy && cancellation_bound > 0.0 &&
-                    posterior(0, 0) <= 0.0 &&
-                    posterior(0, 0) >= -static_cast<double>(psi.rows()) * ulp &&
-                    posterior(0, 0) >= -cancellation_bound;
+        const Eigen::VectorXd diagonal =
+            basis.posteriorVarianceDiagonal(column, prior.diagonal(), sigma2);
+        const double expected = noise * prior(0, 0) * projected;
+        cancel_ok = ran && cancellation_bound > 0.0 &&
+                    posterior(0, 0) == diagonal(0) && posterior(0, 0) > 0.0 &&
+                    std::abs(posterior(0, 0) - expected) <= cancellation_bound;
         const double ratio =
             cancellation_bound > 0.0
-                ? std::abs(ran ? posterior(0, 0) : 0.0) / cancellation_bound
+                ? std::abs((ran ? posterior(0, 0) : 0.0) - expected) /
+                      cancellation_bound
                 : -1.0;
         std::printf(
             "[cancel] posterior=%.3e prior=%.3e bound=%.3e ratio=%.3f "
@@ -197,39 +184,25 @@ int main()
             ratio, static_cast<long>(psi.cols()),
             static_cast<long>(psi.rows()));
 
-        // Fail-before probe for the bounded-cancellation fix: perturb the
-        // prior by 1.5x the local roundoff so the old implementation keeps a
-        // too-negative cancellation residual, while the fixed path caps it to
-        // the local bound without snapping the sign.
-        const double nominal_scale =
-            std::abs(prior(0, 0)) + std::abs(projected);
+        // A negative Schur complement beyond roundoff cannot describe
+        // a variance. Preserve the refusal until the caller has checked
+        // whether a training-row identity supplies the diagonal.
+        const double nominal_scale = 2.0 * std::abs(projected);
         const double nominal_bound = kCancellationUlps *
                                      std::numeric_limits<double>::epsilon() *
                                      nominal_scale;
-        Eigen::MatrixXd biased_prior = prior;
-        biased_prior(0, 0) -= 1.5 * nominal_bound;
+        Eigen::MatrixXd biased_prior(1, 1);
+        biased_prior(0, 0) = projected - 1.5 * nominal_bound;
         Eigen::MatrixXd biased_posterior;
         const bool biased_ran =
             gpr::subtractStableBasisProjectedCrossCovariance(
                 basis, column, column, biased_prior, sigma2, biased_posterior);
-        const double biased_scale =
-            std::abs(biased_prior(0, 0)) + std::abs(projected) +
-            std::abs(biased_ran ? biased_posterior(0, 0) : 0.0);
-        const double biased_bound = kCancellationUlps *
-                                    std::numeric_limits<double>::epsilon() *
-                                    biased_scale;
-        const double biased_ratio =
-            biased_bound > 0.0
-                ? std::abs(biased_ran ? biased_posterior(0, 0) : 0.0) /
-                      biased_bound
-                : -1.0;
-        biased_cancel_ok = biased_ran && biased_bound > 0.0 &&
-                           biased_posterior(0, 0) < 0.0 &&
-                           biased_posterior(0, 0) >= -biased_bound;
-        std::printf(
-            "[cancel-biased] posterior=%.3e prior=%.3e bound=%.3e ratio=%.3f\n",
-            biased_ran ? biased_posterior(0, 0) : -1.0, biased_prior(0, 0),
-            biased_bound, biased_ratio);
+        biased_cancel_ok = biased_ran && std::isnan(biased_posterior(0, 0)) &&
+                           std::isnan(basis.posteriorVarianceDiagonal(
+                               column, biased_prior.diagonal(), sigma2)(0));
+        std::printf("[cancel-biased] rejected=%d prior=%.3e bound=%.3e\n",
+                    biased_cancel_ok ? 1 : 0, biased_prior(0, 0),
+                    nominal_bound);
 
         // Cross-covariances (&Kstar != &Kright) and contracted conditional
         // means are not variance diagonals and must remain unclamped.

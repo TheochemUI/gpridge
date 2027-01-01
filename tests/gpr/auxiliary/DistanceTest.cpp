@@ -885,6 +885,33 @@ TEST_F(DistanceTest, EmdFailsRotationInvariance)
         << "Metric should NOT be rotation invariant";
 }
 
+TEST_F(DistanceTest, AssignmentDistinguishesCostsBelowOneNanounit)
+{
+    Eigen::MatrixXd costs(2, 2);
+    costs << 0.0, 1e-12, 1e-12, 0.0;
+
+    EXPECT_EQ(aux::solve_assignment_indices(costs), (std::vector<int>{0, 1}));
+    EXPECT_EQ(aux::solve_assignment_problem(costs), 0.0);
+}
+
+TEST_F(DistanceTest, AssignmentMapsEachRowToItsColumn)
+{
+    Eigen::MatrixXd costs(3, 3);
+    costs << 5, 1, 7, 8, 9, 2, 3, 7, 6;
+    EXPECT_EQ(aux::solve_assignment_indices(costs),
+              (std::vector<int>{1, 2, 0}));
+    EXPECT_EQ(aux::solve_assignment_problem(costs), 6.0);
+
+    const Eigen::MatrixXd rectangle = costs.leftCols(2);
+    EXPECT_TRUE(aux::solve_assignment_indices(rectangle).empty());
+    EXPECT_EQ(aux::solve_assignment_problem(rectangle),
+              std::numeric_limits<double>::infinity());
+    costs(1, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(aux::solve_assignment_indices(costs).empty());
+    EXPECT_EQ(aux::solve_assignment_problem(costs),
+              std::numeric_limits<double>::infinity());
+}
+
 TEST_F(DistanceTest, AssignmentReturnsInfinityForNonfiniteCost)
 {
     Eigen::MatrixXd cost_matrix(2, 2);

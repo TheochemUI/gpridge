@@ -8,7 +8,7 @@ C++ API
 
 The pages under /C++ API reference/ are generated from the Doxygen comments in the headers, so they change when the headers change.
 This page says where to start in them and how the installed header names map to the source tree.
-The C API in =gpr/capi/gpridge_c.h= is the versioned boundary (ABI 2.0, see [[file:bindings/c.org][C API]]); the C++ classes are the same code without a version contract.
+The C API in =gpr/capi/gpridge_c.h= is the versioned boundary (ABI 2.1, see [[file:bindings/c.org][C API]]); the C++ classes are the same code without a version contract.
 
 #+begin_export rst
 .. warning::
@@ -16,8 +16,9 @@ The C API in =gpr/capi/gpridge_c.h= is the versioned boundary (ABI 2.0, see [[fi
    Experimental instanton and quantum-path work in progress. These interfaces may change.
 #+end_export
 
-This status applies to the quantum-path and instanton headers, including =GPLineIntegralNEB.h=, =LineIntegralNEB.h=, and the =Quantum*.h= family.
-See [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
+This status applies to the quantum-path headers that stay in =gpr/quantum/=.
+The line-integral, arc, rate and spectral headers moved to rginstanton.
+See [[file:../howto/instanton_owners.org][Where the instanton units went]] and [[file:../explanation/quantum_paths.org][Quantum paths and fluctuations]].
 
 * Where the headers are
 
@@ -99,7 +100,7 @@ The [[file:../explanation/observations.org][two-atom example]] shows the data be
    * - Wrap a differentiable ``rgdesc::Plan`` as a pullback coordinate chart
      - :doc:`../api/class_gpr_RgdescPullbackChart`
      - ``gpridge/RgdescPullbackChart.h``
-   * - Call certified numerical primitives (``rgsafemath`` v0.20.2)
+   * - Call certified numerical primitives (``rgsafemath`` v0.27.1)
      - :doc:`../api/namespace_gpr_safemath`
      - ``gpridge/SafeMath.h``
    * - Everything, by namespace

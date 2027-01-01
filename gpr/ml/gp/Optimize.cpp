@@ -33,6 +33,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
+#include "../../linalg/SafeMath.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
@@ -575,6 +576,9 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    // A fit that returns before an evaluation must not report the previous
+    // fit's objective.
+    last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
     const auto optimize_start = std::chrono::steady_clock::now();
     const double solve0 = linalg::teamSolveWallSeconds();
     const double factor0 = linalg::teamFactorWallSeconds();
@@ -849,6 +853,16 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
         // A failed stationarity check can still leave a feasible improvement
         // of the same MAP objective. Preserve it without reporting convergence.
+        if (failedOptimizer && otgpd_fit_) {
+            if (report_level >= 1) {
+                log_man << "Numerical optimization failed. Aborting "
+                           "optimization attempts.\n";
+            }
+            setParameters(optimized_parameters.allFinite()
+                              ? optimized_parameters
+                              : attempt_input);
+            break;
+        }
         if (failedOptimizer) {
             // A rejected L-BFGS recovery already put the feasible SCG point
             // in optimized_parameters. Keeping attempt_input here would
@@ -1037,7 +1051,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // gradient-implied output-scale floor. Do not seed magnSigma2: that
     // point is not stationary, and a gate on the derivative bound rewrites
     // fits that already predict the force.
-    recoverCollapsedOutputScale(observation);
+    if (!otgpd_fit_) recoverCollapsedOutputScale(observation);
 }
 
 bool GaussianProcessRegression::posteriorMissesObservedForces(
@@ -1567,6 +1581,81 @@ std::vector<int> GaussianProcessRegression::farthestPointObservationRows(
     return selectFarthestPointRows(observation, count, /*fit_subset=*/false);
 }
 
+std::vector<int> GaussianProcessRegression::selectDppObservationRows(
+    const Observation& observation, int count,
+    const std::vector<char>& protected_rows, double min_gain,
+    double* log_det_out) const
+{
+    ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
+    if (log_det_out != nullptr) *log_det_out = 0.0;
+    const int n = static_cast<int>(observation.R.rows());
+    if (n <= 0 || count <= 0 || sexpat_cov_func == nullptr ||
+        !std::isfinite(min_gain) || min_gain < 0.0) {
+        return {};
+    }
+    if (count >= n && min_gain == 0.0 && log_det_out == nullptr) {
+        std::vector<int> all(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            all[static_cast<std::size_t>(i)] = i;
+        return all;
+    }
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const auto& scales = sexpat_cov_func->getLengthScaleRef();
+    if (!std::isfinite(magn) || !(magn > 0.0) || scales.size() == 0 ||
+        !scales.allFinite() || !(scales.minCoeff() > 0.0)) {
+        return {};
+    }
+    FieldMatrixd distances;
+    sexpat_cov_func->correlationDistances(observation.R, observation.R,
+                                          atoms_config, distances);
+    if (distances.rows() != n || distances.cols() != n) return {};
+
+    Eigen::MatrixXd kernel(n, n);
+    for (int i = 0; i < n; ++i) {
+        kernel(i, i) = magn;
+        for (int j = 0; j < i; ++j) {
+            const double dij = distances(i, j);
+            const double dji = distances(j, i);
+            double d = dij;
+            if (std::isfinite(dij) && std::isfinite(dji)) {
+                d = 0.5 * (dij + dji);
+            } else if (!std::isfinite(dij)) {
+                d = dji;
+            }
+            const double entry = std::isfinite(d)
+                                     ? magn * safemath::expScalar(-0.5 * d * d)
+                                     : 0.0;
+            kernel(i, j) = entry;
+            kernel(j, i) = entry;
+        }
+    }
+
+    std::vector<std::size_t> required;
+    const int prot_n = std::min(n, static_cast<int>(protected_rows.size()));
+    required.reserve(static_cast<std::size_t>(prot_n));
+    for (int i = 0; i < prot_n; ++i) {
+        if (protected_rows[static_cast<std::size_t>(i)] != 0) {
+            required.push_back(static_cast<std::size_t>(i));
+        }
+    }
+
+    try {
+        const safemath::DppMapResult result =
+            safemath::dppConditionedGreedyMapCertified(
+                kernel, required, static_cast<std::size_t>(count), min_gain);
+        if (log_det_out != nullptr) *log_det_out = result.log_det;
+        std::vector<int> ordered;
+        ordered.reserve(result.selected.size());
+        for (const std::size_t idx: result.selected) {
+            ordered.push_back(static_cast<int>(idx));
+        }
+        std::sort(ordered.begin(), ordered.end());
+        return ordered;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 std::vector<int> GaussianProcessRegression::selectFarthestPointRows(
     const Observation& full_observation, int count, bool fit_subset) const
 {
@@ -1920,7 +2009,7 @@ GaussianProcessRegression::enterOptimizationObjectiveFrame(
         frame.saved_length_scales = sexpat_cov_func->getLengthScaleRef();
     }
 
-    if (disable_output_normalization_) {
+    if (disable_output_normalization_ && !otgpd_fit_) {
         // Center the energy block first (standardizeTargets divides by
         // y_scale_ == 1 under this flag, so it centers only). RMS-scaling
         // RAW absolute targets makes the frame scale |mean(E)|-sized: the
@@ -2587,8 +2676,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // past one length scale, the kernel's own support scale. A single row is
     // the limit of that case and is treated alike on request.
     const Eigen::Index fewest_rows = single_row_holds_length_scales_ ? 1 : 2;
-    if (scg_opt_settings.active_parameters.empty() && sexpat_cov_func &&
-        opt_observation.R.rows() >= fewest_rows &&
+    if (!otgpd_fit_ && scg_opt_settings.active_parameters.empty() &&
+        sexpat_cov_func && opt_observation.R.rows() >= fewest_rows &&
         !sexpat_cov_func->usesManifoldChart() &&
         sexpat_cov_func->getLengthScaleRef().size() > 0) {
         FieldMatrixd scores;
@@ -2662,7 +2751,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
     double log_lengthscale_lower = -std::numeric_limits<double>::infinity();
-    if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
+    if (!otgpd_fit_ && opt_observation.R.rows() > 0 &&
+        opt_observation.R.cols() > 0) {
         aux::Distance distance;
         FieldMatrixd dist;
         FieldMatrixd unit_lengthscale(1, 1);
@@ -2924,6 +3014,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         map_objective_config.weight_mode = MapPriorWeightMode::Annealed;
         map_objective_config.use_magn_ceiling = false;
         map_objective_config.use_tail_lower_barrier = false;
+    }
+    if (otgpd_fit_) {
+        map_objective_config.barrier_only = true;
+        map_objective_config.barrier_strength =
+            std::min(current_barrier_strength, 0.5);
+        map_objective_config.use_magn_ceiling = true;
+        map_objective_config.max_log_magnSigma2 = std::log(2.0);
+        if (report_level >= 1) {
+            log_man << "Effective barrier strength "
+                    << map_objective_config.barrier_strength << "\n"
+                    << "Barrier at " << map_objective_config.max_log_magnSigma2
+                    << "\n";
+        }
     }
     map_objective_config.parameter_lower = parameter_lower;
     map_objective_config.parameter_upper = parameter_upper;
@@ -3454,13 +3557,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             ffPriorMeanActive(),
             secantQuadraticPriorActive(),
             ties_active,
-            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
+            ties_active ? length_scale_ties_.released : std::vector<bool>{},
+            prior_mean_potential_};
         if constexpr (kUsesScg<Optimizer>) {
             if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
                 scg_stalled_ = false;
                 scg_stall_scope_ = {};
             }
-            if (scg_stalled_) {
+            if (scg_stalled_ && !otgpd_fit_) {
                 const bool failed = run_alternative(
                     std::min(scg_opt_settings.common.tolerance_func,
                              scg_opt_settings.common.tolerance_sol));
@@ -3485,6 +3589,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             rgmin_physical_work += optimizer.physicalObjectiveWork();
         }
         if constexpr (kUsesScg<Optimizer>) {
+            if (otgpd_fit_) {
+                last_fit_evaluations_ = static_cast<std::size_t>(std::max(
+                    0, PhaseTimers::objective_count - objective_count_before));
+                last_fit_budget_evaluations_ = last_fit_evaluations_;
+                return optimizer.failedOptim;
+            }
             const double gradient_tolerance =
                 std::min(scg_opt_settings.common.tolerance_func,
                          scg_opt_settings.common.tolerance_sol);
@@ -4989,8 +5099,8 @@ void GaussianProcessRegression::updateConfiguration(
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
     if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
+    configurePhysicalPriorMeans(conf_info, use_zbl_prior_mean_,
+                                use_ff_prior_mean_, prior_mean_potential_);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);

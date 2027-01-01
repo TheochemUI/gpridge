@@ -17,7 +17,6 @@
 #include <limits>
 #include <memory>
 #include <rgmin/optimize.hpp>
-#include <string_view>
 #include <vector>
 
 #include "../../structures/Structures.h"
@@ -59,46 +58,49 @@ public:
         return method;
     }
 
-    /// Map a `rgmin:<method>` spelling onto the solver enum.
+    /// @brief Map a `rgmin:<method>` spelling onto an admitted solver.
     ///
-    /// Newton and RFO are absent on purpose: both need an analytic
-    /// Hessian of the marginal likelihood, which the MAP objective
-    /// does not supply. Accepting their names here would build a
-    /// session that cannot take a step.
+    /// rgmin parses `name`, so its aliases work, case is ignored, and
+    /// hyphens, spaces and underscores match each other. Only the 19
+    /// methods listed below are admitted. Newton and RFO stay refused:
+    /// both need an analytic Hessian of the marginal likelihood, which
+    /// the MAP objective does not supply.
+    ///
+    /// @param name NUL-terminated method name, without the prefix.
+    /// @param out Receives the method on success. Unchanged on failure.
+    /// @return True for an admitted method. False for a null pointer,
+    /// an unknown name, or any method outside that list.
     [[nodiscard]] static bool methodFromName(const char* name,
                                              rgmin_method_t& out) noexcept
     {
         if (name == nullptr) return false;
-        const std::string_view n{name};
-        struct Entry {
-            std::string_view name;
-            rgmin_method_t method;
+        rgmin_method_t parsed{};
+        if (rgmin_method_from_name(name, &parsed) != RGMIN_SUCCESS)
+            return false;
+        static constexpr rgmin_method_t admitted[] = {
+            RGMIN_LBFGS,
+            RGMIN_BFGS,
+            RGMIN_SR1,
+            RGMIN_SR2,
+            RGMIN_STEEPEST,
+            RGMIN_ADAM,
+            RGMIN_BB,
+            RGMIN_FIRE,
+            RGMIN_FIRE2,
+            RGMIN_DOGLEG,
+            RGMIN_PSO,
+            RGMIN_POLAK_RIBIERE,
+            RGMIN_FLETCHER_REEVES,
+            RGMIN_HESTENES_STIEFEL,
+            RGMIN_DAI_YUAN,
+            RGMIN_CONJUGATE_DESCENT,
+            RGMIN_HAGER_ZHANG,
+            RGMIN_LIU_STOREY,
+            RGMIN_FR_PR,
         };
-        static constexpr Entry table[] = {
-            {"lbfgs", RGMIN_LBFGS},
-            {"bfgs", RGMIN_BFGS},
-            {"sr1", RGMIN_SR1},
-            {"sr2", RGMIN_SR2},
-            {"steepest", RGMIN_STEEPEST},
-            {"adam", RGMIN_ADAM},
-            {"bb", RGMIN_BB},
-            {"fire", RGMIN_FIRE},
-            {"fire2", RGMIN_FIRE2},
-            {"dogleg", RGMIN_DOGLEG},
-            {"pso", RGMIN_PSO},
-            // Nonlinear conjugate gradient rules.
-            {"polak-ribiere", RGMIN_POLAK_RIBIERE},
-            {"fletcher-reeves", RGMIN_FLETCHER_REEVES},
-            {"hestenes-stiefel", RGMIN_HESTENES_STIEFEL},
-            {"dai-yuan", RGMIN_DAI_YUAN},
-            {"conjugate-descent", RGMIN_CONJUGATE_DESCENT},
-            {"hager-zhang", RGMIN_HAGER_ZHANG},
-            {"liu-storey", RGMIN_LIU_STOREY},
-            {"fr-pr", RGMIN_FR_PR},
-        };
-        for (const auto& e: table) {
-            if (e.name == n) {
-                out = e.method;
+        for (const rgmin_method_t candidate: admitted) {
+            if (candidate == parsed) {
+                out = parsed;
                 return true;
             }
         }

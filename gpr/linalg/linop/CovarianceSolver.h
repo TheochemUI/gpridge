@@ -122,15 +122,17 @@ public:
      * @brief Bordered Cholesky posterior variance diagonal.
      *
      * Reads the resident device factor when one is attached, else the host
-     * factor through the backend. With stable posterior variance enabled
-     * each pivot is an ExactSum reduction checked by
-     * requireStablePosteriorVariance.
+     * factor through the backend. Each pivot is an ExactSum reduction
+     * checked by requireStablePosteriorVariance.
      *
      * @throws StableVarianceError if a stable pivot is not finite or is
      *         materially negative.
      */
     [[nodiscard]] Eigen::VectorXd posteriorVarianceDiagonal(
         const EigenMatrix& B, const Eigen::VectorXd& prior) const override;
+    /// @brief Check the pivots of a block already whitened by this factor.
+    [[nodiscard]] Eigen::VectorXd diagonalFromWhitened(
+        const EigenMatrix& solved, const Eigen::VectorXd& prior) const;
 
     /**
      * @brief Relative forward error of a Schur complement that this factor's

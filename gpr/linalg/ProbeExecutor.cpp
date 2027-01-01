@@ -8,6 +8,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "MpiCollectives.h"
+
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
 #endif
@@ -85,10 +87,7 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
         return out;
     }
 
-    // RankLocal kind: round-robin partition. Rank r evaluates probe idx
-    // iff idx % nprocs == r. Other ranks fill 0.0 in their local result
-    // vector. A SUM-Allreduce reconstitutes the full result on every
-    // rank since each entry is owned by exactly one rank.
+    // Each rank writes only its probes. Positive zero contributes no bits.
     Eigen::VectorXd local = Eigen::VectorXd::Zero(n_probes);
     bool local_failed = false;
     for (int idx = 0; idx < n_probes; ++idx) {
@@ -96,11 +95,7 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
         const double v = probe_fn(idx);
         if (std::isnan(v)) {
             local_failed = true;
-            // Keep iterating only through this rank's owned probes? No --
-            // bail out. Other ranks may have already reduced or be ahead;
-            // they will hit the OR-flag Allreduce below regardless of
-            // when this rank stops. Skipping further work on the failed
-            // rank avoids burning compute that will be discarded.
+            // No other rank depends on this rank's remaining local probes.
             break;
         }
         local(idx) = v;
@@ -127,10 +122,8 @@ Eigen::VectorXd ProbeExecutor::run(int n_probes,
         return Eigen::VectorXd::Constant(n_probes, kNaN);
     }
 
-    Eigen::VectorXd global = Eigen::VectorXd::Zero(n_probes);
-    MPI_Allreduce(local.data(), global.data(), static_cast<int>(local.size()),
-                  MPI_DOUBLE, MPI_SUM, ctx.comm);
-    return global;
+    replicate_owned_values(local.data(), local.size(), ctx);
+    return local;
 #else
     // Non-SCALAPACK build with nprocs > 1 cannot happen on the supported
     // build matrix (MpiContext::local() is the only constructor available

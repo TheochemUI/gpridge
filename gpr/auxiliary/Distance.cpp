@@ -20,10 +20,13 @@
 #include "DistanceHwy.h"
 #endif
 
+#include <rgsafemath.h>
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -263,99 +266,47 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
 
 namespace {
 
-// Kuhn-Munkres maximum-weight matching on the negated costs, i.e. the
-// minimum-cost assignment. Returns xy[i] = column matched to row i, or an
-// empty vector when the input is not a finite square matrix or no perfect
-// matching was reached.
-//
-// Tightness is tested against a tolerance scaled by the largest magnitude in
-// the matrix. An absolute tolerance silently misses tight edges once the costs
-// are large, and a missed tight edge makes the slack `delta` come out at zero,
-// which leaves the augmenting loop spinning without ever changing the
-// potentials.
-std::vector<int> hungarian_assignment(const Eigen::MatrixXd& cost_matrix)
+// Eigen stores columns contiguously. Preserve the original row order even
+// for tied optima, where solving the transpose can select a different pair.
+double minimumAssignment(const Eigen::MatrixXd& costs,
+                         std::vector<int>* indices)
 {
-    const int n = static_cast<int>(cost_matrix.rows());
-    if (n == 0) return {};
-    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) return {};
+    constexpr double failure = std::numeric_limits<double>::infinity();
+    if (costs.rows() != costs.cols() ||
+        costs.rows() > std::numeric_limits<int>::max())
+        return failure;
+    if (costs.rows() == 0) return 0.0;
 
-    const Eigen::MatrixXd costs = -cost_matrix;
-    const double scale = std::max(1.0, cost_matrix.cwiseAbs().maxCoeff());
-    const double tight_tol = scale * 1e-9;
-
-    Eigen::VectorXd lx = costs.rowwise().maxCoeff();
-    Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
-    std::vector<int> xy(n, -1);
-    std::vector<int> yx(n, -1);
-    std::vector<bool> S(n), T(n);
-
-    auto match = [&](int u, auto& self) -> bool {
-        S[u] = true;
-        for (int v = 0; v < n; ++v) {
-            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < tight_tol) {
-                T[v] = true;
-                if (yx[v] == -1 || self(yx[v], self)) {
-                    yx[v] = u;
-                    xy[u] = v;
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-
-    for (int i = 0; i < n; ++i) {
-        // Each pass either augments or relaxes the potentials by delta > 0,
-        // which admits at least one new tight edge, so n rounds suffice. The
-        // bound guards against a non-positive delta arising from rounding; it
-        // is not part of the algorithm.
-        for (int pass = 0; pass <= n; ++pass) {
-            std::fill(S.begin(), S.end(), false);
-            std::fill(T.begin(), T.end(), false);
-            if (match(i, match)) break;
-
-            double delta = std::numeric_limits<double>::max();
-            for (int u = 0; u < n; ++u) {
-                if (!S[u]) continue;
-                for (int v = 0; v < n; ++v) {
-                    if (!T[v])
-                        delta = std::min(delta, lx(u) + ly(v) - costs(u, v));
-                }
-            }
-            if (!(delta > 0.0) || delta == std::numeric_limits<double>::max()) {
-                return {};
-            }
-
-            for (int j = 0; j < n; ++j) {
-                if (S[j]) lx(j) -= delta;
-                if (T[j]) ly(j) += delta;
-            }
-        }
-        if (xy[i] == -1) return {};
+    const auto n = static_cast<std::size_t>(costs.rows());
+    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        row_major = costs;
+    std::vector<std::size_t> rows(n), columns(n);
+    std::size_t count = 0;
+    double total = 0.0;
+    const auto status = rgsafemath_solve_assignment(
+        row_major.data(), n, n, nullptr, rows.data(), columns.data(), n, &count,
+        &total, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    if (status != RGSAFEMATH_OK || count != n) return failure;
+    if (indices != nullptr) {
+        indices->resize(n);
+        for (std::size_t i = 0; i < n; ++i)
+            (*indices)[rows[i]] = static_cast<int>(columns[i]);
     }
-
-    return xy;
+    return total;
 }
 
 }  // namespace
 
 double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
 {
-    const int n = static_cast<int>(cost_matrix.rows());
-    if (n == 0) return 0.0;
-
-    const std::vector<int> xy = hungarian_assignment(cost_matrix);
-    if (xy.empty()) return std::numeric_limits<double>::infinity();
-
-    double min_cost = 0.0;
-    for (int i = 0; i < n; ++i)
-        min_cost += cost_matrix(i, xy[i]);
-    return min_cost;
+    return minimumAssignment(cost_matrix, nullptr);
 }
 
 std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix)
 {
-    return hungarian_assignment(cost_matrix);
+    std::vector<int> indices;
+    minimumAssignment(cost_matrix, &indices);
+    return indices;
 }
 
 #ifdef USE_HIGHS

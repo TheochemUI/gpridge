@@ -3,9 +3,11 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <iostream>
 #include <limits>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/capi/gpridge_c.h"
 
 namespace gprd::driver {
 
@@ -65,6 +67,7 @@ bool parseCliBool(std::string_view flag, std::string_view value)
 CliArgs parseCli(int argc, char** argv)
 {
     CliArgs args;
+    args.supplied_fields = gpr::cli::explicitFields(argc, argv);
     const char* progname = (argc ? argv[0] : "gprd");
 
     using namespace Argum;
@@ -104,8 +107,17 @@ CliArgs parseCli(int argc, char** argv)
         }));
 
     parser.add(
+        Option("--params")
+            .argName("FILE")
+            .help("Repeat the command stored in a resolved-parameter record. "
+                  "The file is the only argument.")
+            .handler([](std::string_view) {
+                std::cerr << "Error: --params FILE is the whole command\n";
+                std::exit(1);
+            }));
+    parser.add(
         Option("--version").help("print version information").handler([&]() {
-            std::cout << colorizer.heading("gprd") << " (gpridge)\n";
+            std::cout << gpr_build_report();
             std::exit(0);
         }));
     parser.add(
@@ -124,6 +136,21 @@ CliArgs parseCli(int argc, char** argv)
                    .help("config/parameters file (.bin etc)")
                    .handler([&](std::string_view value) {
                        args.config_file = value;
+                   }));
+    parser.add(Option("--preset")
+                   .argName("NAME")
+                   .help("named dimer method; otgpd follows the published "
+                         "OTGPD method with its GP fit, trust region and "
+                         "campaign settings. Rotation, translation and the "
+                         "SCG fit run on rgmin, so trajectories and "
+                         "force-call counts can differ from the original "
+                         "code. Rejects --config and listed conflicts such "
+                         "as --gp-hssvd true. Requires --pos")
+                   .handler([&](std::string_view value) {
+                       if (value != "otgpd")
+                           throw std::invalid_argument(
+                               "unknown --preset value: " + std::string(value));
+                       args.preset = std::string(value);
                    }));
     parser.add(Option("--orient")
                    .argName("FILE")
@@ -180,8 +207,10 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
-                   .help("fixed environment types: atom index, atomic number, "
-                         "and type per row")
+                   .help("fixed environment types from a file (atom index, "
+                         "atomic number, and type per row) or an in-process "
+                         "C++ descriptor (knn, soap, ace, knn+soap, knn+ace, "
+                         "or rgdesc:<spec>)")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
                    }));
@@ -246,6 +275,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.dimer_index_recovery =
                            parseCliBool("--dimer-index-recovery", value);
+                       args.dimer_index_recovery_provided = true;
                    }));
     parser.add(
         Option("--dimer-index-frequency-resolution")
@@ -280,11 +310,23 @@ CliArgs parseCli(int argc, char** argv)
             }));
     parser.add(Option("--gp-environment-residuals")
                    .argName("BOOL")
-                   .help("compare pair, SOAP and pair+SOAP active corrections "
-                         "using conditional NLML and whole-geometry LOO")
+                   .help("compare pair, environment (SOAP or ACE) and "
+                         "pair+environment active corrections using "
+                         "conditional NLML and whole-geometry LOO")
                    .handler([&](std::string_view value) {
                        args.gp_environment_residuals =
                            parseCliBool("--gp-environment-residuals", value);
+                   }));
+    parser.add(Option("--gp-environment-residual-descriptor")
+                   .argName("DESC")
+                   .help("atomic environment descriptor used when "
+                         "--gp-environment-residuals is enabled (soap or ace; "
+                         "ACE requires rgdesc; default soap)")
+                   .handler([&](std::string_view value) {
+                       (void)gpr::GaussianProcessRegression::
+                           environmentResidualDescriptorFromName(value);
+                       args.gp_environment_residual_descriptor =
+                           std::string(value);
                    }));
     parser.add(
         Option("--gp-metric-kernel")
@@ -419,18 +461,19 @@ CliArgs parseCli(int argc, char** argv)
                 args.oracle_stencil_output = value;
             }));
     parser.add(Option("--vibrational-stencil")
-                   .argName("full|vibrational")
+                   .argName("full|vibrational|lanczos")
                    .help("full (default) displaces every Cartesian coordinate "
                          "of a true-oracle Hessian stencil; vibrational "
                          "displaces only the vibrational directions and can "
                          "call a borderline mode resolved where full calls it "
-                         "unresolved")
+                         "unresolved; lanczos runs rgsaddle block-Lanczos "
+                         "index certification")
                    .handler([&](std::string_view value) {
                        gpr::optim::VibrationalStencil mode;
                        if (!gpr::optim::parseVibrationalStencil(value, mode))
                            throw std::invalid_argument(
-                               "--vibrational-stencil requires full or "
-                               "vibrational, got " +
+                               "--vibrational-stencil requires full, "
+                               "vibrational, or lanczos, got " +
                                std::string(value));
                        args.vibrational_stencil =
                            gpr::optim::vibrationalStencilName(mode);
@@ -488,10 +531,6 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
-    parser.add(Option("--stable-posterior-variance")
-                   .help("use cancellation-free posterior variances and the "
-                         "local spectral floor; default off")
-                   .handler([&]() { args.stable_posterior_variance = true; }));
     parser.add(Option("--linalg-threads")
                    .argName("N")
                    .help("tile and panel workers per rank, one thread per BLAS "
@@ -624,9 +663,11 @@ CliArgs parseCli(int argc, char** argv)
         Option("--hyperparameter-mode")
             .argName("MODE")
             .help("hyperparameter-mode "
-                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> (methods: "
-                  "lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
-                  "and the NLCG family)")
+                  "scg|inla|map_lbfgs|rgmin_scg|rgmin:<method> "
+                  "(lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg "
+                  "polak_ribiere fletcher_reeves hestenes_stiefel dai_yuan "
+                  "conjugate_descent hager_zhang liu_storey fr_pr; "
+                  "rgmin aliases work and case is ignored)")
             .handler([&](std::string_view value) {
                 args.hyperparameter_mode = value;
             }));
@@ -740,6 +781,7 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.gp_max_observations =
                            std::max(0, parseCliInt(value));
+                       args.gp_max_observations_provided = true;
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
@@ -791,6 +833,17 @@ CliArgs parseCli(int argc, char** argv)
                            !v ||
                            parseCliBool("--dimer-hssvd-analytic-curvature", *v);
                    }));
+    parser.add(
+        Option("--use-sella-internal")
+            .argName("[BOOL]")
+            .help("use automatic redundant-internal Sella partitioned-RFO with "
+                  "analytic GP HVP for surrogate relaxation [true|false] "
+                  "(bare=true, default false)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_sella_internal =
+                    !v || parseCliBool("--use-sella-internal", *v);
+                args.use_sella_internal_set = true;
+            }));
 
     parser.add(Option("--eval-image1-each-phase")
                    .argName("BOOL")
@@ -883,6 +936,7 @@ CliArgs parseCli(int argc, char** argv)
             .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
             .handler([&](std::optional<std::string_view> v) {
                 args.use_hssvd = !v || parseCliBool("--gp-hssvd", *v);
+                args.use_hssvd_provided = true;
             }));
     parser.add(Option("--principled-nugget")
                    .argName("[BOOL]")
@@ -892,6 +946,7 @@ CliArgs parseCli(int argc, char** argv)
                        args.principled_nugget =
                            !value ||
                            parseCliBool("--principled-nugget", *value);
+                       args.principled_nugget_provided = true;
                    }));
     parser.add(Option("--gp-subset-failure-escalation")
                    .argName("[BOOL]")
@@ -905,6 +960,7 @@ CliArgs parseCli(int argc, char** argv)
                            !value ||
                            parseCliBool("--gp-subset-failure-escalation",
                                         *value);
+                       args.subset_failure_escalation_provided = true;
                    }));
     parser.add(Option("--gp-skip-unchanged-subset-fit")
                    .argName("[BOOL]")
@@ -1039,6 +1095,13 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_ff_prior_mean =
                            !v || parseCliBool("--gp-ff-prior-mean", *v);
                    }));
+    parser.add(Option("--gp-prior-mean-potential")
+                   .argName("NAME[:PARAMETERS]")
+                   .help("rgpot potential used as the residual prior mean; "
+                         "empty selects none")
+                   .handler([&](std::string_view value) {
+                       args.gp_prior_mean_potential = std::string(value);
+                   }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")
                    .help("Sexpat cutoff radius; zero keeps unbounded pairs")
@@ -1072,6 +1135,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("ls-prior [true|false] (bare=true, default true)")
                    .handler([&](std::optional<std::string_view> v) {
                        args.ls_prior = !v || parseCliBool("--ls-prior", *v);
+                       args.ls_prior_provided = true;
                    }));
     parser.add(Option("--gp-lognormal-magn-prior")
                    .argName("[BOOL]")
@@ -1086,6 +1150,7 @@ CliArgs parseCli(int argc, char** argv)
                    .help("gp-model-profile {chemgp|gprd_zbl|extended}")
                    .handler([&](std::string_view value) {
                        args.model_profile = std::string(value);
+                       args.model_profile_provided = true;
                    }));
 
     parser.add(Option("--use-psis-laplace")
@@ -1203,6 +1268,15 @@ CliArgs parseCli(int argc, char** argv)
         std::exit(1);
     }
 
+    if (!args.preset.empty()) {
+        if (args.pos_file.empty())
+            throw std::invalid_argument("--preset requires --pos");
+        if (!args.config_file.empty())
+            throw std::invalid_argument(
+                "--preset cannot be combined with --config");
+        applyOtgpdCliDefaults(args);
+    }
+
 #ifdef USE_CAPNP
     // [oracle] of a TOML --config names the oracle as it does for gprn. A
     // flag given on the command line wins over the file. The same file's
@@ -1221,10 +1295,18 @@ CliArgs parseCli(int argc, char** argv)
                                       .getMethod()
                                       .getDimer()
                                       .getVibrationalStencil();
-                args.vibrational_stencil =
-                    mode == gpr::schema::VibrationalStencil::VIBRATIONAL
-                        ? "vibrational"
-                        : "full";
+                switch (mode) {
+                    case gpr::schema::VibrationalStencil::VIBRATIONAL:
+                        args.vibrational_stencil = "vibrational";
+                        break;
+                    case gpr::schema::VibrationalStencil::LANCZOS:
+                        args.vibrational_stencil = "lanczos";
+                        break;
+                    case gpr::schema::VibrationalStencil::FULL:
+                    default:
+                        args.vibrational_stencil = "full";
+                        break;
+                }
             }
             // [run].gp_init is the same seed gprn copies. A --gp-init flag
             // was already stored and wins over the file.

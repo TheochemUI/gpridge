@@ -98,6 +98,8 @@ struct RgminNlmlCtx {
     /// Set once the NLML Hessian-vector curvature callback has declined;
     /// rgmin then probes the gradient for every later curvature.
     bool hessian_vector_fallback = false;
+    /// @brief Receives the first evaluated value, then clears.
+    double* start_value = nullptr;
     RgminCallbackFailure failure;
 
     RgminNlmlCtx(const gpr::EigenMatrix& positions,

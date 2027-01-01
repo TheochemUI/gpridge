@@ -1,7 +1,6 @@
 use gpridge_sys::safe::{BayesianQuadrature, BqConfig, BqHyperMode, BqKernel};
 
-#[test]
-fn one_dimensional_constructor_uses_safe_defaults() {
+pub(crate) fn one_dimensional_constructor_uses_safe_defaults() {
     let bq = BayesianQuadrature::new_1d(BqKernel::SquaredExponential, BqHyperMode::Marginalized)
         .expect("create one-dimensional BQ");
     assert_eq!(bq.dimension(), 1);
@@ -27,8 +26,7 @@ fn trained_1d() -> BayesianQuadrature {
     bq
 }
 
-#[test]
-fn heteroscedastic_training_integration_and_loo_scores() {
+pub(crate) fn heteroscedastic_training_integration_and_loo_scores() {
     let bq = trained_1d();
     assert_eq!(bq.dimension(), 1);
     assert_eq!(bq.n_observations(), 5);
@@ -43,8 +41,7 @@ fn heteroscedastic_training_integration_and_loo_scores() {
     assert!(loo.z_scores.iter().all(|z| z.is_finite()));
 }
 
-#[test]
-fn cumulative_1d_convenience_and_seeded_sampling_are_deterministic() {
+pub(crate) fn cumulative_1d_convenience_and_seeded_sampling_are_deterministic() {
     let bq = trained_1d();
     let limits = [0.2, 0.5, 0.8, 1.0];
     let cumulative = bq
@@ -65,8 +62,7 @@ fn cumulative_1d_convenience_and_seeded_sampling_are_deterministic() {
     assert_eq!(first_bytes, second_bytes);
 }
 
-#[test]
-fn runtime_integral_and_sample_shape_match_the_c_reference() {
+pub(crate) fn runtime_integral_and_sample_shape_match_the_c_reference() {
     let mut bq =
         BayesianQuadrature::new_1d(BqKernel::SquaredExponential, BqHyperMode::Marginalized)
             .expect("create BQ");
@@ -102,8 +98,7 @@ fn runtime_integral_and_sample_shape_match_the_c_reference() {
     }
 }
 
-#[test]
-fn cumulative_nd_and_candidate_noise_interpolation_or_override() {
+pub(crate) fn cumulative_nd_and_candidate_noise_interpolation_or_override() {
     let bq = trained_1d();
     let cumulative = bq
         .integrate_cumulative(&[0.0], &[0.25, 0.5, 0.75], 3)
@@ -133,8 +128,7 @@ fn polynomial(x: f64) -> f64 {
     6.0 * x * (1.0 - x) * (0.5 - x) + 1.5 * x * (1.0 - x)
 }
 
-#[test]
-fn explicit_box_matches_the_inferred_box_when_endpoints_are_present() {
+pub(crate) fn explicit_box_matches_the_inferred_box_when_endpoints_are_present() {
     let x = [0.0, 0.25, 0.5, 0.75, 1.0];
     let y: Vec<f64> = x.iter().copied().map(polynomial).collect();
     let noise = [0.0; 5];
@@ -163,18 +157,23 @@ fn explicit_box_matches_the_inferred_box_when_endpoints_are_present() {
         .expect("interior bounded");
     let inferred_integral = inferred.integrate_1d(0.0, 1.0).expect("interior integral");
     let bounded_integral = bounded.integrate_1d(0.0, 1.0).expect("box integral");
-    let scale = inferred_integral.mean.abs().max(bounded_integral.mean.abs()).max(1.0);
-    assert!(
-        (inferred_integral.mean - bounded_integral.mean).abs()
-            > 128.0 * f64::EPSILON * scale
-    );
+    let scale = inferred_integral
+        .mean
+        .abs()
+        .max(bounded_integral.mean.abs())
+        .max(1.0);
+    assert!((inferred_integral.mean - bounded_integral.mean).abs() > 128.0 * f64::EPSILON * scale);
     let saved = bounded_integral.mean.to_bits();
     assert!(bounded
         .train_bounded_1d(&interior, &interior_y, &noise, 0.3, 0.4)
         .is_err());
     assert_eq!(bounded.n_observations(), 5);
     assert_eq!(
-        bounded.integrate_1d(0.0, 1.0).expect("unchanged").mean.to_bits(),
+        bounded
+            .integrate_1d(0.0, 1.0)
+            .expect("unchanged")
+            .mean
+            .to_bits(),
         saved
     );
 }

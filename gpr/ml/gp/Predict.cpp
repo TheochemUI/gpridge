@@ -20,6 +20,8 @@
 #include "../../../backend/DistributionFunctions.h"
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
+#include "../../linalg/LocalExecutor.h"
+#include "../../linalg/SafeMath.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
@@ -30,6 +32,7 @@
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
 #include "../../linalg/ExactSum.h"
+#include "../../linalg/MpiCollectives.h"
 #include "../../linalg/ScalapackBackend.h"
 #include "ScalapackState.h"
 #endif
@@ -96,10 +99,8 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
                                                 descriptor[8]];
             }
         }
-        if (ranks > 1)
-            MPI_Allreduce(MPI_IN_PLACE, packed.data(),
-                          static_cast<int>(packed.size()), MPI_DOUBLE, MPI_SUM,
-                          state->world_comm());
+        linalg::replicate_owned_values(packed.data(), packed.size(),
+                                       state->communication()->view());
     }
 #endif
     // A diagonal block of L^-1 is the inverse of the same diagonal block
@@ -118,9 +119,9 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
         if (lower.size() == count) bounds.segment(start, count) = lower;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    if (state && ranks > 1)
-        MPI_Allreduce(MPI_IN_PLACE, bounds.data(), static_cast<int>(order),
-                      MPI_DOUBLE, MPI_SUM, state->world_comm());
+    if (state)
+        linalg::replicate_owned_values(bounds.data(), bounds.size(),
+                                       state->communication()->view());
 #endif
     return bounds;
 }
@@ -587,9 +588,8 @@ Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
         diagonal(i) = state.cached_L()[row + static_cast<std::size_t>(column) *
                                                  descriptor[8]];
     }
-    if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), static_cast<int>(order),
-                      MPI_DOUBLE, MPI_SUM, state.world_comm());
+    linalg::replicate_owned_values(diagonal.data(), diagonal.size(),
+                                   state.communication()->view());
     return diagonal;
 #else
     return {};
@@ -638,6 +638,22 @@ GaussianProcessRegression::trainingInverseDiagonalInFactorLayout() const
 #endif
     ++inverse_diagonal_builds_for_testing_;
     return training_inverse_diagonal_;
+}
+
+EigenMatrix GaussianProcessRegression::trainingLowerForTesting() const
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_->training_cholesky_is_distributed) {
+        const auto& state = backend().distributed();
+        if (!state.cached_L_owned_by(this) || state.cached_n() <= 0) return {};
+        const int n = state.cached_n();
+        EigenMatrix lower =
+            state.gather(state.cached_L(), state.cached_L_desc(), n, n, true);
+        lower.template triangularView<Eigen::StrictlyUpper>().setZero();
+        return lower;
+    }
+#endif
+    return getL().template triangularView<Eigen::Lower>();
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -793,6 +809,38 @@ void GaussianProcessRegression::calculateMeanPrediction(
     recordHyperparameterDataTerm(static_cast<double>(y.size()), b.dot(b));
 }
 
+// Conditioning on y_0 makes a prediction of E(x) - y_0 equivalent to
+// predicting E(x). Work with the difference when adding the constant
+// would discard at least half the significand of the signal.
+Eigen::VectorXd GaussianProcessRegression::predictionEnergyReference()
+{
+    const auto n = R_matrix.rows();
+    if (n == 0 || !const_cov_fun || !sexpat_cov_func ||
+        rigid_deflation_.active || !hasTrainingCholeskyFactor(n))
+        return {};
+    const double offset = const_cov_fun->getConstSigma2();
+    const double signal = sexpat_cov_func->getMagnSigma2();
+    if (!(offset > 0.0 && signal > 0.0) ||
+        offset < std::ldexp(signal, std::numeric_limits<double>::digits / 2))
+        return {};
+#ifdef GPR_LINALG_SCALAPACK
+    const auto& signature = scalapack_state_->distributed_factor_signature;
+    const auto& column = signature.reference_column;
+#else
+    const auto& signature = serial_factor_signature_;
+    const auto& column = serial_reference_column_;
+#endif
+    if (!signature.valid || column.size() != n ||
+        signature.constant.size() != n || signature.constant(0) == 0.0)
+        return {};
+    Eigen::VectorXd reference = column;
+#ifdef GPR_LINALG_SCALAPACK
+    // Column zero has one owner per row, including the observation noise.
+    backend().ordered_sum_bcast(reference.data(), static_cast<int>(n));
+#endif
+    return reference;
+}
+
 void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
     reconcilePredictiveFactorWithHyperparameters();
@@ -858,7 +906,12 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         predictPotentialHssvd(image1);
         return;
     }
-    if (descriptor_predictor_ready_ && !use_hssvd_backend_ &&
+    // The descriptor shortcut assembles the full cross covariance for a
+    // nonzero constant prior. Center first if that sum would lose the signal.
+    const Eigen::VectorXd reference = predictionEnergyReference();
+    const bool translate = reference.size() > 0 &&
+                           reference.size() == a.size() && b.size() == a.size();
+    if (!translate && descriptor_predictor_ready_ && !use_hssvd_backend_ &&
         hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
         hssvd_train_qtil_.rows() > 0) {
         predictPotentialHssvdDual(image1);
@@ -888,10 +941,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         _pp.enabled.store(true, std::memory_order_relaxed);
     }
     const auto _t0 = std::chrono::steady_clock::now();
-    accumulateCrossCovarianceMatVecLocal(
-        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-        a_unpermuted, EG_R_local,
-        scalapack_state_->training_cholesky_is_distributed, true);
+    if (!translate)
+        accumulateCrossCovarianceMatVecLocal(
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+            *const_cov_fun, a_unpermuted, EG_R_local,
+            scalapack_state_->training_cholesky_is_distributed, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
@@ -953,11 +1007,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             const auto same_bytes = [](const auto& lhs, const auto& rhs) {
                 return lhs.rows() == rhs.rows() && lhs.cols() == rhs.cols() &&
                        (lhs.size() == 0 ||
-                        std::memcmp(
-                            lhs.data(), rhs.data(),
-                            static_cast<std::size_t>(lhs.size()) *
-                                sizeof(typename std::decay_t<
-                                       decltype(lhs)>::Scalar)) == 0);
+                        std::memcmp(lhs.data(), rhs.data(),
+                                    static_cast<std::size_t>(lhs.size()) *
+                                        sizeof(typename std::decay_t<
+                                               decltype(lhs)>::Scalar)) == 0);
             };
             auto& cache = alpha_k_predict_cache_;
             const bool cache_hit =
@@ -1116,9 +1169,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // prediction by nprocs and breaks multi-rank correctness.
     EG_R = EG_R_local;
 #else
-    // KK =
-    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    if (translate)
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                                      false);
+    else
+        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a. Compensated and the named modes share
@@ -1147,6 +1202,16 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         return;
     }
 
+    if (translate) {
+        // L(0,0) b(0) is the first target. Subtracting the first
+        // covariance column cancels the constant before contraction.
+        const double pivot =
+            std::sqrt(const_cov_fun->getConstSigma2() + reference(0));
+        const double origin =
+            std::fma(pivot, b(0), -safemath::dot2(reference, a));
+        EG_R.head(N_im).array() += origin;
+    }
+
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
@@ -1160,6 +1225,191 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         EG_R.data() + N_im, N_im, D);
 
     ++num_of_potential_calls;
+}
+
+bool GaussianProcessRegression::canCertifyPosteriorMeanPrediction() const
+{
+    if (atomic_environment_model_ || active_posterior_ ||
+        (rff_replaces_exact_ && rff_model_.isBuilt()) ||
+        uncertainty_mode_ != UncertaintyMode::MAP || use_hssvd_backend_ ||
+        hasDevicePosterior()) {
+        return false;
+    }
+    bool distributed_factor = false;
+#ifdef GPR_LINALG_SCALAPACK
+    if (scalapack_state_ &&
+        scalapack_state_->training_cholesky_is_distributed) {
+        if (backend().distributed().nprocs() > 1) return false;
+        distributed_factor = true;
+    }
+#endif
+    if (y_scale_ != 1.0 || y_mean_ != 0.0 || priorMeanActive() ||
+        secant_quadratic_prior_active_) {
+        return false;
+    }
+    const Eigen::Index n = R_matrix.rows();
+    if (n <= 0 || R_matrix.cols() <= 1 || R_indices.size() != n ||
+        energy_and_gradient.size() != n || !energy_and_gradient.allFinite() ||
+        sexpat_cov_func == nullptr) {
+        return false;
+    }
+    if (rigid_deflation_.isActiveForFullOrder(n) ||
+        !hasTrainingCholeskyFactor(n)) {
+        return false;
+    }
+    if (!distributed_factor &&
+        (L.rows() != n || L.cols() != n || !L.allFinite())) {
+        return false;
+    }
+    return true;
+}
+
+bool GaussianProcessRegression::tryPredictCertifiedPotential(
+    Observation& query, safemath::AdaptiveQueryOptions options,
+    safemath::AdaptiveQueryStats* stats)
+{
+    if (stats != nullptr) *stats = safemath::AdaptiveQueryStats{};
+    reconcilePredictiveFactorWithHyperparameters();
+    if (!canCertifyPosteriorMeanPrediction()) return false;
+    if (options.max_steps == 0) return false;
+    const Eigen::Index expected_dof = R_matrix.cols() - 1;
+    if (query.R.rows() <= 0 || expected_dof <= 0 ||
+        query.R.cols() != expected_dof || !query.R.allFinite()) {
+        return false;
+    }
+
+    const Eigen::Index n = R_matrix.rows();
+    const Eigen::Index N_im = query.R.rows();
+    const Eigen::Index D = query.R.cols();
+    const Eigen::Index eg_need = N_im * (D + 1);
+    if (eg_need <= 0) return false;
+
+    const bool saved_cov_evaluated = is_training_cov_matrix_evaluated;
+    struct RestoreCovFlag {
+        bool& flag;
+        bool saved;
+        ~RestoreCovFlag()
+        {
+            flag = saved;
+        }
+    } restore_cov_flag{is_training_cov_matrix_evaluated, saved_cov_evaluated};
+
+    EigenMatrix K;
+    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K,
+                                     /*serial_per_rank=*/true,
+                                     /*include_constant=*/true,
+                                     /*include_noise=*/true);
+    if (K.rows() != n || K.cols() != n || !K.allFinite()) return false;
+    K = K.selfadjointView<Eigen::Lower>();
+    if (hasTrainingPermutation())
+        K = gpr::permuteSymmetricMatrix(K, training_permutation_);
+
+    Eigen::VectorXd d_noise =
+        lik_gaussian != nullptr
+            ? lik_gaussian->evaluateTrainingVariance(R_matrix)
+            : Eigen::VectorXd::Zero(n);
+    if (d_noise.size() != n || !d_noise.allFinite()) return false;
+    if (hasTrainingPermutation()) d_noise = permuteTrainingVector(d_noise);
+    if (jitter_sigma2 > 0.0) {
+        K.diagonal().array() += jitter_sigma2;
+        d_noise.array() += jitter_sigma2;
+    }
+    if (use_correction_) {
+        const double K_sum = K.diagonal().sum();
+        const double denom = 1.0 / correction_eps_ -
+                             static_cast<double>(n) * static_cast<double>(n);
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            if (!std::isfinite(corr)) return false;
+            K.diagonal().array() += corr;
+            d_noise.array() += corr;
+        }
+    }
+    if ((d_noise.array() <= 0.0).any() || !d_noise.allFinite() ||
+        !K.allFinite()) {
+        return false;
+    }
+
+    const double min_noise = d_noise.minCoeff();
+    const double max_noise = d_noise.maxCoeff();
+    const bool uniform_noise = (min_noise == max_noise);
+    constexpr double kFloorScales[2] = {0.99, 0.5};
+
+    double proved_scalar_floor = 0.0;
+    Eigen::VectorXd proved_diag_floor;
+    bool floor_proved = false;
+    if (uniform_noise) {
+        for (const double scale: kFloorScales) {
+            const double g = scale * min_noise;
+            if (std::isfinite(g) && g > 0.0 &&
+                safemath::provesPositiveDefinite(K, -g)) {
+                proved_scalar_floor = g;
+                floor_proved = true;
+                break;
+            }
+        }
+    } else {
+        for (const double scale: kFloorScales) {
+            const Eigen::VectorXd candidate = scale * d_noise;
+            if ((candidate.array() > 0.0).all() && candidate.allFinite() &&
+                safemath::provesNoiseFloor(K, candidate)) {
+                proved_diag_floor = candidate;
+                floor_proved = true;
+                break;
+            }
+        }
+    }
+    if (!floor_proved) return false;
+
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+    EigenMatrix KK;
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
+    if (hasTrainingPermutation()) KK = permuteTrainingRows(KK);
+    if (KK.rows() != n || KK.cols() != eg_need || !KK.allFinite()) return false;
+
+    const Eigen::VectorXd y_ordered =
+        hasTrainingPermutation() ? permuteTrainingVector(energy_and_gradient)
+                                 : energy_and_gradient;
+    if (y_ordered.size() != n || !y_ordered.allFinite()) return false;
+
+    const auto solver = trainingSolver();
+    auto apply_solver = [&](std::span<double> rhs) -> bool {
+        if (rhs.size() != static_cast<std::size_t>(n)) return false;
+        Eigen::Map<Eigen::VectorXd> vec(rhs.data(), n);
+        const Eigen::VectorXd solved = solver.solve(vec);
+        if (solved.size() != n || !solved.allFinite()) return false;
+        vec = solved;
+        return true;
+    };
+
+    safemath::AdaptiveQueryOptions query_opts = options;
+    query_opts.verify_floor = false;
+    Eigen::VectorXd EG_R;
+    const safemath::SolveStatus status =
+        uniform_noise
+            ? safemath::roundedSpdQueries(
+                  K, y_ordered, KK, EG_R, proved_scalar_floor, apply_solver,
+                  query_opts, stats, linalg::LocalExecutor().coarseTasks())
+            : safemath::roundedSpdQueriesDiag(
+                  K, y_ordered, KK, EG_R, proved_diag_floor, apply_solver,
+                  query_opts, stats, linalg::LocalExecutor().coarseTasks());
+    if (status != safemath::SolveStatus::certified || EG_R.size() != eg_need ||
+        !EG_R.allFinite()) {
+        return false;
+    }
+
+    query.E.resize(1, N_im);
+    query.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
+    query.G.resize(N_im, D);
+    query.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                             Eigen::Dynamic, Eigen::ColMajor>>(
+        EG_R.data() + N_im, N_im, D);
+    ++num_of_potential_calls;
+    return true;
 }
 
 void GaussianProcessRegression::calculatePotentialDispatched(

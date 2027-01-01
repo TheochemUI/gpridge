@@ -8621,18 +8621,16 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
-    gp.setHssvdLocalActiveSetSize(config.hssvd_local_active_set_size);
-    gp.setHssvdLocalPosteriorActiveSetSize(
-        config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
-    gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setPhysicalPriorMeans(config.use_zbl_prior_mean,
+                             config.use_ff_prior_mean,
+                             config.prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         config.use_rigid_null_deflation, config.principled_nugget);
     if (!config.principled_nugget) gp.setPrincipledNugget(false);
     if (!config.use_rigid_null_deflation) gp.setRigidNullDeflation(false);
     gp.setRigidNullDeflation(config.use_rigid_null_deflation);
-    gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {
@@ -8652,10 +8650,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminWarmStart(config.rgmin_warm_start);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
-    if (gpr::linalg::stablePosteriorVarianceEnabled() !=
-        config.stable_posterior_variance)
-        gpr::linalg::configureStablePosteriorVariance(
-            config.stable_posterior_variance);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)
@@ -8676,27 +8670,14 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
         gp.setUseDeltaMethod(config.use_delta_method);
     }
-    // RFF request is uncertainty-mode-agnostic: the cutoff-gated
-    // RFF-replace path (updateModelWithFullData) serves mean AND variance
-    // from the RFF posterior for every mode (MAP included), so enable it
-    // unconditionally. Above the design cutoff it replaces the exact
-    // dual-kernel eigensolve; below it, it leaves the exact path active.
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    } else if (config.rff_features < -1) {
-        throw std::invalid_argument(
-            "rff_features must be -1 (auto), 0, or positive");
-    } else {
-        gp.setRFFFeaturesRequested(config.rff_features);
-    }
-
-    // Classic profiles select the joint prior, objective and normalization.
-    // The configured solver optimizes that objective independently.
-    gp.setModelProfile(config.model_profile);
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    }
+    gp.setSearchProfile(config.model_profile,
+                        config.hssvd_local_active_set_size,
+                        config.hssvd_local_posterior_active_set_size,
+                        config.rff_features, config.rff_force_tol_fraction);
     gp.setActivePosteriorRefits(config.active_posterior_refits);
+    gp.setEnvironmentResidualDescriptor(
+        GaussianProcessRegression::environmentResidualDescriptorFromName(
+            config.environment_residual_descriptor));
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setMetricKernel(GaussianProcessRegression::metricKernelChartFromName(
                            config.metric_kernel),
@@ -18579,13 +18560,39 @@ GPNEBResult runGpOieNeb(
         // for every mode. This gate is the stop that has not reached it.
         // Both belong to the requested certificate.
         if (config.force_stop_certificate && !force_already_under_tolerance) {
+            const NEBHvpOracle* hvp_ptr = nullptr;
+            const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+            if (config.hvp_oracle || config.hvp_batch_oracle) {
+                bool hvp_ready = true;
+                if (config.has_hvp_oracle) {
+                    int rank = 0;
+#ifdef GPR_HAVE_MPI
+                    int mpi_up = 0;
+                    MPI_Initialized(&mpi_up);
+                    if (mpi_up) {
+                        int mpi_down = 0;
+                        MPI_Finalized(&mpi_down);
+                        if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                    }
+#endif
+                    Eigen::VectorXd flag(1);
+                    flag(0) =
+                        (rank == 0 && config.has_hvp_oracle()) ? 1.0 : 0.0;
+                    hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
+                }
+                if (hvp_ready) {
+                    if (config.hvp_oracle) hvp_ptr = &config.hvp_oracle;
+                    if (config.hvp_batch_oracle)
+                        hvp_batch_ptr = &config.hvp_batch_oracle;
+                }
+            }
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                 &oracle, &config.batch_oracle, config.oracle_batch_chunk,
-                config.vibrational_stencil);
+                config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -19118,15 +19125,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 .count();
         double e;
         Eigen::VectorXd g;
-        Raw stored = incoming;
-        for (const auto& row: raw) {
-            if (row.x.size() == x.size() && (row.x - x).squaredNorm() == 0.0) {
-                stored = row;
-                break;
-            }
-        }
-        residual_targets(stored, e, g);
-        gp.add(x, e, g, reach);
+        residual_targets(incoming, e, g);
+        if (!gp.add(x, e, g, reach))
+            throw std::runtime_error("invalid local GP observation");
         if (config.gp_local_row_probe) {
             std::vector<Eigen::VectorXd> history;
             history.reserve(raw.size());
@@ -19240,8 +19241,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     auto measured_current = [&](int i) {
         const auto& m = meas[static_cast<std::size_t>(i)];
         return m.have && m.positions.size() == band_dof &&
-               (path.image(i).positions - m.positions)
-                       .lpNorm<Eigen::Infinity>() < 1e-12;
+               (path.image(i).positions.array() == m.positions.array()).all();
     };
     // Local phase of a round: the far atoms stand still, so the baseline
     // pairs among them are constant and only the pairs touching a local
@@ -19316,6 +19316,16 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // carry the surrogate.
     auto restore = [&]() {
         const auto t0 = std::chrono::steady_clock::now();
+        // A batch invalidates both the fitted weights and the predictions
+        // cached at unchanged coordinates. Recondition once per batch,
+        // including the final batch before a wall-clock stop.
+        if (!gp.ready() && gp.size() > 0 && config.gp_local_residual) {
+            gp.condition();
+            if (!gp.ready())
+                throw std::runtime_error("local GP conditioning failed");
+            ++result.fixed_theta_refreshes;
+            ++model_epoch;
+        }
         for (int i = 1; i < n_images - 1; ++i) {
             Image& image = path.image(i);
             const auto& m = meas[static_cast<std::size_t>(i)];
@@ -19373,22 +19383,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
         outers_begun = outer + 1;
-        // 1. Models: baseline refit every outer, residual model rebuilt on
-        //    the schedule and otherwise appended.
+        // A scheduled fit can change the kernel even if the rows did
+        // not move. Between fits restore() conditions each new batch.
         const auto t0 = std::chrono::steady_clock::now();
-        if (outer > 0) {
-            const bool scheduled = config.gp_local_refit_every > 0 &&
-                                   outer % config.gp_local_refit_every == 0;
-            if (scheduled) {
-                if (refit_models()) {
-                    // The surrogate changed; the band memory is stale.
-                    band_s_hist.clear();
-                    band_y_hist.clear();
-                    band_rho_hist.clear();
-                }
-            } else {
-                gp.condition();
-                ++result.fixed_theta_refreshes;
+        if (outer > 0 && config.gp_local_refit_every > 0 &&
+            outer % config.gp_local_refit_every == 0) {
+            if (refit_models()) {
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
             }
             ++model_epoch;
         }
@@ -19437,9 +19440,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 ++m.count;
             }
             if (bracket.measured > 0) {
-                gp.condition();
-                ++result.fixed_theta_refreshes;
-                ++model_epoch;
                 band_s_hist.clear();
                 band_y_hist.clear();
                 band_rho_hist.clear();
@@ -20109,9 +20109,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             if (pending_relaxation && steps > 0) continue;
             break;
         }
-        std::sort(
-            candidates.begin(), candidates.end(),
-            [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto& a, const auto& b) {
+                      if (a.first == b.first) return a.second < b.second;
+                      return a.first > b.first;
+                  });
         // Early rounds measure one image; a band that keeps needing rounds
         // measures more per round, up to gp_local_batch_max.
         int batch = std::max(1, config.gp_local_batch);
@@ -20190,12 +20192,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const double far_moved_last = 0.0;
         (void)far_moved_last;
         restore();
-        // The baseline evaluation refreshes the reactant slot's neighbour
-        // list and pair cache. It used to run only while logging, so
-        // --quiet kept that list stale and the band took another path.
+        // Compare the residual with the baseline for this image's pair list.
         Eigen::VectorXd g_model;
         double far_model_error = 0.0, local_model_error = 0.0;
-        (void)surrogate(image.positions, g_model);
+        (void)surrogate(image.positions, g_model, target);
         if (df > 0)
             far_model_error =
                 (gather(g_model, far_dofs) - gather(image.gradient, far_dofs))
@@ -21946,9 +21946,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      std::isfinite(path.saddleForce(image)) &&
                                      path.saddleForce(image) < config.conv_tol;
             if (force_under) {
+                shareForceStopStencilCache(session, result);
                 certifyForceStoppedNeb(
                     result, oracle, cfg,
-                    session != nullptr ? &session->atoms_config : nullptr);
+                    session != nullptr ? &session->atoms_config : nullptr,
+                    session != nullptr ? &session->gp : nullptr);
             } else if (image > 0 && image < path.numImages() - 1) {
                 const double move = config.lbfgs_max_move > 0.0
                                         ? config.lbfgs_max_move
@@ -21959,6 +21961,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr
                         ? indexGateVarianceThreshold(session->gp.getSigma2())
                         : std::numeric_limits<double>::infinity();
+                const NEBHvpOracle* hvp_ptr = nullptr;
+                const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+                if (cfg.hvp_oracle || cfg.hvp_batch_oracle) {
+                    bool hvp_ready = true;
+                    if (cfg.has_hvp_oracle) {
+                        int rank = 0;
+#ifdef GPR_HAVE_MPI
+                        int mpi_up = 0;
+                        MPI_Initialized(&mpi_up);
+                        if (mpi_up) {
+                            int mpi_down = 0;
+                            MPI_Finalized(&mpi_down);
+                            if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                        }
+#endif
+                        Eigen::VectorXd flag(1);
+                        flag(0) =
+                            (rank == 0 && cfg.has_hvp_oracle()) ? 1.0 : 0.0;
+                        hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
+                    }
+                    if (hvp_ready) {
+                        if (cfg.hvp_oracle) hvp_ptr = &cfg.hvp_oracle;
+                        if (cfg.hvp_batch_oracle)
+                            hvp_batch_ptr = &cfg.hvp_batch_oracle;
+                    }
+                }
                 const auto decision = decideVibrationalIndex(
                     path.image(image).positions, path.image(image).gradient,
                     session != nullptr ? &session->atoms_config : nullptr,
@@ -21966,7 +21994,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                     &oracle, &cfg.batch_oracle, config.oracle_batch_chunk,
-                    config.vibrational_stencil);
+                    config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }

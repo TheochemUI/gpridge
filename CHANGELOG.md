@@ -8,6 +8,98 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.3.0 - 2027-01-01
+
+### Removed
+
+- Breaking change of the experimental quantum-path headers. The line-integral band, the open arc, the family rate, the spectral factors and the frozen-midpoint action leave `gpr/quantum`. Each one now has a successor in the Rust crate rginstanton. The how-to "Where the instanton units went" lists the old name and the new name. The C interface of that crate exposes the fixed-energy solve as `rginstanton_lineb_solve`. The other successors are Rust functions. The Gaussian-process algebra stays in gpridge. Recorded measurements in `bench/quantum/evidence` stay where they are.
+
+### Added
+
+- Add automatic redundant-internal Sella P-RFO stepping with analytic Gaussian Process Hessian-vector products (`--use-sella-internal` on `gprd`, `DimerParams.useSellaInternal`, and `GPDimer(..., use_sella_internal=True)`) and add block-Lanczos saddle-index certification (`--vibrational-stencil lanczos` across `gprn`, `gprd`, TOML, Cap'n Proto, C API, and Python bindings).
+- Wire `rgsaddle` ABI 2.88 batched block-Lanczos saddle-index certification (`rgsaddle_saddle_index_with_modes_batched` and `rgsaddle_minmode_hvp_batch_fn`) across `gprn` and `gprd`. Multi-vector finite-difference probes (`x +/- h v_k`) and batched analytic HVP actions dispatch in single batched calls through `NEBBatchOracle`, `NEBHvpBatchOracle`, and `PotentialWrapper::forceBatch`, including packed frozen-atom bands in `gprn`. Expose `rgsaddle_sella_saddle_create_auto_internal_frozen` on `RgsaddleClient` and `RgSellaSaddle`.
+- Wire analytic `rgpot_engine_hvp` callbacks through `PotentialWrapper` and `EnginePotential::wrap` into `gprn` and `gprd` Lanczos vibrational certification and dimer mode curvature refinement.
+- Route `gprd --force-stop-certificate true --vibrational-stencil lanczos` directly through `measureLanczosIndex` (seeded with the dimer orientation and frozen-atom aware) instead of falling back to 3N-6 vibrational finite differences, constructing a symmetric Ritz Hessian for higher-order escape and emitting a consistent `oracle-stencil.json` report.
+- Wire `rgdesc` SOAP and ACE (`nu = 3`) descriptors into `RgdescEnvironmentDescriptor`, in-process C++ environment-label assignment (`--gp-environment-types knn|soap|ace|knn+soap|knn+ace|rgdesc:<spec>` in `gprn` and `gprd`), and selectable SOAP/ACE active environment residuals (`--gp-environment-residual-descriptor soap|ace`).
+- Wire `rgsafemath` certified incremental Cholesky bordering (`SpdFactor::border`, compensated `Dot2` triangular solves, and exact Schur residuals) into GP incremental conditioning and `LocalCartesianGP`, and add certified greedy MAP-DPP observation diversity selection (`GaussianProcessRegression::selectDppObservationRows`, `ActiveLearningSession::boundActiveSetToBandDpp`, `AtomicDimer::boundObservationsToTrajectory`, and `gpr::policy::DppDiversityPolicy`).
+- `gpr::safemath` wraps `rgsafemath`'s noise-floor proof (`provesNoiseFloor`), compensated SPD residuals (`compensatedSpdResidual`), adaptive correctly-rounded SPD query ledger (`roundedSpdQueries`, `roundedSpdQueriesDiag`), and sharp signed dual-residual query certification (`certifySpdQueriesDual`). `GaussianProcessRegression::tryPredictCertifiedPotential` and `canCertifyPosteriorMeanPrediction` expose certified nearest-even binary64 energy and gradient mean predictions on dense MAP Cholesky models with verified scalar or heteroscedastic noise floors.
+- Pass the last measured row of each IRC branch to `assess_traced_irc` as an `Observation`. Relaxation reuses the energy and gradient only at identical coordinates; minimum checks still run on both ends.
+- `gprd --preset otgpd` follows the published OTGPD method, with rotation, translation and the SCG fit on rgmin, so trajectories and force-call counts can differ from the original code.
+- C ABI 2.1 reports a hyperparameter fit that kept its length scales (`gpr_model_fit_kept`), builds a potential from a registry name and parameter text (`gpr_potential_from_name`, `gpr_minimize_potential`), restarts a band from an archive, names the rgmin method, and sets the kernel-tile threads. `gprn --version` and `gprd --version` print the library version, the commit when the build recorded one, and the linked libraries. The hyperparameter modes `GPR_HOPT_MAP_LBFGS`, `GPR_HOPT_RGMIN_SCG` and `GPR_HOPT_RGMIN_OPT` follow the modes already in the header.
+- Both drivers accept `--gp-prior-mean-potential NAME[:PARAMETERS]`. The Gaussian process fits the residual energy and gradient and adds the rgpot mean back at prediction. The drivers count the check against the oracle and report prior evaluations separately. ABI 2.1 adds `gpr_set_prior_mean_potential` and `gpr_model_set_prior_mean_potential`.
+- The drivers write a `.resolved.toml` record beside their results. It contains the command, resolved options, build versions, input file hashes and the reported total of oracle calls. Use `--params FILE` to repeat a trusted command. The driver checks the recorded input hashes and resolved values before it starts a search.
+
+### Developer
+
+- The Anneal test summary names every failed harness, including individual slow library tests, so the last lines of a Meson log identify the failing command.
+- Measure certified host Gram products against serial exact sums and check every output bit across worker budgets.
+- The metadata and installed library checks share the same wheel. The installation test checks that the embedded inventory covers the SciMap libraries used by the extension.
+- The band-force parity test compares `NEBPath` with `rgsaddle_band_project`. The classical spring, the energy-weighted spring at an interior peak and a fixed-atom mask agree when the mean force is kept. A periodic chord slide and an endpoint energy maximum do not, so those paths stay local.
+- The crate release job reads the project version with the same parser as the package checks. It refuses a mismatch with the Rust manifest before publication.
+- The band comparison checks every rectangular process grid for one, two and four ranks. rgsafemath supplies the same trigonometric and exponential inputs to the synthetic tests across toolchains.
+- Rank tests compare the local GP observation windows, measured calls, energies, gradients and coordinates on one, two, four and eight ranks. A separate check refits the initial kernel and rebuilds the final window from the retained rows.
+- The Fortran reference lists the new potential, restart and fit routines. The driver references include the version report and the resolved parameter options.
+- GPRidge uses the rotation and translation from one `rgdesc` fit for the oracle coordinates and the force transformation. All builds require `rgdesc` 0.6 or newer. The `use_rgdesc` option selects its descriptor kernels.
+- A search shares its force-stop stencil with later stages through its active learning session. The empty process-wide reset function and its calls in tests have been removed.
+
+### Changed
+
+- The build uses `rgsafemath` `v0.27.1` (`1d4d452aec3c7cf7df5d8132d879a32223a6d256`, Meson floor `>=0.27.1`), `rgmin` `v2.6.0` (`7ef5c1fa462c8c037051074c7396bed746dd48bb`), `anneal` `v0.19.0` (`729157e40b7ad6e038c515bd88f4f1b0ada8fa69`), `rgpot` `v4.3.0` (`46dc0112061cfe9ac0b6767f6897f58b38c86557`), `rgsaddle` `v4.2.0` (`373462547d41b55bdd25fa1864f1e9756482f9bf`), `rgdesc` `v0.6.0` (`417be2ad461f036637055591d3aacc5ebb11af60`), `rgconf` `v0.10.0` (`49a84f4851fac8435ed0235332995f4d12aa6ad9`), `linkcell` `v0.9.0` (`e2afe9f356c2feef6e69c22c6829adf5bb1a3962`), and `minimage` `v0.3.6` (`13391b6e3e3956ccf3fcbb13e60c73eac008faed`).
+- Use Anneal 0.19 or later for certified elementary functions and shared rgpot pair kernels for Morse energies and derivatives. A system installation supplies the library and headers directly.
+- Bayesian quadrature, spectral elements and quantum fluctuations use rgmin's Gauss and Lobatto rules. The two element solvers share one differentiation matrix. GPRidge requires rgmin C ABI 1.86 or newer within major 1.
+- Copies of a local band model now use the same rgsafemath factor for predictions. Conditioning no longer exports a dense triangular copy at each step.
+- Both search drivers use the same posterior variance calculation. The GP retains small positive variances and checks the sign of each diagonal before reporting uncertainty. Remove `--stable-posterior-variance` and the `stable_posterior_variance` TOML key from input files. The wire schema reserves the field number.
+- Small Bayesian quadrature factors stay on each MPI process. A solve reuses the node's local Cholesky factor without communicating the dense matrix for every right-hand side.
+- gprn uses rgdesc to pair atoms within species. A slab wraps only along its periodic lattice vectors. The same bond graph check protects the input reaction for molecules and periodic systems.
+- Seed `certifyForceStoppedNeb` block-Lanczos certification with the climbing-image band tangent (and lowest negative GP surrogate Hessian mode when available) instead of starting from an unseeded Krylov direction.
+- GPRidge and the training product libraries use the installed `rgsafemath` ABI. Host Gram products reuse packed rows across tile workers, write the same correctly rounded result to both triangles, and avoid a second worker dispatch when a small Gram matrix fits in a short row copy.
+- GPRidge uses `readcon-core` 0.27.4 so CON checkpoints can retain distinct isotope masses for atoms of the same element.
+- Build only the oracle groups owned by the calling MPI rank; small batches share one MPI transfer and large batches exchange energy and gradient arrays in place.
+- The UMA package command uses `rgpot`'s archive reader, streaming weights to a temporary file and replacing the working copy only when the wrapper requests an executable stack.
+- In `gprd` and `gprn`, `--hyperparameter-mode rgmin:<method>` accepts the rgmin aliases of the methods it already accepted (such as `sd` and `pr`), ignores case, and treats hyphens, spaces and `_` alike.
+- Release workflows verify uploaded PyPI digests, publish signed GitHub Releases with CycloneDX bills of materials and provenance attestations, add crates.io Trusted Publishing for `gpridge-sys` (`.github/workflows/publish.yml`), and scope CI push triggers to integration and release refs.
+
+### Fixed
+
+- UMA and metatomic builds keep static OpenBLAS symbols local while ScaLAPACK and IRA use private aliases for their imports, so loading GPRidge before a model runtime no longer changes which BLAS computes model forces.
+- Promote `libgpridge.so` via `RTLD_NOLOAD | RTLD_GLOBAL` inside `ScalapackLib` when an `RTLD_LOCAL` host (such as Python `_core` or `ctypes.CDLL` on `libgpr_engine.so`) loads an adjacent stripped `libscalapack.so`, so private `gpridge_blas_*` imports and linked `libmpi` resolve cleanly without aborting.
+- The build SBOM records the `rgconf` shared library used by the parameter reader, and a native test checks its bytes and `rgdesc` against their lockfiles and the build manifest.
+- Keep the sign of zero in distributed covariance tiles, curvature samples, rank-local probes, and owned Cholesky entries / particle gradients across MPI ranks; share values in bounded panels and stop the fit on every rank when a particle gradient is malformed.
+- Bayesian quadrature uses the shared `rgsafemath` error functions for Gaussian integrals, preserving subnormal tails and removing the local polynomial evaluator.
+- Laplace integration and Stein particles map each hyperparameter point directly from one scratch coordinate and reject overflowing corner counts.
+- Limit stack space for certified `rgsafemath` products on worker threads and use portable rounding checks in GP kernels.
+- The ASE calculator reports why `rgpot` refused a geometry, counts the attempt, and clears the preceding energy and forces.
+- Include the same `readcon` reader, Chemfiles support, and endpoint database in the CPU and GPU MPI environments as in the Python tests.
+- Updated the documented `rgpot_engine_abi_stamp` minor version to `1.14` (layout `1`) to match the pinned `rgpot` wrap, fixing the ASE/eOn documentation example test and restoring documentation deployment.
+- Pinned the TLA+ formal workflow to `v1.7.4` and scoped conda library paths in `test_cpmd_rgpot_host_loader` to the test executable only.
+- Serial and distributed GP fits preserve small energy differences and observation noise when a large constant prior is present. Distributed fits reuse complete tiles of the existing factor when appending rows.
+- The HS-SVD energy gate and joint prediction check cancelled variances against the bordered factor after replacing measured channels. An unresolved variance stays infinite and cannot pass the gate.
+- The type stub of `gpridge._core` names `AtomsConfiguration` in `minimize_potential`, lists `AtomicDimer.preserve_seed_kernel` and documents `NamedPotential`. A test compares the public names of the stub with the compiled module.
+- The covariance diagnostic gathers the active model's distributed factor. The append check can now compute the condition number and log determinant on more than one MPI rank.
+- Use energy differences in the posterior mean and variance when the constant covariance obscures the signal. The first measured energy supplies the origin. Its noise enters the conditional variance once.
+- A fresh GP dimer in OCI-NEB uses the band's optimizer, objective, priors and posterior limits. A dimer that borrows the fitted band model keeps its existing observations and fitted parameters.
+- The HS-SVD posterior assigns zero latent covariance to a noiseless observation at its measured coordinates. Joint and mixed covariance blocks use the same regularized inverse.
+- All ranks start the Lanczos saddle check with the same direction, even when adjacent images coincide on a worker.
+- The Lanczos index check rejects saddles with an unresolved second mode. It uses the same two resolution limits as the full stencil and counts only physical modes.
+- A local band refreshes its predictions from the entire measured batch before checking forces or returning a stopped path. An image keeps an oracle result only at the coordinates that produced it.
+- A local GP uses the same derivative covariance blocks when adding data to a factor and when building the whole matrix. Predictions no longer depend on whether a copy of the model shares the old factor.
+- The local GP uses rgsafemath to retain small derivative contributions when large forces cancel. Its likelihood uses the signal diagonal directly, and its history and live window measure separation with the same sum.
+- For nearly coincident observations the local GP can lose the sign of a conditional variance. It checks the joint covariance and uses rgsafemath to form the Gram matrix of the prediction errors. An inconsistent prior still fails the check.
+- Local GP likelihoods use the same signal variance and length as predictions. A fit with zero iterations preserves both parameters. The accepted fit reuses its factor and solved weights.
+- Near a measured derivative the local HS-SVD posterior can have finite variances and an indefinite covariance. GPRidge checks the joint kernel and recomputes the prediction error covariance before returning it.
+- The local GP uses the supplied signal variance and length scale for the first likelihood and its gradient. It reuses that factor when a line search returns to the starting point.
+- Local HS-SVD covariances match each observed energy and force to its row in the selected training set. The variance and the mixed covariance use the same local inverse.
+- Named potentials reject repeated keys, unknown settings and truncated numbers before loading a model. Double quotes preserve spaces and commas in a parameter value.
+- The full and reduced saddle checks retain rotations in a fixed periodic cell. They use the same physical modes as block Lanczos. An all-moving mask removes the same rigid motions as an omitted mask.
+- Both drivers preserve the requested local GP window sizes when applying a classic model profile. The fresh dimer inherits the band's windows before its first fit.
+- Bayesian quadrature reports the model variance before leave-one-out calibration. Box and Gaussian integrals share rgsafemath accumulators that preserve the cancellation between the prior and the solved terms.
+- Both drivers record the same GP settings with enough digits to reproduce small thresholds. The run records include the local fit schedule, pruning controls, residual descriptor and internal-coordinate selection.
+- Posterior variances use the residual of a trial predictor to check a cancelling Cholesky pivot. A well-resolved query can pass even when another direction makes the full inverse bound unusable. Distributed factors reduce the same exact products across their owners.
+- Atom matching uses the assignment solver in rgsafemath. It distinguishes nearby costs that the local tolerance treated as equal.
+- Standalone UMA package preparation uses the same rgpot revision as the configured model loader.
+- A rejected posterior variance reports its value, the prior signal and the relative error allowance. The exception keeps the full precision of each operand.
+- Full-rank noiseless HS-SVD bases evaluate exact posterior variances, covariances, and prediction-error Gram matrices when all retained singular values are well-conditioned and no complement spectrum is discarded.
+
 ## 2.2.0 - 2026-12-30
 
 ### Developer

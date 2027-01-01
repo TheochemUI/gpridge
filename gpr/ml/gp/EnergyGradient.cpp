@@ -163,7 +163,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
-    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) return;
+    if (detail::rejectInvalidHyperparameters(w, energy_and_gradient)) {
+        rememberMarginalLikelihood(energy_and_gradient.energy);
+        return;
+    }
     if (hyperparameter_objective_mode_ ==
         HyperparameterObjectiveMode::LOCAL_LOO) {
         // Neighborhood LOO needs neither the full-training geometry cache
@@ -174,6 +177,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
         const TrainingKernelGeometry unused_geometry;
         evaluateLocalNeighborhoodLooEnergyAndGradientFromGeometry(
             w, unused_geometry, x, x_ind, y, energy_and_gradient);
+        rememberMarginalLikelihood(energy_and_gradient.energy);
         return;
     }
     ++PhaseTimers::objective_count;
@@ -190,6 +194,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
         if (const TrainingKernelGeometry* geom = fitGeometryFor(x, x_ind)) {
             evaluateEnergyAndGradientFromGeometry(w, *geom, x, x_ind, y,
                                                   energy_and_gradient);
+            rememberMarginalLikelihood(energy_and_gradient.energy);
             return;
         }
     }
@@ -215,6 +220,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
     }
+    rememberMarginalLikelihood(energy_and_gradient.energy);
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradientLocal(

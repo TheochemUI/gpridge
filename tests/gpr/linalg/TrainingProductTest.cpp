@@ -3,12 +3,17 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 
 #include "../../../gpr/linalg/CompensatedSum.h"
 #include "../../../gpr/linalg/ExactSum.h"
+#include "../../../gpr/linalg/LinalgThreads.h"
+#include "../../../gpr/linalg/TileParallel.h"
 #include "../../../gpr/linalg/TrainingCholesky.h"
 #include "../../../gpr/linalg/TrainingProduct.h"
 #include "../../../gpr/ml/gp/StableBasis.h"
@@ -169,6 +174,71 @@ TEST_F(TrainingProductTest, HssvdAppendPreservesCovarianceAndNoisySolve)
     EXPECT_LT((solution - reference).norm() / reference.norm(), 1e-11);
 }
 
+TEST_F(TrainingProductTest, HostGramMatchesEveryBitAcrossTileBudgets)
+{
+    using namespace gpr::linalg;
+    configureTrainingProductLibrary("");
+    struct RestoreBudget {
+        int threads = tileThreadCount().load();
+        ~RestoreBudget()
+        {
+            configureTileThreads(threads);
+        }
+    } restore;
+
+    constexpr int n = 37;
+    for (int k: {0, 1, 129}) {
+        SCOPED_TRACE(k);
+        Eigen::MatrixXd storage = fixture(n + 7, k, 0.4);
+        storage.bottomRows(7).setConstant(
+            std::numeric_limits<double>::quiet_NaN());
+        auto x = storage.topRows(n);
+        if (k != 0) {
+            x.topRows(4).setZero();
+            x(0, 0) = std::numeric_limits<double>::denorm_min();
+            x(1, 0) = -0.5;
+        }
+        if (k > 2) {
+            const double a = 1.0 + 0x1p-52;
+            x.row(2).head(3) << a, a, 0x1p-59;
+            x.row(3).head(3) << a, -a, 0x1p-59;
+        }
+        Eigen::MatrixXd expected(n, n);
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                ExactAccumulator<2> sum;
+                for (int t = 0; t < k; ++t)
+                    sum.addProduct(x(i, t), x(j, t));
+                expected(i, j) = sum.value();
+            }
+        }
+        if (k != 0) ASSERT_TRUE(std::signbit(expected(0, 1)));
+        if (k > 2) ASSERT_EQ(expected(2, 3), 0x1p-118);
+        auto check = [&](const Eigen::MatrixXd& result) {
+            ASSERT_EQ(result.rows(), n);
+            ASSERT_EQ(result.cols(), n);
+            for (int i = 0; i < n * n; ++i) {
+                ASSERT_EQ(std::bit_cast<std::uint64_t>(result(i)),
+                          std::bit_cast<std::uint64_t>(expected(i)))
+                    << "row " << i % n << " column " << i / n;
+            }
+        };
+        for (int threads: {1, 4, 2, 8}) {
+            SCOPED_TRACE(threads);
+            configureTileThreads(threads);
+            std::uint64_t missing = 999;
+            check(certifiedTrainingGram(x, true, &missing));
+            EXPECT_EQ(missing, k ? n * n : 0);
+            std::array<Eigen::MatrixXd, 3> nested;
+            parallelFor(nested.size(), [&](long index) {
+                nested[index] = certifiedTrainingGram(x);
+            });
+            for (const auto& result: nested)
+                check(result);
+        }
+    }
+}
+
 TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
 {
     // Exact cancellation with nonzero TwoProd residuals: rows 0 and 1 have
@@ -193,12 +263,12 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     auto out_cancel = out_store.topRows(2);
     std::uint64_t undecided = 999;
     if (gpr::linalg::trainingProductHasCertifiedGram()) {
-        ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(
-            x_cancel, out_cancel, true, &undecided));
+        ASSERT_TRUE(gpr::linalg::tryCertifiedTrainingGram(x_cancel, out_cancel,
+                                                          true, &undecided));
         EXPECT_EQ(undecided, 2u);
     } else {
-        EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(
-            x_cancel, out_cancel, true, &undecided));
+        EXPECT_FALSE(gpr::linalg::tryCertifiedTrainingGram(x_cancel, out_cancel,
+                                                           true, &undecided));
         out_cancel =
             gpr::linalg::certifiedTrainingGram(x_cancel, true, &undecided);
         EXPECT_EQ(undecided, 4u);
@@ -221,7 +291,8 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     for (int j = 0; j < 17; ++j) {
         for (int i = j; i < 17; ++i) {
             gpr::linalg::ExactAccumulator<2> ref;
-            for (int t = 0; t < 13; ++t) ref.addProduct(f(i, t), f(j, t));
+            for (int t = 0; t < 13; ++t)
+                ref.addProduct(f(i, t), f(j, t));
             EXPECT_DOUBLE_EQ(gram(i, j), ref.value());
             EXPECT_DOUBLE_EQ(gram(j, i), ref.value());
         }
@@ -238,9 +309,8 @@ TEST_F(TrainingProductTest, CertifiedGramHandlesCancellationAndStridedViews)
     EXPECT_EQ(empty_undecided, 0u);
 
     Eigen::MatrixXd bad_out(3, 2);
-    EXPECT_THROW(
-        gpr::linalg::tryCertifiedTrainingGram(x_cancel, bad_out, true),
-        std::invalid_argument);
+    EXPECT_THROW(gpr::linalg::tryCertifiedTrainingGram(x_cancel, bad_out, true),
+                 std::invalid_argument);
     Eigen::MatrixXd sq = fixture(3, 3, 0.9);
     EXPECT_THROW(gpr::linalg::tryCertifiedTrainingGram(sq, sq, true),
                  std::invalid_argument);

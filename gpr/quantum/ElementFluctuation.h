@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
 /** \file
  * \warning Experimental instanton and quantum-path work in progress. These
  * interfaces may change.
@@ -11,12 +12,11 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <numbers>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
-#include "gpr/linalg/SafeMath.h"
+#include "gpr/linalg/LegendreRule.h"
 
 // Spectral-element discretisation of the periodic fluctuation operator
 //
@@ -42,106 +42,8 @@ using Matrix = Eigen::MatrixXd;
 using Vector = Eigen::VectorXd;
 using Sparse = Eigen::SparseMatrix<double>;
 
-// Gauss-Lobatto-Legendre nodes, weights and the nodal derivative matrix on [-1,
-// 1].
-struct Lobatto {
-    Vector nodes, weights;
-    Matrix derivative;  // derivative(i, j) = l_j'(x_i)
-};
-
-inline void legendre(int order, double x, double& p, double& dp)
-{
-    double p0 = 1, p1 = x;
-    if (order == 0) {
-        p = 1;
-        dp = 0;
-        return;
-    }
-    for (int n = 2; n <= order; ++n) {
-        const double dn = static_cast<double>(n);
-        const double pn = ((2.0 * dn - 1.0) * x * p1 - (dn - 1.0) * p0) / dn;
-        p0 = p1;
-        p1 = pn;
-    }
-    p = p1;
-    const double den = x * x - 1.0;
-    const double ord = static_cast<double>(order);
-    if (den == 0.0) {
-        // P_n'(1) = n(n+1)/2, P_n'(-1) = (-1)^(n+1) * n(n+1)/2.
-        const double endpoint = 0.5 * ord * (ord + 1.0);
-        dp = (x >= 0.0) ? endpoint : ((order % 2 == 0) ? -endpoint : endpoint);
-        return;
-    }
-    dp = ord * (x * p1 - p0) / den;
-}
-
-inline Lobatto lobatto(int order)
-{
-    if (order > 2147483646)
-        throw std::invalid_argument("Element order is out of range");
-    if (order < 1)
-        throw std::invalid_argument("Element order must be at least 1");
-    Lobatto rule;
-    rule.nodes.resize(order + 1);
-    rule.weights.resize(order + 1);
-    rule.nodes(0) = -1;
-    rule.nodes(order) = 1;
-    Vector value(order + 1);
-    for (int i = 1; i < order; ++i) {
-        // Interior nodes are the roots of P_order'; Newton from the Chebyshev
-        // guess with P'' from the Legendre equation.
-        double x = -gpr::safemath::cospi(static_cast<double>(i) /
-                                         static_cast<double>(order));
-        for (int it = 0; it < 100; ++it) {
-            if (!(std::abs(x) < 1.0) || !std::isfinite(x)) break;
-            double p, dp;
-            legendre(order, x, p, dp);
-            const double den = 1.0 - x * x;
-            if (!(den > 0.0) || !std::isfinite(dp)) break;
-            const double ord = static_cast<double>(order);
-            const double d2p = (2.0 * x * dp - ord * (ord + 1.0) * p) / den;
-            if (!(d2p != 0.0) || !std::isfinite(d2p)) break;
-            const double step = dp / d2p;
-            if (!std::isfinite(step)) break;
-            x -= step;
-            if (std::abs(step) < 1e-15) break;
-        }
-        if (!std::isfinite(x) || !(std::abs(x) < 1.0)) {
-            x = -gpr::safemath::cospi(static_cast<double>(i) /
-                                      static_cast<double>(order));
-        }
-        rule.nodes(i) = x;
-    }
-    for (int i = 0; i <= order; ++i) {
-        double p, dp;
-        if (i == 0 || i == order)
-            p = (i == 0 && order % 2 == 1) ? -1. : 1.;
-        else
-            legendre(order, rule.nodes(i), p, dp);
-        value(i) = p;
-        const double ord_w = static_cast<double>(order);
-        const double pp = p * p;
-        const double weight = 2.0 / (ord_w * (ord_w + 1.0) * pp);
-        if (!(pp > 0.0) || !std::isfinite(weight))
-            throw std::runtime_error("Lobatto weight is undefined");
-        rule.weights(i) = weight;
-    }
-    rule.derivative = Matrix::Zero(order + 1, order + 1);
-    const double ord = static_cast<double>(order);
-    for (int i = 0; i <= order; ++i)
-        for (int j = 0; j <= order; ++j)
-            if (i != j) {
-                const double gap = rule.nodes(i) - rule.nodes(j);
-                const double denom = value(j) * gap;
-                if (!(denom != 0.0) || !std::isfinite(denom) ||
-                    !std::isfinite(value(i)))
-                    throw std::runtime_error("Lobatto derivative is undefined");
-                rule.derivative(i, j) = value(i) / denom;
-            }
-    rule.derivative(0, 0) = -ord * (ord + 1.0) / 4.0;
-    rule.derivative(order, order) = ord * (ord + 1.0) / 4.0;
-    return rule;
-}
+using quadrature::Lobatto;
+using quadrature::lobatto;
 
 // A periodic mesh: element boundaries 0 = t_0 < ... < t_E = period, one order.
 struct Mesh {

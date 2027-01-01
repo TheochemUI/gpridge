@@ -25,6 +25,9 @@ struct FlagDoc {
 };
 
 constexpr FlagDoc kFlagDocs[] = {
+    {"Program", "--version",
+     "Print the library version, the commit when the build recorded one, "
+     "and the versions of the linked libraries."},
     // -- NEB core --------------------------------------------------
     {"NEB core", "--reactant <r.con>",
      "Reactant endpoint geometry (required)."},
@@ -124,9 +127,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Add the soft geodesic heat-kernel prior term to image placement. "
      "Default false."},
     {"Path initialization", "--endpoint-assign <bool>",
-     "Align the product onto the reactant frame via Kabsch+Hungarian "
-     "before interpolation, only when the match preserves atom "
-     "identity. Default true."},
+     "Pair atoms within each species before interpolation. Keep the "
+     "input pairing when a swap would change the reaction. Default true."},
     {"Path initialization", "--endpoint-assign-kmax <k>",
      "libira km_factor used only by --midrun-realign. Default 1.8."},
     {"Path initialization", "--midrun-realign <bool>",
@@ -161,12 +163,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "toward the barrier beside it. With false the search returns at the "
      "force stop and the index is a separate validation. Default false; "
      "--oracle-stencil implies true."},
-    {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
-     "Coordinates a true-oracle Hessian stencil displaces. full (default) "
-     "measures every Cartesian coordinate, and the resolution includes the "
-     "rigid columns. vibrational displaces only the vibrational directions "
-     "and can call a borderline mode resolved where full calls it unresolved. "
-     "TOML: [band] vibrational_stencil."},
+    {"Trust / certificates", "--vibrational-stencil <full|vibrational|lanczos>",
+     "Coordinates a true-oracle Hessian stencil displaces, or the solver that "
+     "certifies the index. full (default) measures every Cartesian coordinate, "
+     "and the resolution includes the rigid columns. vibrational displaces "
+     "only the vibrational directions and can call a borderline mode resolved "
+     "where full calls it unresolved. lanczos runs rgsaddle block-Lanczos "
+     "index certification. TOML: [band] vibrational_stencil."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -309,9 +312,6 @@ constexpr FlagDoc kFlagDocs[] = {
      "Reported posterior variance: latent (nugget-free, every backend agrees) "
      "or "
      "predictive (classic get_variance.m, nugget included). Default latent."},
-    {"GP model", "--stable-posterior-variance",
-     "Use cancellation-free posterior variances and the local spectral floor. "
-     "TOML key uncertainty.stable_posterior_variance. Default false."},
     {"GP model", "--uncertainty-mode <mode>",
      "One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, "
      "bma. Default map when unset. Unknown non-null values exit with an "
@@ -398,6 +398,10 @@ constexpr FlagDoc kFlagDocs[] = {
      "Use the switched ZBL residual prior mean. Default false."},
     {"GP model", "--gp-ff-prior-mean <bool>",
      "Use a Morse force-field prior mean for the GP. Default false."},
+    {"GP model", "--gp-prior-mean-potential <NAME[:PARAMETERS]>",
+     "rgpot potential used as the residual prior mean. Empty selects "
+     "none, which is the default. NAME is an rgpot backend and "
+     "PARAMETERS are key=value pairs the backend reads."},
     {"GP model", "--gp-population-prior <file>",
      "Population prior table of log length scales per element pair."},
     {"GP model", "--gp-reactive-types <bool>",
@@ -903,16 +907,20 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default false preserves the Cartesian pair kernel and its chemical "
      "length scales."},
     {"GP model", "--gp-environment-types <file>",
-     "Fixed atom environment types: one index, atomic number, and type per "
-     "row. "
+     "Fixed atom environment types from a file (index, atomic number, type "
+     "per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, "
+     "knn+ace, or rgdesc:<spec>) computed from the endpoints. "
      "Preserves atomic numbers and selects the Cartesian pair kernel."},
     {"GP model", "--gp-active-posterior <bool>",
      "Fit active corrections to the retained full GP when minimum-mode "
      "predictions remain trusted. Default false."},
     {"GP model", "--gp-environment-residuals <bool>",
-     "Enable active corrections and compare pair, SOAP and pair+SOAP using "
-     "conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). "
-     "Default false."},
+     "Enable active corrections and compare pair, environment (SOAP or ACE) "
+     "and pair+environment using conditional NLML and whole-geometry LOO. "
+     "Uses rgdesc (or featomic for SOAP). Default false."},
+    {"GP model", "--gp-environment-residual-descriptor <soap|ace>",
+     "Atomic environment descriptor used when --gp-environment-residuals is "
+     "enabled (soap or ace). ACE requires rgdesc. Default soap."},
     {"GP model", "--gp-metric-kernel <off|soap|ace|morse>",
      "Enable active corrections and add the Matern pullback kernel of the "
      "named descriptor chart, whose gradient covariance is the ridge "
@@ -1033,6 +1041,9 @@ constexpr FlagDoc kFlagDocs[] = {
     {"Diagnostics", "--dump-cli-args",
      "Print every CliArgs field as a sorted key=value line, then exit "
      "0."},
+    {"Diagnostics", "--params <file>",
+     "Repeat the command stored in a resolved-parameter record. The file "
+     "is the only argument."},
     {"Diagnostics", "--no-cite",
      "Suppress end-of-run citation banner on standard error. Default off. "
      "GPRIDGE_NO_CITE=1 also suppresses it."},

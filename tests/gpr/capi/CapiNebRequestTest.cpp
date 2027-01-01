@@ -388,7 +388,6 @@ long certificate_calls_of_bowl_search()
 {
     // The certificate caches its stencil by geometry for the whole process,
     // and a cached stencil costs no calls.
-    gpr::neb::resetForceStopStencilCache();
     const gpr_neb_config_t config = certifying_config();
     gpr_neb_t path = gpr_neb_search(bowl, nullptr, kBowlReactant, kBowlProduct,
                                     3, 3, &config);
@@ -683,7 +682,6 @@ StencilSteps periodic_certificate_step(bool potential, double request_step,
                                        double local_step)
 {
     Recorder recorder;
-    gpr::neb::resetForceStopStencilCache();
     gpr_periodic_band_config_t band = gpr_periodic_band_config_defaults();
     gpr_local_band_config_t local = gpr_local_band_config_defaults();
     band.fmax = 10.0;

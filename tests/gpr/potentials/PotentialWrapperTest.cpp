@@ -981,5 +981,81 @@ TEST(PotentialWrapperTest, UnmarkedSurfaceVarianceTakesOneRoot)
     EXPECT_GT(std::abs(rms_of(via_base) - twice), 1e-3);
 }
 
+TEST(PotentialWrapperTest, AnalyticHvpForwardingAndComposition)
+{
+    auto base = pot::PotentialWrapper::from_force_with_uncertainty(
+        [](long N, const double*, const int*, double* F, double* U,
+           double* energy_noise, double* force_noise, const double*) {
+            std::fill_n(F, 3 * N, 1.0);
+            *U = 2.0;
+            if (energy_noise) *energy_noise = 0.05;
+            if (force_noise) *force_noise = 0.01;
+        });
+    EXPECT_FALSE(base.hasHvp());
+    const double positions[3] = {1.0, 2.0, 3.0};
+    const double direction[3] = {0.5, -1.0, 2.0};
+    const int types[1] = {6};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    double hv[3] = {};
+    EXPECT_THROW(base.hvp(1, positions, types, direction, hv, box),
+                 std::logic_error);
+
+    int hvp_calls = 0;
+    base.setHvp([&hvp_calls](long N, const double*, const int*,
+                             const double* dir, double* hv_out, const double*) {
+        ++hvp_calls;
+        for (long i = 0; i < 3 * N; ++i)
+            hv_out[i] = 3.0 * dir[i];
+    });
+    ASSERT_TRUE(base.hasHvp());
+    EXPECT_THROW(base.hvp(0, positions, types, direction, hv, box),
+                 std::invalid_argument);
+    EXPECT_THROW(base.hvp(1, nullptr, types, direction, hv, box),
+                 std::invalid_argument);
+    EXPECT_THROW(base.hvp(1, positions, types, nullptr, hv, box),
+                 std::invalid_argument);
+    EXPECT_THROW(base.hvp(1, positions, types, direction, nullptr, box),
+                 std::invalid_argument);
+    EXPECT_EQ(hvp_calls, 0);
+
+    pot::resetOracleEvaluations();
+    base.hvp(1, positions, types, direction, hv, box);
+    EXPECT_EQ(hvp_calls, 1);
+    EXPECT_EQ(pot::oracleEvaluations(), 1u);
+    EXPECT_DOUBLE_EQ(hv[0], 1.5);
+    EXPECT_DOUBLE_EQ(hv[1], -3.0);
+    EXPECT_DOUBLE_EQ(hv[2], 6.0);
+
+    auto routed =
+        pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(base);
+    ASSERT_TRUE(routed.hasHvp());
+    std::fill_n(hv, 3, 0.0);
+    routed.hvp(1, positions, types, direction, hv, box);
+    EXPECT_EQ(hvp_calls, 2);
+    EXPECT_DOUBLE_EQ(hv[0], 1.5);
+    EXPECT_DOUBLE_EQ(hv[1], -3.0);
+    EXPECT_DOUBLE_EQ(hv[2], 6.0);
+
+    auto uncertainty = pot::PotentialWrapper::from_force_with_uncertainty(
+        [](long N, const double*, const int*, double* F, double* U,
+           double* energy_noise, double*, const double*) {
+            std::fill_n(F, 3 * N, 0.0);
+            *U = 0.0;
+            if (energy_noise) *energy_noise = 0.2;
+        });
+    auto composed = pot::PotentialWrapper::composeGeometryAndEnergyUncertainty(
+        base, std::move(uncertainty));
+    ASSERT_TRUE(composed.hasHvp());
+    std::fill_n(hv, 3, 0.0);
+    composed.hvp(1, positions, types, direction, hv, box);
+    EXPECT_EQ(hvp_calls, 3);
+    EXPECT_DOUBLE_EQ(hv[2], 6.0);
+
+    base.setHvp(nullptr);
+    EXPECT_FALSE(base.hasHvp());
+    EXPECT_THROW(base.hvp(1, positions, types, direction, hv, box),
+                 std::logic_error);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

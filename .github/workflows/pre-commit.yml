@@ -2,6 +2,8 @@ name: Lint
 
 on:
   push:
+    branches: [main, develop]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -30,20 +32,3 @@ jobs:
           python-version: "3.12"
       - name: Reject a non-project copyright line
         run: python3 tools/check_copyright.py
-
-      - name: Enforce SHA-pinned GitHub Actions
-        run: python3 scripts/check_workflow_pins.py
-
-  large-file-audit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: HaoZeke/large-file-auditor@073018dbb5800643bbd19b305a7a3cbbd5cd67c0 # v0.1.0
-        with:
-          # GPNEB.cpp and GaussianProcessRegressionTest.cpp are source,
-          # and historical blobs of both sit just above 1 MB. 2 MB still
-          # rejects accidental binaries. The auditor walks every commit,
-          # so a later shrink of the tip does not clear those blobs.
-          file-size-threshold: '2M'

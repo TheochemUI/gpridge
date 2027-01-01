@@ -150,6 +150,8 @@ void expectVector(const char* name, const Eigen::VectorXd& actual,
                   const Eigen::VectorXd& expected, double relative)
 {
     ASSERT_EQ(actual.size(), expected.size()) << name;
+    ASSERT_GT(expected.size(), 0) << name;
+    ASSERT_TRUE(actual.allFinite() && expected.allFinite()) << name;
     double worst = 0.0;
     Eigen::Index at = 0;
     for (Eigen::Index i = 0; i < actual.size(); ++i) {
@@ -174,43 +176,59 @@ void expectMatrix(const char* name, const gpr::EigenMatrix& actual,
     EXPECT_LT((actual - expected).norm(), relative * scale) << name;
 }
 
-void expectPredictions(gpr::GaussianProcessRegression& grown,
-                       gpr::GaussianProcessRegression& fresh,
-                       const gpr::Observation& query, double relative)
+struct Predictions {
+    gpr::Observation mean;
+    gpr::Observation variance;
+    Eigen::VectorXd alpha;
+    Eigen::VectorXd inverse_diagonal;
+    gpr::EigenMatrix covariance;
+    double logdet;
+    double coverage;
+    double residual;
+};
+
+// ScaLAPACK keeps one active solve slot per process. Read each fit while
+// it owns that slot, before constructing a second posterior of the same size.
+Predictions measure(gpr::GaussianProcessRegression& model,
+                    const gpr::Observation& query)
 {
-    gpr::Observation mean = query;
-    gpr::Observation mean_fresh = query;
-    grown.calculatePotential(mean);
-    fresh.calculatePotential(mean_fresh);
-    expectMatrix("energy", mean.E, mean_fresh.E, relative);
-    expectMatrix("gradient", mean.G, mean_fresh.G, relative);
-    gpr::Observation variance = query;
-    gpr::Observation variance_fresh = query;
-    grown.calculateVariance(variance);
-    fresh.calculateVariance(variance_fresh);
-    expectMatrix("energy variance", variance.E, variance_fresh.E, relative);
-    expectMatrix("gradient variance", variance.G, variance_fresh.G, relative);
-    expectVector("alpha", grown.getAlpha(), fresh.getAlpha(), relative);
-    const auto& grown_L = grown.getL();
-    const auto& fresh_L = fresh.getL();
-    ASSERT_EQ(grown_L.rows(), fresh_L.rows());
-    double grown_logdet = 0.0;
-    double fresh_logdet = 0.0;
-    for (Eigen::Index i = 0; i < grown_L.rows(); ++i) {
-        grown_logdet += std::log(grown_L(i, i));
-        fresh_logdet += std::log(fresh_L(i, i));
-    }
-    expectClose("logdet", grown_logdet, fresh_logdet, relative);
-    expectVector("inverse diagonal", grown.trainingInverseDiagonalForTesting(),
-                 fresh.trainingInverseDiagonalForTesting(), relative);
-    const auto grown_loo = grown.calibrateLeaveOneOut(0.9);
-    const auto fresh_loo = fresh.calibrateLeaveOneOut(0.9);
-    expectClose("loo coverage", grown_loo.empirical_coverage,
-                fresh_loo.empirical_coverage, relative);
-    expectClose("loo rms", grown_loo.rms_standardized_residual,
-                fresh_loo.rms_standardized_residual, relative);
-    expectMatrix("covariance", grown.trainingCovarianceForTesting(),
-                 fresh.trainingCovarianceForTesting(), relative);
+    Predictions result;
+    result.mean = query;
+    result.variance = query;
+    model.calculatePotential(result.mean);
+    model.calculateVariance(result.variance);
+    result.alpha = model.getAlpha();
+    const auto factor = model.trainingLowerForTesting();
+    EXPECT_GT(factor.rows(), 0);
+    EXPECT_EQ(factor.rows(), factor.cols());
+    result.logdet = 0.0;
+    for (Eigen::Index i = 0; i < factor.rows(); ++i)
+        result.logdet += std::log(factor(i, i));
+    result.inverse_diagonal = model.trainingInverseDiagonalForTesting();
+    const auto loo = model.calibrateLeaveOneOut(0.9);
+    result.coverage = loo.empirical_coverage;
+    result.residual = loo.rms_standardized_residual;
+    result.covariance = model.trainingCovarianceForTesting();
+    EXPECT_EQ(result.covariance.rows(), factor.rows());
+    return result;
+}
+
+void expectPredictions(const Predictions& grown, const Predictions& fresh,
+                       double relative)
+{
+    expectMatrix("energy", grown.mean.E, fresh.mean.E, relative);
+    expectMatrix("gradient", grown.mean.G, fresh.mean.G, relative);
+    expectMatrix("energy variance", grown.variance.E, fresh.variance.E,
+                 relative);
+    expectMatrix("gradient variance", grown.variance.G, fresh.variance.G,
+                 relative);
+    expectVector("alpha", grown.alpha, fresh.alpha, relative);
+    expectClose("logdet", grown.logdet, fresh.logdet, relative);
+    expectVector("inverse diagonal", grown.inverse_diagonal,
+                 fresh.inverse_diagonal, relative);
+    expectClose("loo coverage", grown.coverage, fresh.coverage, relative);
+    expectClose("loo rms", grown.residual, fresh.residual, relative);
+    expectMatrix("covariance", grown.covariance, fresh.covariance, relative);
 }
 
 // cond_2(K) = lambda_max / lambda_min of the training covariance. A
@@ -218,10 +236,13 @@ void expectPredictions(gpr::GaussianProcessRegression& grown,
 // of eps * cond_2(K) for each row of the factor, relative to that entry.
 double toleranceFromCondition(const gpr::EigenMatrix& covariance)
 {
+    if (covariance.rows() == 0 || covariance.rows() != covariance.cols())
+        throw std::logic_error("missing square training covariance");
     const gpr::EigenMatrix symmetric =
         0.5 * (covariance + covariance.transpose());
     Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> solver(symmetric);
-    EXPECT_EQ(solver.info(), Eigen::Success);
+    if (solver.info() != Eigen::Success)
+        throw std::runtime_error("training covariance spectrum failed");
     const auto eigenvalues = solver.eigenvalues();
     const double lambda_min = eigenvalues(0);
     const double lambda_max = eigenvalues(eigenvalues.size() - 1);
@@ -289,10 +310,13 @@ void compareGrowth(const gpr::AtomsConfiguration& cfg, const char* label,
     (void)grown.trainingInverseDiagonalForTesting();
     (void)grown.calibrateLeaveOneOut(0.9);
     growOneByOne(grown, all);
+    const auto query = queryNear(cfg);
+    const auto appended = measure(grown, query);
     fresh.updateModelWithFullData(all);
     ASSERT_TRUE(fresh.isDecomposedSuccessfully());
     EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0u);
-    expectPredictions(grown, fresh, queryNear(cfg), kFixedRelative);
+    const auto reference = measure(fresh, query);
+    expectPredictions(appended, reference, kFixedRelative);
 }
 
 }  // namespace
@@ -347,9 +371,12 @@ TEST(IncrementalAppendProbe, EitherEnergyShapeAppendsTheFixedFactor)
         EXPECT_EQ(grown.incrementalCholeskyUpdatesForTesting(), before + 1);
         gpr::GaussianProcessRegression fresh;
         prepare(fresh, cfg, false);
+        const auto query = queryNear(cfg);
+        const auto appended = measure(grown, query);
         fresh.updateModelWithFullData(all);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
-        expectPredictions(grown, fresh, queryNear(cfg), kFixedRelative);
+        const auto reference = measure(fresh, query);
+        expectPredictions(appended, reference, kFixedRelative);
     }
 }
 
@@ -388,13 +415,15 @@ TEST(IncrementalAppendProbe, RowEnergyOnColumnPrefixMatchesFreshFactor)
 
         gpr::GaussianProcessRegression fresh;
         prepare(fresh, cfg, false);
+        const auto query = queryNear(cfg);
+        const auto appended = measure(grown, query);
         fresh.updateModelWithFullData(all);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
         EXPECT_EQ(fresh.incrementalCholeskyUpdatesForTesting(), 0u);
-        const double tolerance =
-            toleranceFromCondition(fresh.trainingCovarianceForTesting());
+        const auto reference = measure(fresh, query);
+        const double tolerance = toleranceFromCondition(reference.covariance);
         SCOPED_TRACE(tolerance);
-        expectPredictions(grown, fresh, queryNear(cfg), tolerance);
+        expectPredictions(appended, reference, tolerance);
     }
 }
 
@@ -463,12 +492,14 @@ TEST(IncrementalAppendProbe, ColumnRowsOnStoredRowEnergyMatchFreshFactor)
 
         gpr::GaussianProcessRegression fresh;
         prepare(fresh, cfg, false);
+        const auto query = queryNear(cfg);
+        const auto appended = measure(grown, query);
         fresh.updateModelWithFullData(all);
         ASSERT_TRUE(fresh.isDecomposedSuccessfully());
-        const double tolerance =
-            toleranceFromCondition(fresh.trainingCovarianceForTesting());
+        const auto reference = measure(fresh, query);
+        const double tolerance = toleranceFromCondition(reference.covariance);
         SCOPED_TRACE(tolerance);
-        expectPredictions(grown, fresh, queryNear(cfg), tolerance);
+        expectPredictions(appended, reference, tolerance);
     }
 }
 
@@ -513,4 +544,88 @@ TEST(IncrementalAppendProbe, MismatchedPrefixRefusesFixedAppend)
         EXPECT_TRUE(gradient_model.isDecomposedSuccessfully());
         EXPECT_EQ((gradient_model.getAlpha() - gradient_alpha).norm(), 0.0);
     }
+}
+
+TEST(IncrementalAppendProbe, CoincidentEnergyRetainsKnownNoiseWithLargeOffset)
+{
+    // At equal geometries this kernel has zero energy-gradient covariance.
+    // The scalar conditional variance is s * noise / (s + noise). The
+    // reported energy variance also includes the fit's LOO calibration.
+    const auto cfg = pairConfiguration();
+    const auto train = makeObservation(cfg, 1, 43, true, false, false);
+    gpr::GaussianProcessRegression model;
+    prepare(model, cfg, false);
+    constexpr double offset = 1.0e8;
+    constexpr double noise = 1.0e-4;
+    model.getConstantCovarianceFunction().setConstSigma2(offset);
+    const double signal =
+        offset + model.getSexpAtCovarianceFunction().getMagnSigma2();
+    model.updateModelWithFullData(train);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    auto query = train;
+    model.calculatePotential(query);
+    const double gain = signal / (signal + noise);
+    EXPECT_NEAR(query.E(0), gain * train.E(0), 1.0e-12);
+    using Convention = gpr::GaussianProcessRegression::VarianceConvention;
+    const double calibration = model.reportedVarianceCalibrationFactor();
+    ASSERT_TRUE(std::isfinite(calibration));
+    ASSERT_GT(calibration, 0.0);
+    model.setVarianceConvention(Convention::Latent);
+    model.calculateVariance(query);
+    EXPECT_NEAR(query.E(0), calibration * gain * noise, 1.0e-12);
+    model.setVarianceConvention(Convention::Predictive);
+    model.calculateVariance(query);
+    EXPECT_NEAR(query.E(0), calibration * (gain * noise + noise), 1.0e-12);
+}
+
+static void compareLargeConstant(int block_size)
+{
+    // A large constant covariance offset (1e8) introduces severe cancellation
+    // in the Schur complement S = K_nn - B B^T during incremental bordering.
+    // The certified Dot2 TRSM + exact residual + SpdFactor border path must
+    // still agree tightly with a fresh full factorization.
+    const auto cfg = pairConfiguration();
+    const gpr::Observation all =
+        makeObservation(cfg, 5, 43, true, false, false);
+
+    gpr::GaussianProcessRegression grown;
+    gpr::GaussianProcessRegression fresh;
+    prepare(grown, cfg, false);
+    prepare(fresh, cfg, false);
+    grown.setScalapackBlockSize(block_size);
+    fresh.setScalapackBlockSize(block_size);
+    grown.getConstantCovarianceFunction().setConstSigma2(1.0e8);
+    fresh.getConstantCovarianceFunction().setConstSigma2(1.0e8);
+
+    grown.updateModelWithFullData(head(all, 2));
+    ASSERT_TRUE(grown.isDecomposedSuccessfully());
+    growOneByOne(grown, all);
+
+    const gpr::Observation query = queryNear(cfg);
+    gpr::Observation mean_grown = query;
+    gpr::Observation var_grown = query;
+    grown.calculatePotential(mean_grown);
+    grown.calculateVariance(var_grown);
+
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+    gpr::Observation mean_fresh = query;
+    gpr::Observation var_fresh = query;
+    fresh.calculatePotential(mean_fresh);
+    fresh.calculateVariance(var_fresh);
+    expectMatrix("high-cancel energy", mean_grown.E, mean_fresh.E, 1e-6);
+    expectMatrix("high-cancel gradient", mean_grown.G, mean_fresh.G, 1e-6);
+    expectMatrix("high-cancel energy variance", var_grown.E, var_fresh.E, 1e-6);
+}
+
+TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
+{
+    compareLargeConstant(0);
+}
+
+TEST(IncrementalAppendProbe, ConstantPriorWithRetainedTilesMatchesFreshFactor)
+{
+    // Each observation has ten rows. A tile of 16 retains the leading
+    // factor and splits a geometry between the kept and new rows.
+    compareLargeConstant(16);
 }

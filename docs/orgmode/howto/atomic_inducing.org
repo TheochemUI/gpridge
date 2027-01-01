@@ -200,7 +200,9 @@ gprn --potential lj --gp-nonperiodic true --gp-atomic-environments true \
 #+end_src
 
 The build options =use_rgdesc= and =use_featomic= both default to =auto=.
-Without either library,
+GPRidge uses =rgdesc= to align coordinates in every build. The option
+=use_rgdesc= selects its descriptor kernels. When both descriptor
+backends are disabled,
 =GaussianProcessRegression::setAtomicEnvironmentModel(true)= throws
 =std::invalid_argument= (=tests/gpr/ml/AtomicEnvironmentModelTest.cpp=). The fit
 reports an error for any uncertainty mode but MAP, for noise fitting, for

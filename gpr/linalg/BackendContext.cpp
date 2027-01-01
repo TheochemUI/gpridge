@@ -84,18 +84,7 @@ DistributedState& BackendContext::distributed() const
 {
     if (!distributed_) {
         if (!communication_) {
-            int initialized = 0;
-            MPI_Initialized(&initialized);
-            if (!initialized) {
-                // The compatibility runtime owns MPI until process exit.
-                // Its factor storage is separate from this workspace.
-                auto& runtime = DistributedState::instance();
-                runtime.initialize();
-                communication_ = runtime.communication();
-            } else {
-                communication_ =
-                    std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
-            }
+            communication_ = DistributedState::ensure_mpi_communication();
         }
         distributed_ = std::make_shared<DistributedState>(communication_);
     }

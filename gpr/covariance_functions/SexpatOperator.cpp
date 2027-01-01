@@ -1573,7 +1573,8 @@ void Sexpat::predictMeanAlphaKPrepared(
         QueryScratch(Eigen::Index n_pairs_in, linalg::ProductMode mode)
             : inv_r_test(static_cast<size_t>(n_pairs_in)),
               uv_scratch(static_cast<size_t>(n_pairs_in)),
-              A_p(static_cast<size_t>(n_pairs_in), linalg::PredictProduct(mode)),
+              A_p(static_cast<size_t>(n_pairs_in),
+                  linalg::PredictProduct(mode)),
               dv_test(static_cast<size_t>(n_pairs_in) * 6)
         {
             if (mode == linalg::ProductMode::KernelFloat) {

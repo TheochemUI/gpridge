@@ -187,6 +187,11 @@ struct SharedParameterState {
 ///     answers ~predictAtImage~ when the slot has at least
 ///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
 ///     falls back to the global GP.
+/// Stencils measured while certifying a force-stopped band. The map
+/// lives in the search, not in the process: its key does not name the
+/// potential.
+struct ForceStopStencilCache;
+
 struct ActiveLearningSession {
     struct IndexedObservation {
         int image_index = -1;
@@ -1481,11 +1486,35 @@ struct ActiveLearningSession {
     /// Among the other rows the one whose removal changes the posterior
     /// mean least in the kernel norm is dropped first; the observation
     /// archive is intact.
+    /// @brief Enforce an active-row ceiling via exact leave-one-out kernel
+    /// norm downdates, falling back to certified greedy MAP-DPP and then
+    /// band-distance pruning while keeping band anchors and recent rows.
     int boundActiveSetToBand(const gpr::Coord& band_positions,
                              Eigen::Index max_rows)
     {
+        return boundActiveSetImpl(band_positions, max_rows,
+                                  /*prefer_dpp=*/false, 0.0);
+    }
+
+    /// @brief Enforce an active-row ceiling directly with certified greedy
+    /// MAP-DPP diversity selection on the fitted energy kernel Gram matrix,
+    /// conditioned on the band anchors and recent window.
+    int boundActiveSetToBandDpp(const gpr::Coord& band_positions,
+                                Eigen::Index max_rows, double min_gain = 0.0)
+    {
+        return boundActiveSetImpl(band_positions, max_rows,
+                                  /*prefer_dpp=*/true, min_gain);
+    }
+
+    int boundActiveSetImpl(const gpr::Coord& band_positions,
+                           Eigen::Index max_rows, bool prefer_dpp,
+                           double dpp_min_gain)
+    {
         const Eigen::Index rows = training_obs.R.rows();
-        if (!initialised || max_rows <= 0 || rows <= max_rows) return 0;
+        if (!initialised || max_rows <= 0 ||
+            (!prefer_dpp && rows <= max_rows) ||
+            (prefer_dpp && rows <= max_rows && !(dpp_min_gain > 0.0)))
+            return 0;
         const Eigen::Index dimensions = training_obs.R.cols();
         if (dimensions <= 0 || band_positions.cols() != dimensions ||
             band_positions.rows() == 0)
@@ -1556,11 +1585,12 @@ struct ActiveLearningSession {
             }
         }
 
-        const Eigen::Index removed = rows - max_rows;
+        const Eigen::Index removed = std::max<Eigen::Index>(0, rows - max_rows);
         std::vector<Eigen::Index> distance_column(
             static_cast<std::size_t>(rows));
         for (Eigen::Index row = 0; row < rows; ++row)
             distance_column[static_cast<std::size_t>(row)] = row;
+        Eigen::Index dropped_total = 0;
         const auto erase_row = [&](Eigen::Index row) {
             training_obs.eraseRow(row);
             if (static_cast<std::size_t>(row) < training_multiplicity.size())
@@ -1570,6 +1600,7 @@ struct ActiveLearningSession {
                 model.compactAfterRowRemoval(static_cast<int>(row));
             protected_row.erase(protected_row.begin() + row);
             distance_column.erase(distance_column.begin() + row);
+            ++dropped_total;
         };
         // The row whose removal changes the posterior mean least in the
         // kernel norm goes first. That norm bounds the change at every
@@ -1580,7 +1611,8 @@ struct ActiveLearningSession {
         // precision matrix and weights via the exact block Schur complement
         // between removals (without forming unused band-query cross-blocks).
         Eigen::Index pending = removed;
-        if (pending > 0 && gp_model_ready_ && gp.hasBeenOptimized()) {
+        if (!prefer_dpp && pending > 0 && gp_model_ready_ &&
+            gp.hasBeenOptimized()) {
             std::vector<Eigen::Index> evicted;
             if (gp.selectCeilingEvictions(training_obs, pending, protected_row,
                                           evicted, /*collective=*/true) &&
@@ -1588,14 +1620,63 @@ struct ActiveLearningSession {
                 std::sort(evicted.begin(), evicted.end(), std::greater<>());
                 for (const Eigen::Index row: evicted)
                     erase_row(row);
-                pending -= static_cast<Eigen::Index>(evicted.size());
+                pending = std::max<Eigen::Index>(
+                    0, pending - static_cast<Eigen::Index>(evicted.size()));
+            }
+        }
+        // Certified greedy MAP-DPP on the fitted energy kernel Gram matrix
+        // handles direct diversity pruning (prefer_dpp) and rank-deficient
+        // fallback when leave-one-out downdates stop early.
+        if ((prefer_dpp || pending > 0) && gp_model_ready_ &&
+            gp.hasBeenOptimized()) {
+            const Eigen::Index current_rows = training_obs.R.rows();
+            const std::vector<int> kept = gp.selectDppObservationRows(
+                training_obs, static_cast<int>(max_rows), protected_row,
+                prefer_dpp ? dpp_min_gain : 0.0);
+            if (!kept.empty()) {
+                std::vector<char> keep_mask(
+                    static_cast<std::size_t>(current_rows), 0);
+                for (const int idx: kept) {
+                    if (idx >= 0 && idx < current_rows)
+                        keep_mask[static_cast<std::size_t>(idx)] = 1;
+                }
+                std::vector<std::pair<double, Eigen::Index>> candidates;
+                for (Eigen::Index row = 0; row < current_rows; ++row) {
+                    if (keep_mask[static_cast<std::size_t>(row)] ||
+                        protected_row[static_cast<std::size_t>(row)])
+                        continue;
+                    double distance =
+                        distances
+                            .col(distance_column[static_cast<std::size_t>(row)])
+                            .minCoeff();
+                    if (!std::isfinite(distance))
+                        distance = std::numeric_limits<double>::infinity();
+                    candidates.emplace_back(distance, row);
+                }
+                std::stable_sort(candidates.begin(), candidates.end(),
+                                 [](const auto& left, const auto& right) {
+                                     return left.first > right.first;
+                                 });
+                const std::size_t drop_limit =
+                    prefer_dpp ? candidates.size()
+                               : std::min(candidates.size(),
+                                          static_cast<std::size_t>(pending));
+                std::vector<Eigen::Index> removed_rows;
+                removed_rows.reserve(drop_limit);
+                for (std::size_t i = 0; i < drop_limit; ++i)
+                    removed_rows.push_back(candidates[i].second);
+                std::sort(removed_rows.begin(), removed_rows.end(),
+                          std::greater<>());
+                for (const Eigen::Index row: removed_rows)
+                    erase_row(row);
+                pending =
+                    std::max<Eigen::Index>(0, training_obs.R.rows() - max_rows);
             }
         }
         if (pending > 0) {
-            // Without a fitted model, or if the fitted downdate cannot score
-            // every remaining row, the kernel norm is undefined: drop the rows
-            // farthest from the band in the prediction metric so the ceiling
-            // still holds.
+            // Without a fitted model, or if the fitted downdate and DPP cannot
+            // score every remaining row, drop the rows farthest from the band
+            // in the prediction metric so the ceiling still holds.
             std::vector<std::pair<double, Eigen::Index>> candidates;
             const Eigen::Index current_rows = training_obs.R.rows();
             for (Eigen::Index row = 0; row < current_rows; ++row) {
@@ -1623,10 +1704,10 @@ struct ActiveLearningSession {
                 erase_row(row);
             pending -= static_cast<Eigen::Index>(removed_rows.size());
         }
-        if (pending == removed) return 0;
+        if (dropped_total == 0) return 0;
         discardPrunedSecantReplay();
         recordTrainingMutation();
-        return static_cast<int>(removed - pending);
+        return static_cast<int>(dropped_total);
     }
 
     /// Spacing below which a new row carries no information the model can
@@ -4144,6 +4225,12 @@ private:
             (void)gp.parkTrainingCholeskyFactor();
         }
     }
+
+public:
+    /// Force-stop stencils measured by this search. A second search holds
+    /// another cache, so a different potential at the same geometry is
+    /// measured again.
+    std::shared_ptr<ForceStopStencilCache> force_stop_stencil_cache;
 };
 
 }  // namespace neb

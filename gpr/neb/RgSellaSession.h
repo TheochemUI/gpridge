@@ -38,6 +38,22 @@ public:
     }
 
 protected:
+    Handle* rawHandle() noexcept
+    {
+        return session_.get();
+    }
+
+    const Handle* rawHandle() const noexcept
+    {
+        return session_.get();
+    }
+
+    void resetHandle(Handle* handle, int64_t n_atoms) noexcept
+    {
+        session_.reset(handle);
+        n_atoms_ = handle ? n_atoms : 0;
+    }
+
     template <class Config, class Create>
     bool bindSession(RgsaddleClient& client, Create create, Config cfg,
                      int64_t n_atoms, const double* position,

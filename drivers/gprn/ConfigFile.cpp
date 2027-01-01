@@ -118,7 +118,6 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
     a.use_delta_method = neb_cfg.use_delta_method;
     a.rff_features = neb_cfg.rff_features;
     a.rff_force_tol_fraction = neb_cfg.rff_force_tol_fraction;
-    a.stable_posterior_variance = neb_cfg.stable_posterior_variance;
     a.use_hssvd_solver = neb_cfg.use_hssvd_solver;
     a.use_hssvd_objective_contractions =
         neb_cfg.use_hssvd_objective_contractions;

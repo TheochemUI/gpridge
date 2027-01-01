@@ -1455,6 +1455,9 @@ private:
     bool recordMeasuredModeCertificate(const gpr::Observation& midpoint,
                                        const gpr::Coord& orientation,
                                        const gpr::Observation& endpoint);
+    bool recordAnalyticModeCertificate(const gpr::Observation& midpoint,
+                                       const gpr::Coord& orientation,
+                                       const Eigen::VectorXd& hv);
     /// Resolve a GP higher-index hint using measured forces. False requests
     /// another fit and relaxation from the returned measured recovery point.
     bool resolveAdditionalNegativeMode(const gpr::Observation& midpoint,
@@ -1560,6 +1563,13 @@ private:
     bool acquireAccurateProbe(gpr::Observation& obs,
                               pot::PotentialWrapper& general_potential,
                               Eigen::Index batch_chunk, std::string& failure);
+    /// Evaluate an exact analytic energy Hessian-vector product H(pos) * dir
+    /// on the moving-atom subspace through `potential.hvp(...)`, counting one
+    /// oracle call and keeping all MPI ranks synchronized.
+    bool evaluateAccurateHvp(const Eigen::VectorXd& moving_pos,
+                             const Eigen::VectorXd& moving_dir,
+                             pot::PotentialWrapper& potential,
+                             Eigen::VectorXd& hv_out);
 
     /// Retain an already measured structural endpoint without a new call.
     void retainStructuralObservation(const gpr::Observation& obs);
@@ -1729,6 +1739,23 @@ private:
         gpr::Observation& middle_point, gpr::Coord& orient,
         pot::PotentialWrapper& potential);
 
+    void fitOtgpdModel(bool reseed);
+    bool rotateOtgpdDimer(double stop_criteria, gpr::Coord& orient,
+                          gpr::LBFGSInfo& rot_info,
+                          gpr::Observation& middle_point,
+                          gpr::Observation& approx_obs);
+    std::pair<double, gpr::Coord> performOtgpdIterations(
+        gpr::Observation& middle_point, gpr::Coord& orient,
+        pot::PotentialWrapper& potential);
+    double performOtgpdRelaxation(double stop_dimer_gp,
+                                  gpr::Observation& middle_point,
+                                  gpr::Coord& orient, gpr::Coord& R_latest_conv,
+                                  gpr::Coord& R_previous,
+                                  gpr::Coord& orient_latest_conv,
+                                  gpr::Coord& orient_previous,
+                                  gpr::Coord& R_new, gpr::Index_t& num_esmax,
+                                  gpr::Index_t& num_es1, size_t outer_iter_idx);
+
     // Returns curvature
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
@@ -1897,6 +1924,7 @@ private:
     Eigen::MatrixXd measured_rotation_physical_;
     Eigen::MatrixXd measured_rotation_basis_;
     Eigen::MatrixXd measured_rotation_actions_;
+    Eigen::VectorXd last_measured_mode_action_;
     // The measured action has no component outside the retained subspace;
     // its best measured mode is passed to the independent index stencil.
     bool measured_rotation_stationary_ = false;
@@ -2079,6 +2107,7 @@ private:
 
     bool profile_phase_timing_ = false;
     bool use_hssvd_analytic_curvature_ = false;
+    bool use_sella_internal_ = false;
     /// The inexact-curvature note is one line per search, not one line per
     /// inner rotation.
     bool inexact_curvature_logged_ = false;
@@ -2102,6 +2131,23 @@ private:
                                        gpr::Observation& recovery);
     static rgsaddle_status_t orderOneSurface(
         void* user, gpr_rgsaddle_surface_request_t* request);
+    static int orderOneHvp(void* user, int64_t n_dof, const double* position,
+                           const double* vector, double* action);
+    [[nodiscard]] std::vector<std::uint8_t> movingAtomicElements(
+        Eigen::Index n_atoms) const;
+    bool bindOrderOneSellaSession(
+        gpr::neb::RgSellaSaddle& session, gpr::neb::RgsaddleClient& client,
+        Eigen::Index n_atoms, const Eigen::VectorXd& start,
+        const Eigen::VectorXd& masses, double force_tol,
+        const Eigen::VectorXd* mode_seed = nullptr,
+        double curvature_seed = std::numeric_limits<double>::quiet_NaN());
+    std::optional<double> performSellaInternalRelaxationWithGPR(
+        const double stop_dimer_gp, gpr::Observation& middle_point,
+        gpr::Coord& orient, gpr::Coord& R_previous, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        const size_t& outer_iter_idx, bool& require_midpoint_oracle,
+        DimerSurrogateActionCertificate* action_sink,
+        bool stop_after_first_action);
     /// Cartesian Hessian of the last refused midpoint: measured columns
     /// completed by the scaled model. Consumed by the order-one escape.
     Eigen::MatrixXd escape_hessian_;
@@ -2537,26 +2583,19 @@ public:
     {
         likelihood_noise_floor_sigma2_ = floor_sigma2;
     }
-    /// Model profile for the SELF-OWNED surrogate built by ~initialize~
-    /// from ~empty_obs~. An attached external GP keeps its owner's
-    /// profile; the fresh-bootstrap burst must run the same coherent
-    /// model family (classic CHEMGP/GPRD_ZBL vs EXTENDED) as the session
-    /// it rescues.
-    void setSelfOwnedModelProfile(gpr::GPModelProfile profile) noexcept
+    /// @brief Follow the search of the published OTGPD method.
+    ///
+    /// Selects the OTGPD fit of the owned surrogate and the published
+    /// control flow: a refit in every phase, a max-component surrogate stop,
+    /// rejection of steps outside the trust region, a restart from the last
+    /// surrogate-converged dimer, and every measured midpoint kept. The
+    /// search stops on the force and skips certifyExecuteForceStop.
+    void setOtgpdSearch(bool enabled);
+    [[nodiscard]] bool otgpdSearch() const noexcept
     {
-        self_owned_model_profile_ = profile;
+        return otgpd_search_;
     }
-    /// ZBL residual prior mean for the self-owned surrogate; keeps the
-    /// fresh-bootstrap burst on the same compression wall as the session
-    /// model that hands off to it.
-    void setSelfOwnedUseZblPriorMean(bool use) noexcept
-    {
-        self_owned_use_zbl_prior_mean_ = use;
-    }
-    void setSelfOwnedUseFfPriorMean(bool use) noexcept
-    {
-        self_owned_use_ff_prior_mean_ = use;
-    }
+
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -2630,6 +2669,18 @@ public:
     [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
     {
         return use_hssvd_analytic_curvature_;
+    }
+    /// @brief Use automatic redundant-internal Sella partitioned-RFO with
+    /// analytic GP HVP for surrogate relaxation inside the dimer search.
+    void setUseSellaInternal(bool enabled) noexcept
+    {
+        use_sella_internal_ = enabled;
+    }
+    /// @brief Return whether automatic internal Sella surrogate relaxation is
+    /// enabled.
+    [[nodiscard]] bool useSellaInternal() const noexcept
+    {
+        return use_sella_internal_;
     }
     void setHssvdModeSelectionPolicy(HssvdModeSelectionPolicy policy) noexcept
     {
@@ -2711,10 +2762,7 @@ private:
         DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
-    gpr::GPModelProfile self_owned_model_profile_ =
-        gpr::GPModelProfile::EXTENDED;
-    bool self_owned_use_zbl_prior_mean_ = false;
-    bool self_owned_use_ff_prior_mean_ = false;
+    bool otgpd_search_ = false;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;

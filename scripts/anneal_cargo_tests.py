@@ -21,8 +21,6 @@ from pathlib import Path
 # Keep the expensive integration harnesses in the fully checked slow suite.
 # Each binary belongs to exactly one selection.
 SLOW_BINS = (
-    "adaptive_record_hold",  # full adaptive LJ75 hold search
-    "ledger_parity",  # replay and compare the evaluation ledgers
     "package_contract",  # 681.60s, nested cargo package
     "compile_contracts",  # 35.62s, rustc compile-fail probes
     "replica_ladder",  # 9.99s
@@ -219,39 +217,35 @@ def run_selected(
     if cargo:
         env["CARGO"] = cargo
     started = time.perf_counter()
-    failed = 0
-    ran = 0
+    if select not in ("fast", "slow"):
+        print(f"unknown selection {select}", file=sys.stderr)
+        return 2
     lib = next((rec for rec in records if _is_lib(rec)), None)
-    if select == "fast":
-        if lib is None:
-            print("anneal lib harness is absent from the build list", file=sys.stderr)
-            return 1
-        skips: list[str] = []
-        for name in SLOW_LIB_TESTS:
-            skips.extend(["--skip", name])
-        code = _run_exe(str(lib["executable"]), skips, env, workdir)
+    if lib is None:
+        print("anneal lib harness is absent from the build list", file=sys.stderr)
+        return 1
+
+    failures: list[str] = []
+    ran = 0
+
+    def run(rec: dict[str, object], args: list[str]) -> None:
+        nonlocal ran
         ran += 1
-        failed += code != 0
-        for rec in records:
-            if rec is lib or rec.get("name") in SLOW_BINS:
-                continue
-            code = _run_exe(str(rec["executable"]), [], env, workdir)
-            ran += 1
-            failed += code != 0
-    elif select == "slow":
-        for rec in records:
-            if rec.get("name") not in SLOW_BINS:
-                continue
-            code = _run_exe(str(rec["executable"]), [], env, workdir)
-            ran += 1
-            failed += code != 0
-        if lib is None:
-            print("anneal lib harness is absent from the build list", file=sys.stderr)
-            return 1
+        if _run_exe(str(rec["executable"]), args, env, workdir):
+            label = str(rec["name"])
+            if "--exact" in args:
+                label += f" {args[0]}"
+            failures.append(label)
+
+    slow = select == "slow"
+    if not slow:
+        run(lib, [arg for name in SLOW_LIB_TESTS for arg in ("--skip", name)])
+    for rec in records:
+        if rec is not lib and (rec.get("name") in SLOW_BINS) == slow:
+            run(rec, [])
+    if slow:
         for name in SLOW_LIB_TESTS:
-            code = _run_exe(str(lib["executable"]), [name, "--exact"], env, workdir)
-            ran += 1
-            failed += code != 0
+            run(lib, [name, "--exact"])
         doc_cmd = _cargo_base(cargo, manifest, target_dir) + ["--doc"]
         print("anneal-run doctests", flush=True)
         doc_started = time.perf_counter()
@@ -262,20 +256,21 @@ def run_selected(
             flush=True,
         )
         ran += 1
-        failed += doc.returncode != 0
-    else:
-        print(f"unknown selection {select}", file=sys.stderr)
-        return 2
+        if doc.returncode:
+            failures.append("doctests")
+    # Meson prints only the tail of a long test log.
+    for label in failures:
+        print(f"anneal-failed {label}", flush=True)
     elapsed = time.perf_counter() - started
     print(
         f"anneal-cargo-summary select={select} seconds={elapsed:.2f} "
-        f"binaries={ran} failed={failed}",
+        f"binaries={ran} failed={len(failures)}",
         flush=True,
     )
     if ran == 0:
         print("anneal selection ran no harness", file=sys.stderr)
         return 1
-    return 1 if failed else 0
+    return 1 if failures else 0
 
 
 def main(argv: list[str]) -> int:

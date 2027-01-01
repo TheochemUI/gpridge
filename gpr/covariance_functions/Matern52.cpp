@@ -4,9 +4,10 @@
 
 #include "Matern52.h"
 
+#include <rgsafemath_exp.h>
+
 #include <cmath>
 #include <limits>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>

@@ -791,6 +791,111 @@ TEST(ReadConLoaderTest, EnvironmentTypeCannotMixElements)
     EXPECT_EQ(config.type.sum(), 0u);
 }
 
+TEST(ReadConLoaderTest,
+     InProcessEnvironmentTypesSeparateReactiveAndSpectatorAtoms)
+{
+    gpr::geometry::EnvironmentDescriptorKind parsed =
+        gpr::geometry::EnvironmentDescriptorKind::Knn;
+    EXPECT_TRUE(
+        gpr::geometry::tryParseEnvironmentDescriptorSpec("knn+soap", parsed));
+    EXPECT_EQ(parsed, gpr::geometry::EnvironmentDescriptorKind::KnnSoap);
+    EXPECT_TRUE(
+        gpr::geometry::tryParseEnvironmentDescriptorSpec("rgdesc:ace", parsed));
+    EXPECT_EQ(parsed, gpr::geometry::EnvironmentDescriptorKind::Ace);
+    EXPECT_TRUE(gpr::geometry::hasExplicitRgdescDescriptorPrefix("rgdesc:ace"));
+    EXPECT_FALSE(gpr::geometry::hasExplicitRgdescDescriptorPrefix("knn+soap"));
+    EXPECT_TRUE(gpr::geometry::isInProcessEnvironmentTypesSpec("rgdesc:soap"));
+    EXPECT_TRUE(gpr::geometry::isInProcessEnvironmentTypesSpec("knn+ace"));
+    EXPECT_FALSE(
+        gpr::geometry::isInProcessEnvironmentTypesSpec("environments.dat"));
+
+    // 5-atom molecular transfer:
+    // atom 0: C at (0,0,0), atom 1: O at (2.6,0,0),
+    // atom 2: transferring H (bonded to C in reactant, to O in product),
+    // atoms 3 & 4: mirror-symmetric spectator C-H hydrogens.
+    gpr::geometry::EnvironmentFrame reactant;
+    reactant.atomic_numbers = {6, 8, 1, 1, 1};
+    reactant.positions.resize(15);
+    reactant.positions << 0.0, 0.0, 0.0, 2.6, 0.0, 0.0, 1.05, 0.0, 0.0, -0.60,
+        0.90, 0.0, -0.60, -0.90, 0.0;
+
+    gpr::geometry::EnvironmentFrame product = reactant;
+    product.positions.segment<3>(6) << 1.65, 0.0, 0.0;
+
+    std::vector<std::string> specs = {"knn", "rgdesc:knn"};
+#ifdef GPR_HAS_RGDESC
+    specs.insert(specs.end(), {"soap", "ace", "knn+soap", "knn+ace",
+                               "rgdesc:soap", "rgdesc:ace"});
+#endif
+    for (const std::string& spec: specs) {
+        SCOPED_TRACE(spec);
+        gpr::geometry::EnvironmentDescriptorKind kind =
+            gpr::geometry::EnvironmentDescriptorKind::Knn;
+        ASSERT_TRUE(
+            gpr::geometry::tryParseEnvironmentDescriptorSpec(spec, kind));
+        gpr::geometry::EnvironmentAtomTypesOptions opts;
+        opts.descriptor = kind;
+        const auto assigned = gpr::geometry::assignEnvironmentAtomTypes(
+            {reactant, product}, opts);
+        ASSERT_EQ(assigned.types.size(), 5u);
+        ASSERT_EQ(assigned.base_types.size(), 5u);
+        // Transferring H (index 2) is reactive; spectator hydrogens (3, 4)
+        // share a distinct non-reactive type and base role.
+        EXPECT_NE(assigned.types[2], assigned.types[3]);
+        EXPECT_NE(assigned.base_types[2], assigned.base_types[3]);
+        EXPECT_EQ(assigned.types[3], assigned.types[4]);
+        EXPECT_EQ(assigned.base_types[3], assigned.base_types[4]);
+
+        // Rigid rotation and translation leave the classification invariant.
+        const double angle = 0.73;
+        Eigen::Matrix3d rotation;
+        rotation << std::cos(angle), -std::sin(angle), 0.0, std::sin(angle),
+            std::cos(angle), 0.0, 0.0, 0.0, 1.0;
+        const Eigen::Vector3d shift(3.5, -1.2, 4.1);
+        auto transform = [&](const gpr::geometry::EnvironmentFrame& frame) {
+            auto moved = frame;
+            for (int atom = 0; atom < 5; ++atom) {
+                moved.positions.segment<3>(3 * atom) =
+                    rotation * frame.positions.segment<3>(3 * atom) + shift;
+            }
+            return moved;
+        };
+        const auto moved = gpr::geometry::assignEnvironmentAtomTypes(
+            {transform(reactant), transform(product)}, opts);
+        EXPECT_EQ(moved.types, assigned.types);
+        EXPECT_EQ(moved.base_types, assigned.base_types);
+
+        // Loader applies the in-process spec onto AtomsConfiguration and sets
+        // pair_type_parent for tied base length scales.
+        gpr::AtomsConfiguration cfg;
+        cfg.positions = reactant.positions.transpose();
+        cfg.atomicNrs.resize(1, 5);
+        cfg.is_frozen.resize(1, 5);
+        cfg.type.resize(1, 5);
+        cfg.id.resize(1, 5);
+        for (int atom = 0; atom < 5; ++atom) {
+            cfg.atomicNrs(0, atom) = reactant.atomic_numbers[atom];
+            cfg.is_frozen(0, atom) = MOVING_ATOM;
+            cfg.type(0, atom) = 0;
+            cfg.id(0, atom) = atom;
+        }
+        gpr::InputParameters parameters;
+        gpr::io::loadEnvironmentAtomTypesOrDescriptor(spec, cfg, parameters,
+                                                      &product);
+        EXPECT_EQ(cfg.type(0, 3), cfg.type(0, 4));
+        EXPECT_NE(cfg.type(0, 2), cfg.type(0, 3));
+        EXPECT_EQ(cfg.pair_type_parent.size(),
+                  static_cast<std::size_t>(cfg.n_pt));
+    }
+
+    auto intact = environmentLoaderConfig();
+    gpr::InputParameters parameters;
+    EXPECT_THROW(gpr::io::loadEnvironmentAtomTypesOrDescriptor(
+                     "rgdesc:unknown", intact, parameters),
+                 std::invalid_argument);
+    EXPECT_EQ(intact.type.sum(), 0u);
+}
+
 TEST(ReadconAbiTest, LoadedLibraryMatchesTheHeaderStamp)
 {
     const auto header = gpr::readcon_abi::headerStamp();

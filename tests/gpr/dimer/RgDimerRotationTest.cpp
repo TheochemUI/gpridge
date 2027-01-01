@@ -663,3 +663,63 @@ TEST(RgDimerRotationTest, FailedSphereReseedDoesNotReuseStaleSolver)
     EXPECT_NEAR((endpoint.R - center2).norm(), kSep, 1e-12);
     EXPECT_TRUE(rotated.allFinite());
 }
+
+TEST(RgDimerRotationTest, OtgpdPolicyForgetsHistoryOnAClippedStep)
+{
+    dimer::Dimer dimer(0.01, true);
+    gpr::optim::RgminStep session;
+    EXPECT_FALSE(session.otgpdPolicy());
+    session.setOtgpdPolicy(3);
+    EXPECT_TRUE(session.otgpdPolicy());
+    dimer.bindRgminTranslation(&session);
+    gpr::TransitionParameters translation{0.1, 0.05, 50000.0};
+    gpr::LBFGSInfo history = emptyRotInfo();
+    gpr::Coord position = gpr::Coord::Zero(1, 3);
+    gpr::Coord force(1, 3);
+    gpr::Coord next;
+    force << 1.0, 0.0, 0.0;
+    dimer.translateWithForce(position, force, translation, history, next);
+    EXPECT_NEAR(next(0, 0), 0.01, 1e-12);
+
+    position = next;
+    force << 0.5, 0.0, 0.0;
+    dimer.translateWithForce(position, force, translation, history, next);
+    EXPECT_EQ(session.pairCount(), 1u);
+    EXPECT_NEAR(next(0, 0) - position(0, 0), 0.01, 1e-6);
+
+    session.setOtgpdPolicy(3);
+    force << 10.0, 0.0, 0.0;
+    dimer.translateWithForce(position, force, translation, history, next);
+    EXPECT_NEAR((next - position).norm(), 0.05, 1e-12);
+    position = next;
+    force << 1.0, 0.0, 0.0;
+    dimer.translateWithForce(position, force, translation, history, next);
+    EXPECT_EQ(session.pairCount(), 0u);
+    EXPECT_NEAR(next(0, 0) - position(0, 0), 0.01, 1e-12);
+
+    session.setOtgpdPolicy(0);
+    EXPECT_FALSE(session.otgpdPolicy());
+}
+
+TEST(RgDimerRotationTest, OtgpdPolicyKeepsLargeRigidComponents)
+{
+    dimer::Dimer dimer(0.01, false);
+    gpr::optim::RgminStep session;
+    session.setOtgpdPolicy(9);
+    dimer.bindRgminTranslation(&session);
+    gpr::LBFGSInfo history = emptyRotInfo();
+    gpr::Coord position(1, 9);
+    position << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0;
+    gpr::Coord force(1, 9);
+    force << 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    gpr::Coord next;
+
+    gpr::TransitionParameters open{0.1, 0.05, 50000.0};
+    dimer.translateWithForce(position, force, open, history, next);
+    EXPECT_NEAR((next - position).norm(), 0.0, 1e-12);
+
+    session.forget();
+    gpr::TransitionParameters tight{0.1, 0.05, 0.001};
+    dimer.translateWithForce(position, force, tight, history, next);
+    EXPECT_NEAR((next - position - 0.01 * force).norm(), 0.0, 1e-12);
+}

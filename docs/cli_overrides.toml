@@ -296,6 +296,7 @@ name = "Input and output"
 flags = [
   "--pos",
   "--config",
+  "--preset",
   "--orient",
   "--gp-environment-types",
   "--gp-population-prior",
@@ -340,6 +341,7 @@ flags = [
   "--dimer-pre-oracle-emd-near-skip",
   "--dimer-rgmin-translation",
   "--dimer-hssvd-analytic-curvature",
+  "--use-sella-internal",
   "--eval-image1-each-phase",
   "--convergence-force-norm",
   "--converged-force",
@@ -355,13 +357,13 @@ flags = [
   "--gp-max-observations",
   "--gp-atomic-environments",
   "--gp-environment-residuals",
+  "--gp-environment-residual-descriptor",
   "--gp-metric-kernel",
   "--gp-metric-kernel-only",
   "--gp-additive-pair-residuals",
   "--gp-ls-seed-chemical-floor",
   "--gp-prior-mean-statistic",
   "--gp-variance-convention",
-  "--stable-posterior-variance",
   "--gp-model-profile",
   "--gp-hssvd",
   "--gp-hssvd-objective-contractions",
@@ -375,6 +377,7 @@ flags = [
   "--gp-zbl-prior-mean",
   "--gp-rigid-null-deflation",
   "--gp-ff-prior-mean",
+  "--gp-prior-mean-potential",
   "--secant-hessian-method",
   "--secant-hessian-consistency",
   "--secant-quadratic-mean",
@@ -469,6 +472,7 @@ name = "Reporting and tracking"
 flags = [
   "--help",
   "--version",
+  "--params",
   "--no-cite",
   "--report-level",
   "--profile-dimer-times",
@@ -488,8 +492,13 @@ default = "`compensated`"
 reason = "The selection is process-global state of gpr::linalg, not a CliArgs member; the help text names compensated as the default. An unknown value throws std::invalid_argument."
 verify = ["drivers/gprd/Cli.cpp::unknown --predict-sum", "drivers/gprd/Cli.cpp::throw std::invalid_argument("]
 
+[gprd.flag."--preset"]
+description = "Named dimer method. `otgpd` follows the published OTGPD method (doi:10.1002/cphc.202500730) with the settings of its campaign. The GP fits raw targets with a constant kernel, range-based seeds and a log barrier on the signal variance. The dimer refits in every phase, rejects steps outside the adaptive EMD trust region, keeps every observation and stops when the L2 force norm falls below 0.01 eV/A. It measures no stencil at that stop, so the oracle count holds the dimer evaluations only. Rotation, translation and the SCG fit run on rgmin, so trajectories and force-call counts can differ from the original code. `--converged-force`, `--max-outer-iterations`, `--convergence-force-norm`, `--actdist-fro` and `--report-level` override the preset. The preset refuses a fixed list of flags that contradict it, among them `--gp-hssvd true`, `--eval-image1-each-phase true`, another `--gp-model-profile`, other optimizers, priors and seeds. Flags outside that list apply as usual. The preset requires `--pos` and cannot be combined with `--config`. Any other value is an error."
+reason = "The help text names the accepted value. The handler rejects every other value, and parseCli requires --pos."
+verify = ["drivers/gprd/Cli.cpp::unknown --preset value:", "drivers/gprd/Cli.cpp::--preset requires --pos"]
+
 [gprd.flag."--hyperparameter-mode"]
-description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
+description = "One of `map_lbfgs` (or `lbfgs`, `bb`), `scg` or `inla`. Also accepts `rgmin_scg` and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg polak_ribiere fletcher_reeves hestenes_stiefel dai_yuan conjugate_descent hager_zhang liu_storey fr_pr. The rgmin aliases of these methods, such as `sd` and `pr`, also work, case is ignored, and hyphens, spaces and `_` match each other. Unknown values are errors. When the flag is omitted the dimer keeps the optimizer that its parameters configure."
 reason = "The help text restates the flag name; applyHyperparameterMode performs the validation."
 verify = ["drivers/gprd/Options.cpp::if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;", "drivers/gprd/Options.cpp::throw std::invalid_argument(\"unknown --hyperparameter-mode value: \" +"]
 

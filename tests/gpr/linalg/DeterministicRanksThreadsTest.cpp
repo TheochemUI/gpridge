@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -19,14 +20,17 @@
 #include <utility>
 #include <vector>
 
+#include "../neb/MullerBrownBand.h"
 #include "RestoreLinalgThreads.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/potentials/OracleBatch.h"
 #include "readcon-core.h"
 #include "structures/Structures.h"
 
@@ -144,7 +148,7 @@ std::pair<double, Eigen::VectorXd> evaluateEvbGradient(
             u[idx] = 1.0 / d;
             uA[idx] = 1.0 / dA;
             uB[idx] = 1.0 / dB;
-            w[idx] = std::exp(-0.35 * std::min(dA, dB));
+            w[idx] = gpr::safemath::expScalar(-0.35 * std::min(dA, dB));
         }
     }
     constexpr double kStiff = 18.0;
@@ -346,7 +350,8 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
             (n_train > 1) ? static_cast<double>(k) / (n_train - 1) : 0.0;
         Eigen::VectorXd x = (1.0 - t) * cell.rA + t * cell.rB;
         for (int d = 0; d < x.size(); ++d)
-            x(d) += 0.015 * std::sin(0.37 * (k + 1) + 0.13 * (d + 1));
+            x(d) += 0.015 * gpr::safemath::sinCertified(0.37 * (k + 1) +
+                                                        0.13 * (d + 1));
         const auto [e, g] = evaluateEvbGradient(cell, x);
         train.R.row(k) = x.transpose();
         train.E(k, 0) = e;
@@ -399,7 +404,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
     }
     Eigen::VectorXd targets(posterior_order);
     for (int i = 0; i < posterior_order; ++i)
-        targets(i) = std::sin(0.17 * (i + 1)) + 0.01 * i;
+        targets(i) = gpr::safemath::sinCertified(0.17 * (i + 1)) + 0.01 * i;
     gpr::EigenMatrix dense_factor;
 #ifdef GPR_LINALG_SCALAPACK
     auto& posterior_state = gpr::linalg::DistributedState::instance();
@@ -431,8 +436,9 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
     for (int query_index = 0; query_index < 3; ++query_index) {
         gpr::linalg::CompensatedSum prediction;
         for (int i = 0; i < posterior_order; ++i)
-            prediction.addProduct(std::cos(0.07 * (query_index + 1) * (i + 1)),
-                                  snap.alpha(i));
+            prediction.addProduct(
+                gpr::safemath::cosCertified(0.07 * (query_index + 1) * (i + 1)),
+                snap.alpha(i));
         snap.prediction(query_index, 0) = prediction.value();
     }
 
@@ -559,6 +565,94 @@ CellEndpoints loadConPair(const std::string& r_path, const std::string& p_path)
 
 }  // namespace
 
+// A local GP band has no distributed factorization that would start MPI
+// as a side effect. Verify both the ownership of the measurements and
+// every rank's copy of the path after the last measurement.
+TEST(DeterministicRanksThreadsTest, LocalBandSharesTheOracleAcrossRanks)
+{
+    gpr::test_helpers::RestoreLinalgThreads restore;
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::DistributedState::instance().initialize();
+#endif
+    const auto layout = pot::OracleBatchLayout::world();
+    const char* dump_dir = std::getenv("GPR_DUMP_BAND_CON_DIR");
+    const char* omp_threads = std::getenv("OMP_NUM_THREADS");
+    const std::string omp_label =
+        omp_threads && *omp_threads ? omp_threads : "1";
+    std::string reference;
+    for (int threads: {1, 2, 4, 8}) {
+        SCOPED_TRACE(threads);
+        gpr::linalg::configureLinalgThreads(threads);
+        std::ostringstream band;
+        band << std::hexfloat;
+        const auto record = [&](const Eigen::VectorXd& x) {
+            band << x.size();
+            for (const double value: x)
+                band << ' ' << value;
+            band << '\n';
+        };
+        int calls = 0;
+        const auto result = gpr::test_helpers::mullerBrownBand(
+            gpr::neb::NEBMode::GP_LOCAL, false, false,
+            [&](const auto&, const auto& live) {
+                band << "window " << live.size() << '\n';
+                for (const auto& x: live)
+                    record(x);
+            },
+            [&](const Eigen::VectorXd& x) {
+                ++calls;
+                return gpr::test_helpers::mb_oracle(x);
+            });
+        int total = calls;
+        int workers = calls > 0;
+#ifdef GPR_LINALG_SCALAPACK
+        MPI_Allreduce(MPI_IN_PLACE, &total, 1, MPI_INT, MPI_SUM, layout.comm);
+        MPI_Allreduce(MPI_IN_PLACE, &workers, 1, MPI_INT, MPI_SUM, layout.comm);
+#endif
+        EXPECT_EQ(total, result.oracle_calls);
+        EXPECT_GE(workers, std::min(layout.nprocs, 2));
+        EXPECT_TRUE(result.converged);
+        EXPECT_LT(result.returned_true_force, 0.5);
+        EXPECT_NE(result.path, nullptr);
+        if (!result.path) continue;
+        band << "calls " << total << ' ' << result.oracle_calls_endpoints << ' '
+             << result.oracle_calls_initial << ' ' << result.oracle_calls_outer
+             << ' ' << result.oracle_calls_validation << ' '
+             << result.outer_iterations << ' ' << result.hyperparameter_refits
+             << ' ' << result.fixed_theta_refreshes << '\n'
+             << result.max_energy_image << ' ' << result.barrier_energy << ' '
+             << result.returned_true_force << '\n';
+        for (const double force: result.max_force_history)
+            band << force << ' ';
+        band << '\n';
+        for (int i = 0; i < result.path->numImages(); ++i) {
+            const auto& image = result.path->image(i);
+            EXPECT_TRUE(image.evaluated);
+            EXPECT_TRUE(std::isfinite(image.energy));
+            EXPECT_TRUE(image.positions.allFinite());
+            EXPECT_TRUE(image.gradient.allFinite());
+            band << i << ' ' << image.evaluated << ' ' << image.energy << '\n';
+            record(image.positions);
+            record(image.gradient);
+        }
+        const std::string bytes = band.str();
+        if (reference.empty()) reference = bytes;
+        EXPECT_TRUE(bytes == reference)
+            << "local band changed with thread count";
+        if (dump_dir && *dump_dir) {
+            const std::string path = std::string(dump_dir) + "/local_np" +
+                                     std::to_string(layout.nprocs) + "_rank" +
+                                     std::to_string(layout.rank) + "_t" +
+                                     std::to_string(threads) + "_o" +
+                                     omp_label + ".txt";
+            std::ofstream out(path);
+            out << bytes;
+            out.close();
+            EXPECT_TRUE(out.good()) << path;
+        }
+    }
+}
+
 #ifdef GPR_LINALG_SLATE
 TEST(DeterministicRanksThreadsTest,
      SlateKernelsBitIdenticalAcrossThreadsAndProcessGrids)
@@ -573,17 +667,19 @@ TEST(DeterministicRanksThreadsTest,
     gpr::EigenMatrix Xf(m, 72);
     for (int j = 0; j < 72; ++j)
         for (int i = 0; i < m; ++i)
-            Xf(i, j) = std::sin(0.013 * (i + 1) * (j + 1)) +
-                       0.25 * std::cos(0.017 * (i + j + 2));
+            Xf(i, j) = gpr::safemath::sinCertified(0.013 * (i + 1) * (j + 1)) +
+                       0.25 * gpr::safemath::cosCertified(0.017 * (i + j + 2));
     const gpr::EigenMatrix C =
         Xf * Xf.transpose() + 0.5 * gpr::EigenMatrix::Identity(m, m);
     Eigen::VectorXd y(m);
     for (int i = 0; i < m; ++i)
-        y(i) = std::sin(0.11 * (i + 1)) - 0.3 * std::cos(0.07 * (i + 1));
+        y(i) = gpr::safemath::sinCertified(0.11 * (i + 1)) -
+               0.3 * gpr::safemath::cosCertified(0.07 * (i + 1));
     gpr::EigenMatrix B(m, ncols);
     for (int j = 0; j < ncols; ++j)
         for (int i = 0; i < m; ++i)
-            B(i, j) = std::cos(0.009 * (i + 1) + 0.015 * (j + 1));
+            B(i, j) =
+                gpr::safemath::cosCertified(0.009 * (i + 1) + 0.015 * (j + 1));
 
     // Reference at np=1 (MPI_COMM_SELF), grid 1x1, threads=1.
     gpr::linalg::DistributedState::instance().initialize();
@@ -745,10 +841,12 @@ TEST(DeterministicRanksThreadsTest,
     gpr::EigenMatrix A(m_gemm, k_gemm), B(k_gemm, n_gemm);
     for (int j = 0; j < k_gemm; ++j)
         for (int i = 0; i < m_gemm; ++i)
-            A(i, j) = std::sin(0.03 * (i + 1) + 0.05 * (j + 1));
+            A(i, j) =
+                gpr::safemath::sinCertified(0.03 * (i + 1) + 0.05 * (j + 1));
     for (int j = 0; j < n_gemm; ++j)
         for (int i = 0; i < k_gemm; ++i)
-            B(i, j) = std::cos(0.02 * (i + 1) - 0.04 * (j + 1));
+            B(i, j) =
+                gpr::safemath::cosCertified(0.02 * (i + 1) - 0.04 * (j + 1));
     const gpr::EigenMatrix symmetric =
         A.leftCols(32).transpose() * A.leftCols(32) +
         gpr::EigenMatrix::Identity(32, 32);
@@ -758,7 +856,8 @@ TEST(DeterministicRanksThreadsTest,
     for (int j = 0; j < nmodes; ++j)
         for (int i = 0; i < nobs; ++i)
             Design(i, j) =
-                std::sin(0.019 * (i + 1) * (j + 1)) / (1.0 + 0.02 * j);
+                gpr::safemath::sinCertified(0.019 * (i + 1) * (j + 1)) /
+                (1.0 + 0.02 * j);
 
     gpr::linalg::DistributedState::instance().initialize();
     auto self_comm =

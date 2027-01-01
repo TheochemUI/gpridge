@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) gpridge developers
+// See LICENSE for details.
+#pragma once
+
+inline constexpr char GPRIDGE_RGPOT_VERSION[] = "@RGPOT_VERSION@";
+inline constexpr char GPRIDGE_RESOLVED_SCHEMA[] = R"gpr(@SCHEMA@)gpr";

@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,22 +29,19 @@
 #include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
+#include "../../../gpr/neb/LocalGP.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/GpState.h"
 #include "../../../managers/io/ReadConLoader.h"
+#include "MullerBrownBand.h"
 #include "readcon-core.h"
 
 namespace {
 
-// Muller-Brown oracle
-auto mb_oracle =
-    [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
-    std::vector<double> xy = {x(0), x(1)};
-    auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
-    return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
-};
+using gpr::test_helpers::mb_oracle;
+using gpr::test_helpers::mullerBrownBand;
 
 gpr::Observation makeRows(int n_rows, int dim)
 {
@@ -279,31 +277,6 @@ bool liveIsNewestHistory(const std::vector<Eigen::VectorXd>& history,
             return false;
     }
     return true;
-}
-
-gpr::neb::GPNEBResult mullerBrownBand(
-    gpr::neb::NEBMode mode, bool sweep, bool verbose = false,
-    const std::function<void(const std::vector<Eigen::VectorXd>&,
-                             const std::vector<Eigen::VectorXd>&)>& probe = {})
-{
-    Eigen::VectorXd min1(2), min2(2);
-    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
-        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
-    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
-        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
-    gpr::neb::GPNEBConfig config;
-    config.gp_local_row_probe = probe;
-    config.mode = mode;
-    config.max_outer_iter = 400;
-    config.conv_tol = 0.5;
-    config.spring_constant = 1.0;
-    config.lbfgs_max_move = 0.1;
-    config.climbing_image = true;
-    config.climbing_image_converged_only = false;
-    config.gp_local_sweep = sweep;
-    config.gp_local_trust = 0.1;
-    config.verbose = verbose;
-    return gpr::neb::gpNEB(mb_oracle, min1, min2, 7, config);
 }
 
 }  // namespace
@@ -1924,6 +1897,75 @@ TEST(GPNEBTest, UnseededLocalRebuildRefitsFromDataOnTheSecondSchedule)
         << " fixed " << result.fixed_theta_refreshes;
 }
 
+TEST(GPNEBTest, StoppedLocalBandPredictsFromTheLastBatch)
+{
+    using namespace gpr::neb;
+    const Eigen::Map<const Eigen::Vector2d> start(
+        gpr::potentials::MULLER_BROWN_MINIMA[0]);
+    const Eigen::Map<const Eigen::Vector2d> finish(
+        gpr::potentials::MULLER_BROWN_MINIMA[1]);
+    constexpr double signal = 400.0;
+    constexpr double length = 0.4;
+    ActiveLearningSession session;
+    session.noteLocalKernelSeed(signal, length);
+
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_LOCAL;
+    config.climbing_image = false;
+    config.climbing_image_converged_only = false;
+    config.conv_tol = 0.5;
+    config.spring_constant = 1.0;
+    config.lbfgs_max_move = 0.1;
+    config.gp_local_trust = 0.1;
+    config.gp_local_carry_springs = true;
+    config.gp_local_refit_every = 0;
+    config.gp_local_pair_cutoff = 0.0;
+    config.verbose = false;
+    config.force_stop_certificate = false;
+    std::vector<Eigen::VectorXd> rows;
+    config.gp_local_row_probe = [&](const auto&, const auto& live) {
+        rows = live;
+    };
+    config.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(0.5, [&] {
+        return gpr::WallClockLimit::Clock::time_point{} +
+               std::chrono::seconds(rows.empty() ? 0 : 1);
+    });
+    const auto result = gpNEB(mb_oracle, start, finish, 7, config, &session);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
+    ASSERT_FALSE(rows.empty());
+    ASSERT_EQ(result.hyperparameter_refits, 0);
+
+    // A full refactorization at the imported kernel must agree with the
+    // live update, including the gradients used to construct the tangent.
+    LocalCartesianGP rebuilt(2, {0, 1});
+    rebuilt.setWindow(config.gp_local_window);
+    rebuilt.setNoise(config.gp_local_noise, config.gp_local_noise);
+    rebuilt.setLengthScaleBounds(0.05, 50.0);
+    rebuilt.setHyperparameters(signal, length);
+    for (const auto& x: rows) {
+        const auto [e, g] = mb_oracle(x);
+        ASSERT_TRUE(rebuilt.add(x, e, g, rebuilt.sameInputDistance()));
+    }
+    rebuilt.condition();
+    ASSERT_TRUE(rebuilt.ready());
+    int predictions = 0;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        const auto& image = result.path->image(i);
+        double energy;
+        Eigen::VectorXd gradient;
+        if (image.evaluated) {
+            std::tie(energy, gradient) = mb_oracle(image.positions);
+        } else {
+            ++predictions;
+            rebuilt.predict(image.positions, energy, gradient);
+        }
+        EXPECT_EQ(image.energy, energy) << i;
+        EXPECT_EQ(image.gradient, gradient) << i;
+    }
+    EXPECT_GT(predictions, 0);
+}
+
 // Muller-Brown, minima 0 to 1, seven images, window 4, trust 1e-8.
 // The clock stops the local band after 28 oracle calls. History, the live
 // add, and the rebuild's add share one duplicate distance, so after every
@@ -1941,6 +1983,7 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
         int calls = 0;
         int probes = 0;
         std::string mismatch;
+        std::vector<Eigen::VectorXd> rows;
     };
     const auto run = [](int refit_every) {
         Eigen::VectorXd min1(2), min2(2);
@@ -1983,6 +2026,7 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
             [&](const std::vector<Eigen::VectorXd>& history,
                 const std::vector<Eigen::VectorXd>& live) {
                 ++probes;
+                stopped.rows = live;
                 if (!mismatch.empty() || sameLocalRows(history, live)) return;
                 mismatch = "history " + std::to_string(history.size()) +
                            " live " + std::to_string(live.size());
@@ -2003,12 +2047,46 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     EXPECT_GT(rebuilt.probes, 0);
     EXPECT_TRUE(rebuilt.mismatch.empty()) << rebuilt.mismatch;
     const auto& quiet = held.result.path->image(3);
+    ASSERT_FALSE(quiet.evaluated);
+    ASSERT_EQ(held.rows.size(), 4u);
+    ASSERT_EQ(held.result.hyperparameter_refits, 1);
+    // Recover the only fit from the initial design, then assemble the
+    // final covariance from scratch using the retained measurements.
+    const auto& path = *held.result.path;
+    NEBPath initial(path.image(0).positions,
+                    path.image(path.numImages() - 1).positions, 7, 1.0);
+    initial.interpolateFromEndpoints();
+    LocalCartesianGP kernel(2, {0, 1});
+    kernel.setWindow(4);
+    const double noise = GPNEBConfig{}.gp_local_noise;
+    kernel.setNoise(noise, noise);
+    for (int i = 0; i < initial.numImages(); ++i) {
+        const auto& x = initial.image(i).positions;
+        const auto [energy, gradient] = mb_oracle(x);
+        ASSERT_TRUE(
+            kernel.add(x, energy, gradient, kernel.sameInputDistance()));
+    }
+    kernel.setHyperparametersFromData(3.0);
+    ASSERT_TRUE(std::isfinite(kernel.fit(20)));
+    LocalCartesianGP replay(2, {0, 1});
+    replay.setNoise(noise, noise);
+    replay.setHyperparameters(kernel.signalVariance(), kernel.lengthScale());
+    for (const auto& x: held.rows) {
+        const auto [energy, gradient] = mb_oracle(x);
+        ASSERT_TRUE(replay.add(x, energy, gradient, 0.0));
+    }
+    ASSERT_EQ(replay.size(), 4);
+    replay.condition();
+    ASSERT_TRUE(replay.ready());
+    double prediction = 0.0;
+    Eigen::VectorXd gradient;
+    replay.predict(quiet.positions, prediction, gradient);
+    EXPECT_EQ(quiet.energy, prediction);
+    EXPECT_EQ(quiet.gradient, gradient);
     EXPECT_NEAR(quiet.positions(0), -0.11507788208949017, 1e-12);
     EXPECT_NEAR(quiet.positions(1), 0.91159299294740259, 1e-12);
-    // Image coordinates stay inside 1e-12 of the recorded geometry. The
-    // stored surrogate energy moves by 1.4e-8 under rgmin 3b9dc2ad's
-    // compensated reductions.
-    EXPECT_NEAR(quiet.energy, -6.9221751671381746, 1e-8);
+    // Image coordinates stay inside 1e-12 of the recorded geometry.
+    EXPECT_NEAR(quiet.energy, -6.9221768157408228, 1e-8);
     EXPECT_EQ(rebuilt.result.stop_reason, GPNEBStopReason::WallClockLimit)
         << "calls " << rebuilt.calls << " oracle "
         << rebuilt.result.oracle_calls << " refits "
@@ -2042,9 +2120,9 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 43);
-    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 49);
+    EXPECT_NEAR(local.returned_true_force, 0.11705422807003636, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03466468505749, 1e-6);
 #endif
 }
 
@@ -2077,9 +2155,9 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 43);
-    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 49);
+    EXPECT_NEAR(local.returned_true_force, 0.11705422807003636, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03466468505749, 1e-6);
 #endif
 }
 

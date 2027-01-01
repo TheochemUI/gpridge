@@ -194,22 +194,6 @@ TEST(CapiLifecycle, VersionCallable)
 
 namespace {
 
-class StablePosteriorVarianceScope {
-public:
-    explicit StablePosteriorVarianceScope(bool enabled)
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(enabled);
-    }
-    ~StablePosteriorVarianceScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-
-private:
-    bool previous_;
-};
-
 class CapiModelState : public ::testing::TestWithParam<gpr_model_type_t> {
 protected:
     void SetUp() override
@@ -2318,7 +2302,6 @@ TEST(CapiIntervalFloor, StablePosteriorVarianceMatchesMpmathAtEveryQuery)
 #endif
     const Eigen::Index n_query = positions.rows();
 
-    const StablePosteriorVarianceScope gate(true);
     int checked = 0;
     for (Eigen::Index q = 0; q < n_query; ++q) {
         double energy = -1.0;

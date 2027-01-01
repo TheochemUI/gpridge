@@ -333,3 +333,159 @@ TEST(VibrationalIndexGate, StencilResolutionLeavesAModeUnresolved)
     EXPECT_FALSE(raised.pass);
     EXPECT_GT(raised.unresolved, 0);
 }
+
+TEST(VibrationalIndexGate, LanczosCertifiesIndexOneAndEscapesIndexTwo)
+{
+    ModelSurface surface;
+    const Eigen::VectorXd origin = surface.reference;
+    const Eigen::VectorXd zero_grad = surface.gradient(origin);
+    ASSERT_LT(zero_grad.norm(), 1.0e-12);
+
+    const auto refused = gpr::neb::measureVibrationalIndex(
+        origin, surface.masses, 1.0e-3, 0.25,
+        [&](const Eigen::VectorXd& point) { return surface.gradient(point); },
+        &zero_grad, nullptr, gpr::optim::VibrationalStencil::Lanczos);
+    ASSERT_TRUE(refused.measured) << refused.reason;
+    EXPECT_FALSE(refused.pass);
+    EXPECT_EQ(refused.negative, 2);
+    EXPECT_EQ(refused.unresolved, 0);
+    ASSERT_EQ(refused.step.size(), origin.size());
+    const Eigen::VectorXd along = surface.coordinates(origin + refused.step);
+    EXPECT_GT(std::abs(along(1)), std::abs(along(0)));
+    EXPECT_GT(std::abs(along(1)), std::abs(along(2)));
+
+    const auto continued = relaxForce(surface, origin + refused.step, 8);
+    const Eigen::VectorXd saddle_grad = surface.gradient(continued);
+    const auto accepted = gpr::neb::measureVibrationalIndex(
+        continued, surface.masses, 1.0e-3, 0.05,
+        [&](const Eigen::VectorXd& point) { return surface.gradient(point); },
+        &saddle_grad, nullptr, gpr::optim::VibrationalStencil::Lanczos);
+    ASSERT_TRUE(accepted.measured) << accepted.reason;
+    EXPECT_TRUE(accepted.pass);
+    EXPECT_EQ(accepted.negative, 1);
+    EXPECT_EQ(accepted.unresolved, 0);
+    EXPECT_EQ(accepted.step.size(), 0);
+}
+
+TEST(VibrationalIndexGate, LanczosRequiresAResolvedPositiveSecondMode)
+{
+    const ModelSurface surface;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(ModelSurface::dof);
+    for (const double second: {-5.0e-4, 0.0, 5.0e-4, 0.2}) {
+        SCOPED_TRACE(second);
+        const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+            const Eigen::Vector3d q = surface.coordinates(x);
+            return surface.vibrational *
+                   Eigen::Vector3d(-q(0), second * q(1), q(2));
+        };
+        const auto measured = gpr::neb::measureVibrationalIndex(
+            surface.reference, surface.masses, 1.0e-3, 0.05, gradient, &zero,
+            nullptr, gpr::optim::VibrationalStencil::Lanczos);
+        ASSERT_TRUE(measured.measured) << measured.reason;
+        ASSERT_EQ(measured.curvatures.size(), 3);
+        EXPECT_NEAR(measured.curvatures(1), second, 1.0e-10);
+        const bool resolved = second == 0.2;
+        EXPECT_EQ(measured.negative, 1);
+        EXPECT_EQ(measured.positive, resolved ? 2 : 1);
+        EXPECT_EQ(measured.unresolved, resolved ? 0 : 1);
+        EXPECT_EQ(measured.pass, resolved);
+        if (!resolved) {
+            ASSERT_EQ(measured.soft_mode, 1);
+            ASSERT_EQ(measured.step.size(), ModelSurface::dof);
+            EXPECT_NEAR(std::abs(surface.vibrational.col(1).dot(measured.step)),
+                        0.05, 1.0e-10);
+        }
+    }
+}
+
+TEST(VibrationalIndexGate, LanczosDecideVibrationalIndexUsesTrueBlockLanczos)
+{
+    ModelSurface surface;
+    Eigen::VectorXd q = Eigen::VectorXd::Zero(3);
+    q(1) = std::sqrt(0.1);
+    const Eigen::VectorXd saddle = surface.position(q);
+
+    gpr::AtomsConfiguration atoms;
+    gpr::GaussianProcessRegression gp;
+    int calls = 0;
+    const gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& point) {
+        ++calls;
+        return std::pair<double, Eigen::VectorXd>{0.0, surface.gradient(point)};
+    };
+    const auto decision = gpr::neb::decideVibrationalIndex(
+        saddle, surface.gradient(saddle), &atoms, &gp,
+        std::numeric_limits<double>::quiet_NaN(), 1.0e-6, 0.05, 1.0e-3, &oracle,
+        nullptr, 0, gpr::optim::VibrationalStencil::Lanczos);
+    EXPECT_TRUE(decision.checked);
+    EXPECT_TRUE(decision.accept);
+    EXPECT_STREQ(decision.source, "true");
+    EXPECT_EQ(decision.negative, 1);
+    EXPECT_EQ(decision.true_calls, calls);
+    EXPECT_GT(decision.true_calls, 0);
+}
+
+TEST(VibrationalIndexGate, LanczosReportsStiffDiatomicStretchAbovePadding)
+{
+    Eigen::VectorXd pos(6);
+    pos << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    const Eigen::Vector2d masses(1.0, 1.0);
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
+    int calls = 0;
+    const gpr::neb::NEBHvpOracle action =
+        [&](const Eigen::VectorXd&,
+            const Eigen::VectorXd& direction) -> Eigen::VectorXd {
+        ++calls;
+        return 24000.0 * direction;
+    };
+    const auto result = gpr::neb::detail::measureLanczosIndex(
+        pos, masses, 1.0e-3, 0.05, {}, &center, nullptr, nullptr, nullptr,
+        false, false, &action);
+    const auto& measured = result.measurement;
+    ASSERT_TRUE(measured.measured) << measured.reason;
+    ASSERT_EQ(measured.curvatures.size(), 1);
+    EXPECT_NEAR(measured.curvatures(0), 24000.0, 1.0e-9);
+    EXPECT_FALSE(measured.pass);
+    EXPECT_EQ(measured.positive, 1);
+    EXPECT_GT(calls, 0);
+    EXPECT_EQ(measured.force_calls, calls);
+}
+
+TEST(VibrationalIndexGate, LanczosProjectsRigidRotationsOnNonStationaryDiatomic)
+{
+    // Radial double well V(r) = 4 (r - 1)^2 (r - 2)^2 on two atoms, saddle
+    // at r = 1.5. Slightly past the saddle (r = 1.505), dV/dr < 0 gives two
+    // negative Cartesian rotational eigenvalues (dV/dr)/r < -negative_tol,
+    // which vibrational projection must exclude so the index stays 1.
+    Eigen::VectorXd pos(6);
+    pos << 0.0, 0.0, 0.0, 1.505, 0.0, 0.0;
+    const Eigen::VectorXd masses = Eigen::Vector2d(1.008, 1.008);
+    const auto grad_fn = [](const Eigen::VectorXd& x) {
+        const Eigen::Vector3d d = x.segment<3>(3) - x.segment<3>(0);
+        const double r = d.norm();
+        const double u = (r - 1.0) * (r - 2.0);
+        const double dv = 8.0 * u * (2.0 * r - 3.0);
+        const Eigen::Vector3d g1 = dv * d / r;
+        Eigen::VectorXd g(6);
+        g.segment<3>(0) = -g1;
+        g.segment<3>(3) = g1;
+        return g;
+    };
+    const Eigen::VectorXd g0 = grad_fn(pos);
+    ASSERT_GT(g0.norm(), 0.01);
+    ASSERT_LT(g0.norm(), 0.05);
+
+    int calls = 0;
+    const auto measured = gpr::neb::measureVibrationalIndex(
+        pos, masses, 1.0e-2, 0.05,
+        [&](const Eigen::VectorXd& point) {
+            ++calls;
+            return grad_fn(point);
+        },
+        &g0, nullptr, gpr::optim::VibrationalStencil::Lanczos);
+    ASSERT_TRUE(measured.measured) << measured.reason;
+    EXPECT_TRUE(measured.pass);
+    EXPECT_EQ(measured.negative, 1);
+    EXPECT_EQ(measured.unresolved, 0);
+    EXPECT_EQ(measured.force_calls, calls);
+    EXPECT_LE(calls, 4);
+}

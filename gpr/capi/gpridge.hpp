@@ -4,7 +4,7 @@
 
 /**
  * @file gpridge.hpp
- * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 2.0).
+ * @brief Header-only C++17 RAII wrapper over the gpridge C API (ABI 2.1).
  */
 
 #ifndef GPRIDGE_HPP
@@ -152,6 +152,9 @@ enum class UncertaintyMode : int {
 enum class HyperparameterMode : int {
     Scg = GPR_HOPT_SCG,
     Inla = GPR_HOPT_INLA,
+    MapLbfgs = GPR_HOPT_MAP_LBFGS,
+    RgminScg = GPR_HOPT_RGMIN_SCG,
+    RgminOpt = GPR_HOPT_RGMIN_OPT,
 };
 
 enum class HyperparameterObjective : int {
@@ -346,6 +349,32 @@ inline void require_nonnegative_coords(int n_coords)
 [[nodiscard]] inline std::string version()
 {
     return gpr_version();
+}
+
+[[nodiscard]] inline std::string build_report()
+{
+    const char* text = gpr_build_report();
+    return text != nullptr ? text : "";
+}
+
+inline void set_tile_threads(int threads)
+{
+    check(gpr_set_tile_threads(threads));
+}
+
+[[nodiscard]] inline int tile_threads()
+{
+    return gpr_tile_threads();
+}
+
+inline void neb_request_rgmin_method(const char* name)
+{
+    check(gpr_neb_request_rgmin_method(name));
+}
+
+inline void neb_request_restart(const char* path)
+{
+    check(gpr_neb_request_restart(path));
 }
 
 [[nodiscard]] inline std::tuple<int, int, int> version_components()
@@ -1628,6 +1657,15 @@ public:
         return Potential(h, adopt);
     }
 
+    /// A potential named in the registry. parameters is key=value text.
+    [[nodiscard]] static Potential from_name(const char* name,
+                                             const char* parameters = nullptr)
+    {
+        gpr_potential_t h = gpr_potential_from_name(name, parameters);
+        if (!h) throw Error(gpr_last_status(), gpr_last_error_message());
+        return Potential(h, adopt);
+    }
+
     void reset() noexcept
     {
         if (handle_ && owns_) {
@@ -2149,6 +2187,18 @@ public:
         return gpr_model_fit_stop_reason(handle_);
     }
 
+    /// A train that installed a posterior and kept its length scales.
+    void fit_kept(int& failed, std::string& reason, double& likelihood,
+                  std::vector<double>& scales) const
+    {
+        const int n = n_lengthscales();
+        scales.assign(static_cast<std::size_t>(n > 0 ? n : 0), 0.0);
+        const char* text = nullptr;
+        check(gpr_model_fit_kept(handle_, &failed, &text, &likelihood,
+                                 scales.empty() ? nullptr : scales.data(), n));
+        reason = text != nullptr ? text : "";
+    }
+
     [[nodiscard]] int n_lengthscales() const
     {
         return gpr_model_n_lengthscales(handle_);
@@ -2236,6 +2286,12 @@ public:
         int out = 0;
         check(gpr_model_get_fit_rows(handle_, &out));
         return out;
+    }
+
+    /// Rgpot potential used as the residual prior mean. Empty clears it.
+    void set_prior_mean_potential(const std::string& spec)
+    {
+        check(gpr_model_set_prior_mean_potential(handle_, spec.c_str()));
     }
 
     [[nodiscard]] double jitter() const
@@ -2974,6 +3030,18 @@ inline void minimize(gpr_oracle_fn oracle, void* user_data,
                        n_oracle_calls));
 }
 
+inline void minimize_potential(const Potential& pot, const int* atomic_nrs,
+                               const double* box, const double* R_init,
+                               int n_coords, const Atoms& atoms,
+                               const MinimizeConfig& config, double* R_final,
+                               double* E_final, double* G_final, int* converged,
+                               int* n_oracle_calls)
+{
+    check(gpr_minimize_potential(pot.handle(), atomic_nrs, box, R_init,
+                                 n_coords, atoms.handle(), &config, R_final,
+                                 E_final, G_final, converged, n_oracle_calls));
+}
+
 /// The HTST half of a caller's row-major Hessian H at x.
 [[nodiscard]] inline HtstHalf htst_half_from_hessian(
     const std::vector<double>& H, const std::vector<double>& x, HtstKind kind,
@@ -3189,6 +3257,12 @@ inline void set_linalg_threads(int threads)
 inline void set_training_product(const std::string& spec)
 {
     check(gpr_set_training_product(spec.c_str()));
+}
+
+/// Thread-local rgpot potential used as the residual prior mean.
+inline void set_prior_mean_potential(const std::string& spec)
+{
+    check(gpr_set_prior_mean_potential(spec.c_str()));
 }
 
 [[nodiscard]] inline bool training_product_configured()

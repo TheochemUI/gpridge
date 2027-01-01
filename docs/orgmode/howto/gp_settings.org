@@ -51,6 +51,7 @@ changed. The model itself is described in
 | Robust rows                | =--gp-robust-nu NU= (both)                               | none                              | none                          | 0 (Gaussian likelihood)                 |
 | Length-scale prior         | =--ls-prior BOOL= (both)                                 | =[gp] ls_prior=                   | none                          | true                                    |
 | ZBL prior mean             | =--gp-zbl-prior-mean BOOL= (both)                        | =[gp] zbl_prior_mean=             | none                          | false                                   |
+| Potential prior mean       | =--gp-prior-mean-potential SPEC= (both)                  | none                              | none                          | empty                                   |
 | Rigid-null deflation       | =--gp-rigid-null-deflation BOOL= (both)                  | =[gp] use_rigid_null_deflation=   | =gpr_params= =use_rigid_null_deflation= | false                          |
 | Prior-mean statistic       | =--gp-prior-mean-statistic STAT= (both)                  | none                              | none                          | =mean=                                  |
 | Adaptive pruning           | =--gp-adaptive-prune BOOL= (=gprn=)                      | none                              | none                          | true                                    |
@@ -430,6 +431,15 @@ rows times \(1 + 3 N_{\mathrm{atoms}}\).
   residual prior mean, which keeps the surrogate repulsive at pair
   distances the data never reached
   ([[file:../explanation/theory/switched_zbl_prior_mean.org][theory page]]).
+- =--gp-prior-mean-potential NAME[:PARAMETERS]= subtracts a compiled
+  rgpot potential from the training targets and adds it at every
+  prediction, so the process models the residual. Empty, the default,
+  leaves the mean unchanged. The switched ZBL prior and rgpot's ZBL
+  potential have different cutoffs. Choose one physical mean.
+  When the prior and the oracle name the same potential, the driver
+  compares their energies and gradients on the reactant. It counts
+  that oracle call and refuses an exact match. The driver reports
+  the number and cost of prior evaluations separately.
 - =--gp-prior-mean-statistic max= makes the surrogate revert to the
   maximum residual energy away from its data, not the mean. With =mean=,
   a relaxation on the surrogate can find lower energy along every

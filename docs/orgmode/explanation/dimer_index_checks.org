@@ -63,6 +63,14 @@ when =--molecular-rigid-motion true= is also set. The option applies to an
 isolated, fully free molecular band, and its default is =false=
 (=GPNEBConfig::remove_molecular_rigid_motion= in the C++ library).
 
+The full stencil, the reduced stencil and block Lanczos use the same
+physical coordinates for the saddle index. For a molecule with N free
+atoms they remove three translations and three rotations. A linear
+molecule has only two independent rotations. In a fixed periodic cell
+a rotation changes the orientation of the atoms relative to the lattice.
+The check retains all 3N-3 directions orthogonal to translations. Frozen
+atoms fix the frame, so every coordinate of each moving atom counts.
+
 With =--dimer-project-rotations false= the measured orientation searches keep
 the rigid rotational directions. The setter comment in =AtomicDimer.h= says
 that translations, frozen coordinates and index certification keep their
@@ -98,6 +106,15 @@ surrogate, or a measured walk when the surrogate pulls it back, leaves the
 point along the negative mode, and the dimer runs again from there. Refused
 stencils and refinements count as search calls, and the last stencil is the one
 the validation reuses.
+
+With =--vibrational-stencil lanczos=, rgsaddle estimates the lowest
+curvatures on the moving vibrational coordinates. The calculation must
+converge. Exactly one curvature must lie below the negative resolution
+limit, and every other returned physical curvature must lie above the
+positive limit. At a resolution of 0.001 eV/(angstrom^2 amu), a second
+curvature of +0.0005 leaves the index unresolved. The dimer can take a
+step along that mode and measure the index again. Auxiliary coordinates
+that complete the last group of three never count as vibrations.
 
 * The measured walk from a refused stencil
 

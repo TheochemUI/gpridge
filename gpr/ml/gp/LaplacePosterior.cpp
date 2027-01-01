@@ -9,6 +9,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/ExactSchur.h"
+#include "../../prior/PotentialPriorMean.h"
 #include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 #include "../laplace/ScopedKernelState.h"
@@ -1201,11 +1202,8 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
                     factor.L.triangularView<Eigen::Lower>().solve(cross *
                                                                   *weights);
                 const double conditional =
-                    linalg::stablePosteriorVarianceEnabled()
-                        ? linalg::borderedCholeskyActionVariance(
-                              prior, *weights, projected, factor.L)
-                        : weights->dot(prior * *weights) -
-                              projected.squaredNorm();
+                    linalg::borderedCholeskyActionVariance(prior, *weights,
+                                                           projected, factor.L);
                 const double mean_shift = weights->dot(delta);
                 covariance(0, 0) += factor.weight * (prefactor * conditional +
                                                      mean_shift * mean_shift);
@@ -1214,10 +1212,8 @@ bool GaussianProcessRegression::calculateLaplaceObservationCovariance(
                     factor.L.triangularView<Eigen::Lower>().solve(cross);
                 EigenMatrix conditional =
                     prior - projected.transpose() * projected;
-                if (linalg::stablePosteriorVarianceEnabled()) {
-                    conditional.diagonal() = linalg::borderedCholeskyDiagonal(
-                        prior.diagonal(), projected, factor.L);
-                }
+                conditional.diagonal() = linalg::borderedCholeskyDiagonal(
+                    prior.diagonal(), projected, factor.L);
                 covariance.noalias() +=
                     factor.weight *
                     (prefactor * conditional + delta * delta.transpose());
@@ -1374,7 +1370,10 @@ bool GaussianProcessRegression::finishMixtureMeanHessian(
     if (!std::isfinite(y_scale_)) return false;
     sum *= y_scale_;
     hessian_vector = std::move(sum);
-    if (ffPriorMeanActive())
+    if (potentialPriorMeanActive())
+        hessian_vector += priors::applyPriorHessianPairs(
+            potential_prior_mean_->hessianPairs(R.row(0)), direction);
+    else if (ffPriorMeanActive())
         hessian_vector += priors::applyPriorHessianPairs(
             ff_prior_mean_->hessianPairs(R.row(0)), direction);
     else if (zblPriorMeanActive())

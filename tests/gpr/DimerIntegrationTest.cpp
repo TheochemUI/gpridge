@@ -88,7 +88,8 @@ protected:
         p.debug_dy.value = 0.1;
         p.debug_dz.value = 0.1;
 
-        // Cell
+        // Cell (isolated non-periodic diatomic fixtures)
+        p.gp_nonperiodic.value = true;
         p.cell_dimensions.value[0] = 10.0;
         p.cell_dimensions.value[1] = 0.0;
         p.cell_dimensions.value[2] = 0.0;

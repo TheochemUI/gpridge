@@ -1384,9 +1384,9 @@ TEST(TomlConfigLoader, ParsesRffFeaturesAutoAndRejectsNegativeIntegers)
     }
 }
 
-TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
+TEST(TomlConfigLoader, SchemaVersionBumpedToEightAndBackwardCompatibleThroughV4)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 8u);
 
     const auto path = writeTempToml(
         "[gp]\nuse_rigid_null_deflation = true\nprincipled_nugget = false\n");
@@ -1395,7 +1395,7 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    EXPECT_EQ(reader.getSchemaVersion(), 8u);
     EXPECT_TRUE(reader.getGpr().getUseRigidNullDeflation());
     EXPECT_FALSE(reader.getHsSvd().getPrincipledNugget());
 
@@ -1421,24 +1421,25 @@ TEST(TomlConfigLoader, SchemaVersionBumpedToSevenAndBackwardCompatibleThroughV4)
         EXPECT_FALSE(loaded.reader().getGpr().getUseRigidNullDeflation());
     }
 
-    // A v8 message (newer than currentSchemaVersion 7) must be rejected.
+    // A message newer than currentSchemaVersion must be rejected.
     {
-        capnp::MallocMessageBuilder v8_msg;
-        auto v8_root = v8_msg.initRoot<gpr::schema::InputParameters>();
-        v8_root.setSchemaVersion(8u);
-        v8_root.getMethod().initNeb();
-        const auto words = capnp::messageToFlatArray(v8_msg);
+        capnp::MallocMessageBuilder future_msg;
+        auto future_root = future_msg.initRoot<gpr::schema::InputParameters>();
+        future_root.setSchemaVersion(
+            static_cast<uint16_t>(gpr::schema::CURRENT_SCHEMA_VERSION + 1u));
+        future_root.getMethod().initNeb();
+        const auto words = capnp::messageToFlatArray(future_msg);
         const auto bytes = words.asBytes();
-        const auto v8_path = writeTempToml("");
+        const auto future_path = writeTempToml("");
         {
-            std::ofstream out(v8_path, std::ios::binary);
+            std::ofstream out(future_path, std::ios::binary);
             out.write(reinterpret_cast<const char*>(bytes.begin()),
                       bytes.size());
             ASSERT_TRUE(out);
         }
-        EXPECT_THROW(gpr::io::UnifiedConfigMessage{v8_path},
+        EXPECT_THROW(gpr::io::UnifiedConfigMessage{future_path},
                      std::runtime_error);
-        std::remove(v8_path.c_str());
+        std::remove(future_path.c_str());
     }
 }
 
@@ -1489,38 +1490,16 @@ TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
 #endif
 }
 
-TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
+TEST(TomlConfigLoader, RejectsTheRetiredPosteriorArithmeticKey)
 {
-    {
+    for (const char* value: {"true", "false", "1.5"}) {
+        const auto path = writeTempToml(
+            std::string("[uncertainty]\nstable_posterior_variance = ") + value +
+            "\n");
         capnp::MallocMessageBuilder message;
-        const auto path = writeTempToml("[uncertainty]\nmode = \"map\"\n");
-        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
-        gpr::neb::GPNEBConfig neb;
-        neb.stable_posterior_variance = true;
-        gpr::io::applyNebConfigFromCapnp(
-            message.getRoot<gpr::schema::InputParameters>(), neb);
-        EXPECT_FALSE(neb.stable_posterior_variance);
     }
-    {
-        capnp::MallocMessageBuilder message;
-        const auto path =
-            writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
-        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
-        std::remove(path.c_str());
-        const auto root =
-            message.getRoot<gpr::schema::InputParameters>().asReader();
-        EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
-        gpr::neb::GPNEBConfig neb;
-        gpr::io::applyNebConfigFromCapnp(root, neb);
-        EXPECT_TRUE(neb.stable_posterior_variance);
-    }
-    const auto bad_path =
-        writeTempToml("[uncertainty]\nstable_posterior_variance = 1.5\n");
-    capnp::MallocMessageBuilder bad_message;
-    EXPECT_ANY_THROW(
-        gpr::io::loadInputParametersFromToml(bad_path, bad_message));
-    std::remove(bad_path.c_str());
 }
 
 TEST(TomlConfigLoader, NewtonAgreementRejectsNegativeAndNonFinite)
@@ -1602,7 +1581,6 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
         "newton_agreement = 1.25\n"
         "[uncertainty]\n"
         "rff_features = 0\n"
-        "stable_posterior_variance = true\n"
         "[acquisition]\n"
         "three_phase_picker = false\n"
         "[gp]\n"
@@ -1614,7 +1592,7 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     std::remove(path.c_str());
     const auto reader =
         message.getRoot<gpr::schema::InputParameters>().asReader();
-    EXPECT_EQ(reader.getSchemaVersion(), 7u);
+    EXPECT_EQ(reader.getSchemaVersion(), 8u);
     // Omitted oracle.potential keeps the schema default. The profile arm is
     // the same name, so this checks we did not write a different selection.
     EXPECT_EQ(std::string(reader.getPotential()), "lj");
@@ -1634,7 +1612,7 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     EXPECT_EQ(neb.getVibrationalStencil(),
               gpr::schema::VibrationalStencil::VIBRATIONAL);
     EXPECT_EQ(reader.getUncertainty().getRffFeatures(), 0);
-    EXPECT_TRUE(reader.getUncertainty().getStablePosteriorVariance());
+    EXPECT_FALSE(reader.getUncertainty().getStablePosteriorVariance());
     gpr::io::NebDriverConfig driver;
     ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(reader, driver));
     EXPECT_EQ(driver.linalg_threads, 0);
@@ -1655,6 +1633,22 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     EXPECT_DOUBLE_EQ(morse_reader.getPotentialConfig().getMorse().getDe(), 1.5);
     EXPECT_EQ(std::string(morse_reader.getPotential()), "morse");
 #endif
+}
+
+TEST(TomlConfigLoader, BandVibrationalStencilLanczosRoundTrips)
+{
+    const auto path =
+        writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
+    capnp::MallocMessageBuilder message;
+    ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+    std::remove(path.c_str());
+    const auto reader =
+        message.getRoot<gpr::schema::InputParameters>().asReader();
+    EXPECT_EQ(reader.getMethod().getNeb().getVibrationalStencil(),
+              gpr::schema::VibrationalStencil::LANCZOS);
+    gpr::io::NebDriverConfig driver;
+    ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(reader, driver));
+    EXPECT_EQ(driver.vibrational_stencil, "lanczos");
 }
 
 }  // namespace

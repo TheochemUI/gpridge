@@ -195,12 +195,11 @@ GaussianProcessRegression::applyCovarianceFunction(
         }
 
 #ifdef GPR_LINALG_SCALAPACK
-        // One owner per (block, transpose-partner) pair: disjoint
-        // support, so the Allreduce is exact (see disjoint_sum_bcast).
+        // One rank owns each block together with its transpose.
         if (!serial_per_rank && _mpi_np > 1) {
             if (!do_reduce) return CovarianceAssemblyOwnership::Disjoint;
-            backend().disjoint_sum_bcast(Ktemp.data(),
-                                         static_cast<int>(Ktemp.size()));
+            linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                           backend().mpi());
         }
 #else
         (void)do_reduce;
@@ -338,11 +337,9 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    // One owner per block: disjoint support, exact under Allreduce
-    // (see disjoint_sum_bcast).
     if (do_reduce && _mpi_np > 1)
-        backend().disjoint_sum_bcast(Ktemp.data(),
-                                     static_cast<int>(Ktemp.size()));
+        linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                       backend().mpi());
 #endif
 }
 
@@ -560,17 +557,11 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (do_reduce && mpi_np > 1) {
-        // Each block_contribs row is written by exactly one owning
-        // rank: disjoint support, exact under Allreduce (see
-        // disjoint_sum_bcast).
-        backend().disjoint_sum_bcast(block_contribs.data(),
-                                     static_cast<int>(block_contribs.size()));
-    }
-    // disjoint_sum_bcast makes block_contribs bit-identical on every rank.
-    // block_cols is populated unconditionally per-rank at the top of the
-    // block loop, so the output assembles identically without an extra
-    // trailing MPI_Bcast(output) round-trip.
+    // The block offsets are local and equal on all ranks. Share only the
+    // rows of contributions, then assemble them in the same order.
+    if (do_reduce && mpi_np > 1)
+        linalg::replicate_owned_values(block_contribs.data(),
+                                       block_contribs.size(), backend().mpi());
 #endif
     for (Index_t idx = 0; idx < total_blocks; ++idx) {
         const Index_t col_start = block_cols[static_cast<size_t>(idx)];
@@ -1271,12 +1262,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 }
                             }
                         };
-                    const int thread_budget = std::max(
-                        1, std::max(backend().local().concurrency(),
-                                    linalg::tileThreadCount().load()));
-                    const std::size_t workers = std::min(
-                        owned_pairs.size(),
-                        static_cast<std::size_t>(thread_budget));
+                    const int thread_budget =
+                        std::max(1, std::max(backend().local().concurrency(),
+                                             linalg::tileThreadCount().load()));
+                    const std::size_t workers =
+                        std::min(owned_pairs.size(),
+                                 static_cast<std::size_t>(thread_budget));
                     if (workers > 1) {
                         std::vector<std::vector<linalg::ExactSum>> worker_trace(
                             workers, std::vector<linalg::ExactSum>(n_hp));
@@ -1293,12 +1284,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     pairlocal::TileEvaluator local_evaluator(
                                         grad_geom_handle->pair_local, weights,
                                         pair_derivative_groups);
-                                    contract_range(
-                                        local_evaluator, w, workers,
-                                        worker_trace[w],
-                                        diagonal_nugget > 0.0
-                                            ? worker_bex[w].data()
-                                            : nullptr);
+                                    contract_range(local_evaluator, w, workers,
+                                                   worker_trace[w],
+                                                   diagonal_nugget > 0.0
+                                                       ? worker_bex[w].data()
+                                                       : nullptr);
                                 });
                         }
                         for (std::size_t w = 0; w < workers; ++w) {
@@ -1627,14 +1617,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     const int global_col =
                                         static_cast<int>(obs_j * tile_size);
                                     int lld = 0;
-                                    const double* W =
-                                        _mpi_st.cached_inv_block(global_row,
-                                                                 global_col,
-                                                                 lld);
+                                    const double* W = _mpi_st.cached_inv_block(
+                                        global_row, global_col, lld);
                                     eval.prepare(obs_i, obs_j);
-                                    eval.contract(
-                                        W, 1, lld,
-                                        /*lower_only=*/obs_i == obs_j, part);
+                                    eval.contract(W, 1, lld,
+                                                  /*lower_only=*/obs_i == obs_j,
+                                                  part);
                                     const double weight =
                                         obs_i == obs_j ? 1.0 : 2.0;
                                     for (Index_t elt = 0; elt < n_hp; ++elt) {
@@ -1675,21 +1663,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         const int thread_budget = std::max(
                             1, std::max(backend().local().concurrency(),
                                         linalg::tileThreadCount().load()));
-                        const std::size_t workers = std::min(
-                            owned_pairs.size(),
-                            static_cast<std::size_t>(thread_budget));
+                        const std::size_t workers =
+                            std::min(owned_pairs.size(),
+                                     static_cast<std::size_t>(thread_budget));
                         if (workers > 1) {
-                            const bool track_bex =
-                                diagonal_nugget > 0.0 &&
-                                !alpha_k_quadratic.empty();
+                            const bool track_bex = diagonal_nugget > 0.0 &&
+                                                   !alpha_k_quadratic.empty();
                             std::vector<std::vector<linalg::ExactSum>>
                                 worker_trace(
                                     workers,
                                     std::vector<linalg::ExactSum>(n_hp));
                             std::vector<std::vector<linalg::ExactSum>>
-                                worker_bex(
-                                    track_bex ? workers : 0,
-                                    std::vector<linalg::ExactSum>(n_hp));
+                                worker_bex(track_bex ? workers : 0,
+                                           std::vector<linalg::ExactSum>(n_hp));
                             {
                                 const linalg::ScopedSerialProducts
                                     serial_products;

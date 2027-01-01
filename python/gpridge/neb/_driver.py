@@ -122,8 +122,9 @@ class GPNEB(ObservableDriver):
     theta_shift_skip_auto : bool, default False
         Use the GP optimiser's displacement tolerance as the stationarity
         threshold.
-    vibrational_stencil : {"full", "vibrational"}, default "full"
-        Coordinates the band index stencil displaces. ``"full"`` measures
+    vibrational_stencil : {"full", "vibrational", "lanczos"}, default "full"
+        Coordinates the band index stencil displaces, or ``"lanczos"`` for
+        rgsaddle block-Lanczos index certification. ``"full"`` measures
         every Cartesian coordinate. ``"vibrational"`` measures the
         vibrational directions. Forwarded to
         ``GPNEBConfig.vibrational_stencil``.

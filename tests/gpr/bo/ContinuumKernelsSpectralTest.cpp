@@ -8,6 +8,7 @@
 #include <Eigen/Eigenvalues>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "gpr/bo/ScalarGaussianProcess.h"
 #include "gpr/bo/SpectralApproximations.h"
 #include "gpr/bo/StationaryKernel.h"
+#include "gpr/linalg/LegendreRule.h"
 
 namespace {
 
@@ -62,6 +64,41 @@ Eigen::MatrixXd denseSpdePrecision(
 }
 
 }  // namespace
+
+TEST(LegendreRules, IntegrateMonomialsAndPreserveTheBoundaryTerm)
+{
+    using gpr::quadrature::gaussLegendre;
+    using gpr::quadrature::lobatto;
+    EXPECT_THROW(gaussLegendre(0), std::invalid_argument);
+    EXPECT_THROW(lobatto(0), std::invalid_argument);
+    EXPECT_THROW(lobatto(std::numeric_limits<int>::max()),
+                 std::invalid_argument);
+    for (int order: {1, 2, 5, 12, 32}) {
+        SCOPED_TRACE(order);
+        const auto gauss = gaussLegendre(order);
+        const auto collocation = lobatto(order);
+        ASSERT_EQ(gauss.nodes.size(), order);
+        ASSERT_EQ(collocation.nodes.size(), order + 1);
+        const auto check = [order](const auto& rule) {
+            Eigen::VectorXd powers = Eigen::VectorXd::Ones(rule.nodes.size());
+            for (int k = 0; k < 2 * order; ++k) {
+                SCOPED_TRACE(k);
+                const double exact = k % 2 ? 0.0 : 2.0 / (k + 1);
+                EXPECT_NEAR(rule.weights.dot(powers), exact, 1e-13);
+                powers.array() *= rule.nodes.array();
+            }
+        };
+        check(gauss);
+        check(collocation);
+        const Eigen::MatrixXd wd =
+            collocation.weights.asDiagonal() * collocation.derivative;
+        Eigen::MatrixXd boundary = Eigen::MatrixXd::Zero(order + 1, order + 1);
+        boundary(0, 0) = -1.0;
+        boundary(order, order) = 1.0;
+        EXPECT_LT((wd + wd.transpose() - boundary).cwiseAbs().maxCoeff(),
+                  1e-13);
+    }
+}
 
 TEST(ContinuumRadials, RationalQuadraticDerivativesAndSELimit)
 {

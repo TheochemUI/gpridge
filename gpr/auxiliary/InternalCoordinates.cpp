@@ -137,25 +137,6 @@ void validateMovingAtoms(int n_atoms, const std::vector<char>& moving_atoms)
     }
 }
 
-void validateGeometryPositions(int n_atoms, const Eigen::VectorXd& positions)
-{
-    if (n_atoms < 0) {
-        throw std::invalid_argument(
-            "internal coordinate atom count is invalid");
-    }
-    if (positions.size() != static_cast<Eigen::Index>(3 * n_atoms) ||
-        !positions.allFinite()) {
-        throw std::invalid_argument(
-            "internal coordinate geometry has invalid shape or values");
-    }
-}
-
-bool atomIsMoving(int atom, const std::vector<char>& moving_atoms)
-{
-    return moving_atoms.empty() ||
-           moving_atoms[static_cast<std::size_t>(atom)] != 0;
-}
-
 Eigen::Vector3d atomPosition(const Eigen::VectorXd& x, int atom)
 {
     if (atom < 0 || static_cast<Eigen::Index>(3 * atom + 2) >= x.size()) {

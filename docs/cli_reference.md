@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 303 flags.
+The page lists 306 flags.
 
 ## Build and invoke
 
@@ -33,8 +33,14 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 - An `int` or `float` value is the whole token. Scientific notation (`1e-4`), a leading sign and surrounding whitespace are part of the number. Any other trailing text, including a unit suffix, is an error. `nan` and `inf` are non-finite values and fail a flag that requires a finite number. A placeholder such as `<eV/A>` is the unit of that bare number.
 - Default: the initialiser of the `CliArgs` member that the flag sets, checked against the `Default X` sentence of the help text. `unset` means the member has no initial value (`nullptr` or an empty string) and the driver derives the behaviour, as the description states. When `--config run.toml` is given, the file replaces these defaults before the command line is read, so a flag on the command line wins over the file.
 - Boolean flags take a value. `true`, `1`, `yes` and `on` mean true; `false`, `0`, `no` and `off` mean false. Any other value is an error. A bare `--flag` with no value is a parse error (`argument required for option`, exit status 1). Omitting a boolean flag keeps its default.
-- Flags that take no value: `--no-three-phase-picker`, `--stable-posterior-variance`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--no-cite`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
+- Flags that take no value: `--version`, `--no-three-phase-picker`, `--no-seed-full-chain`, `--radius-only`, `--evict-frozen`, `--no-prune`, `--list-potentials`, `--no-trace-band-history`, `--verbose`, `--quiet`, `--dump-cli-args`, `--no-cite`, `--help`. The `--no-*` flags and `--radius-only` set one `CliArgs` field to false; `--quiet` and `--verbose` cancel each other.
 - An unrecognised flag is an error that exits with status 1.
+
+## Program
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--version` | flag | off | Print the library version, the commit when the build recorded one, and the versions of the linked libraries. |
 
 ## NEB core
 
@@ -79,7 +85,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--neb-hold-refined-spacing <bool>` | bool | `true` | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths; false relaxes the resampled band under the plain springs. |
 | `--relative-neighborhood-graph <bool>` | bool | `false` | Build the shared internal-coordinate set from Toussaint RNG graphs instead of Gabriel graphs. |
 | `--gp-geodesic-image-prior <bool>` | bool | `false` | Add the soft geodesic heat-kernel prior term to image placement. |
-| `--endpoint-assign <bool>` | bool | `true` | Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity. |
+| `--endpoint-assign <bool>` | bool | `true` | Pair atoms within each species before interpolation. Keep the input pairing when a swap would change the reaction. |
 | `--endpoint-assign-kmax <k>` | float | `1.8` | libira km_factor used only by `--midrun-realign`. |
 | `--midrun-realign <bool>` | bool | `false` | IRA-align each image onto its predecessor at the reparam cadence; GP-transparent. |
 | `--seed <N>` | int | `42` | RNG seed. |
@@ -100,7 +106,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
 | `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle, leave a higher-order point along its extra negative mode and a minimum toward the barrier beside it. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
-| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
+| `--vibrational-stencil <full\|vibrational\|lanczos>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces, or the solver that certifies the index. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. lanczos runs rgsaddle block-Lanczos index certification. TOML: [band] vibrational_stencil. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--irc-certificate <bool>` | bool | `true` | Walk both ways from the converged saddle and compare the ends with the reactant and the product. Off prints ball=skipped graph=skipped and does not run the walk. |
@@ -194,7 +200,6 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--acquisition <name>` | string | `tpe` | One of ucb, imspe, ei, max_variance, max_force, thompson, priorityCascade (or priority_cascade), tpe, psbax. Unknown values exit with an error. |
 | `--predict-sum <compensated\|scheme1\|scheme2\|kernel_float>` | choice | `compensated` | Predict product. compensated sums each TwoProductFMA expansion and rounds once, and is the default. scheme1 is Ozaki Scheme I, scheme2 is Ozaki Scheme II, and kernel_float is the Scheme II product formed with kernel_float vectors. |
 | `--gp-variance-convention <latent\|predictive>` | choice | `latent` | Reported posterior variance: latent (nugget-free, every backend agrees) or predictive (classic get_variance.m, nugget included). |
-| `--stable-posterior-variance` | flag | `false` | Use cancellation-free posterior variances and the local spectral floor. TOML key uncertainty.stable_posterior_variance. |
 | `--uncertainty-mode <mode>` | string | `map` | One of map, laplace, laplace-slice (or laplace_slice), eb, svgd, bma. Default map when unset. Unknown non-null values exit with an error. |
 | `--hyperparameter-mode <mode>` | string | unset | One of map_lbfgs (or lbfgs, bb), scg, inla. Also accepts rgmin_scg and `rgmin:<method>`, where method is one of lbfgs bfgs sr1 sr2 steepest adam bb fire fire2 dogleg or an NLCG rule. When the flag is omitted the mode follows the model profile: scg for the classic profiles (chemgp, gprd_zbl); every other profile uses rgmin:lbfgs. |
 | `--rgsaddle-library <TEXT>` | string | unset | Selects the index test on the linked librgsaddle. A non-empty value is the selection and turns the test on. `RgsaddleClient::load` checks the ABI stamp of that linked library. When the selection is set, the converged saddle is tested for index 1 by a lowest-mode session on the true surface and the curvature is reported. An omitted flag leaves the test off. RGSADDLE_LIBRARY fills the same selection when the flag is omitted. |
@@ -214,6 +219,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--gp-model-profile <profile>` | string | `extended` | One of chemgp (or chem_gp, CHEMGP), gprd_zbl (or gprd-zbl, GPRD_ZBL, zbl), or extended (or EXTENDED). Unknown values exit with an error. |
 | `--gp-zbl-prior-mean <bool>` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-ff-prior-mean <bool>` | bool | `false` | Use a Morse force-field prior mean for the GP. |
+| `--gp-prior-mean-potential <NAME[:PARAMETERS]>` | string | unset | rgpot potential used as the residual prior mean. Empty selects none, which is the default. NAME is an rgpot backend and PARAMETERS are key=value pairs the backend reads. |
 | `--gp-population-prior <file>` | path | unset | Population prior table of log length scales per element pair. |
 | `--gp-reactive-types <bool>` | bool | `true` | Give atoms whose covalent bond set differs between reactant and product their own reactive atom type, so reactive pairs learn their own length scales. |
 | `--gp-learn-noise <bool>` | bool | `false` | Learn the likelihood noise as a hyperparameter (NLML objective only). |
@@ -310,9 +316,10 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--scalapack-block-size <N>` | int | `0` | ScaLAPACK block size; 0 uses the backend default. |
 | `--scalapack-nprow <N>` | int | `0` | ScaLAPACK process-grid row count; 0 uses the backend default. |
 | `--gp-manifold-chart <bool>` | bool | `false` | Attach a molecular internal-coordinate chart to the classic global covariance. Default false preserves the Cartesian pair kernel and its chemical length scales. |
-| `--gp-environment-types <file>` | path | unset | Fixed atom environment types: one index, atomic number, and type per row. Preserves atomic numbers and selects the Cartesian pair kernel. |
+| `--gp-environment-types <file>` | path | unset | Fixed atom environment types from a file (index, atomic number, type per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, knn+ace, or `rgdesc:<spec>`) computed from the endpoints. Preserves atomic numbers and selects the Cartesian pair kernel. |
 | `--gp-active-posterior <bool>` | bool | `false` | Fit active corrections to the retained full GP when minimum-mode predictions remain trusted. |
-| `--gp-environment-residuals <bool>` | bool | `false` | Enable active corrections and compare pair, SOAP and pair+SOAP using conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). |
+| `--gp-environment-residuals <bool>` | bool | `false` | Enable active corrections and compare pair, environment (SOAP or ACE) and pair+environment using conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic for SOAP). |
+| `--gp-environment-residual-descriptor <soap\|ace>` | choice | `soap` | Atomic environment descriptor used when `--gp-environment-residuals` is enabled (soap or ace). ACE requires rgdesc. |
 | `--gp-metric-kernel <off\|soap\|ace\|morse>` | choice | `off` | Enable active corrections and add the Matern pullback kernel of the named descriptor chart, whose gradient covariance is the ridge pullback metric, alone and on top of the selected correction. Selected by conditional NLML and whole-geometry LOO. Uses rgdesc. |
 | `--gp-metric-kernel-only <bool>` | bool | `false` | Use the pullback-metric kernel alone as the active correction whenever it conditions, without the evidence comparison. |
 | `--gp-atomic-environments <bool>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments. Retains every measured energy and moving-atom force. |
@@ -412,5 +419,6 @@ Basin descents with `--irc-step` need a live model because they request position
 | `--verbose` | flag | `on` | Verbose run logging (`GPNEBConfig::verbose` = true). Cancels a preceding `--quiet`. |
 | `--quiet` | flag | `off` | Suppress verbose run logging (`GPNEBConfig::verbose` = false). Cancels a preceding `--verbose`; last flag wins. |
 | `--dump-cli-args` | flag | n/a | Print every CliArgs field as a sorted key=value line, then exit 0. |
+| `--params <file>` | path | unset | Repeat the command stored in a resolved-parameter record. The file is the only argument. |
 | `--no-cite` | flag | `off` | Suppress end-of-run citation banner on standard error. `GPRIDGE_NO_CITE=1` also suppresses it. |
 | `--help, -h` | flag | n/a | Show this help message and exit. |

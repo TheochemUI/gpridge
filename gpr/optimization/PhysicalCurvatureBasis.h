@@ -133,7 +133,8 @@ inline Eigen::MatrixXd vibrationalStencilDirections(
     bool periodic, bool anchored, const Eigen::VectorXi* frozen = nullptr)
 {
     const Eigen::Index dimension = positions.size();
-    if (frozen != nullptr && frozen->size() * 3 == dimension) {
+    if (frozen != nullptr && frozen->size() * 3 == dimension &&
+        (frozen->array() != 0).any()) {
         const Eigen::Index moving = (frozen->array() == 0).count();
         Eigen::MatrixXd axes = Eigen::MatrixXd::Zero(dimension, 3 * moving);
         Eigen::Index column = 0;

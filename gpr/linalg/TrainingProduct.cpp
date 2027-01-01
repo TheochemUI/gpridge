@@ -5,23 +5,25 @@
 #include <dlfcn.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <rgsafemath_gram.hpp>
 #include <stdexcept>
 
-#include "ExactSum.h"
+#if defined(GPR_LINALG_SCALAPACK)
+#include "DistributedState.h"
+#endif
 #include "LinalgThreads.h"
+#include "MemoryBudget.h"
+#include "TileParallel.h"
 #include "TrainingProductApi.h"
 #include "schemeii/SchemeII.h"
 
 namespace gpr::linalg {
 namespace {
-constexpr Eigen::Index kGramFilterMaxK = 131068;
-
 struct ProductLibrary {
     void* library = nullptr;
     void* workspace = nullptr;
@@ -56,21 +58,67 @@ std::size_t columnMajorSpanLength(Eigen::Index rows, Eigen::Index cols,
            static_cast<std::size_t>(rows);
 }
 
-void completeGramExact(ConstProductMatrix x, ProductMatrix out, bool only_nan)
+template <class Matrix>
+void completeColumns(const Matrix& x, ProductMatrix out, bool filtered)
 {
-    const Eigen::Index n = x.rows();
-    const Eigen::Index k = x.cols();
-    for (Eigen::Index j = 0; j < n; ++j) {
-        for (Eigen::Index i = j; i < n; ++i) {
-            if (only_nan && !std::isnan(out(i, j))) continue;
-            ExactAccumulator<2> sum;
-            for (Eigen::Index t = 0; t < k; ++t) sum.addProduct(x(i, t), x(j, t));
-            const double value = sum.value();
-            out(i, j) = value;
-            out(j, i) = value;
-        }
+    // Column j also owns its reflection. No other task reads or writes it.
+    auto complete = [&](long j) {
+        rgsafemath::exact_gram_column(x.rows(), x.cols(), x.data(),
+                                      x.rowStride(), x.colStride(), out.data(),
+                                      out.outerStride(), j, filtered);
+    };
+    // Form the triangular work estimate without overflowing n * n * k.
+    constexpr Eigen::Index serial_products = 4096;
+    if (x.size() <= 2 * serial_products / (x.rows() + 1)) {
+        for (Eigen::Index j = 0; j < x.rows(); ++j)
+            complete(j);
+    } else {
+        parallelFor(x.rows(), complete);
     }
 }
+
+bool canPackRows(Eigen::Index entries)
+{
+    // Avoid filesystem probes for small workspaces. For larger copies
+    // reserve half of each rank's remaining headroom for the fit.
+    constexpr auto local_bytes = 8 * 1024 * 1024;
+    if (entries <= static_cast<Eigen::Index>(local_bytes / sizeof(double)))
+        return true;
+    int ranks = 1;
+#if defined(GPR_LINALG_SCALAPACK)
+    ranks = DistributedState::instance().node_ranks();
+#endif
+    auto budget = availableHostBudget();
+    if (budget) *budget /= 2;
+    return fitsRankShare(entries * sizeof(double), budget, ranks);
+}
+
+void completeGramExact(ConstProductMatrix x, ProductMatrix out, bool only_nan)
+{
+    // A filtered product can have just one missing pair. Complete it in
+    // place. A full product reuses every row n times, so pack those rows
+    // once for the contiguous certified dot product.
+    if (only_nan || x.rows() == 1 || x.cols() == 1 || !canPackRows(x.size())) {
+        completeColumns(x, out, only_nan);
+        return;
+    }
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> rows;
+    try {
+        rows.resize(x.rows(), x.cols());
+    } catch (const std::bad_alloc&) {
+        completeColumns(x, out, false);
+        return;
+    }
+    // Waking a second team for a short copy can cost more than the dots.
+    constexpr Eigen::Index serial_entries = 16384;
+    if (x.size() <= serial_entries) {
+        rows = x;
+    } else {
+        parallelFor(x.rows(), [&](long i) { rows.row(i) = x.row(i); });
+    }
+    completeColumns(rows, out, false);
+}
+
 std::mutex configuration;
 std::shared_ptr<ProductLibrary> configured;
 std::shared_ptr<const schemeii::Context> configured_scheme;
@@ -225,16 +273,16 @@ bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
         if (undecided_out) *undecided_out = 0;
         return true;
     }
-    if (k > kGramFilterMaxK) return false;
+    if (k > RGSAFEMATH_GRAM_MAX_K) return false;
 
     std::uint64_t undecided = 0;
     {
         std::lock_guard lock(state->execution);
         char error[1024]{};
-        const int rc = state->gram_filter(
-            state->workspace, n, k, x.data(), x.outerStride(),
-            correction ? 1 : 0, out.data(), out.outerStride(), &undecided,
-            error, sizeof(error));
+        const int rc = state->gram_filter(state->workspace, n, k, x.data(),
+                                          x.outerStride(), correction ? 1 : 0,
+                                          out.data(), out.outerStride(),
+                                          &undecided, error, sizeof(error));
         if (rc != 0) {
             throw std::runtime_error(
                 error[0] ? error : "rgsafemath_gram_filter_v1 failed");

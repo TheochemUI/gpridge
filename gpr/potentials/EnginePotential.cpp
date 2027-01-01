@@ -1280,6 +1280,48 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
             }
         });
     }
+    if (engine->hvp_ != nullptr && engine->caps_ != nullptr) {
+        EngineCaps capabilities;
+        std::string caps_err;
+        if (engine->caps(capabilities, caps_err) == RGPOT_ENGINE_OK &&
+            capabilities.analytic_hvp != 0) {
+            wrapper.setHvp([engine](long n, const double* positions,
+                                    const int* atomic_nrs,
+                                    const double* direction, double* hv_out,
+                                    const double* box) {
+                if (n <= 0 || positions == nullptr || direction == nullptr ||
+                    hv_out == nullptr) {
+                    throw std::invalid_argument(
+                        "EnginePotential::wrap: invalid HVP arguments");
+                }
+                std::size_t n_coord = 0;
+                std::size_t bytes = 0;
+                if (!coordBytes(n, n_coord, bytes)) {
+                    throw std::invalid_argument(
+                        "EnginePotential::wrap: n_atoms overflows");
+                }
+                std::vector<double> scratch_hv(n_coord);
+                std::string err;
+                const int status =
+                    engine->hvp(n, positions, atomic_nrs, direction,
+                                scratch_hv.data(), box, err);
+                if (status != RGPOT_ENGINE_OK) {
+                    throw EngineError(
+                        engine->library(), status,
+                        err.empty() ? describeStatus(engine->library(), status)
+                                    : err);
+                }
+                const std::size_t bad =
+                    firstNonFinite(scratch_hv.data(), n_coord);
+                if (bad != static_cast<std::size_t>(-1)) {
+                    throw std::domain_error(
+                        engine->library() + ": engine HVP output at element " +
+                        std::to_string(bad) + " is not finite");
+                }
+                std::copy_n(scratch_hv.data(), n_coord, hv_out);
+            });
+        }
+    }
     return wrapper;
 }
 

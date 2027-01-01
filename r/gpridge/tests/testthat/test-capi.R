@@ -400,8 +400,13 @@ test_that("ABI constants match the loaded library, and HVP, support, RFF, uncert
   expect_length(model_alpha(model, n_obs * (1L + n_coords)), n_obs * (1L + n_coords))
 
   expect_false(model_rigid_null_deflation(model))
-  model_set_rigid_null_deflation(model, TRUE)
-  expect_true(model_rigid_null_deflation(model))
+  if (backend_name() %in% c("scalapack", "slate")) {
+    expect_error(model_set_rigid_null_deflation(model, TRUE), "ScaLAPACK|SLATE")
+    expect_false(model_rigid_null_deflation(model))
+  } else {
+    model_set_rigid_null_deflation(model, TRUE)
+    expect_true(model_rigid_null_deflation(model))
+  }
   model_set_rigid_null_deflation(model, FALSE)
   expect_false(model_rigid_null_deflation(model))
 

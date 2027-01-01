@@ -10,8 +10,10 @@
 A tunnelling path at fixed energy needs many evaluations of the true potential, and its native force, not a surrogate's, must decide convergence.
 This page describes a Gaussian-process (GP) assisted search for such paths and the checks that tie the surrogate to native forces.
 
-*Status:* implemented as library code in =gpr/quantum/=, checked by C++ test programs and by the recorded measurements in =bench/quantum/evidence/=.
-No =gprn= or =gprd= flag runs it.
+*Status:* the fixed-energy band and its Gaussian-process outer loop are =LineNebSession= and =optimize_learned_line_neb= in rginstanton.
+The manual page is [[https://rginstanton.rgoswami.me/line-neb.html][Host-stepped LI-NEB]].
+Recorded measurements stay in =bench/quantum/evidence/=.
+The name map is [[file:../howto/instanton_owners.org][Where the instanton units went]].
 
 The fixed-energy formulation follows Ásgeirsson, Arnaldsson and Jónsson, [[https://doi.org/10.1063/1.5007180][J. Chem. Phys. 148, 102334 (2018)]].
 A small spatial band resolves the barrier crossing.
@@ -56,32 +58,33 @@ Native corrections \(\delta q=-(V-E)\nabla V/|\nabla V|^2\) close the energy con
 
 * SIDPP and the GP outer loop
 
-=LineIntegralNEB.h= provides the fixed-energy force, a FIRE search, and imaginary-time reconstruction.
-=GPLineIntegralNEB.h= supplies an AIE outer loop and an adapter to =GaussianProcessRegression=, the molecular model used by GPNEB.
+=LineNebSession= provides the fixed-energy force and quick-min steps on it, and =LineNebConfig::orbit= the imaginary-time reconstruction.
+=optimize_learned_line_neb= supplies the outer loop around a model of native energies and gradients.
+The C call =rginstanton_lineb_solve= runs the search on the native surface.
 The GP fits native energies and Cartesian gradients.
 Prediction uses =calculatePotentialDispatched=, which returns physical output units; the internal normalized predictor does not satisfy this adapter's contract.
 
-=lineIntegralSIDPPSeed= uses =NEBPath::initializeSIDPP= on physical Cartesian positions, including its moving-atom mask and periodic geometry.
+=NEBPath::initializeSIDPP= makes a seed on physical Cartesian positions, including its moving-atom mask and periodic geometry.
 The caller sets the band cell through =setPeriodicCell= before generating the seed.
 =MassMetric= converts the resulting geometry into the kinetic metric.
+=fixed_energy_mep_seed= in rginstanton starts from a saddle and its unstable mode instead.
 A molecular band or SIDPP seed must be trimmed to a segment whose interior lies above the selected energy before fixed-energy optimization.
 
 The GP relaxes all images, including the contour endpoints.
 A bounded proposal is checked by a fresh native band.
 Native residuals determine acceptance and convergence.
 Failed surrogate proposals use a native search step.
-The result retains native energy/gradient values, counts native calls separately from GP predictions, and refuses orbit reconstruction for a nonconverged band.
+The result retains native energy/gradient values, counts native calls separately from GP predictions, and says with its status whether the band converged.
 
-With =LineIntegralNEBOptions::jctcCompatible= enabled, the GP LI-NEB path uses the JCTC transverse-force stopping rule and turning-contour checks for both native validation and surrogate relaxation.
-Its scheduled spring and endpoint-contour updates continue across GP refits.
-The LI-String optimizer does not implement those constraints, so the GP driver rejects that option combination.
+=LineNebRule::Smoothed= takes the forces, springs and restraints of Zhang et al., [[https://doi.org/10.1021/acs.jctc.5c00673][J. Chem. Theory Comput. 21, 7517 (2025)]], for the band and for its relaxation on the model.
+=LineNebConfig::scheduled= returns the spring constant and the restraints that fit the current band.
+=LineNebRule::EqualArc= is the string; a band has one rule, so the two do not combine.
 
 * Pair-local GP curvature
 
-The molecular path adapter enables =GaussianProcessRegression::setPairLocalDirectionalTiles(true)= for local complete energy/gradient layouts.
-This computes exact covariance hyperparameter derivatives from sparse pair contributions.
-Distributed layouts use the channel-block assembly.
-Passing =false= as the optional fourth =LineIntegralGPModel= constructor argument selects that assembly for a local fit comparison.
+=GaussianProcessRegression::setPairLocalDirectionalTiles= selects this assembly for complete energy/gradient layouts, and it is on by default.
+It computes exact covariance hyperparameter derivatives from sparse pair contributions, with one owner per tile on a distributed layout.
+Set to =false=, the curvature comes from the channel-pair blocks, which serves a comparison of the two.
 
 For inverse-distance descriptor differences delta_f and weights w_f=exp(-2 theta_p(f)), write k=m exp(-sum_f w_f delta_f^2).
 Let U=2 sum_f w_f delta_f J_if, V=2 sum_f w_f delta_f J_jf and C=2 sum_f w_f J_if J_jf^T.
@@ -118,7 +121,7 @@ Linear interpolation of the potential gives exact link integrals
 
 These expressions remain finite at a simple turning point.
 If \(u\) is the elapsed fraction of the link traversal time, its spatial fraction is \(s=u[2a+(b-a)u]/(a+b)\).
-=lineIntegralOrbit= samples equal imaginary-time intervals using this map and folds the outgoing path into a closed ring.
+=LineNebConfig::orbit= samples equal imaginary-time intervals using this map and folds the outgoing path into a closed ring.
 The action uses the same linear-potential link model as the period.
 The trapezoidal search objective and the reconstructed action have separate mesh errors; increasing the spatial image count checks both.
 
@@ -147,16 +150,16 @@ The improved-tangent measurement in =bench/quantum/evidence/line-integral-tangen
 The native-call ratio is 33.8.
 Wall times are 0.000266384 s and 0.351174431 s on the cheap analytic potential: the GP overhead is visible, and this measurement does not establish a CPMD wall-time speedup.
 
-In that record, the three fixed-energy test programs satisfy 281, 37 and six checks (=README.org= in the same directory).
-The tests count their own checks at run time, so a later source can print a larger total.
-Six force checks distinguish the improved raw-chord tangent from selecting only one neighbour or combining unit chords.
-They cover asymmetric maxima, an asymmetric minimum, equal-energy neighbours, both monotonic orientations, unequal chord lengths and hbar=0.7.
-A separate build with the unchanged tangent rejects the first added force check.
+In that record, the three fixed-energy test programs satisfied 281, 37 and six checks (=README.org= in the same directory).
+The three programs are in the releases up to v1.5.5.
+Six force checks distinguished the improved raw-chord tangent from selecting only one neighbour or combining unit chords.
+They covered asymmetric maxima, an asymmetric minimum, equal-energy neighbours, both monotonic orientations, unequal chord lengths and hbar=0.7.
+A separate build with the unchanged tangent rejected the first added force check.
 Its nonzero exit is the expected negative-control result.
 
-The independent two-dimensional checks cover rotation, action and period against a parabolic barrier, and convergence with 9, 17 and 33 spatial images (=LineIntegralNEB.txt= in the same directory).
-A curved-barrier check finds a midpoint displacement 0.150189 (=LineIntegralGuards.txt=) where the potential valley lies at 0.2, demonstrating corner cutting.
-SIDPP checks preserve the fixed atoms, and a nonstationary native path refuses orbit certification.
+The independent two-dimensional checks covered rotation, action and period against a parabolic barrier, and convergence with 9, 17 and 33 spatial images (=LineIntegralNEB.txt= in the same directory).
+A curved-barrier check found a midpoint displacement 0.150189 (=LineIntegralGuards.txt=) where the potential valley lies at 0.2, demonstrating corner cutting.
+SIDPP checks preserved the fixed atoms, and a nonstationary native path was refused an orbit.
 
 * Native proposals with a harmonic inner tail
 
@@ -191,7 +194,7 @@ For physical coordinates x=x_ref+M^(-1/2)q, the chain rule gives
  H_q v=M^{-1/2}H_x(M^{-1/2}v).
 \]
 
-=LineIntegralGPModel::prepareHessian(q)= prepares this linear action from =GaussianProcessRegression::prepareMeanHessian=.
+=GaussianProcessRegression::prepareMeanHessian(x)= prepares the action of H_x; the direction and the result are each scaled by M^(-1/2).
 It differentiates the physical posterior, including its mean and residual.
 The fitted model must remain unchanged while the action is consumed.
 Nonfinite or wrongly sized directions return failure.
@@ -199,14 +202,14 @@ The operator supplies surrogate search curvature; it is not a measured native fl
 
 Posterior factorization and hyperparameter stationarity have separate roles.
 A finite, factorized posterior can supply path proposals when its hyperparameter optimizer reaches a limit.
-The wrapper checks all training predictions in that case, and =hyperparametersConverged()= retains the optimization diagnostic.
-Failed factorization still refuses a model.
+=failedOptim()= keeps the outcome of the optimizer, and =isDecomposedSuccessfully()= is false after a failed factorization, which leaves no model to ask.
 Every path acceptance and convergence decision uses native forces.
 
-The independent C++ curvature control retains two moving atoms with masses 2 and 5, a displaced coordinate origin, and both isolated and skew-periodic cells.
-Its 59 assertions compare every mass-coordinate Hessian column against differences of the posterior gradient, check linearity and symmetry, and translate one atom by a cell lattice vector.
-Slurm validation job 27190 (=bench/quantum/evidence/gp-mass-hessian/=) measures maximum derivative errors 2.36371e-7 and 2.36053e-7 for the isolated and periodic cases.
-The three existing GP path programs retain their six, twelve and twenty-four successes.
+An independent C++ curvature control had two moving atoms with masses 2 and 5, a displaced coordinate origin, and both isolated and skew-periodic cells.
+Its 59 assertions compared every mass-coordinate Hessian column against differences of the posterior gradient, checked linearity and symmetry, and translated one atom by a cell lattice vector.
+Slurm validation job 27190 (=bench/quantum/evidence/gp-mass-hessian/=) measured maximum derivative errors 2.36371e-7 and 2.36053e-7 for the isolated and periodic cases.
+The three GP path programs of that record had six, twelve and twenty-four successes.
+=PairCutoffTest.FittedHessianFollowsTheNearestImagesOfASkewCell= makes the comparison in Cartesian coordinates, for a skew cell with frozen atoms.
 
 * Turning direction and independent orbit qualification
 
@@ -217,10 +220,11 @@ For the band to enter the forbidden region, its inward endpoint displacements mu
  \nabla V(q_a)\cdot(q_1-q_a)>0,\qquad
  \nabla V(q_b)\cdot(q_{N-1}-q_b)>0.
 \]
-=LineIntegralNEBState::turningOrientationsQualified= records this necessary condition.
-Direct and GP-assisted convergence require it together with the unchanged force and contour-energy tolerances.
+=LineNebReport::enters_barrier= records this necessary condition.
+A search on the native surface reports it beside its convergence, which is a statement about forces only.
+A search on a model ends as =LearnedBandStatus::OutsideBarrier= when its stationary band lacks it.
 Searches with nonzero residual may rotate their endpoints.
-A stationary reversed band returns nonconvergence; =lineIntegralOrbit= independently checks the native coordinates and gradients rather than trusting a stored convergence flag.
+=LineNebConfig::orbit= checks the end energies and the turning direction on the measured coordinates and gradients, not on a stored flag, and refuses a reversed band.
 
 A smooth counterexample is
 \[
@@ -231,18 +235,17 @@ A smooth counterexample is
 Its nodal energies are (0,1,0).
 Both action quadratures have zero projected nodal force, but each inward energy derivative is -2.
 Along the first link, V(q_a+0.1(q_1-q_a))=-1/8: the link enters the allowed region.
-The checks in =LineIntegralTurningOrientationTest= (the test prints their count) exercise this polynomial, direct and GP searches, native-call bounds, independent orbit refusal and valid turns for both quadratures.
+The test =a_path_that_leaves_the_barrier_at_its_ends_is_no_orbit= of rginstanton steps a band on this polynomial with both quadratures: its forces vanish, =enters_barrier= is false, and =orbit= refuses it.
 Positive endpoint derivatives do not prove that every point between nodes lies in the forbidden region; native mesh refinement remains necessary.
 
-The native acceptance rule also requires these inward derivatives for nonstationary GP proposals.
+The native acceptance rule of a search on a model also requires these inward derivatives for nonstationary proposals.
 Positive sampled interior energies alone are insufficient: a link can enter the allowed region at its endpoint and return above E before its next node.
-A reversed measured proposal stays in the training data, triggers a new GP fit and contracts the trust region.
-It cannot replace the current native band under either acceptance policy.
+A reversed measured proposal stays in the training data, and the next proposal moves at most half as far.
+It cannot replace the current native band under either setting of =require_descent=.
 Final force and contour tolerances are unchanged.
 
-=GPLineIntegralTurningAcceptanceTest= uses the conservative native potential V(x,y)=1-x^2/2+50x^2 y^2+2y^2.
-A biased surrogate proposes a band whose endpoint x-gradient reverses for abs(y)>0.1 although its sampled interior energies remain positive.
-The corrected search retains those measurements and converges after two fits; the uncorrected search accepts the reversed band without refitting and fails the same behavioral test.
+The conservative potential V(x,y)=1-x^2/2+50x^2 y^2+2y^2 is an example.
+Its x-gradient at an endpoint reverses for abs(y)>0.1, although the energies of the interior images can stay positive.
 
 * Related
 

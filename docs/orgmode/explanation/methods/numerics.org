@@ -152,33 +152,31 @@ by default in =gprn= (=--principled-nugget=, =--kappa-max=). An earlier
 env-gated cap validated one Baker cell but "over-regularizes systems whose
 WIDE spectrum is legitimate (vinyl-alcohol 14 regresses)" (=25b007554=).
 
-** Stable posterior variance and the variance interval
+** Posterior variance at a measured geometry
 
-*Status.* Branch only. None of these is on develop.
+Each geometry supplies an energy and a gradient. For \(N\) mobile atoms,
+the Cartesian gradient has \(3N\) entries. Let \(k_*\) be the covariance
+of one query channel with these observed channels. If \(LL^\mathsf{T}\)
+is the noisy training covariance and \(Lw=k_*\), the last pivot of the
+bordered system is
 
-| Branch                                   | PR                | What it adds                                                                  |
-|------------------------------------------+-------------------+-------------------------------------------------------------------------------|
-| =fix/stable-posterior-variance-r3=       | 275, open         | Bordered Cholesky pivots and nonnegative eigenmode sums, flag =--stable-posterior-variance=, off by default |
-| =fix/schur-variance-4=                   | 249, open         | =gpr_model_predict_energy_variance_interval= at ABI 1.13, which now collides  |
-| =feat/interval-floor-v2=                 | none found        | Interval at ABI 1.14 and =gpr_model_get_noise_floor_report=                   |
-| =improve/stable-posterior-variance=      | 251, closed       | Earlier series, replaced                                                      |
+\[
+    v_* = k_{**} - \sum_i w_i^2 .
+\]
 
-*Why the series is off by default.* "The default retains the historical
-reductions because the stable variance changes search decisions in the
-44-cell determinism gate." The study that would promote it is not recorded.
-The file it cites, =bench/variance-floor-spec.md=, does not exist in the
-tree or on any of the five branches. The diff of the r3 branch against
-develop is 29 files, 1797 insertions and 426 deletions.
+Near a training geometry, the sum can agree with \(k_{**}\) to the last
+few bits. The host reduction accumulates the prior and the signed products
+with =rgsafemath= before rounding. The resident device kernel retains the
+product residuals during the subtraction. The solve still has a rounding
+error. GPRidge uses a bound from the factor to decide whether a small
+negative pivot is consistent with zero. A larger error stops the prediction.
 
-On develop the floor can be inferred only from =gpr_model_get_sigma2= and
-=gpr_model_get_jitter=. A clamp sets a negative diagonal to zero when its size
-is within \(\varepsilon\) times the prior value (=d21542965=).
-
-** Descriptor-blind variance floor
-
-Not in the tree. The ledger records "blind-direction variance floor (prior +
-mean^2) gives z 1.29/1.01" and later "descriptor-blind = develop (no gain)"
-(2026-11-13 19:59). Do not document it as a feature.
+The HS-SVD path adds the unresolved part of the prior to a sum over the
+retained modes. A query that coincides with a training channel uses the
+latent training-row identity. =gpr_model_predict_energy_variance_interval=
+encloses the energy variance for the exact-kernel HS-SVD MAP model.
+=gpr_model_get_noise_floor_report= gives the conditioning floor used to
+construct that interval.
 
 * Appends, warm refits and the factor cache
 
@@ -222,7 +220,7 @@ binary64 operations in =gpr::safemath=.
 | Certified special functions (Sollya) | =erfcCertified=, =erfcxCertified=, =erfCertified=, =sinpi=, =cospi=, =sincospi=, =lnCertified=, =lnFast=, =lnFastSlice=, =ln1pCertified=, =expCertified=, =expScalar=, =expArray=, =fmaScalar=, =expm1Certified=, =atanCertified=, =halfMinusAtanOverPi=, =phi1Certified=, =phi2Certified=, =lambertW0Certified=, =lambertWm1Certified=, =asincCertified=, =asincDerivCertified=, =sinhcPair= | Expected improvement, Bayesian quadrature, cross-platform kernel exponentials, quantum ring-polymer & instanton rates |
 | Log-space reductions | =machlerLog1mexp=, =logSinhPositive=, =logAddExp=, =logSumExp=, =softmaxWeights=, =welfordVariancePop=, =welfordSampleVariance=, =harmonicPhaseDeficit= | BMA model weights, PSIS-Laplace importance weights, spectral/sparse BO, GP posterior updates, bead correction of harmonic ring modes |
 | Geometry, roots & orthogonalization | =blueNorm2=, =blueNorm2Rows=, =kahanAngle=, =kahanAcuteAxisAngle=, =kahanTriangleArea=, =safeGivens=, =solveQuadraticReal=, =mgs2Reorthogonalize=, =ruizEquilibrate=, =subspaceAngles=, =robustComplexDiv=, =compHorner=, =compClenshaw= | Dimer rotation & angle checks, NEB SO(3) tangents & trust regions, arrowhead eigenpairs, Cholesky/Krylov updates |
-| Certified GEV, SPD, CSR & GTH solvers | =goalCertGpPosterior=, =goalCertPcgRefine=, =symGevExactResidual=, =symGevExactRayleigh=, =symGevBOrthonormalize=, =symGevSubsetRefine=, =symGevSubsetRefineBlock2=, =ogitaAishimaSygevRefine=, =spdSolveRefine=, =SpdFactor=, =provesPositiveDefinite=, =trsmDot2Cm=, =csrDot2Residual=, =gthEliminateFront=, =gthSymEliminateFront=, =gthSolveCm=, =gthSymSolveCm=, =placeLocal= | Goal-certified GP solves, certified symmetric generalized eigensolver, SPD/GTH/CSR iterative refinement, NUMA placement |
+| Certified GEV, SPD, CSR & GTH solvers | =goalCertGpPosterior=, =goalCertPcgRefine=, =symGevExactResidual=, =symGevExactRayleigh=, =symGevBOrthonormalize=, =symGevSubsetRefine=, =symGevSubsetRefineBlock2=, =ogitaAishimaSygevRefine=, =spdSolveRefine=, =SpdFactor=, =provesPositiveDefinite=, =provesNoiseFloor=, =compensatedSpdResidual=, =roundedSpdQueries=, =roundedSpdQueriesDiag=, =certifySpdQueriesDual=, =trsmDot2Cm=, =csrDot2Residual=, =gthEliminateFront=, =gthSymEliminateFront=, =gthSolveCm=, =gthSymSolveCm=, =placeLocal= | Goal-certified GP solves, certified nearest-even GP mean queries, certified symmetric generalized eigensolver, SPD/GTH/CSR iterative refinement, NUMA placement |
 
 The elementary and special
 functions return the same bits on every architecture. Their largest measured
@@ -337,7 +335,7 @@ physical force, and an Enzyme provider that is a stub.
 *Status.* On develop, built but unused. PR 264 (merge =e944f60acc=, two
 commits: =daa953cc9= and =5458686a9=) added it with no C function, no Python
 name and no flag. Only =tests/gpr/derivatives/DerivativeProviderTest.cpp= and
-=tests/gpr/quantum/GPMeanHessianTest.cpp= use it. The meson option =enzyme=
+=tests/gpr/auxiliary/PairCutoffTest.cpp= use it. The meson option =enzyme=
 (default =disabled=) probes for a toolchain, but the bridge returns an empty
 provider and =kEnzymeDerivativeProviderAvailable= is false.
 
@@ -364,8 +362,8 @@ test files and not in the design note
   comparison; the analytic action retains the analytic-Hessian tolerance
   multiplied by \(\lVert v\rVert_2\).
 - 32 is =kFiniteDifferenceSafety= and 256 is =kAlgebraSafety=, both in
-  [[file:../../../../tests/gpr/quantum/GPMeanHessianTest.cpp][=tests/gpr/quantum/GPMeanHessianTest.cpp=]]
-  (lines 15 and 16).
+  [[file:../../../../tests/gpr/auxiliary/PairCutoffTest.cpp][=tests/gpr/auxiliary/PairCutoffTest.cpp=]],
+  in the test of a fitted Hessian in a skew cell.
   - The factor 32 multiplies a Richardson estimate and force-roundoff floor.
     Let \(D(h)\) be the finite-difference Hessian at the default relative step
     and \(D(2h)\) the result with the step doubled. With the stable Frobenius
@@ -373,17 +371,13 @@ test files and not in the design note
     \[
     \mathrm{tol}_{\mathrm{fd}} =
     32\left(\frac{\lVert D(h)-D(2h)\rVert_{\mathrm F}}{3} +
-    \frac{\varepsilon\lVert F(q)\rVert_2}{\min_j h_j}\right).
+    \frac{\varepsilon\lVert F(x)\rVert_2}{\min_j h_j}\right).
     \]
-    It bounds the analytic-minus-finite-difference Hessian. The action has its
-    own Richardson comparison and uses
-    \(32(\lVert A(h)-A(2h)\rVert_2/3 + \varepsilon\lVert F(q)\rVert_2\lVert v\rVert_2/h)\),
-    where \(h\) is the directional step.
-  - The factor 256 builds =algebra_tolerance=
-    as \(256\,\varepsilon\lVert Hv\rVert_2\), where \(Hv\) is =first=, the
-    analytic Hessian action on =direction=. It bounds
-    \(\lVert H(2v)-2Hv\rVert_2\). The test separately checks that the analytic
-    provider rejects a zero direction.
+    It bounds the analytic-minus-finite-difference Hessian.
+  - The factor 256 bounds the asymmetry of the analytic Hessian by
+    \(256\,\varepsilon\lVert H\rVert_{\mathrm F}\). When an atom moves by a
+    lattice vector, from \(x\) to \(x'\), it bounds the change of the Hessian by
+    \(256\,\varepsilon\,(\lVert x'\rVert_2/\lVert x\rVert_2)\,\lVert H\rVert_{\mathrm F}\).
 - 4 is =kMixedStencilSafety= in
   [[file:../../../../tests/gpr/derivatives/DerivativeProviderTest.cpp][=tests/gpr/derivatives/DerivativeProviderTest.cpp=]],
   used by the mixed-direction anisotropic HVP test. Its tolerance adds the
