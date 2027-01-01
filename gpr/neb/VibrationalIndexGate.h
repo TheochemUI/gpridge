@@ -180,6 +180,39 @@ inline gpr::optim::StencilIndex frameIndex(const Eigen::MatrixXd& columns,
     return index;
 }
 
+inline void classifyMeasurement(VibrationalIndexMeasurement& out)
+{
+    const auto verdict =
+        classifyVibrationalIndex(out.curvatures, out.resolution);
+    out.measured = true;
+    out.pass = verdict.pass;
+    out.negative = verdict.negative;
+    out.unresolved = verdict.unresolved;
+    out.positive = verdict.positive;
+    out.soft_mode = verdict.soft_mode;
+}
+
+inline void setEscapeStep(VibrationalIndexMeasurement& out,
+                          Eigen::VectorXd direction, double move,
+                          const Eigen::VectorXd* center_gradient)
+{
+    const double norm = direction.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
+        out.reason = "soft mode has no Cartesian direction";
+        return;
+    }
+    direction /= norm;
+    if (center_gradient != nullptr &&
+        center_gradient->size() == direction.size() &&
+        center_gradient->allFinite() && center_gradient->dot(direction) > 0.0)
+        direction = -direction;
+    if (!(move > 0.0) || !std::isfinite(move)) {
+        out.reason = "no step length";
+        return;
+    }
+    out.step = move * direction;
+}
+
 inline VibrationalIndexMeasurement measurementFromIndex(
     const gpr::optim::StencilIndex& index, const Eigen::VectorXd& masses,
     double move, const Eigen::VectorXd* center_gradient)
@@ -189,39 +222,18 @@ inline VibrationalIndexMeasurement measurementFromIndex(
         out.reason = "stencil index is not valid";
         return out;
     }
-    const auto verdict =
-        classifyVibrationalIndex(index.curvatures, index.resolution);
-    out.measured = true;
-    out.pass = verdict.pass;
-    out.negative = verdict.negative;
-    out.unresolved = verdict.unresolved;
-    out.positive = verdict.positive;
-    out.soft_mode = verdict.soft_mode;
     out.resolution = index.resolution;
     out.curvatures = index.curvatures;
-    if (verdict.pass) return out;
-    if (verdict.soft_mode < 0 || verdict.soft_mode >= index.modes.cols()) {
+    classifyMeasurement(out);
+    if (out.pass) return out;
+    if (out.soft_mode < 0 || out.soft_mode >= index.modes.cols()) {
         out.reason = "soft mode is not available";
         return out;
     }
-    Eigen::VectorXd direction =
-        index.modes.col(verdict.soft_mode)
-            .cwiseQuotient(gpr::optim::cartesianMassRoots(masses));
-    const double norm = direction.norm();
-    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
-        out.reason = "soft mode has no Cartesian direction";
-        return out;
-    }
-    direction /= norm;
-    if (center_gradient != nullptr &&
-        center_gradient->size() == direction.size() &&
-        center_gradient->allFinite() && center_gradient->dot(direction) > 0.0)
-        direction = -direction;
-    if (!(move > 0.0) || !std::isfinite(move)) {
-        out.reason = "no step length";
-        return out;
-    }
-    out.step = move * direction;
+    setEscapeStep(out,
+                  index.modes.col(out.soft_mode)
+                      .cwiseQuotient(gpr::optim::cartesianMassRoots(masses)),
+                  move, center_gradient);
     return out;
 }
 

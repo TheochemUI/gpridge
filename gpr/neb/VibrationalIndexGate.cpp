@@ -609,8 +609,10 @@ LanczosIndexResult measureLanczosIndex(
     }
     check.block = static_cast<int32_t>(
         std::max<int64_t>(1, std::min<int64_t>(check.block, n_vib)));
+    // Include the artificial directions in small spaces. A stiff physical
+    // mode can lie above the padding and must still be measured.
     check.lowest = static_cast<int32_t>(
-        std::max<int64_t>(1, std::min<int64_t>(check.lowest, n_vib)));
+        std::max<int64_t>(1, std::min<int64_t>(check.lowest, n_pad)));
     check.max_actions = std::max<int32_t>(check.block, check.max_actions);
     if (step > 0.0 && std::isfinite(step)) check.dr = step;
 
@@ -664,8 +666,9 @@ LanczosIndexResult measureLanczosIndex(
         }
     }
 
-    const int64_t capacity = std::max<int64_t>(
-        check.lowest + (n_pad - n_vib), std::min<int64_t>(n_pad, int64_t{32}));
+    // rgsaddle returns all negative Ritz values and the one above them
+    // even when that exceeds the requested number of lowest modes.
+    const int64_t capacity = std::min<int64_t>(n_pad, check.max_actions);
     std::vector<double> curv_buf(static_cast<std::size_t>(capacity), 0.0);
     std::vector<double> modes_buf(
         static_cast<std::size_t>(capacity) * static_cast<std::size_t>(n_pad),
@@ -702,10 +705,9 @@ LanczosIndexResult measureLanczosIndex(
         return result;
     }
 
-    const int n_raw =
-        std::min<int>(report.n_curvatures, static_cast<int>(capacity));
-    if (n_raw <= 0) {
-        out.reason = "block-Lanczos returned no curvatures";
+    const int n_raw = report.n_curvatures;
+    if (n_raw <= 0 || n_raw > capacity) {
+        out.reason = "block-Lanczos returned an invalid curvature count";
         return result;
     }
 
@@ -736,14 +738,6 @@ LanczosIndexResult measureLanczosIndex(
         kept_curv.push_back(lam);
         kept_modes.push_back(std::move(d));
     }
-    if (kept_curv.empty() && report.index == 0 && n_vib == 1) {
-        Eigen::VectorXd d = inv_root.cwiseProduct(basis.col(0));
-        const double d_norm = d.norm();
-        if (d_norm > 0.0 && std::isfinite(d_norm)) {
-            kept_curv.push_back(pad_curv);
-            kept_modes.push_back(d / d_norm);
-        }
-    }
     const int n_curv = static_cast<int>(kept_curv.size());
     if (n_curv <= 0) {
         out.reason = "block-Lanczos returned no vibrational curvatures";
@@ -756,43 +750,30 @@ LanczosIndexResult measureLanczosIndex(
         result.modes.col(c) = kept_modes[static_cast<std::size_t>(c)];
     }
 
-    out.measured = true;
-    out.negative = report.index;
-    out.unresolved = report.converged != 0 ? 0 : 1;
-    out.positive = std::max(0, n_curv - out.negative - out.unresolved);
-    out.pass = report.converged != 0 && report.index == 1;
+    // Convergence of the negative count leaves curvatures between the
+    // two resolution limits undecided. Apply the same test as the stencil.
     out.resolution = check.negative_tol;
-    if (out.pass) return result;
-
-    int soft = 0;
-    if (out.negative > 1) {
-        // Keep the most negative mode (index 0) and escape along the softest
-        // extra negative mode.
-        soft = std::min(out.negative - 1, n_curv - 1);
-    } else if (out.unresolved > 0) {
-        soft = (out.negative == 1 && n_curv > 1) ? 1 : 0;
-    } else {
-        for (int i = 0; i < n_curv; ++i) {
-            if (out.curvatures(i) > check.negative_tol) {
-                soft = i;
-                break;
-            }
+    classifyMeasurement(out);
+    if (out.negative != report.index ||
+        (out.pass && n_vib > 1 && out.positive == 0)) {
+        out.pass = false;
+        out.unresolved = std::max(1, out.unresolved);
+        out.reason = "block-Lanczos returned an incomplete vibrational spectrum";
+        return result;
+    }
+    if (!report.converged) {
+        out.pass = false;
+        out.reason = "block-Lanczos did not resolve the index";
+        if (out.unresolved == 0) {
+            out.unresolved = 1;
+            if (out.positive > 0) --out.positive;
+            if (out.soft_mode < 0)
+                out.soft_mode = std::min(out.negative, n_curv - 1);
         }
     }
-    out.soft_mode = soft;
-    Eigen::VectorXd direction = result.modes.col(soft);
-    const double norm = direction.norm();
-    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
-        out.reason = "block-Lanczos soft mode has no Cartesian direction";
-        return result;
-    }
-    direction /= norm;
-    if (center_grad_full.dot(direction) > 0.0) direction = -direction;
-    if (!(move > 0.0) || !std::isfinite(move)) {
-        out.reason = "no step length";
-        return result;
-    }
-    out.step = move * direction;
+    if (!out.pass && out.soft_mode >= 0)
+        setEscapeStep(out, result.modes.col(out.soft_mode), move,
+                      &center_grad_full);
     return result;
 }
 

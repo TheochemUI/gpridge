@@ -99,6 +99,15 @@ point along the negative mode, and the dimer runs again from there. Refused
 stencils and refinements count as search calls, and the last stencil is the one
 the validation reuses.
 
+With =--vibrational-stencil lanczos=, rgsaddle estimates the lowest
+curvatures on the moving vibrational coordinates. The calculation must
+converge. Exactly one curvature must lie below the negative resolution
+limit, and every other returned physical curvature must lie above the
+positive limit. At a resolution of 0.001 eV/(angstrom^2 amu), a second
+curvature of +0.0005 leaves the index unresolved. The dimer can take a
+step along that mode and measure the index again. Auxiliary coordinates
+that complete the last group of three never count as vibrations.
+
 * The measured walk from a refused stencil
 
 A stencil that refuses a midpoint has measured the Hessian there, and the walk
