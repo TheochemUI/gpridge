@@ -27,11 +27,13 @@ LegendreRule rule(int count, bool endpoints)
     if (rgmin_legendre_rule(n, endpoints, nodes.data(), weights.data(), n) !=
         RGMIN_SUCCESS) {
         const char* error = rgmin_last_error();
-        throw std::runtime_error(error && *error ? error : "rgmin_legendre_rule failed");
+        throw std::runtime_error(
+            error && *error ? error : "rgmin_legendre_rule failed");
     }
     if (!nodes.allFinite() || !weights.allFinite() ||
         (weights.array() <= 0.0).any() ||
-        (nodes.tail(count - 1).array() <= nodes.head(count - 1).array()).any() ||
+        (nodes.tail(count - 1).array() <= nodes.head(count - 1).array())
+            .any() ||
         (endpoints ? nodes[0] != -1.0 || nodes[count - 1] != 1.0
                    : nodes[0] <= -1.0 || nodes[count - 1] >= 1.0)) {
         throw std::runtime_error("invalid Legendre nodes or weights");
@@ -41,12 +43,16 @@ LegendreRule rule(int count, bool endpoints)
 
 }  // namespace
 
-LegendreRule gaussLegendre(int count) { return rule(count, false); }
+LegendreRule gaussLegendre(int count)
+{
+    return rule(count, false);
+}
 
 Lobatto lobatto(int order)
 {
     if (order < 1 || order >= std::numeric_limits<int>::max()) {
-        throw std::invalid_argument("Lobatto order must be positive and in range");
+        throw std::invalid_argument(
+            "Lobatto order must be positive and in range");
     }
     const int count = order + 1;
     const auto n = static_cast<std::size_t>(count);

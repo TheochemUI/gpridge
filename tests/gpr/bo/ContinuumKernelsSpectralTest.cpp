@@ -71,7 +71,8 @@ TEST(LegendreRules, IntegrateMonomialsAndPreserveTheBoundaryTerm)
     using gpr::quadrature::lobatto;
     EXPECT_THROW(gaussLegendre(0), std::invalid_argument);
     EXPECT_THROW(lobatto(0), std::invalid_argument);
-    EXPECT_THROW(lobatto(std::numeric_limits<int>::max()), std::invalid_argument);
+    EXPECT_THROW(lobatto(std::numeric_limits<int>::max()),
+                 std::invalid_argument);
     for (int order: {1, 2, 5, 12, 32}) {
         SCOPED_TRACE(order);
         const auto gauss = gaussLegendre(order);
