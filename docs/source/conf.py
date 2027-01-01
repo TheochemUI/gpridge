@@ -625,7 +625,7 @@ def _publish_well_known(app, exception):
     import shutil
     from pathlib import Path as _Path
 
-    src_dir = _Path(app.confdir) / ".well-known"
+    src_dir = _Path(app.confdir) / "_extra" / ".well-known"
     out_dir = _Path(app.outdir)
     if src_dir.is_dir():
         shutil.copytree(src_dir, out_dir / ".well-known", dirs_exist_ok=True)
