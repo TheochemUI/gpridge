@@ -2473,10 +2473,14 @@ def set_tile_threads(threads: int) -> None:
     ...
 
 class NamedPotential:
+    """A named rgpot potential or a runtime engine library."""
+
     def __init__(self, name: str, parameters: str) -> None: ...
     def energy(
         self, positions: np.ndarray, atomic_nrs: np.ndarray, box: np.ndarray
-    ) -> float: ...
+    ) -> float:
+        """Energy at flat positions with atomic numbers and a 9-vector box."""
+        ...
 
 def potential_from_name(name: str, parameters: str) -> NamedPotential:
     """Status: a named rgpot potential or a runtime engine library."""
@@ -2487,7 +2491,7 @@ def minimize_potential(
     atomic_nrs: np.ndarray,
     box: np.ndarray,
     x_init: np.ndarray,
-    atoms: AtomsConfig,
+    atoms: AtomsConfiguration,
     max_iter: int,
 ) -> tuple[list[float], float, list[float], bool, int]:
     """Status: gp_minimize on a named potential."""
@@ -2772,6 +2776,9 @@ class AtomicDimer:
         ...
     def get_gpr_model(self) -> GaussianProcessRegression | None:
         """The surrogate the search used, or ``None``."""
+        ...
+    def preserve_seed_kernel(self) -> None:
+        """Keep a kernel installed from gp-state.npz through the next refit."""
         ...
     def set_profile_dimer_times(self, enabled: bool) -> None:
         """Enable dimer phase timing output."""
