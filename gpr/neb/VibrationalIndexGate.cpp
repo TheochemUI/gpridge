@@ -1051,8 +1051,6 @@ struct ForceStopStencilCache {
     std::map<std::string, StencilRecord> records;
 };
 
-void resetForceStopStencilCache() { }
-
 void shareForceStopStencilCache(ActiveLearningSession* session,
                                 GPNEBResult& result)
 {

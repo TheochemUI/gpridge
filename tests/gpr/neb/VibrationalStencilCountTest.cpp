@@ -374,7 +374,6 @@ TEST(VibrationalStencilCount, MeasureIndexKeepsPeriodicRotations)
 
 TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
 {
-    gpr::neb::resetForceStopStencilCache();
     const PairSurface surface = tetrahedron();
     const Eigen::VectorXd m = masses();
     const gpr::AtomsConfiguration atoms = frameOf(m);
@@ -468,7 +467,6 @@ TEST(VibrationalStencilCount, DefaultFullMatchesTheCartesianStencil)
 
 TEST(VibrationalStencilCount, BandForceStopDefaultMatchesTheCartesianStencil)
 {
-    gpr::neb::resetForceStopStencilCache();
     const PairSurface surface = tetrahedron();
     const Eigen::VectorXd m = masses();
     const gpr::AtomsConfiguration atoms = frameOf(m);
@@ -509,7 +507,6 @@ TEST(VibrationalStencilCount, LoneAtomCertificateDisplacesEveryCoordinate)
     // its frame, and both stencils displace each of them.
     for (const auto mode: {gpr::optim::VibrationalStencil::Full,
                            gpr::optim::VibrationalStencil::Vibrational}) {
-        gpr::neb::resetForceStopStencilCache();
         const Eigen::Vector3d minimum(0.1, -0.2, 0.3);
         int calls = 0;
         gpr::neb::NEBOracle bowl = [&](const Eigen::VectorXd& x) {
@@ -558,7 +555,6 @@ TEST(VibrationalStencilCount, FrozenAtomsHaveNoPartInTheCertificate)
                          << "full="
                          << (mode == gpr::optim::VibrationalStencil::Full)
                          << " every_atom=" << every_atom);
-            gpr::neb::resetForceStopStencilCache();
             HeldSurface surface(-0.004);
             const Eigen::VectorXd saddle =
                 surface.row(surface.reference, every_atom);
@@ -618,7 +614,6 @@ TEST(VibrationalStencilCount, FrozenAtomsDoNotWithdrawACertificate)
     // positive: the moving atoms are at a saddle of index one.
     for (const bool every_atom: {true, false}) {
         SCOPED_TRACE(every_atom);
-        gpr::neb::resetForceStopStencilCache();
         HeldSurface surface(0.004);
         const Eigen::VectorXd saddle =
             surface.row(surface.reference, every_atom);
@@ -647,7 +642,6 @@ TEST(VibrationalStencilCount, HandedModesLeaveFrozenAtomsInPlace)
     // already has.
     for (const bool every_atom: {true, false}) {
         SCOPED_TRACE(every_atom);
-        gpr::neb::resetForceStopStencilCache();
         HeldSurface surface(0.004);
         const Eigen::VectorXd saddle =
             surface.row(surface.reference, every_atom);
@@ -814,7 +808,6 @@ TEST(VibrationalStencilCount, SecondPotentialDoesNotReuseTheFirstHessian)
     // Each search owns its stencil cache. The key names the geometry, the
     // step and the masses and not the potential, so two results at this
     // geometry each measure their own Hessian.
-    gpr::neb::resetForceStopStencilCache();
     const HarmonicWell harmonic;
     const MorseWell morse;
     int harmonic_calls = 0;
@@ -829,7 +822,6 @@ TEST(VibrationalStencilCount, SecondPotentialDoesNotReuseTheFirstHessian)
 
 TEST(VibrationalStencilCount, TwoThreadsMeasureTheirOwnPotentials)
 {
-    gpr::neb::resetForceStopStencilCache();
     const HarmonicWell harmonic;
     const MorseWell morse;
     gpr::neb::GPNEBResult harmonic_result;
@@ -891,7 +883,6 @@ TEST(VibrationalStencilCount, LanczosCertifiesLargeSystemWithFewerCalls)
 
     // Verify certifyForceStoppedNeb with Lanczos certifies and hands over
     // the Cartesian Ritz mode, and leaves a minimum without dense columns.
-    gpr::neb::resetForceStopStencilCache();
     int neb_calls = 0;
     gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
         ++neb_calls;
@@ -936,7 +927,6 @@ TEST(VibrationalStencilCount, LanczosCertifiesLargeSystemWithFewerCalls)
     EXPECT_GT(std::abs(result.force_stop_modes.col(0).dot(u0)), 0.99);
 
     // Minimum (index 0) leaves via leaveMinimum using Ritz Hessian approximation.
-    gpr::neb::resetForceStopStencilCache();
     const Eigen::MatrixXd H_pos =
         basis * diag_vib.cwiseAbs().asDiagonal() * basis.transpose();
     gpr::neb::NEBOracle min_oracle = [&](const Eigen::VectorXd& x) {
@@ -1003,7 +993,6 @@ TEST(VibrationalStencilCount,
     const auto run_with_endpoints = [&](const Eigen::VectorXd& left,
                                         const Eigen::VectorXd& right,
                                         int& calls_out) {
-        gpr::neb::resetForceStopStencilCache();
         calls_out = 0;
         gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
             ++calls_out;
@@ -1136,7 +1125,6 @@ TEST(VibrationalStencilCount,
     EXPECT_EQ(decision.true_calls, decide_hvp_calls);
 
     // certifyForceStoppedNeb with config.hvp_oracle uses zero force probes.
-    gpr::neb::resetForceStopStencilCache();
     int cert_force_calls = 0;
     int cert_hvp_calls = 0;
     gpr::neb::NEBOracle cert_oracle = [&](const Eigen::VectorXd& x) {
@@ -1299,7 +1287,6 @@ TEST(VibrationalStencilCountTest, LanczosBatchedSurfaceAndBatchedHvpParity)
     EXPECT_GT(neb_batch_calls, 0);
     EXPECT_GT(neb_max_batch, 1u);
 
-    gpr::neb::resetForceStopStencilCache();
     neb_single_calls = 0;
     neb_batch_calls = 0;
     neb_max_batch = 0;
@@ -1338,7 +1325,6 @@ TEST(VibrationalStencilCountTest, LanczosBatchedSurfaceAndBatchedHvpParity)
 
     // 3. Batched analytic HVP callback receives multi-direction blocks with
     //    zero force evaluations and exact eigenvalue parity.
-    gpr::neb::resetForceStopStencilCache();
     int hvp_batch_calls = 0;
     Eigen::Index max_hvp_dirs = 0;
     int total_hvp_dirs = 0;

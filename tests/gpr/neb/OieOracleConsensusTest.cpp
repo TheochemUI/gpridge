@@ -62,7 +62,6 @@ int mpiRank()
 TEST(OieOracleConsensusTest, AdaptiveCertificateEvaluatesEachGeometryOnce)
 {
     initializeMpiIfAvailable();
-    gpr::neb::resetForceStopStencilCache();
     // Two moving atoms and a frozen anchor. An antisymmetric gradient
     // component makes the second negative mode require extra probes.
     gpr::AtomsConfiguration atoms;
@@ -111,7 +110,6 @@ TEST(OieOracleConsensusTest, AdaptiveCertificateEvaluatesEachGeometryOnce)
     EXPECT_EQ(result.force_stop_certificate_calls, total);
     EXPECT_EQ(result.oracle_calls_validation, total);
     EXPECT_EQ(result.oracle_calls, total);
-    gpr::neb::resetForceStopStencilCache();
 }
 
 TEST(OieOracleConsensusTest, MeasuresRootSelectedPositionOnce)

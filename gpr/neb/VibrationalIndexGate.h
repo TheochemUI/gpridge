@@ -511,10 +511,6 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const gpr::AtomsConfiguration* atoms,
                             gpr::GaussianProcessRegression* gp = nullptr);
 
-/// Retained so existing tests still call it. The stencil cache now
-/// belongs to the search, so there is no process-wide map to clear.
-void resetForceStopStencilCache();
-
 /// Give result the session's stencil cache, creating one when the
 /// session has none. A null session leaves the result to allocate its
 /// own cache inside the certificate.
