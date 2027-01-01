@@ -40,29 +40,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          ver="$(python3 - <<'PY'
-          import re
-          import sys
-          import tomllib
-          from pathlib import Path
-
-          meson = Path("meson.build").read_text(encoding="utf-8")
-          m = re.search(
-              r"\bproject\s*\((?:[^()]|\([^()]*\))*?\bversion\s*:\s*'([^']+)'",
-              meson,
-          )
-          if not m:
-              sys.exit("::error::could not read project version from meson.build")
-          meson_ver = m.group(1)
-          with open("rust/gpridge-sys/Cargo.toml", "rb") as fh:
-              cargo_ver = tomllib.load(fh)["package"]["version"]
-          if meson_ver != cargo_ver:
-              sys.exit(
-                  f"::error::meson.build ({meson_ver}) and rust/gpridge-sys/Cargo.toml ({cargo_ver}) disagree"
-              )
-          print(cargo_ver)
-          PY
-          )"
+          ver="$(python3 scripts/project_version.py)"
           if [ -n "${TAG}" ] && [ "${TAG}" != "v${ver}" ]; then
             echo "::error::tag ${TAG} does not match v${ver}"
             exit 1
