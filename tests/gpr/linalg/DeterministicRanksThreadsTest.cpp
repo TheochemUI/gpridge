@@ -584,7 +584,8 @@ TEST(DeterministicRanksThreadsTest, LocalBandSharesTheOracleAcrossRanks)
         band << std::hexfloat;
         const auto record = [&](const Eigen::VectorXd& x) {
             band << x.size();
-            for (const double value: x) band << ' ' << value;
+            for (const double value: x)
+                band << ' ' << value;
             band << '\n';
         };
         int calls = 0;
@@ -592,7 +593,8 @@ TEST(DeterministicRanksThreadsTest, LocalBandSharesTheOracleAcrossRanks)
             gpr::neb::NEBMode::GP_LOCAL, false, false,
             [&](const auto&, const auto& live) {
                 band << "window " << live.size() << '\n';
-                for (const auto& x: live) record(x);
+                for (const auto& x: live)
+                    record(x);
             },
             [&](const Eigen::VectorXd& x) {
                 ++calls;
@@ -610,14 +612,15 @@ TEST(DeterministicRanksThreadsTest, LocalBandSharesTheOracleAcrossRanks)
         EXPECT_LT(result.returned_true_force, 0.5);
         EXPECT_NE(result.path, nullptr);
         if (!result.path) continue;
-        band << "calls " << total << ' ' << result.oracle_calls_endpoints
-             << ' ' << result.oracle_calls_initial << ' '
-             << result.oracle_calls_outer << ' ' << result.oracle_calls_validation
-             << ' ' << result.outer_iterations << ' '
-             << result.hyperparameter_refits << ' ' << result.fixed_theta_refreshes
-             << '\n' << result.max_energy_image << ' ' << result.barrier_energy
-             << ' ' << result.returned_true_force << '\n';
-        for (const double force: result.max_force_history) band << force << ' ';
+        band << "calls " << total << ' ' << result.oracle_calls_endpoints << ' '
+             << result.oracle_calls_initial << ' ' << result.oracle_calls_outer
+             << ' ' << result.oracle_calls_validation << ' '
+             << result.outer_iterations << ' ' << result.hyperparameter_refits
+             << ' ' << result.fixed_theta_refreshes << '\n'
+             << result.max_energy_image << ' ' << result.barrier_energy << ' '
+             << result.returned_true_force << '\n';
+        for (const double force: result.max_force_history)
+            band << force << ' ';
         band << '\n';
         for (int i = 0; i < result.path->numImages(); ++i) {
             const auto& image = result.path->image(i);
@@ -631,12 +634,14 @@ TEST(DeterministicRanksThreadsTest, LocalBandSharesTheOracleAcrossRanks)
         }
         const std::string bytes = band.str();
         if (reference.empty()) reference = bytes;
-        EXPECT_TRUE(bytes == reference) << "local band changed with thread count";
+        EXPECT_TRUE(bytes == reference)
+            << "local band changed with thread count";
         if (dump_dir && *dump_dir) {
             const std::string path = std::string(dump_dir) + "/local_np" +
-                std::to_string(layout.nprocs) + "_rank" +
-                std::to_string(layout.rank) + "_t" + std::to_string(threads) +
-                "_o" + omp_label + ".txt";
+                                     std::to_string(layout.nprocs) + "_rank" +
+                                     std::to_string(layout.rank) + "_t" +
+                                     std::to_string(threads) + "_o" +
+                                     omp_label + ".txt";
             std::ofstream out(path);
             out << bytes;
             out.close();
