@@ -3711,7 +3711,9 @@ def test_every_sbom_script_is_wired_into_the_build() -> None:
     scripts = sorted((ROOT / "scripts").glob("*sbom*.py"))
     assert scripts
     for script in scripts:
-        assert f"scripts/{script.name}" in wiring, script.name
+        # Meson files write 'scripts/name.py' or 'scripts' / 'name.py'.
+        path = rf"'scripts(?:/|'\s*/\s*'){re.escape(script.name)}'"
+        assert re.search(path, wiring), script.name
 
 
 def test_license_file_honours_spdx_identifier_headers(tmp_path: Path) -> None:
