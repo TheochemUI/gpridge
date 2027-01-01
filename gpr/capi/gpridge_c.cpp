@@ -15,7 +15,6 @@
 #include <fstream>
 #include <initializer_list>
 #include <limits>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -68,8 +67,7 @@
 #include "../optimization/HarmonicPrefactor.h"
 #include "../potentials/AnalyticalPotentials.h"
 #include "../potentials/AotiPackageIsa.h"
-#include "../potentials/EnginePotential.h"
-#include "../potentials/EngineRegistry.h"
+#include "../potentials/NamedPotential.h"
 #include "../potentials/PotentialWrapper.h"
 #include "../potentials/RgpotAbi.h"
 #include "../potentials/RgpotFactory.h"
@@ -259,6 +257,8 @@ static int status_from_exception() noexcept
         return fail(GPR_ERR_INVALID_ARG, e.what());
     } catch (const std::domain_error& e) {
         return fail(GPR_ERR_INVALID_ARG, e.what());
+    } catch (const pot::PotentialUnavailable& e) {
+        return fail(GPR_ERR_UNSUPPORTED, e.what());
     } catch (const gpr::bo::BayesianQuadratureCholeskyError& e) {
         return fail(GPR_ERR_CHOLESKY, e.what());
     } catch (const gpr::bo::BayesianQuadratureInferenceError& e) {
@@ -5424,43 +5424,6 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data)
     GPR_CATCH_NULL
 }
 
-namespace {
-
-std::map<std::string, std::string> parameter_text(const char* text)
-{
-    std::map<std::string, std::string> fields;
-    if (text == nullptr) return fields;
-    std::string token;
-    const auto store = [&] {
-        if (token.empty()) return;
-        const auto split = token.find('=');
-        if (split == std::string::npos || split == 0)
-            throw std::invalid_argument("potential parameter '" + token +
-                                        "' needs key=value");
-        fields[token.substr(0, split)] = token.substr(split + 1);
-        token.clear();
-    };
-    for (const char* cursor = text; *cursor != '\0'; ++cursor) {
-        const char c = *cursor;
-        if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' ||
-            c == ';')
-            store();
-        else
-            token.push_back(c);
-    }
-    store();
-    return fields;
-}
-
-std::string field_or(const std::map<std::string, std::string>& fields,
-                     const char* key)
-{
-    const auto found = fields.find(key);
-    return found == fields.end() ? std::string() : found->second;
-}
-
-}  // namespace
-
 gpr_potential_t gpr_potential_from_name(const char* name,
                                         const char* parameters)
 {
@@ -5469,46 +5432,10 @@ gpr_potential_t gpr_potential_from_name(const char* name,
         (void)fail(GPR_ERR_INVALID_ARG, "potential name is empty");
         return nullptr;
     }
-    const auto fields = parameter_text(parameters);
-    const std::string library = field_or(fields, "library");
-    const std::string params_path = field_or(fields, "params_path");
-    const std::string oracle = field_or(fields, "oracle");
-    const bool plugin = !library.empty() || !params_path.empty();
-    const pot::OraclePathChoice choice =
-        pot::selectOraclePath(oracle, name, plugin);
-    if (choice.engine) {
-        pot::EngineRequest request;
-        request.potential = name;
-        request.library = library;
-        request.params_path = params_path;
-        request.engine_dir = field_or(fields, "engine_dir");
-        const std::string device = field_or(fields, "device");
-        if (!device.empty()) request.device = device;
-        const std::string model = field_or(fields, "model_path");
-        request.model_path = !model.empty() ? model : field_or(fields, "model");
-        std::string error;
-        auto engine = pot::openEngine(request, error);
-        if (!engine) {
-            if (error.empty()) error = "engine failed to load";
-            (void)fail(GPR_ERR_UNSUPPORTED, error.c_str());
-            return nullptr;
-        }
-        auto failed = make_oracle_flag();
-        auto handle = std::make_unique<gpr_potential_s>(
-            pot::EnginePotential::wrap(
-                std::shared_ptr<pot::EnginePotential>(std::move(engine))),
-            failed);
-        return publish_handle(live_handles().potentials, std::move(handle));
-    }
-    pot::RgpotRequest request;
-    request.potential = name;
-    request.parameters = fields;
-    auto made = pot::makeRgpotPotential(request);
-    auto failed = make_oracle_flag();
-    auto handle = std::make_unique<gpr_potential_s>(
-        pot::PotentialWrapper::from_rgpot(
-            std::shared_ptr<rgpot::PotentialBase>(std::move(made))),
-        failed);
+    auto potential = pot::makeNamedPotential(
+        {name, pot::parsePotentialParameters(parameters ? parameters : "")});
+    auto handle = std::make_unique<gpr_potential_s>(std::move(potential),
+                                                     make_oracle_flag());
     return publish_handle(live_handles().potentials, std::move(handle));
     GPR_CATCH_NULL
 }

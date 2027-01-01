@@ -1691,6 +1691,7 @@ test_array = [  #
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_rgpot_factory', files('gpr/potentials/RgpotFactoryTest.cpp')],
+    ['test_named_potential', files('gpr/potentials/NamedPotentialTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
@@ -2684,14 +2685,18 @@ foreach test : test_array
         'test_gpr_engine_loader_contract',
     ]
         runtime_dependencies += libgpr_engine
-    elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
+    elif test.get(0) in [
+        'test_engine_potential',
+        'test_engine_registry',
+        'test_named_potential',
+    ]
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_device_product_failure'
         runtime_dependencies += product_probe
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) in ['test_rgpot_factory', 'test_capi_gaps']
+    if test.get(0) in ['test_rgpot_factory', 'test_capi_gaps', 'test_named_potential']
         # Morse loads liblinkcell from the directory of librgpot.
         exe_depends += rgpot_neighbour_link_depends
     endif

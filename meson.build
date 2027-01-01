@@ -1436,6 +1436,7 @@ gpridge_sources = files(
     'gpr/potentials/AotiPackageIsa.cpp',
     'gpr/potentials/EngineRegistry.cpp',
     'gpr/potentials/RgpotFactory.cpp',
+    'gpr/potentials/NamedPotential.cpp',
     'gpr/potentials/NestedEngineOracle.cpp',
     'gpr/potentials/GprMeanPotential.cpp',
     'gpr/RuntimeManifest.cpp',

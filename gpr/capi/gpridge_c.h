@@ -3948,7 +3948,8 @@ gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
  *
  * name is an rgpot backend (lj, morse, zbl, nwchem, ...) or an engine the
  * process loads at run time. parameters is a list of key=value pairs
- * separated by spaces, commas or newlines, or NULL. Keys are the names
+ * separated by whitespace, commas or semicolons, or NULL. Double quotes
+ * protect separators in a value. Repeated keys are invalid. Keys are the names
  * RgpotFactory reads (u0, psi, cutoff, De, a, re, ...) and the engine keys
  * library, params_path, device, model_path, engine_dir and oracle
  * (engine or direct). The object is the same handle

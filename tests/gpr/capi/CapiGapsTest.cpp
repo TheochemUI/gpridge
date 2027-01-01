@@ -184,6 +184,17 @@ TEST(CapiFitKept, NonFiniteObservationIsRejectedBeforeTheFit)
     EXPECT_DOUBLE_EQ(scale, 4.0);
 }
 
+TEST(CapiPotentialName, RefuseDuplicateOrIgnoredParameters)
+{
+    for (const char* fields: {"De=1 De=2", "De=1.0junk", "extra=1",
+                              "oracle=unregistered", "a=\"1.5"}) {
+        EXPECT_EQ(gpr_potential_from_name("morse", fields), nullptr)
+            << fields;
+        EXPECT_EQ(gpr_last_status(), GPR_ERR_INVALID_ARG) << fields;
+        EXPECT_NE(gpr_last_error()[0], '\0') << fields;
+    }
+}
+
 TEST(CapiPotentialName, LennardJonesAndMorseAndAMissingEngine)
 {
     gpr_potential_t lj = gpr_potential_from_name("lj", nullptr);

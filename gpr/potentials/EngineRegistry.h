@@ -6,6 +6,7 @@
 #define GPR_POTENTIALS_ENGINEREGISTRY_H_
 
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,6 +57,19 @@ struct EngineRequest {
     /// [oracle.plugin] pluginName, for the startup report only.
     std::string plugin_name;
 };
+
+/// An engine request from key=value settings. Every engine takes library,
+/// engine_dir and params_path. UMA reads model_path, task_name, device, charge
+/// and spin; metatomic model_path and device; CPMD cpmd_scf_max_iter and
+/// cpmd_scf_convergence; CP2K cp2k_eps_scf, cp2k_max_scf and
+/// cp2k_outer_max_scf; LAMMPS lammps_params. The file of params_path is the
+/// whole message of its engine, so only device, which also selects the torch
+/// library to load, is taken beside it. Any other key, a value that does not
+/// parse and a missing library, model or LAMMPS file throw
+/// std::invalid_argument naming the key.
+EngineRequest engineRequestFromSettings(
+    const std::string& potential,
+    const std::map<std::string, std::string>& settings);
 
 /// A name resolved to an engine library and the capnp params message it takes.
 struct EngineBinding {
