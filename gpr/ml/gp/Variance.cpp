@@ -82,27 +82,6 @@ void subtractCholeskyCrossCovariance(
 
 }  // namespace
 
-Eigen::VectorXd applyStableBasisStatisticalInverse(const StableBasisND& basis,
-                                                   const Eigen::VectorXd& rhs,
-                                                   double noise)
-{
-    const auto& psi = basis.leftSingularVectors();
-    const auto& singular = basis.singularValues();
-    const double sigma2 = basis.conditionFlooredNoise(noise);
-    if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
-        !(sigma2 > 0.0) || !std::isfinite(sigma2))
-        return {};
-    const Eigen::VectorXd z = psi.transpose() * rhs;
-    const Eigen::VectorXd residual = rhs - psi * z;
-    Eigen::VectorXd action =
-        psi * (z.array() / (singular.array().square() + sigma2)).matrix();
-    const double weight = basis.covarianceComplementWeight(sigma2);
-    if (weight > 0.0)
-        action.noalias() +=
-            weight * (residual - psi * (psi.transpose() * residual));
-    return action;
-}
-
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const EigenMatrix& Kstar,
     const EigenMatrix& Kright, const EigenMatrix& prior,
@@ -140,8 +119,8 @@ bool subtractStableBasisProjectedCrossCovariance(
         // Both residual factors contribute (I - Psi Psi^T). Keeping the
         // second projection also preserves the algebra when the computed
         // singular vectors are not perfectly orthogonal.
-        const Eigen::VectorXd action = applyStableBasisStatisticalInverse(
-            basis, Kright.col(0), total_sigma2);
+        const Eigen::VectorXd action =
+            basis.applyStatisticalInverse(Kright.col(0), total_sigma2);
         if (action.size() != Kstar.rows()) return false;
         K_post = prior;
         K_post.col(0).noalias() -= Kstar.transpose() * action;
@@ -251,8 +230,8 @@ Eigen::VectorXd GaussianProcessRegression::conditionalBackgroundMeanWeights(
                                  /*serial_per_rank=*/true);
     const Eigen::VectorXd rhs = cross * weights;
     if (spectral)
-        return applyStableBasisStatisticalInverse(
-            hssvd_basis_, rhs, totalPosteriorNoiseVariance());
+        return hssvd_basis_.applyStatisticalInverse(
+            rhs, totalPosteriorNoiseVariance());
     if (!hasTrainingCholeskyFactor(R_matrix.rows())) return {};
     return unpermuteTrainingVector(
         solveTrainingCovarianceInFactorLayout(permuteTrainingVector(rhs)));
@@ -1702,6 +1681,18 @@ bool GaussianProcessRegression::
     // measured channel and its mixed covariances must use that same inverse.
     applyHssvdLocalTrainingRows(local_model, positions, cross_covariance,
                                 K_post);
+    // A noncoincident query can lie within one rounding error of a
+    // measured derivative. Recover the whole block together so its mixed
+    // terms still describe the same conditional distribution. If the
+    // joint input is invalid the refusal marker survives.
+    if (!K_post.allFinite()) {
+        const double noise = totalPosteriorNoiseVariance();
+        if (local_model.basis.tryPosteriorErrorGram(cross_covariance, prior,
+                                                    noise, K_post) &&
+            noise == 0.0)
+            applyHssvdLocalTrainingRows(local_model, positions,
+                                        cross_covariance, K_post);
+    }
     hssvd_last_local_posterior_config_count_for_testing_ =
         local_model.config_count;
     hssvd_last_local_posterior_observation_count_for_testing_ =

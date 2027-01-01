@@ -24588,6 +24588,36 @@ TEST_F(GaussianProcessRegressionTest,
 
 }  // namespace
 
+TEST(StablePosteriorErrorGram, MatchesConditioningAndRejectsAnInvalidJoint)
+{
+    // Two independent measured channels and one shared, unobserved
+    // feature with query coefficients 1/2 and -1.
+    Eigen::MatrixXd kernel(2, 2), cross(2, 2), prior(2, 2);
+    kernel << 4.0, 0.0, 0.0, 1.0;
+    cross << 2.0, 0.0, 0.0, 3.0;
+    prior << 1.25, -0.5, -0.5, 10.0;
+    gpr::StableBasisND basis;
+    basis.factorizeKernel(kernel, 0.0, 0.0, 0.0);
+    Eigen::MatrixXd covariance;
+    ASSERT_TRUE(basis.tryPosteriorErrorGram(cross, prior, 0.25, covariance));
+    Eigen::MatrixXd expected(2, 2);
+    expected << 0.25 + 1.0 / 17.0, -0.5, -0.5, 1.0 + 9.0 / 5.0;
+    const double scale = prior.cwiseAbs().maxCoeff();
+    EXPECT_LE((covariance - expected).cwiseAbs().maxCoeff(),
+              16.0 * std::numeric_limits<double>::epsilon() * scale);
+    EXPECT_TRUE(covariance.isApprox(covariance.transpose(), 0.0));
+
+    const Eigen::MatrixXd saved = covariance;
+    // Both marginal priors remain positive. The first is smaller than
+    // its explained variance, so this joint model cannot be a Gram.
+    prior(0, 0) = 0.5;
+    EXPECT_FALSE(basis.tryPosteriorErrorGram(cross, prior, 0.25, covariance));
+    EXPECT_TRUE(covariance.isApprox(saved, 0.0));
+    prior(0, 0) = 0.0;
+    EXPECT_FALSE(basis.tryPosteriorErrorGram(cross, prior, 0.25, covariance));
+    EXPECT_TRUE(covariance.isApprox(saved, 0.0));
+}
+
 TEST_F(HssvdVarianceCancellationTest,
        PredictedVarianceIsNonNegativeUnderCancellation)
 {

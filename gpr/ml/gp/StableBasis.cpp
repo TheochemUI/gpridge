@@ -4788,6 +4788,100 @@ Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
     return variance;
 }
 
+Eigen::VectorXd StableBasisND::applyStatisticalInverse(
+    const Eigen::VectorXd& rhs, double noise) const
+{
+    const auto& psi = leftSingularVectors();
+    const auto& singular = singularValues();
+    const double sigma2 = conditionFlooredNoise(noise);
+    if (psi.rows() != rhs.size() || psi.cols() != singular.size() ||
+        !(sigma2 > 0.0) || !std::isfinite(sigma2))
+        return {};
+    const Eigen::VectorXd z = psi.transpose() * rhs;
+    const Eigen::VectorXd residual = rhs - psi * z;
+    Eigen::VectorXd action =
+        psi * (z.array() / (singular.array().square() + sigma2)).matrix();
+    const double weight = covarianceComplementWeight(sigma2);
+    if (weight > 0.0)
+        action.noalias() +=
+            weight * (residual - psi * (psi.transpose() * residual));
+    return action;
+}
+
+bool StableBasisND::tryPosteriorErrorGram(const Eigen::MatrixXd& cross,
+                                           const Eigen::MatrixXd& prior,
+                                           double noise,
+                                           Eigen::MatrixXd& covariance) const
+{
+    const Eigen::Index n = numObs();
+    const Eigen::Index q = prior.rows();
+    if (n <= 0 || q <= 0 || cross.rows() != n || cross.cols() != q ||
+        prior.cols() != q || bordered_kernel_.rows() != n ||
+        bordered_kernel_.cols() != n || bordered_deflation_ ||
+        !(noise >= 0.0) || !std::isfinite(noise))
+        return false;
+    const double f = conditionFlooredNoise(noise);
+    if (!(f > 0.0) || !std::isfinite(f)) return false;
+
+    // Scale energy and derivative channels separately. A zero-variance
+    // coordinate must have zero cross covariance with every other one.
+    Eigen::MatrixXd joint(n + q, n + q);
+    joint << bordered_kernel_, cross, cross.transpose(), prior;
+    if (!joint.allFinite() || (joint.diagonal().array() < 0.0).any())
+        return false;
+    Eigen::VectorXd scale = joint.diagonal().cwiseSqrt();
+    for (Eigen::Index i = 0; i < scale.size(); ++i) {
+        if (scale(i) > 0.0) continue;
+        if (!joint.row(i).isZero(0.0) || !joint.col(i).isZero(0.0))
+            return false;
+        scale(i) = 1.0;
+    }
+    joint.array().colwise() /= scale.array();
+    joint.array().rowwise() /= scale.transpose().array();
+    Eigen::VectorXd spectrum;
+    Eigen::MatrixXd root;
+    if (!joint.allFinite() ||
+        !linalg::covarianceEigenpairs(joint, spectrum, root) ||
+        !spectrum.allFinite() || !root.allFinite())
+        return false;
+    // Test the actual perturbation on the joint correlation matrix.
+    // A small conditional variance does not set the scale of this test.
+    const double bound = std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(joint.rows()) *
+                         joint.cwiseAbs().rowwise().sum().maxCoeff();
+    if (!std::isfinite(bound) || spectrum.minCoeff() < -bound) return false;
+    root.array().rowwise() *= spectrum.cwiseMax(0.0).cwiseSqrt().transpose().array();
+    const Eigen::MatrixXd recovered = linalg::certifiedTrainingGram(root);
+    if (!recovered.allFinite() ||
+        (recovered - joint).cwiseAbs().maxCoeff() > bound)
+        return false;
+    root.array().colwise() *= scale.array();
+
+    // With training and query features U and V, a predictor Z^T y has
+    // error covariance (V - Z^T U)(V - Z^T U)^T + f Z^T Z. Use the same
+    // inverse as the predictor. A solve error enters quadratically at
+    // the conditional mean, even when the Schur subtraction loses its sign.
+    Eigen::MatrixXd error(q, root.cols() + n);
+    const double sd = std::sqrt(f);
+    for (Eigen::Index i = 0; i < q; ++i) {
+        const Eigen::VectorXd z = applyStatisticalInverse(cross.col(i), noise);
+        if (z.size() != n || !z.allFinite()) return false;
+        for (Eigen::Index j = 0; j < root.cols(); ++j) {
+            linalg::ExactSum residual;
+            residual.add(root(n + i, j));
+            for (Eigen::Index k = 0; k < n; ++k)
+                residual.addProduct(-z(k), root(k, j));
+            error(i, j) = residual.value();
+        }
+        error.row(i).tail(n) = sd * z.transpose();
+    }
+    if (!error.allFinite()) return false;
+    Eigen::MatrixXd result = linalg::certifiedTrainingGram(error);
+    if (!result.allFinite()) return false;
+    covariance = std::move(result);
+    return true;
+}
+
 Eigen::MatrixXd StableBasisND::posteriorCovariance(const Eigen::MatrixXd& cross,
                                                    const Eigen::MatrixXd& prior,
                                                    double sigma2) const

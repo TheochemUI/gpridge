@@ -1659,13 +1659,12 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
 
     EigenMatrix local_kernel;
     auto* mutable_self = const_cast<GaussianProcessRegression*>(this);
-    mutable_self->evaluateTrainingCovarianceMatrix(local_x, local_ind,
-                                                   local_kernel,
-                                                   /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr && local_kernel.rows() == local_kernel.cols() &&
-        std::isfinite(lik_gaussian->getSigma2())) {
-        local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    }
+    // Include the kernel nugget, but never round a small signal through
+    // an addition and subtraction of the likelihood. The basis accounts
+    // for observation noise separately in its shifted spectrum.
+    mutable_self->evaluateTrainingCovarianceMatrix(
+        local_x, local_ind, local_kernel, /*serial_per_rank=*/true,
+        /*include_constant=*/true, /*include_noise=*/false);
     if (local_kernel.rows() <= 0 ||
         local_kernel.rows() != local_kernel.cols() ||
         !local_kernel.allFinite() ||
