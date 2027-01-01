@@ -682,7 +682,7 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             hssvd_basis_.stableRangePosteriorDiagonal(Kstar, prior_diag,
                                                       prior_diag, total_sigma2,
                                                       /*check_variance=*/false);
-        if (diagonal.size() != n || !diagonal.allFinite()) return false;
+        if (diagonal.size() != n) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = diagonal;
         Eigen::VectorXd energy_noise = Eigen::VectorXd::Zero(n);
@@ -695,13 +695,10 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
                 query.R, var_full, total_sigma2, &observation_noise, &replaced))
             return false;
         Eigen::VectorXd var_e = var_full.head(n);
-        for (Eigen::Index row = 0; row < var_e.size(); ++row) {
-            if (!replaced[static_cast<std::size_t>(row)])
-                linalg::requireStablePosteriorVariance(var_e(row),
-                                                       prior_diag(row));
-            if (!std::isfinite(var_e(row)) || !(var_e(row) >= 0.0))
-                return false;
-        }
+        replaced.resize(static_cast<std::size_t>(n));
+        hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
+                                                 var_e, &replaced);
+        if (!var_e.allFinite() || (var_e.array() < 0.0).any()) return false;
         return publish_training_energy(var_e, false);
     }
 
