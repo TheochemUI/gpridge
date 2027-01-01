@@ -24995,11 +24995,8 @@ TEST_F(HssvdVarianceCancellationTest,
     EXPECT_GT(joint(1, 1), 0.0);
 }
 
-// The local HS-SVD covariance subtracts a Schur complement on a local basis
-// and used to return it as computed, with negative diagonal entries where it
-// cancels. It is floored through the same certificate as the global one: no
-// diagonal entry is negative or NaN, and across the scenarios the floor does
-// act (a floored 0 or an uncertified +inf appears).
+// At cancellation a local Schur complement must still give a finite PSD
+// covariance. The scenarios include exact latent zeros at measured rows.
 TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
 {
     Eigen::Index acted = 0;
@@ -25019,10 +25016,20 @@ TEST_F(HssvdVarianceCancellationTest, LocalCovarianceDiagonalIsCertifiedFloored)
         if (!variance.local_used) continue;
         ++used_local;
         ASSERT_EQ(local.rows(), local.cols());
+        ASSERT_GT(local.rows(), 0);
+        ASSERT_TRUE(local.allFinite());
+        EXPECT_EQ((local - local.transpose()).cwiseAbs().maxCoeff(), 0.0);
+        const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> spectrum(
+            local, Eigen::EigenvaluesOnly);
+        ASSERT_EQ(spectrum.info(), Eigen::Success);
+        const double allowance = std::numeric_limits<double>::epsilon() *
+                                 static_cast<double>(local.rows()) *
+                                 local.cwiseAbs().rowwise().sum().maxCoeff();
+        EXPECT_GE(spectrum.eigenvalues().minCoeff(), -allowance);
         for (Eigen::Index i = 0; i < local.rows(); ++i) {
             EXPECT_FALSE(std::isnan(local(i, i)));
             EXPECT_GE(local(i, i), 0.0);
-            if (local(i, i) == 0.0 || std::isinf(local(i, i))) ++acted;
+            if (local(i, i) == 0.0) ++acted;
         }
     }
     EXPECT_GT(used_local, 0);
