@@ -150,7 +150,7 @@ bool subtractStableBasisProjectedCrossCovariance(
     // The observation diagonal is checked after applying the training-row
     // identity. A covariance between different queries can have either sign.
     if (&Kstar == &Kright) {
-        K_post = basis.posteriorCovariance(Kstar, prior, total_sigma2);
+        K_post = basis.posteriorCovariance(Kstar, prior, sigma2_eff);
         return true;
     }
     // Range term Z^T D Z with Z = Psi^T k*, complement term w_c R^T R.
@@ -1177,7 +1177,8 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
                                      /*serial_per_rank=*/true);
         double variance = hssvd_basis_.posteriorVarianceAction(
-            cross, prior, weights, totalPosteriorNoiseVariance());
+            cross, prior, weights,
+            hssvd_basis_.conditionFlooredNoise(totalPosteriorNoiseVariance()));
         linalg::requireStablePosteriorVariance(variance, signal);
         return variance * variance_scale2;
     }
@@ -1351,7 +1352,8 @@ void GaussianProcessRegression::
                     "posterior covariance dimensions disagree with the basis");
             if (diagonal_only) {
                 K_post = hssvd_basis_.posteriorVarianceDiagonal(
-                    cross_covariance, prior.col(0), total_sigma2);
+                    cross_covariance, prior.col(0),
+                    hssvd_basis_.conditionFlooredNoise(total_sigma2));
             } else if (!subtractStableBasisProjectedCovariance(
                            hssvd_basis_, cross_covariance, prior, total_sigma2,
                            K_post, n_query)) {

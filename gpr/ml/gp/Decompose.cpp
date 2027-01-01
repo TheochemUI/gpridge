@@ -2272,6 +2272,7 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         training_rows.rows() <= 0 || indices.size() != training_rows.rows())
         return {};
     const geometry::PairBox box(atoms_config.cell);
+    const bool interpolate = totalPosteriorNoiseVariance() == 0.0;
     const auto same_position = [&](const Eigen::RowVectorXd& position,
                                    const Eigen::RowVectorXd& query) {
         // maxCoeff keeps its first value when a later entry is NaN, so a
@@ -2283,6 +2284,9 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         Eigen::VectorXd delta = a - b;
         if (D % 3 == 0)
             delta = geometry::flatMinimumImageDisplacement(&box, a, b);
+        // An exact observation has zero conditional variance only at
+        // the observed site, including its periodic images.
+        if (interpolate) return delta.isZero(0.0);
         const double scale =
             std::max({1.0, a.cwiseAbs().maxCoeff(), b.cwiseAbs().maxCoeff()});
         const double tolerance = std::max(
@@ -2369,10 +2373,10 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     if (replaced) replaced->assign(static_cast<std::size_t>(VarEG_R.size()), 0);
     // Under the HS-SVD observation model K_r, latent training covariance is
     //   Sigma = eta2 I - eta2^2 (K_r + eta2 I)^{-1}
-    // so every channel is in (0, eta2]. Dual variance uses the full dual
+    // so each noisy channel is in (0, eta2]. Dual variance uses the full dual
     // prior minus a rank-r projection and therefore leaves residual force
     // variance O(prior) even when the query is an exact training geometry.
-    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
+    if (total_sigma2 < 0.0 || !std::isfinite(total_sigma2)) {
         return true;
     }
 
@@ -2381,6 +2385,16 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     if (training_channels.size() == 0 ||
         VarEG_R.size() != training_channels.size() ||
         (observation_noise && observation_noise->size() != VarEG_R.size())) {
+        return true;
+    }
+    if (total_sigma2 == 0.0) {
+        for (Eigen::Index i = 0; i < training_channels.size(); ++i) {
+            if (training_channels(i) < 0) continue;
+            const double noise = observation_noise ? (*observation_noise)(i) : 0.0;
+            if (!std::isfinite(noise) || noise < 0.0) return false;
+            VarEG_R(i) = noise;
+            if (replaced) (*replaced)[static_cast<std::size_t>(i)] = 1;
+        }
         return true;
     }
     // The identity K - K (K + eta2 I)^-1 K = eta2 I - eta2^2 (K + eta2 I)^-1
@@ -2448,7 +2462,7 @@ void applyLatentTrainingBlock(const StableBasisND& basis,
         replaced_diagonal->assign(static_cast<std::size_t>(std::min(
                                       covariance.rows(), covariance.cols())),
                                   0);
-    if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
+    if (total_sigma2 < 0.0 || !std::isfinite(total_sigma2)) {
         return;
     }
     if (training_channels.size() == 0 ||
@@ -2457,6 +2471,19 @@ void applyLatentTrainingBlock(const StableBasisND& basis,
         return;
     }
 
+    if (total_sigma2 == 0.0) {
+        // An observed value is deterministic in the noiseless limit.
+        // Covariances with it vanish even for singular training kernels.
+        for (Eigen::Index row = 0; row < training_channels.size(); ++row)
+            if (training_channels(row) >= 0) covariance.row(row).setZero();
+        for (Eigen::Index col = 0; col < right_channels.size(); ++col)
+            if (right_channels(col) >= 0) covariance.col(col).setZero();
+        if (replaced_diagonal)
+            for (Eigen::Index i = 0; i < std::min(covariance.rows(), covariance.cols()); ++i)
+                if (training_channels(i) >= 0 || right_channels(i) >= 0)
+                    (*replaced_diagonal)[static_cast<std::size_t>(i)] = 1;
+        return;
+    }
     const double factored_sigma2 = basis.conditionFlooredNoise(total_sigma2);
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
