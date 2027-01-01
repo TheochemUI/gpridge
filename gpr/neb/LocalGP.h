@@ -193,8 +193,7 @@ private:
     void applyNoise(Eigen::MatrixXd& K) const;
     struct ObjectiveFactor;
     Eigen::Vector2d logParameters() const;
-    double evaluateObjective(double sf2, double ell,
-                             Eigen::Vector2d* gradient,
+    double evaluateObjective(double sf2, double ell, Eigen::Vector2d* gradient,
                              ObjectiveFactor* factor = nullptr) const;
     Eigen::VectorXd targets(double mean) const;
     void conditionTargets();

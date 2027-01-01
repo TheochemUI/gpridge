@@ -353,9 +353,8 @@ double LocalCartesianGP::evaluateObjective(double sf2, double ell,
     const double logdet = spd->log_det();
     static const double log_two_pi =
         safemath::lnCertified(2.0 * std::numbers::pi);
-    const double nlml =
-        0.5 * safemath::dot2(y, alpha) + 0.5 * logdet +
-        0.5 * static_cast<double>(n) * log_two_pi;
+    const double nlml = 0.5 * safemath::dot2(y, alpha) + 0.5 * logdet +
+                        0.5 * static_cast<double>(n) * log_two_pi;
     // The inverse and both derivatives are needed only by the optimizer.
     if (gradient) {
         std::vector<double> inv_vec;
@@ -432,8 +431,9 @@ double LocalCartesianGP::fit(int max_iterations,
         require_budget();
         Eigen::Vector2d theta(w(0), w(1));
         Eigen::Vector2d g;
-        value = evaluateObjective(safemath::expScalar(theta(0)),
-                                  safemath::expScalar(theta(1)), &g, &candidate);
+        value =
+            evaluateObjective(safemath::expScalar(theta(0)),
+                              safemath::expScalar(theta(1)), &g, &candidate);
         grad.resize(2);
         grad << g(0), g(1);
         constexpr double wall = 1e3;
