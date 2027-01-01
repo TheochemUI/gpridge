@@ -2478,7 +2478,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
             columns.push_back({physical.transpose() * basis.col(j),
                                physical.transpose() * action.col(j),
                                physical_variance(*error), refined_transverse});
-            stencils.push_back({basis.col(j), action.col(j), even});
+            stencils.push_back({basis.col(j), action.col(j), even, {}});
         }
         const auto measure_pair = [&](const Eigen::VectorXd& cartesian,
                                       double step, gpr::Observation& probes) {
@@ -2510,7 +2510,7 @@ bool AtomicDimer::resolveAdditionalNegativeMode(
                     << direction.dot(physical.transpose() * coarse) << ".\n";
             columns.push_back({direction, physical.transpose() * coarse,
                                physical_variance(*error), false});
-            stencils.push_back({cartesian, coarse, even});
+            stencils.push_back({cartesian, coarse, even, {}});
             return true;
         };
         // The verdict on the midpoint: no measured second negative mode,

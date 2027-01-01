@@ -268,8 +268,9 @@ Eigen::MatrixXd rgdescFeatureBlock(const EnvironmentFrame& frame,
                               : RgdescEnvironmentDescriptor::Kind::Soap;
     const Eigen::Matrix3d rgdesc_cell =
         cell.any_periodic
-            ? Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
-                  cell.linkcell_box.data())
+            ? Eigen::Matrix3d(
+                  Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+                      cell.linkcell_box.data()))
             : Eigen::Matrix3d::Zero();
     RgdescEnvironmentDescriptor descriptor(frame.atomic_numbers, cutoff,
                                            rgdesc_cell, cell.periodic,

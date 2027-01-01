@@ -926,7 +926,7 @@ void configureRgpotRuntime(const RgpotRequest& request)
     const int inter = parameters.get("interop_threads", 1);
     static std::mutex runtime_mutex;
     std::lock_guard lock(runtime_mutex);
-    if (inter > 0 && at::get_num_interop_threads() != inter)
+    if (inter > 0 && static_cast<int>(at::get_num_interop_threads()) != inter)
         at::set_num_interop_threads(inter);
     if (intra > 0) {
         at::set_num_threads(intra);
