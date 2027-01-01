@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "gpridge",
+      "type": "skill-md",
+      "description": "Reference guide for GPRidge (Gaussian Process Regression for saddle-point searches, dimer methods, and potential energy surface optimization in C++ and Python).",
+      "url": "https://gpridge.rgoswami.me/.well-known/agent-skills/gpridge/SKILL.md",
+      "digest": "sha256:ebbe1b94e068acb4fdacd06d43c1375152a0281f583ec837fc66167efd9cc67e"
+    }
+  ]
+}
