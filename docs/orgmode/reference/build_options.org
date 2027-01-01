@@ -74,7 +74,7 @@ and its C++ headers together or builds the revision in the wrap.
 | =use_ceres=    | boolean | =false=    | Enable Ceres-Opt for hyperparameter optimisation. A system Ceres is tried first, then the subproject. |
 | =use_highs=    | boolean | =false=    | Use HiGHs for the earth-mover's-distance cost matrices.                                                              |
 | =use_featomic=   | feature | =auto=     | Native SOAP descriptors from featomic 0.6.5 and metatensor-core 0.1.                                                 |
-| =use_rgdesc=     | feature | =auto=     | The drivers require =rgdesc= 0.6 or newer for endpoint matching. Library builds can omit it. When present it supplies differentiable SOAP and pair descriptors, defines =GPR_HAS_RGDESC= and takes precedence over =featomic=. |
+| =use_rgdesc=     | feature | =auto=     | Use =rgdesc= for SOAP and pair descriptors in preference to =featomic= and define =GPR_HAS_RGDESC=. The rigid fit and endpoint assignment always use =rgdesc= 0.6 or newer. |
 | =enzyme=       | combo   | =disabled= | Probe for an Enzyme toolchain for derivative-provider automatic differentiation. Choices: =disabled=, =auto=. =auto= looks up the =enzyme= dependency and defines =GPR_ENZYME_TOOLCHAIN_DETECTED= when it is found. The provider bridge is still a stub, so no derivative path changes; see [[file:../howto/derivative_providers.org][Use the derivative providers]]. |
 
 * Input, output and structure matching

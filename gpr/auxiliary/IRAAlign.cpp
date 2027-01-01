@@ -10,12 +10,12 @@
 #include <cstdlib>
 #include <limits>
 #include <numeric>
-#include <rgdesc.h>
 #include <set>
 #include <utility>
 
 #include "../prior/CovalentBondPrior.h"
 #include "MinImage.h"
+#include "RgdescAlignment.h"
 
 #ifdef WITH_IRA
 extern "C" {
@@ -84,21 +84,9 @@ aux::EndpointAlignResult assignEndpoints(
                                           reactant_types.end());
     const std::vector<std::uint32_t> right(product_types.begin(),
                                            product_types.end());
-    auto cloud = [&](const double* xyz, const std::uint32_t* species) {
-        rgdesc_align_cloud_t points{};
-        points.version = RGDESC_VERSION_INIT;
-        points.n_atoms = n;
-        points.positions = xyz;
-        points.species = species;
-        points.cell = cell;
-        if (cell) {
-            const auto axes = gpr::geometry::cellPeriodicAxes(cell);
-            std::copy(axes.begin(), axes.end(), points.periodic);
-        }
-        return points;
-    };
-    const auto reference = cloud(reactant.data(), left.data());
-    const auto mobile = cloud(placed.data(), right.data());
+    const auto reference =
+        aux::detail::alignmentCloud(reactant, left.data(), cell);
+    const auto mobile = aux::detail::alignmentCloud(placed, right.data(), cell);
     rgdesc_align_assign_config_t config{};
     config.version = RGDESC_VERSION_INIT;
     config.cost = 1;  // Minimize the sum of distances in the input units.

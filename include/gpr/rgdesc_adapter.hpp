@@ -9,8 +9,8 @@
  * @brief Optional `rgdesc` C++20 RAII descriptor adapter for `gpr_optim`
  * (`gpridge`).
  *
- * Activated when Meson configures with `-Duse_rgdesc=enabled` (or `auto` when
- * `pkg-config` resolves `rgdesc`). Zero `featomic`/`libtorch`/CMake overhead.
+ * The descriptor adapter is active unless use_rgdesc is disabled. Rigid
+ * alignment uses the C interface independently of the descriptor model.
  */
 
 #ifdef GPR_HAS_RGDESC

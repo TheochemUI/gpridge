@@ -464,3 +464,22 @@ TEST(RigidLibraryParity, KabschOrientationMatchesTheLibrary)
               << largest << '\n';
     EXPECT_GE(compared, 200);
 }
+
+TEST(RigidLibraryParity, OracleForcesUseTheInverseOfTheMeasuredFrame)
+{
+    // A quarter turn about z followed by translation (3, 4, 5).
+    Eigen::VectorXd mobile(12), target(12);
+    mobile << 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3;
+    target << 3, 4, 5, 3, 5, 5, 1, 4, 5, 3, 4, 8;
+    const auto frame = aux::detail::kabschOrientation(target, mobile);
+    ASSERT_FALSE(frame.passthrough);
+    EXPECT_TRUE(frame.positions.isApprox(target, 1e-14));
+    EXPECT_TRUE(frame.translation.isApprox(Eigen::Vector3d(3, 4, 5), 1e-14));
+    Eigen::Vector3d force(2, 3, 4);
+    aux::pullForcesToCallerFrame(force.data(), 1, frame.rotation);
+    EXPECT_TRUE(force.isApprox(Eigen::Vector3d(3, -2, 4), 1e-14));
+
+    const auto same = aux::detail::kabschOrientation(mobile, mobile);
+    EXPECT_TRUE(same.passthrough);
+    EXPECT_EQ(same.positions, mobile);
+}

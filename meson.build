@@ -583,10 +583,7 @@ rgdesc_dep = dependency(
     'rgdesc',
     version: '>=0.6.0',
     fallback: ['rgdesc', 'rgdesc_dep'],
-    required: get_option('use_rgdesc').enable_if(
-        build_drivers,
-        error_message: 'gprn matches endpoints with rgdesc. Disable the drivers for a library-only build.',
-    ),
+    required: true,
 )
 _cargo_deps = {'rgdesc': rgdesc_dep}
 if get_option('use_capnp')
@@ -631,8 +628,9 @@ foreach _name, _dep : _cargo_deps
     )
     _cargo_links += {_name: _link}
 endforeach
-if rgdesc_dep.found()
-    gpridge_deps += _cargo_links['rgdesc']
+# Rigid alignment also serves library callers without a descriptor model.
+gpridge_deps += _cargo_links['rgdesc']
+if not get_option('use_rgdesc').disabled()
     gpridge_args += ['-DGPR_HAS_RGDESC']
 endif
 
