@@ -77,7 +77,7 @@ void LocalCartesianGP::setHyperparametersFromData(double factor)
     double e_max = -std::numeric_limits<double>::infinity();
     for (std::size_t a = 0; a < obs_.size(); ++a) {
         for (std::size_t b = 0; b < a; ++b) {
-            const double distance = (obs_[a].x - obs_[b].x).norm();
+            const double distance = localInputDistance(obs_[a].x, obs_[b].x);
             nearest[a] = std::min(nearest[a], distance);
             nearest[b] = std::min(nearest[b], distance);
         }
@@ -124,7 +124,7 @@ bool LocalCartesianGP::add(const Eigen::VectorXd& x, double energy,
     // and appending the new row reorders the window, so the history probe
     // and the live factor no longer name the same geometries.
     for (auto& observation: obs_) {
-        const double dist = (observation.x - x).norm();
+        const double dist = localInputDistance(observation.x, x);
         if (std::isfinite(dist) && dist <= duplicate_distance) {
             observation.x = x;
             observation.local = local;
@@ -228,7 +228,7 @@ void LocalCartesianGP::Kernel::fill(const Eigen::VectorXd& x,
                                     Eigen::Ref<Eigen::MatrixXd>* dout)
 {
     const Eigen::Index dim = r.size();
-    const double q = (x - b.x).squaredNorm() * inv2;
+    const double q = localSquaredDistance(x, b.x) * inv2;
     // A one-bit change in the covariance can change which observation the
     // moving window keeps. Use the same range reduction and fused scale
     // step on every host, including during length-scale optimization.
@@ -279,13 +279,13 @@ void LocalCartesianGP::assemble(double sf2, double ell, Eigen::MatrixXd& K,
             }
         }
     }
-    applyNoise(K, 1.0);
+    applyNoise(K);
 }
 
-void LocalCartesianGP::applyNoise(Eigen::MatrixXd& K, double sign) const
+void LocalCartesianGP::applyNoise(Eigen::MatrixXd& K) const
 {
-    const double energy = sign * (noise_energy_ * noise_energy_);
-    const double gradient = sign * (noise_gradient_ * noise_gradient_);
+    const double energy = noise_energy_ * noise_energy_;
+    const double gradient = noise_gradient_ * noise_gradient_;
     for (Eigen::Index first = 0; first < K.rows(); first += block()) {
         K(first, first) += energy;
         K.diagonal().segment(first + 1, dim_).array() += gradient;
@@ -333,7 +333,7 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
     }
     const double logdet = spd->log_det();
     const double nlml =
-        0.5 * y.dot(alpha) + 0.5 * logdet +
+        0.5 * safemath::dot2(y, alpha) + 0.5 * logdet +
         0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
     // The inverse and both derivatives are needed only by the optimizer.
     if (gradient) {
@@ -345,11 +345,24 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
             return std::numeric_limits<double>::infinity();
         }
         const Eigen::Map<const Eigen::MatrixXd> Kinv(inv_vec.data(), n, n);
-        // d/dlog sf2: the kernel part of K scales with sf2, the noise does not.
-        applyNoise(K, -1.0);
+        // dK / dlog(sf2) excludes noise. Recovering the signal by
+        // subtracting a rounded diagonal can erase it entirely.
+        const double slope = sf2 * (1.0 / (ell * ell));
+        for (Eigen::Index first = 0; first < n; first += block()) {
+            K(first, first) = sf2;
+            K.diagonal().segment(first + 1, dim_).setConstant(slope);
+        }
+        // Near a stationary point the trace and quadratic form almost
+        // cancel. Accumulate their difference before rounding the derivative.
         const auto grad_for = [&](const Eigen::MatrixXd& dKm) {
-            return -0.5 * alpha.dot(dKm * alpha) +
-                   0.5 * (Kinv.cwiseProduct(dKm)).sum();
+            linalg::ExactTripleSum sum;
+            for (Eigen::Index j = 0; j < n; ++j) {
+                for (Eigen::Index i = 0; i < n; ++i) {
+                    sum.addProduct(Kinv(i, j), dKm(i, j));
+                    sum.addTripleProduct(-alpha(i), dKm(i, j), alpha(j));
+                }
+            }
+            return 0.5 * sum.value();
         };
         (*gradient)(0) = grad_for(K);
         (*gradient)(1) = grad_for(dK);
@@ -525,7 +538,7 @@ bool LocalCartesianGP::appendCondition()
             kernel.fill(first.x, first.local, obs_[static_cast<std::size_t>(c)],
                         Knn.block(ra, (c - factored_obs_) * b, b, b));
     }
-    applyNoise(Knn, 1.0);
+    applyNoise(Knn);
     // Certified rank-b Cholesky bordering: L_new = [L 0; B C] with
     // B = Kno L^{-T} and C C^T = Knn - B B^T. On error the factor stays intact.
     try {
@@ -586,7 +599,7 @@ void LocalCartesianGP::predict(const Eigen::VectorXd& x, double& energy,
         local_gradient.setZero(dim_);
         return;
     }
-    const Eigen::VectorXd f = Kx * alpha_;
+    const Eigen::VectorXd f = safemath::gemvDot2(Kx, alpha_);
     energy = mean_ + f(0);
     local_gradient = f.segment(1, dim_);
 }
