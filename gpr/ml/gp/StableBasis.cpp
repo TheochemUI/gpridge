@@ -3194,7 +3194,7 @@ inline double varianceFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
                                std::numeric_limits<double>::epsilon());
 }
 
-double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
+double signedEigenmodeVariance(const Eigen::VectorXd& projected,
                                     const Eigen::VectorXd& residual,
                                     const Eigen::VectorXd& singular_values,
                                     double sigma2, double complement_eigenvalue,
@@ -3259,8 +3259,7 @@ double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
             }
             double value = direct.value();
             if (value < 0.0 && std::abs(value) <= tail_roundoff) value = 0.0;
-            return value >= 0.0 ? value
-                                : std::numeric_limits<double>::quiet_NaN();
+            return value;
         }
     }
 
@@ -3279,6 +3278,13 @@ double nonnegativeEigenmodeVariance(const Eigen::VectorXd& projected,
                                       complement_coordinates(row), attenuation);
     }
     return variance.value();
+}
+
+// A low-level covariance has no geometry with which to replace a training
+// row. Mark a failed pivot until the caller can apply that identity.
+double varianceOrNaN(double value)
+{
+    return value >= 0.0 ? value : std::numeric_limits<double>::quiet_NaN();
 }
 
 // Second projection of the query cross covariance onto the retained basis,
@@ -3440,12 +3446,13 @@ Eigen::VectorXd StableBasisND::stableRangePosteriorDiagonal(
     for (Eigen::Index column = 0; column < rhs.cols(); ++column) {
         linalg::ExactSum local_prior;
         local_prior.add(prior(column));
-        variance(column) = nonnegativeEigenmodeVariance(
+        variance(column) = signedEigenmodeVariance(
             projected.col(column), no_residual, Sr_, sigma2, 0.0,
             /*use_complement=*/false, local_prior);
-        if (check_variance)
-            linalg::requireStablePosteriorVariance(variance(column),
-                                                   signal(column));
+        if (check_variance) {
+            variance(column) = varianceOrNaN(variance(column));
+            linalg::requireStablePosteriorVariance(variance(column), signal(column));
+        }
     }
     return variance;
 }
@@ -4773,9 +4780,9 @@ Eigen::VectorXd StableBasisND::posteriorVarianceDiagonal(
     for (Eigen::Index column = 0; column < cross.cols(); ++column) {
         linalg::ExactSum local_prior;
         local_prior.add(prior(column));
-        variance(column) = nonnegativeEigenmodeVariance(
+        variance(column) = varianceOrNaN(signedEigenmodeVariance(
             projected.col(column), residual.col(column), Sr_, sigma2,
-            complement_eigenvalue, use_complement, local_prior);
+            complement_eigenvalue, use_complement, local_prior));
     }
     return variance;
 }
@@ -4884,9 +4891,9 @@ double StableBasisND::posteriorVarianceAction(const Eigen::MatrixXd& cross,
         throw linalg::StableVarianceError(
             "stable posterior action variance: complement eigenvalue is not "
             "finite");
-    return nonnegativeEigenmodeVariance(
+    return varianceOrNaN(signedEigenmodeVariance(
         projected.col(0), residual.col(0), Sr_, sigma2,
-        covarianceComplementEigenvalue(), dropped_s2_max_ > 0.0, local_prior);
+        covarianceComplementEigenvalue(), dropped_s2_max_ > 0.0, local_prior));
 }
 
 namespace {

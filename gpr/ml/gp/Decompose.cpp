@@ -2617,87 +2617,33 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 {
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
-    if (N_im <= 0 || D <= 0 || R_matrix.rows() <= 0 ||
+    if (N_im <= 0 || D <= 0 || !image1.R.allFinite() || R_matrix.rows() <= 0 ||
         R_indices.size() != R_matrix.rows() || hssvd_basis_.rank() <= 0) {
         fillConservativeVariance(image1);
         return;
     }
 
-    if (hssvd_dual_kernel_) {
-        EigenMatrix Kstar;
-        Eigen::VectorXd prior_diag;
-        if (assembleHssvdDualFullCrossCovariance(image1.R, Kstar,
-                                                 &prior_diag) &&
-            Kstar.rows() == hssvd_basis_.numObs() &&
-            Kstar.cols() == N_im * (D + 1) &&
-            prior_diag.size() == Kstar.cols()) {
-            Eigen::VectorXd observation_noise =
-                Eigen::VectorXd::Zero(prior_diag.size());
-            {
-                EigenMatrix query_rows;
-                Eigen::VectorXd query_ind;
-                aux::AuxiliaryFunctionality aux_layout;
-                aux_layout.assembleMatrixOfRepetitiveCoordinates(
-                    image1.R, query_rows, query_ind);
-                if (query_rows.rows() == prior_diag.size()) {
-                    priorFromKernelDiagonal(query_rows, observation_noise);
-                    prior_diag += observation_noise;
-                }
-            }
-            const double total_sigma2 = totalPosteriorNoiseVariance();
-            // The allowance tracks the diagonal that is cancelled, which
-            // already includes observation noise when that noise was added.
-            const Eigen::VectorXd& signal = prior_diag;
-            Eigen::VectorXd VarEG_R;
-            std::vector<char> replaced;
-            stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
-                                         signal, N_im, total_sigma2, VarEG_R);
-            // Apply the latent identity before checking the remaining pivots.
-            if (!applyHssvdTrainingRowLatentVariance(
-                    image1.R, VarEG_R, total_sigma2, &observation_noise,
-                    &replaced))
-                throw linalg::StableVarianceError(
-                    "stable posterior variance is not finite and "
-                    "nonnegative");
-            for (Eigen::Index channel = 0; channel < VarEG_R.size(); ++channel)
-                if (!replaced[static_cast<std::size_t>(channel)])
-                    linalg::requireStablePosteriorVariance(VarEG_R(channel),
-                                                           signal(channel));
-
-            // LOO calibration factor rescales the REPORTED variance only
-            // (see hssvd_variance_calibration_factor_); the threshold
-            // that gates against it must stay in the model's own units.
-            scaleTrainingVarianceToPhysical(VarEG_R);
-            image1.E.resize(1, N_im);
-            image1.E =
-                Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
-            image1.G.resize(N_im, D);
-            image1.G = Eigen::Map<const Eigen::Matrix<
-                double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
-                VarEG_R.data() + N_im, N_im, D);
-            return;
-        }
-    }
-
-    aux::AuxiliaryFunctionality aux_func;
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+    aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+        image1.R, R_mod, R_mod_ind);
     if (R_mod.rows() != N_im * (D + 1) || R_mod_ind.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;
     }
 
     EigenMatrix Kstar;
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, Kstar,
-                             /*serial_per_rank=*/true);
-    if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != R_mod.rows()) {
-        fillConservativeVariance(image1);
-        return;
+    Eigen::VectorXd prior_diag;
+    if (!hssvd_dual_kernel_ ||
+        !assembleHssvdDualFullCrossCovariance(image1.R, Kstar, &prior_diag) ||
+        Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != R_mod.rows() ||
+        prior_diag.size() != R_mod.rows()) {
+        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, Kstar,
+                                 /*serial_per_rank=*/true);
+        prior_diag = observationKernelDiagonal(image1.R);
     }
-
-    Eigen::VectorXd prior_diag = observationKernelDiagonal(image1.R);
-    if (prior_diag.size() != R_mod.rows()) {
+    if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != R_mod.rows() ||
+        prior_diag.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         return;
     }
@@ -2708,21 +2654,18 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         Eigen::VectorXd::Zero(prior_diag.size());
     priorFromKernelDiagonal(R_mod, observation_noise);
     prior_diag += observation_noise;
-    // The allowance tracks the diagonal that is cancelled, which already
-    // includes observation noise.
-    const Eigen::VectorXd& signal = prior_diag;
     Eigen::VectorXd VarEG_R;
-    stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag, signal, N_im,
-                                 total_sigma2, VarEG_R);
+    stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag, prior_diag,
+                                 N_im, total_sigma2, VarEG_R);
     std::vector<char> replaced;
     if (!applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
                                              &observation_noise, &replaced))
         throw linalg::StableVarianceError(
-            "stable posterior variance is not finite and nonnegative");
-    for (Eigen::Index channel = 0; channel < VarEG_R.size(); ++channel)
-        if (!replaced[static_cast<std::size_t>(channel)])
-            linalg::requireStablePosteriorVariance(VarEG_R(channel),
-                                                   signal(channel));
+            "posterior variance: the training-row identity failed");
+    // Only unmatched channels still contain a signed Schur pivot. A
+    // negative pivot needs a bordered enclosure before it can become zero.
+    hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
+                                             VarEG_R, &replaced);
 
     // LOO calibration factor rescales the REPORTED variance only (see
     // hssvd_variance_calibration_factor_); the threshold that gates against
