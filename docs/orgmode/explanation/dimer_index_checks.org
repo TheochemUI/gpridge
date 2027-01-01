@@ -63,6 +63,14 @@ when =--molecular-rigid-motion true= is also set. The option applies to an
 isolated, fully free molecular band, and its default is =false=
 (=GPNEBConfig::remove_molecular_rigid_motion= in the C++ library).
 
+The full stencil, the reduced stencil and block Lanczos use the same
+physical coordinates for the saddle index. For a molecule with N free
+atoms they remove three translations and three rotations. A linear
+molecule has only two independent rotations. In a fixed periodic cell
+a rotation changes the orientation of the atoms relative to the lattice.
+The check retains all 3N-3 directions orthogonal to translations. Frozen
+atoms fix the frame, so every coordinate of each moving atom counts.
+
 With =--dimer-project-rotations false= the measured orientation searches keep
 the rigid rotational directions. The setter comment in =AtomicDimer.h= says
 that translations, frozen coordinates and index certification keep their

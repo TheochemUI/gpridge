@@ -230,8 +230,9 @@ SurrogateIndexProbe probeSurrogateIndex(const CliArgs& cli,
     out.turning_bonds = static_cast<int>(rotations.directions.cols());
     Eigen::MatrixXd hessian = dimer.gpMeanHessianAtMidpoint();
     if (hessian.rows() == dof && hessian.cols() == dof) {
-        const auto proposal =
-            gpr::optim::analyzeStencilIndex(hessian, center, masses);
+        const auto proposal = gpr::optim::analyzeStencilIndex(
+            hessian, center, masses, nullptr, false,
+            gpr::geometry::cellIsMicLattice(atoms.cell));
         if (proposal.valid && proposal.modes.cols() > 1) {
             const Eigen::VectorXd direction =
                 proposal.modes.col(1).cwiseQuotient(root);
@@ -762,7 +763,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                                gpr::optim::VibrationalStencil::Vibrational)
                          : stencil.directions;
             const auto index = gpr::optim::analyzeStencilIndex(
-                columns, center, masses, &moving, anchored);
+                columns, center, masses, &moving, anchored,
+                gpr::geometry::cellIsMicLattice(atoms.cell));
             verdict->resolution = index.resolution;
             const auto gradients = [&](const Eigen::MatrixXd& points) {
                 const auto state =

@@ -7862,7 +7862,7 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
             return measured;
         }
         const auto index = gpr::optim::analyzeStencilIndex(
-            columns, center, masses, &directions, anchored);
+            columns, center, masses, &directions, anchored, periodic);
         latest = gpr::neb::detail::measurementFromIndex(index, masses, step,
                                                         nullptr);
         if (latest.pass) {

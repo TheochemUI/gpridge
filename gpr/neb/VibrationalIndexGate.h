@@ -127,12 +127,13 @@ inline gpr::optim::StencilIndex frameIndex(const Eigen::MatrixXd& columns,
                                            const Eigen::VectorXd& masses,
                                            const Eigen::VectorXi* frozen,
                                            bool anchored,
-                                           const Eigen::MatrixXd* measured)
+                                           const Eigen::MatrixXd* measured,
+                                           bool periodic = false)
 {
     using gpr::optim::analyzeStencilIndex;
     if (anchored || !frozen || (frozen->array() == 0).all())
         return analyzeStencilIndex(columns, positions, masses, measured,
-                                   anchored);
+                                   anchored, periodic);
 
     const Eigen::Index dof = positions.size();
     if (frozen->size() != masses.size() || masses.size() * 3 != dof ||
@@ -278,7 +279,8 @@ LanczosIndexResult measureLanczosIndex(
 /// Column j of `columns` is (g(x + h e_j) - g(x - h e_j)) / (2h).
 /// With no frozen atoms the spectrum is the mass-weighted vibrational
 /// complement from analyzeStencilIndex, and the resolution is that
-/// stencil's resolution. Frozen atoms fix the frame: the spectrum is the
+/// stencil's resolution. A fixed periodic cell removes only translations.
+/// Frozen atoms fix the frame: the spectrum is the
 /// mass-weighted moving block, and rigid motion is not removed again.
 /// `frozen` is one flag per atom, nonzero when that atom is frozen.
 /// `measured` names the stencil directions when the other columns were
@@ -288,7 +290,7 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     const Eigen::VectorXd& masses, double move,
     const Eigen::VectorXd* center_gradient = nullptr,
     const Eigen::VectorXi* frozen = nullptr, bool anchored = false,
-    const Eigen::MatrixXd* measured = nullptr)
+    const Eigen::MatrixXd* measured = nullptr, bool periodic = false)
 {
     VibrationalIndexMeasurement out;
     const Eigen::Index dof = positions.size();
@@ -315,7 +317,7 @@ inline VibrationalIndexMeasurement indexFromCartesianColumns(
     }
     return detail::measurementFromIndex(
         detail::frameIndex(columns, positions, masses, frozen, anchored,
-                           measured),
+                           measured, periodic),
         masses, move, center_gradient);
 }
 
@@ -406,7 +408,8 @@ VibrationalIndexMeasurement measureVibrationalIndex(
         if (center.size() == dof && center.allFinite()) orient = &center;
     }
     auto measured = indexFromCartesianColumns(
-        columns, positions, masses, move, orient, frozen, false, &directions);
+        columns, positions, masses, move, orient, frozen, false, &directions,
+        periodic);
     measured.force_calls = out.force_calls;
     return measured;
 }
