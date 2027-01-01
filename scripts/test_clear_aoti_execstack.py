@@ -110,7 +110,10 @@ def main() -> int:
         }
         for name, digest in expected.items():
             path = uma / name
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            if (
+                not path.is_file()
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest
+            ):
                 print(f"missing or changed rgpot source {path}", file=sys.stderr)
                 return 1
     print("test_clear_aoti_execstack: ok")

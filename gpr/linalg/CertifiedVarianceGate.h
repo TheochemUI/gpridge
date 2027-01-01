@@ -34,6 +34,8 @@
 #ifndef GPR_LINALG_CERTIFIED_VARIANCE_GATE_H_
 #define GPR_LINALG_CERTIFIED_VARIANCE_GATE_H_
 
+#include <rgsafemath.h>
+
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cfenv>
@@ -43,7 +45,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <rgsafemath.h>
 #include <vector>
 
 #if defined(__x86_64__) || defined(__i386__)
@@ -62,7 +63,8 @@ enum class VarianceGateTier {
 
 /// @brief Outcome of a certified posterior-variance argmax gate.
 enum class VarianceGateStatus {
-    /// Strict argmax certified: `lower[winner] > upper[j]` for all `j != winner`.
+    /// Strict argmax certified: `lower[winner] > upper[j]` for all `j !=
+    /// winner`.
     Certified = 0,
     /// Valid finite intervals were produced, but intervals overlap or tie.
     Ambiguous = 1,
@@ -98,7 +100,8 @@ namespace detail {
     return std::nextafter(x, -std::numeric_limits<double>::infinity());
 }
 
-/// @brief Verify nearest-even IEEE-754 rounding and gradual underflow (no FTZ/DAZ).
+/// @brief Verify nearest-even IEEE-754 rounding and gradual underflow (no
+/// FTZ/DAZ).
 [[nodiscard]] inline bool validVarianceGateEnv() noexcept
 {
     if (std::fegetround() != FE_TONEAREST) return false;
@@ -109,7 +112,8 @@ namespace detail {
     return true;
 }
 
-/// @brief Outward Higham rounding constants `(gamma_n, sub_n)` for `n` operations.
+/// @brief Outward Higham rounding constants `(gamma_n, sub_n)` for `n`
+/// operations.
 [[nodiscard]] inline bool outwardBounds(std::size_t n, double& gamma,
                                         double& sub) noexcept
 {
@@ -150,7 +154,8 @@ namespace detail {
     return std::isfinite(lo) && std::isfinite(hi);
 }
 
-/// @brief Select unique strict argmax from certified `[lower, upper]` intervals.
+/// @brief Select unique strict argmax from certified `[lower, upper]`
+/// intervals.
 inline void finalizeGateSelection(CertifiedVarianceGateResult& res,
                                   VarianceGateTier tier) noexcept
 {
@@ -250,8 +255,9 @@ struct CertifiedVarianceRowCache {
 /// from a residual matrix `R` and per-entry error radii `E`, given a verified
 /// spectral lower bound `spectral_floor` (`A >= g I`, `g > 0`).
 ///
-/// When `exact_center` is `true`, evaluates `H_j = d_j - [k_j; x_j]^T [x_j; r_j]`
-/// with a single rounding via `rgsafemath_gemm_exact_residual_cm` (Tier 3).
+/// When `exact_center` is `true`, evaluates `H_j = d_j - [k_j; x_j]^T [x_j;
+/// r_j]` with a single rounding via `rgsafemath_gemm_exact_residual_cm` (Tier
+/// 3).
 [[nodiscard]] inline CertifiedVarianceGateResult varianceGateIntervals(
     const Eigen::MatrixXd& x, const Eigen::MatrixXd& k,
     const Eigen::VectorXd& d, const Eigen::MatrixXd& residual,
@@ -333,24 +339,24 @@ struct CertifiedVarianceRowCache {
                 detail::stepDown(
                     detail::stepDown(detail::stepDown(dj - k1) - r1) - err) -
                 quad_bound);
-            hi_j = detail::stepUp(
-                detail::stepUp(detail::stepUp(dj - k0) - r0) + err);
+            hi_j = detail::stepUp(detail::stepUp(detail::stepUp(dj - k0) - r0) +
+                                  err);
         } else {
             std::memcpy(left_buf.data(), kk, m * sizeof(double));
             std::memcpy(left_buf.data() + m, xx, m * sizeof(double));
             std::memcpy(right_buf.data(), xx, m * sizeof(double));
             std::memcpy(right_buf.data() + m, rr, m * sizeof(double));
             double h = 0.0;
-            if (rgsafemath_gemm_exact_residual_cm(left_buf.data(),
-                                                  right_buf.data(), &dj, 1,
-                                                  2 * m, 1, &h) !=
+            if (rgsafemath_gemm_exact_residual_cm(
+                    left_buf.data(), right_buf.data(), &dj, 1, 2 * m, 1, &h) !=
                     RGSAFEMATH_OK ||
                 !std::isfinite(h)) {
                 return CertifiedVarianceGateResult{};
             }
             const double h_rad = detail::stepUp(std::abs(h)) - std::abs(h);
             const double total_err = detail::stepUp(err + h_rad);
-            lo_j = detail::stepDown(detail::stepDown(h - total_err) - quad_bound);
+            lo_j =
+                detail::stepDown(detail::stepDown(h - total_err) - quad_bound);
             hi_j = detail::stepUp(h + total_err);
         }
 
@@ -361,9 +367,9 @@ struct CertifiedVarianceRowCache {
         out.upper(static_cast<Eigen::Index>(j)) = hi_j;
     }
 
-    detail::finalizeGateSelection(
-        out, exact_center ? VarianceGateTier::ExactCenter
-                          : VarianceGateTier::FastFma);
+    detail::finalizeGateSelection(out, exact_center
+                                           ? VarianceGateTier::ExactCenter
+                                           : VarianceGateTier::FastFma);
     return out;
 }
 
@@ -427,8 +433,8 @@ struct CertifiedVarianceRowCache {
         e_ptr[idx] = detail::stepUp(av) - av;
     }
 
-    auto tier2 = varianceGateIntervals(x, k, d, residual, radius,
-                                       spectral_floor, false);
+    auto tier2 =
+        varianceGateIntervals(x, k, d, residual, radius, spectral_floor, false);
     if (tier2.status == VarianceGateStatus::Invalid) return tier2;
     if (tier2.status == VarianceGateStatus::Certified) {
         tier2.tier = VarianceGateTier::ExactResidual;
@@ -436,8 +442,8 @@ struct CertifiedVarianceRowCache {
     }
 
     // Tier 3: exact single-rounding center d_j - [k_j; x_j]^T [x_j; r_j].
-    auto tier3 = varianceGateIntervals(x, k, d, residual, radius,
-                                       spectral_floor, true);
+    auto tier3 =
+        varianceGateIntervals(x, k, d, residual, radius, spectral_floor, true);
     if (tier3.status != VarianceGateStatus::Invalid) {
         tier3.tier = VarianceGateTier::ExactCenter;
     }

@@ -802,15 +802,10 @@ TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
 {
     using namespace gpr::linalg;
     Eigen::MatrixXd a(4, 4);
-    a << 4.0, 0.6, 0.2, 0.1,
-         0.6, 3.5, 0.3, 0.2,
-         0.2, 0.3, 5.0, 0.4,
-         0.1, 0.2, 0.4, 4.5;
+    a << 4.0, 0.6, 0.2, 0.1, 0.6, 3.5, 0.3, 0.2, 0.2, 0.3, 5.0, 0.4, 0.1, 0.2,
+        0.4, 4.5;
     Eigen::MatrixXd k(4, 3);
-    k << 0.8, 1.5, 0.4,
-         0.3, 0.9, 1.2,
-         0.5, 0.2, 0.7,
-         0.2, 0.6, 0.3;
+    k << 0.8, 1.5, 0.4, 0.3, 0.9, 1.2, 0.5, 0.2, 0.7, 0.2, 0.6, 0.3;
     Eigen::VectorXd d(3);
     d << 2.0, 2.5, 2.2;
 
@@ -841,7 +836,8 @@ TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
     EXPECT_GT(res.margin, 0.0);
 
     // Check true posterior variances lie inside [lower, upper].
-    const Eigen::VectorXd true_var = d - (k.array() * x.array()).colwise().sum().transpose().matrix();
+    const Eigen::VectorXd true_var =
+        d - (k.array() * x.array()).colwise().sum().transpose().matrix();
     for (Eigen::Index j = 0; j < d.size(); ++j) {
         EXPECT_LE(res.lower(j), true_var(j));
         EXPECT_GE(res.upper(j), true_var(j));
@@ -860,10 +856,7 @@ TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
     a(2, 3) = a(3, 2) = 0.25;
 
     Eigen::MatrixXd k(4, 2);
-    k << 1.0, 1.0,
-         0.5, 0.5,
-         -0.25, -0.25,
-         0.125, 0.125;
+    k << 1.0, 1.0, 0.5, 0.5, -0.25, -0.25, 0.125, 0.125;
     // Give candidate 1 a 1e-13 higher prior diagonal; exact solve makes
     // Tier 1 FMA radius (~4e-15 * ||A||) potentially wider or close to gap,
     // and adding a large-magnitude orthogonal perturbation ensures Tier 1
@@ -888,10 +881,7 @@ TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
     // center d_j - [k_j; x_j]^T [x_j; r_j].
     Eigen::MatrixXd a_cancel = Eigen::MatrixXd::Identity(4, 4);
     Eigen::MatrixXd k_cancel(4, 2);
-    k_cancel << 0.5, 0.5,
-                0.5, 0.5,
-                0.5, 0.5,
-                0.5, 0.5;
+    k_cancel << 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5;
     // Exact solve X = K => R = 0 exactly, k^T x = 1.0 exactly.
     Eigen::MatrixXd x_cancel = k_cancel;
     Eigen::VectorXd d_cancel(2);
@@ -913,9 +903,7 @@ TEST(SafeMathTest, CertifiedVarianceGateRefusesDuplicatesAndInvalidInputs)
     using namespace gpr::linalg;
     Eigen::MatrixXd a = Eigen::MatrixXd::Identity(3, 3) * 2.0;
     Eigen::MatrixXd k(3, 2);
-    k << 1.0, 1.0,
-         0.5, 0.5,
-         -0.25, -0.25;
+    k << 1.0, 1.0, 0.5, 0.5, -0.25, -0.25;
     Eigen::MatrixXd x = 0.5 * k;
     Eigen::VectorXd d(2);
     d << 2.0, 2.0;
@@ -1043,19 +1031,24 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     double out2[3] = {};
 
     lnSlice(pos, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], lnCertified(pos[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], lnCertified(pos[i]));
 
     ln1pSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], ln1pCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], ln1pCertified(xs[i]));
 
     expm1Slice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], expm1Certified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], expm1Certified(xs[i]));
 
     erfSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], erfCertified(xs[i]));
 
     erfcSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfcCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], erfcCertified(xs[i]));
 
     erfcxDerivSlice(pos, out, 3);
     for (int i = 0; i < 3; ++i) {
@@ -1063,7 +1056,8 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     atanSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], atanCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], atanCertified(xs[i]));
 
     atan2Slice(ys, xs, out, 3);
     for (int i = 0; i < 3; ++i) {
@@ -1071,10 +1065,12 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     sinSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
 
     cosSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], cosCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], cosCertified(xs[i]));
 
     sincosSlice(xs, 3, out, out2);
     for (int i = 0; i < 3; ++i) {
@@ -1083,10 +1079,12 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     sinhSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
 
     coshSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], coshCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], coshCertified(xs[i]));
 
     sinhcoshSlice(xs, 3, out, out2);
     for (int i = 0; i < 3; ++i) {
@@ -1095,7 +1093,8 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     tanhSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], tanhCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], tanhCertified(xs[i]));
 }
 
 TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
@@ -1161,7 +1160,8 @@ TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
     ASSERT_TRUE(inv_bound.has_value());
     EXPECT_LT(inv_bound->r_inf, 1e-13);
     EXPECT_LT(inv_bound->inv_error, 1e-13);
-    EXPECT_FALSE(inverseResidualBound(a, Eigen::MatrixXd::Zero(2, 2)).has_value());
+    EXPECT_FALSE(
+        inverseResidualBound(a, Eigen::MatrixXd::Zero(2, 2)).has_value());
 
     EXPECT_TRUE(provesPositiveDefinite(a));
     EXPECT_FALSE(provesPositiveDefinite(-a));
@@ -1196,7 +1196,8 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
     using namespace gpr::safemath;
 
     // Header-only expScalar and expArray match expCertified bit-for-bit.
-    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5, 0.0, 0.5, 12.5, 800.0};
+    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5,
+                              0.0,    0.5,    12.5,  800.0};
     double exp_out[8] = {};
     expArray(exp_xs, exp_out, 8);
     for (int i = 0; i < 8; ++i) {

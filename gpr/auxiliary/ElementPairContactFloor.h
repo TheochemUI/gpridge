@@ -129,9 +129,8 @@ public:
                 const double onset =
                     priors::ZBLPriorMean::repulsionOnsetRadius(zi, zj);
                 if (!(onset > 0.0)) return;
-                const double r =
-                    std::sqrt(box.dist2(positions.segment<3>(3 * i),
-                                        positions.segment<3>(3 * j)));
+                const double r = std::sqrt(box.dist2(
+                    positions.segment<3>(3 * i), positions.segment<3>(3 * j)));
                 if (!(r > 0.0) || r >= onset) return;
                 const std::pair<int, int> key{std::min(zi, zj),
                                               std::max(zi, zj)};
@@ -214,9 +213,8 @@ public:
             const bool check_cut2 = std::isfinite(cut2);
             for (Eigen::Index i = 0; i < moving; ++i) {
                 for (Eigen::Index j = i + 1; j < count; ++j) {
-                    const double bound =
-                        floor(static_cast<std::size_t>(i),
-                              static_cast<std::size_t>(j));
+                    const double bound = floor(static_cast<std::size_t>(i),
+                                               static_cast<std::size_t>(j));
                     if (!(bound > 0.0)) continue;
                     const double d2 = box.dist2(positions.segment<3>(3 * i),
                                                 positions.segment<3>(3 * j));

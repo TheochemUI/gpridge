@@ -11,19 +11,20 @@
  * cancellation-free `log1mexp`, cancellation-free `log_sinh_positive`,
  * `log_add_exp`, `log_sum_exp`, harmonic bead phase deficit, certified
  * elementary and special functions (`ln`, `lnFast`, `ln1p`, `log2`, `log10`,
- * `exp`, `expScalar`, `expArray`, `fmaScalar`, `expm1`, `atan`, `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`,
- * `erfcx`, `erfcx_deriv`, `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`,
- * `tan`, `sincos`, `sinh`, `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`,
- * `atanh`, `pow`, `hypot`, `cbrt`, `sinhc`, `asinc` =
- * `arccos(x)/sqrt(1-x^2)` and its derivative, `phi1`, `phi2`, Lambert
- * `W_0`/`W_{-1}`), certified statistical distributions (`ln_gamma`, standard
- * normal PDF/CDF/SF/quantile/ISF, `ln_beta`, regularized incomplete beta and
- * gamma tails, beta quantiles, Student-t CDF/SF/quantile), Blue
- * overflow/underflow-safe Euclidean norms, fused norm+dot, batched row norms
- * and row dots, Welford population and sample variance, compensated summation
- * and dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`, `FastAccSum`,
- * `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`, `trsmDot2Cm`), exact
- * sum sign, streaming and one-shot rank-invariant superaccumulator reductions
+ * `exp`, `expScalar`, `expArray`, `fmaScalar`, `expm1`, `atan`,
+ * `half_minus_atan_over_pi`, `one_minus_sum`, `erfc`, `erfcx`, `erfcx_deriv`,
+ * `erf`, `sinpi`, `cospi`, `sincospi`, `sin`, `cos`, `tan`, `sincos`, `sinh`,
+ * `cosh`, `tanh`, `sinhcosh`, `asinh`, `acosh`, `atanh`, `pow`, `hypot`,
+ * `cbrt`, `sinhc`, `asinc` = `arccos(x)/sqrt(1-x^2)` and its derivative,
+ * `phi1`, `phi2`, Lambert `W_0`/`W_{-1}`), certified statistical distributions
+ * (`ln_gamma`, standard normal PDF/CDF/SF/quantile/ISF, `ln_beta`, regularized
+ * incomplete beta and gamma tails, beta quantiles, Student-t CDF/SF/quantile),
+ * Blue overflow/underflow-safe Euclidean norms, fused norm+dot, batched row
+ * norms and row dots, Welford population and sample variance, compensated
+ * summation and dense linear algebra (`Sum2`, `SumK`, `Dot2`, `DotK`,
+ * `FastAccSum`, `FABsum`, `Ozaki2` dot/GEMM, `gemvDot2`, `gemmDot2`,
+ * `trsmDot2Cm`), exact sum sign, streaming and one-shot rank-invariant
+ * superaccumulator reductions
  * (`ReproAccumulator`/`ReproAcc`), compensated polynomial evaluation
  * (`CompHorner`, `CompClenshaw`), Kahan quadratic solver and triangle area,
  * robust complex division, overflow-safe Givens rotations, DGKS two-pass MGS
@@ -45,6 +46,8 @@
 #ifndef GPR_LINALG_SAFEMATH_H_
 #define GPR_LINALG_SAFEMATH_H_
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/Dense>
 #include <algorithm>
 #include <array>
@@ -60,7 +63,6 @@
 #include <optional>
 #include <rgsafemath.hpp>
 #include <rgsafemath_exact.hpp>
-#include <rgsafemath_exp.h>
 #include <rgsafemath_solve.hpp>
 #include <span>
 #include <stdexcept>
@@ -153,7 +155,8 @@ struct ErfcxGapResult {
     std::uint32_t method = 0;
 };
 
-/// @brief Outward Neumann-series inverse error bounds for `||I - A Z||_inf < 1`.
+/// @brief Outward Neumann-series inverse error bounds for `||I - A Z||_inf <
+/// 1`.
 struct InverseResidualBound {
     double r_inf = 0.0;
     double z_inf = 0.0;
@@ -575,7 +578,8 @@ template <typename DerivedA, typename DerivedB>
     return rgsafemath_exp_scalar(x);
 }
 
-/// @brief Header-only vectorized binary64 exponential (`out[i] = expScalar(xs[i])`).
+/// @brief Header-only vectorized binary64 exponential (`out[i] =
+/// expScalar(xs[i])`).
 ///
 /// Uses 4-wide AVX2+FMA when supported by the CPU. `out` may equal `xs` for
 /// in-place evaluation and must not otherwise overlap.
@@ -810,7 +814,8 @@ inline double oneMinusSum(const double* probs, std::size_t n) noexcept
     return rgsafemath_normal_quantile_certified(p);
 }
 
-/// @brief Certified standard normal inverse survival function `Phi^{-1}(1 - q)`.
+/// @brief Certified standard normal inverse survival function `Phi^{-1}(1 -
+/// q)`.
 [[nodiscard]] inline double normalIsfCertified(double q) noexcept
 {
     return rgsafemath_normal_isf_certified(q);
@@ -1237,7 +1242,8 @@ inline void sinhcoshSlice(const double* xs, std::size_t n, double* s_out,
 {
     if (n == 0) return;
     if (xs == nullptr || (s_out != nullptr && s_out == c_out)) {
-        throw std::invalid_argument("safemath::sinhcoshSlice invalid arguments");
+        throw std::invalid_argument(
+            "safemath::sinhcoshSlice invalid arguments");
     }
     rgsafemath_sinhcosh_slice(xs, n, s_out, c_out);
 }
@@ -2408,9 +2414,9 @@ inline SpdRefineResult spdSolveRefine(const Eigen::MatrixXd& a,
                                          const Eigen::Vector3i& s,
                                          double radius)
 {
-    const std::array<std::int32_t, 3> shift = {
-        static_cast<std::int32_t>(s[0]), static_cast<std::int32_t>(s[1]),
-        static_cast<std::int32_t>(s[2])};
+    const std::array<std::int32_t, 3> shift = {static_cast<std::int32_t>(s[0]),
+                                               static_cast<std::int32_t>(s[1]),
+                                               static_cast<std::int32_t>(s[2])};
     return affineNormSqCmp(p.data(), q.data(), h.data(), shift.data(), radius);
 }
 
@@ -2531,7 +2537,8 @@ inline void fmaResidualBoundCm(const Eigen::MatrixXd& a,
     const std::int32_t rc = rgsafemath_fma_residual_bound_cm(
         m, k, n, m == 0 || k == 0 ? nullptr : a.data(),
         k == 0 || n == 0 ? nullptr : b.data(),
-        m == 0 || n == 0 ? nullptr : c.data(), m == 0 ? nullptr : row_abs.data(),
+        m == 0 || n == 0 ? nullptr : c.data(),
+        m == 0 ? nullptr : row_abs.data(),
         m == 0 || n == 0 ? nullptr : r_out.data(),
         m == 0 || n == 0 ? nullptr : e_out.data());
     if (rc != RGSAFEMATH_OK) {
@@ -2828,9 +2835,8 @@ inline void csrDot2Residual(const std::size_t* indptr,
                             std::size_t rhs_cols, double* out_r,
                             double* out_abs)
 {
-    const std::int32_t rc =
-        rgsafemath_csr_dot2_residual(indptr, indices, data, nnz, x, b, m,
-                                     n_cols, rhs_cols, out_r, out_abs);
+    const std::int32_t rc = rgsafemath_csr_dot2_residual(
+        indptr, indices, data, nnz, x, b, m, n_cols, rhs_cols, out_r, out_abs);
     detail::throwGevStatus(rc, "safemath::csrDot2Residual failed");
 }
 
