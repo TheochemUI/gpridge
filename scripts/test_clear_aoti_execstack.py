@@ -106,7 +106,7 @@ def main() -> int:
         uma = source / "CppCore" / "rgpot" / "UmaPot"
         expected = {
             "aoti_execstack.hpp": "1fec6c046e3d10ea6388f5bd4e7017a0a61a2185982c27bfe1cecab2c976cc90",
-            "aoti_unpack.hpp": "72909e480a7efb9767f364ce1526a402b20f9abc4608b7035111990c2f93e3b4",
+            "aoti_unpack.hpp": "7d03a3d9a90efca5ceb69fec8f6ae860187d85442d2a0498d4ee38644bb98a81",
         }
         for name, digest in expected.items():
             path = uma / name

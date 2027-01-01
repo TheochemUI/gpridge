@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
-#   "rgpot-aoti @ git+https://github.com/OmniPotentRPC/rgpot.git@aec4f2147cd2ac63bec1d6bd353d7d6f5d39625e#subdirectory=tools/aoti",
+#   "rgpot-aoti @ git+https://github.com/OmniPotentRPC/rgpot.git@46dc0112061cfe9ac0b6767f6897f58b38c86557#subdirectory=tools/aoti",
 # ]
 # ///
 """Prepare working copies of UMA packages with rgpot's AOTInductor tools.
