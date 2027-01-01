@@ -13,7 +13,7 @@
 */
 
 /*! \namespace gpr::safemath
-\brief Certified binary64 numerical primitives backed by rgsafemath v0.26.0.
+\brief Certified binary64 numerical primitives backed by rgsafemath v0.27.1.
 */
 
 /*! \namespace gpr::quantum
