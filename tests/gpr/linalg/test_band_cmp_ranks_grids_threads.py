@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify byte-identical bands across five grids and two thread controls."""
+"""Verify byte-identical bands across six grids and two thread controls."""
 
 from __future__ import annotations
 
@@ -15,9 +15,8 @@ from pathlib import Path
 
 CELLS = ("16_oxirane", "19_hnccs", "11_grignard")
 GRIDS_BY_RANKS = {
-    1: (1,),
-    2: (1, 2),
-    4: (2, 4),
+    ranks: tuple(rows for rows in range(1, ranks + 1) if ranks % rows == 0)
+    for ranks in (1, 2, 4)
 }
 THREADS = (1, 2, 4, 8)
 OMP_THREADS = (1, 2, 4, 8)

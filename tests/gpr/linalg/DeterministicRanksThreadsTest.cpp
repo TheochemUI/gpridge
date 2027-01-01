@@ -27,6 +27,7 @@
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/potentials/OracleBatch.h"
@@ -147,7 +148,7 @@ std::pair<double, Eigen::VectorXd> evaluateEvbGradient(
             u[idx] = 1.0 / d;
             uA[idx] = 1.0 / dA;
             uB[idx] = 1.0 / dB;
-            w[idx] = std::exp(-0.35 * std::min(dA, dB));
+            w[idx] = gpr::safemath::expScalar(-0.35 * std::min(dA, dB));
         }
     }
     constexpr double kStiff = 18.0;
@@ -349,7 +350,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
             (n_train > 1) ? static_cast<double>(k) / (n_train - 1) : 0.0;
         Eigen::VectorXd x = (1.0 - t) * cell.rA + t * cell.rB;
         for (int d = 0; d < x.size(); ++d)
-            x(d) += 0.015 * std::sin(0.37 * (k + 1) + 0.13 * (d + 1));
+            x(d) += 0.015 * gpr::safemath::sinCertified(0.37 * (k + 1) + 0.13 * (d + 1));
         const auto [e, g] = evaluateEvbGradient(cell, x);
         train.R.row(k) = x.transpose();
         train.E(k, 0) = e;
@@ -402,7 +403,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
     }
     Eigen::VectorXd targets(posterior_order);
     for (int i = 0; i < posterior_order; ++i)
-        targets(i) = std::sin(0.17 * (i + 1)) + 0.01 * i;
+        targets(i) = gpr::safemath::sinCertified(0.17 * (i + 1)) + 0.01 * i;
     gpr::EigenMatrix dense_factor;
 #ifdef GPR_LINALG_SCALAPACK
     auto& posterior_state = gpr::linalg::DistributedState::instance();
@@ -434,7 +435,7 @@ CellSnapshot runCellPipeline(const CellEndpoints& cell, int n_train, int nprow,
     for (int query_index = 0; query_index < 3; ++query_index) {
         gpr::linalg::CompensatedSum prediction;
         for (int i = 0; i < posterior_order; ++i)
-            prediction.addProduct(std::cos(0.07 * (query_index + 1) * (i + 1)),
+            prediction.addProduct(gpr::safemath::cosCertified(0.07 * (query_index + 1) * (i + 1)),
                                   snap.alpha(i));
         snap.prediction(query_index, 0) = prediction.value();
     }
@@ -664,17 +665,17 @@ TEST(DeterministicRanksThreadsTest,
     gpr::EigenMatrix Xf(m, 72);
     for (int j = 0; j < 72; ++j)
         for (int i = 0; i < m; ++i)
-            Xf(i, j) = std::sin(0.013 * (i + 1) * (j + 1)) +
-                       0.25 * std::cos(0.017 * (i + j + 2));
+            Xf(i, j) = gpr::safemath::sinCertified(0.013 * (i + 1) * (j + 1)) +
+                       0.25 * gpr::safemath::cosCertified(0.017 * (i + j + 2));
     const gpr::EigenMatrix C =
         Xf * Xf.transpose() + 0.5 * gpr::EigenMatrix::Identity(m, m);
     Eigen::VectorXd y(m);
     for (int i = 0; i < m; ++i)
-        y(i) = std::sin(0.11 * (i + 1)) - 0.3 * std::cos(0.07 * (i + 1));
+        y(i) = gpr::safemath::sinCertified(0.11 * (i + 1)) - 0.3 * gpr::safemath::cosCertified(0.07 * (i + 1));
     gpr::EigenMatrix B(m, ncols);
     for (int j = 0; j < ncols; ++j)
         for (int i = 0; i < m; ++i)
-            B(i, j) = std::cos(0.009 * (i + 1) + 0.015 * (j + 1));
+            B(i, j) = gpr::safemath::cosCertified(0.009 * (i + 1) + 0.015 * (j + 1));
 
     // Reference at np=1 (MPI_COMM_SELF), grid 1x1, threads=1.
     gpr::linalg::DistributedState::instance().initialize();
@@ -836,10 +837,10 @@ TEST(DeterministicRanksThreadsTest,
     gpr::EigenMatrix A(m_gemm, k_gemm), B(k_gemm, n_gemm);
     for (int j = 0; j < k_gemm; ++j)
         for (int i = 0; i < m_gemm; ++i)
-            A(i, j) = std::sin(0.03 * (i + 1) + 0.05 * (j + 1));
+            A(i, j) = gpr::safemath::sinCertified(0.03 * (i + 1) + 0.05 * (j + 1));
     for (int j = 0; j < n_gemm; ++j)
         for (int i = 0; i < k_gemm; ++i)
-            B(i, j) = std::cos(0.02 * (i + 1) - 0.04 * (j + 1));
+            B(i, j) = gpr::safemath::cosCertified(0.02 * (i + 1) - 0.04 * (j + 1));
     const gpr::EigenMatrix symmetric =
         A.leftCols(32).transpose() * A.leftCols(32) +
         gpr::EigenMatrix::Identity(32, 32);
@@ -849,7 +850,7 @@ TEST(DeterministicRanksThreadsTest,
     for (int j = 0; j < nmodes; ++j)
         for (int i = 0; i < nobs; ++i)
             Design(i, j) =
-                std::sin(0.019 * (i + 1) * (j + 1)) / (1.0 + 0.02 * j);
+                gpr::safemath::sinCertified(0.019 * (i + 1) * (j + 1)) / (1.0 + 0.02 * j);
 
     gpr::linalg::DistributedState::instance().initialize();
     auto self_comm =
