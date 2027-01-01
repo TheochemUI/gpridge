@@ -47,28 +47,33 @@ struct StencilIndex {
     Eigen::MatrixXd hessian;
 };
 
-/// Mass-weighted translations and rotations as columns, about the centre
-/// of mass.
+/// Mass-weighted translations and, for an isolated molecule, rotations
+/// about the centre of mass. A fixed lattice breaks rotational symmetry.
 inline Eigen::MatrixXd massWeightedRigidMotions(
-    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses)
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    bool periodic = false)
 {
     const Eigen::Index n = masses.size();
+    const Eigen::Index columns = periodic ? 3 : 6;
     // No atoms: masses.sum() is 0 and the 0-by-6 basis makes JacobiSVD assert.
     // A short position vector makes segment<3> read off the end. A
     // non-positive mass makes the mass-weighted basis undefined.
     if (n <= 0 || positions.size() != 3 * n || !positions.allFinite() ||
         !masses.allFinite() || (masses.array() <= 0.0).any())
-        return Eigen::MatrixXd(0, 6);
+        return Eigen::MatrixXd(0, columns);
     Eigen::Vector3d centre = Eigen::Vector3d::Zero();
-    for (Eigen::Index i = 0; i < n; ++i)
-        centre += masses(i) * positions.segment<3>(3 * i);
-    centre /= masses.sum();
-    Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(3 * n, 6);
+    if (!periodic) {
+        for (Eigen::Index i = 0; i < n; ++i)
+            centre += masses(i) * positions.segment<3>(3 * i);
+        centre /= masses.sum();
+    }
+    Eigen::MatrixXd basis = Eigen::MatrixXd::Zero(3 * n, columns);
     for (Eigen::Index i = 0; i < n; ++i) {
         const double root = std::sqrt(masses(i));
+        basis.block<3, 3>(3 * i, 0).diagonal().setConstant(root);
+        if (periodic) continue;
         const Eigen::Vector3d r = positions.segment<3>(3 * i) - centre;
         for (int k = 0; k < 3; ++k) {
-            basis(3 * i + k, k) = root;
             Eigen::Vector3d axis = Eigen::Vector3d::Zero();
             axis(k) = 1.0;
             basis.block<3, 1>(3 * i, 3 + k) = root * r.cross(axis);
@@ -79,12 +84,14 @@ inline Eigen::MatrixXd massWeightedRigidMotions(
 
 /// Orthonormal basis of the mass-weighted coordinates orthogonal to the
 /// rigid motions at `positions`: the left singular vectors of the rigid
-/// basis beyond its numerical rank (five for a linear molecule, six
-/// otherwise).
+/// basis beyond its numerical rank (three in a periodic cell, five for a
+/// linear molecule and six for a nonlinear molecule).
 inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
-                                             const Eigen::VectorXd& masses)
+                                             const Eigen::VectorXd& masses,
+                                             bool periodic = false)
 {
-    const Eigen::MatrixXd rigid = massWeightedRigidMotions(positions, masses);
+    const Eigen::MatrixXd rigid =
+        massWeightedRigidMotions(positions, masses, periodic);
     // A non-finite basis (NaN positions, a non-positive mass) makes Jacobi
     // report rank 0 and a full U. rightCols then spans every coordinate, and
     // the eigen-solve reports a zero spectrum. An empty basis asserts.
@@ -105,17 +112,16 @@ inline Eigen::MatrixXd vibrationalComplement(const Eigen::VectorXd& positions,
 /// columns of `columns` were rebuilt, not measured. The resolution is then
 /// the antisymmetric norm of the mass-weighted block on the image sqrt(M)
 /// `measured`, which reads only the measured columns. The spectrum is the
-/// vibrational complement's when the image contains it (a free molecule,
-/// whose image it is, or a periodic cell, whose image adds the rotations),
-/// and otherwise the image's own block (the moving coordinates of a
-/// geometry with frozen atoms). Either block reads only measured columns.
+/// physical complement's when the image contains it. A periodic cell
+/// requires all 3N-3 modes, including rotations. An incomplete periodic
+/// stencil cannot establish the index.
 /// `anchored` says that frozen atoms hold the geometry: moving the other
 /// atoms rigidly is then no symmetry, and the spectrum is that of the
 /// image, or of every coordinate, with no rigid motion removed.
 inline StencilIndex analyzeStencilIndex(
     const Eigen::MatrixXd& columns, const Eigen::VectorXd& positions,
     const Eigen::VectorXd& masses, const Eigen::MatrixXd* measured = nullptr,
-    bool anchored = false)
+    bool anchored = false, bool periodic = false)
 {
     StencilIndex out;
     const Eigen::Index dof = positions.size();
@@ -175,24 +181,25 @@ inline StencilIndex analyzeStencilIndex(
                 image.transpose() * antisymmetric * image;
             if (!block.allFinite()) return out;
             out.resolution = largestSingularValue(block);
-            // A periodic stencil can span the vibrational complement and
-            // rotations. Test resolution on the measured space even then.
             if (anchored) {
                 vibrational = std::move(image);
             } else {
-                vibrational = vibrationalComplement(positions, masses);
+                vibrational = vibrationalComplement(positions, masses, periodic);
                 if (vibrational.rows() != dof) return out;
                 const double outside =
                     (vibrational - image * (image.transpose() * vibrational))
                         .norm();
-                if (vibrational.cols() == 0 || !(outside <= 1e-8))
+                if (vibrational.cols() == 0 || !(outside <= 1e-8)) {
+                    if (periodic) return out;
                     vibrational = std::move(image);
+                }
             }
         }
     }
     if (vibrational.size() == 0) {
         out.resolution = largestSingularValue(antisymmetric);
-        if (!anchored) vibrational = vibrationalComplement(positions, masses);
+        if (!anchored)
+            vibrational = vibrationalComplement(positions, masses, periodic);
     }
     if (!std::isfinite(out.resolution)) return out;
 

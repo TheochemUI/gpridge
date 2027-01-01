@@ -1829,15 +1829,16 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
     gpr::Observation init_mid;
     init_mid.R = atoms.atoms_mov.positions;
 
-    atmd::AtomicDimer dimer;
-    dimer.setHdf5TracePath(trace);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms);
-
     CliArgs cli;
     cli.oracle_stencil_step = 1e-3;
     cli.dimer_index_recovery = false;
     cli.weak_mode_continuations = 0;
     configure(cli);
+    params.gp_nonperiodic.value = cli.gp_nonperiodic;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath(trace);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
     // A stencil file that the test names goes into a directory of this run.
     const gpr_test::TemporaryDirectory directory("gprd-search");
     if (!cli.oracle_stencil_output.empty())
@@ -2155,6 +2156,7 @@ TEST(GprdCliTest, StandaloneForceStopLanczosWithoutOracleStencilFlag)
         [&](CliArgs& cli) {
             cli.pos_file = pos_path.string();
             cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
             cli.vibrational_stencil = "lanczos";
             cli.oracle_stencil_output.clear();
         },
@@ -2247,6 +2249,7 @@ TEST(GprdCliTest, StandaloneForceStopLanczosUsesAnalyticHvpWhenAvailable)
         [&](CliArgs& cli) {
             cli.pos_file = pos_path.string();
             cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
             cli.vibrational_stencil = "lanczos";
             cli.oracle_stencil_output.clear();
         },
