@@ -319,7 +319,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     }
     best_phi = ctx.cached_energy;
     try {
-        rgmin::Solver session(rgmin::Method::Rfo, ctrl,
+        rgmin::Solver session(rgmin::Method::Newton, ctrl,
                               static_cast<std::size_t>(p));
         session.set_accept(RGMIN_ACCEPT_ENERGY);
         if (session.set_highs(true) != 0 ||

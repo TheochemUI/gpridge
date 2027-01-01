@@ -25,7 +25,7 @@ program capi_gaps_test
   character(len=:), allocatable :: reason, report, version
 
   call gpr_check_abi()
-  if (GPR_C_ABI_MINOR /= 30) error stop 'ABI minor'
+  if (GPR_C_ABI_MAJOR /= 2 .or. GPR_C_ABI_MINOR /= 1) error stop 'ABI version'
   if (GPR_HOPT_SCG /= 0 .or. GPR_HOPT_INLA /= 1 .or. &
       GPR_HOPT_MAP_LBFGS /= 2 .or. GPR_HOPT_RGMIN_SCG /= 3 .or. &
       GPR_HOPT_RGMIN_OPT /= 4) error stop 'hyperparameter modes'

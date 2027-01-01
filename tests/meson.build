@@ -2808,6 +2808,7 @@ foreach test : test_array
     elif test.get(0) in [
         'test_gpneb',
         'test_capi_hssvd_neb',
+        'test_capi_posterior_derivatives',
         'test_atomic_dimer',
         'test_team_kernel_threads',
         'test_rff_feature_selection',

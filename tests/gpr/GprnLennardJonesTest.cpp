@@ -813,11 +813,9 @@ TEST(GprnLennardJones, SecantCurvatureReachesBandWithoutCrossImageMean)
 // session that receives the same row does not count it again. N oracle calls
 // form at most N - 1 pairs. The configured outer budget is an upper bound,
 // while the consistency and HVP budgets can only decrease down the pipeline.
-// Under the Annealed MAP-prior default this deterministic run spends two
-// endpoint calls, nine outer-band calls, and 42 dimer calls over three bursts
-// (8, 16, and 18 calls), reaching the saddle in 53 total calls. Two calls
-// initialize independent force-history streams; the remaining 51 measurements
-// each close one accepted secant.
+// Under the Annealed MAP-prior default this deterministic run reaches the
+// saddle in 44 total calls. Two calls initialize independent force-history
+// streams; the remaining 42 measurements each close one accepted secant.
 TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
 {
     ASSERT_NE(std::getenv("GPRN_BIN"), nullptr);
@@ -839,15 +837,15 @@ TEST(GprnLennardJones, NePentamerCountsEachTrueForceSecantOnce)
         << "a measurement adds at most one pair\n"
         << run.output;
     EXPECT_GT(accepted, 0) << run.output;
-    // Annealed MAP prior and the rgmin stepper. Measured 53 calls, of
-    // which 51 close an accepted secant.
+    // Annealed MAP prior and the rgmin stepper. Measured 44 calls, of
+    // which 42 close an accepted secant.
     EXPECT_LE(run.oracle_calls, 70) << run.output;
 #if defined(GPR_LINALG_CUSOLVER) || defined(GPR_LINALG_KOKKOS) || \
     defined(GPR_LINALG_SCALAPACK)
     EXPECT_EQ(accepted, run.oracle_calls - 2) << run.output;
 #else
-    EXPECT_EQ(run.oracle_calls, 53) << run.output;
-    EXPECT_EQ(accepted, 51) << run.output;
+    EXPECT_EQ(run.oracle_calls, 44) << run.output;
+    EXPECT_EQ(accepted, 42) << run.output;
 #endif
     const int rejections =
         secantCount(run.output, "Secant Hessian-consistency rejections");

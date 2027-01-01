@@ -6,10 +6,10 @@
 // The largest absolute difference is printed. A free geometry is
 // compared with a bound from the Gram-Schmidt operation count.
 //
-// FrozenAtomDisagreementIsThePin, NearlyLinearRotationIsARealSymmetry and
-// TiltedPeriodicAxisIsOneRotation record the inputs on which the two span
-// different subspaces. They are the reason for the local bases: a test that
-// fails because the library spans the same subspace allows its copy to go.
+// FrozenAtomDisagreementIsThePin and TiltedPeriodicAxisIsOneRotation record
+// the inputs on which the two span different subspaces. They are the reason
+// for the local bases: a test that fails because the library spans the same
+// subspace allows its copy to go.
 
 #include <gtest/gtest.h>
 #include <rgmin.h>
@@ -320,8 +320,8 @@ TEST(RigidLibraryParity, FrozenAtomDisagreementIsThePin)
 
 TEST(RigidLibraryParity, NearlyLinearRotationIsARealSymmetry)
 {
-    // Bend of 1e-12 rad. The axial generator is above roundoff and
-    // below the library column-pivot cutoff.
+    // Bend of 1e-12 rad. Both the reference and rgmin resolve the axial
+    // rotation above coordinate roundoff and return rank 6.
     const double bend = 1.0e-12;
     Eigen::VectorXd position(9);
     position << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, bend, 0.0;
@@ -347,8 +347,8 @@ TEST(RigidLibraryParity, NearlyLinearRotationIsARealSymmetry)
     std::cout << "nearly linear reference residual " << removed
               << " library residual " << library_removed << " library rank "
               << rgmin_rigid_workspace_rank(library.workspace) << '\n';
-    EXPECT_GT(library_removed, 0.5);
-    EXPECT_EQ(rgmin_rigid_workspace_rank(library.workspace), 5);
+    EXPECT_LT(library_removed, gramSchmidtBound(9, 1.0));
+    EXPECT_EQ(rgmin_rigid_workspace_rank(library.workspace), 6);
 
     // Pair energy 1/r is invariant under rotation, so its gradient is
     // orthogonal to the axial generator.

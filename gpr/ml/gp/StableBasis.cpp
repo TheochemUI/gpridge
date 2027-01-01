@@ -11,6 +11,7 @@
 #include <rgsafemath.h>
 #include <rgsafemath_exp.h>
 
+#include <Eigen/Cholesky>
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
@@ -4709,6 +4710,22 @@ bool stabilizePosteriorCovariance(Eigen::MatrixXd& covariance)
             correlation(row, column) = value;
             correlation(column, row) = value;
         }
+    }
+    // Fast path: a strictly positive-definite correlation matrix already has
+    // every eigenvalue above zero and every off-diagonal inside (-1, 1), so
+    // the PSD projection is the identity. Any indefinite or boundary-singular
+    // correlation fails Cholesky and falls through to the eigensolver and its
+    // unit-scale backward-error tolerance.
+    const Eigen::LLT<Eigen::MatrixXd> llt(correlation);
+    if (llt.info() == Eigen::Success && llt.matrixLLT().allFinite() &&
+        (llt.matrixLLT().diagonal().array() > 0.0).all()) {
+        for (Eigen::Index column = 0; column < covariance.cols(); ++column) {
+            for (Eigen::Index row = 0; row < column; ++row) {
+                covariance(column, row) = covariance(row, column);
+            }
+        }
+        covariance.diagonal() = diagonal;
+        return true;
     }
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(correlation);
     if (solver.info() != Eigen::Success) return false;
