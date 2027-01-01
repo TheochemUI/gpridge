@@ -195,7 +195,7 @@ description = "Fail when codemeta.json differs from CITATION.cff"
 cmd = "python scripts/gen_codemeta.py --check"
 
 [feature.docs.tasks.fetch-doxyyoda]
-description = "Download the doxyYoda 0.2.2 HTML theme"
+description = "Download the doxyYoda 0.4.0 HTML theme"
 cmd = "bash scripts/get_doxyyoda.sh"
 
 [feature.docs.tasks.doxyhtml]

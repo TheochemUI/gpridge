@@ -142,7 +142,7 @@ nitpick_ignore = [
 ]
 
 templates_path = ["_templates"]
-exclude_patterns = []
+exclude_patterns = [".well-known"]
 
 # -- AutoAPI configuration (Python bindings) ---------------------------------
 autoapi_dirs = ["../../python/gpridge"]
@@ -607,7 +607,7 @@ def _preview_html(app, _page, _template, context, _tree):
     context["body"] = body
 
 
-def _write_llms_files(app, exception):
+def _write_site_index(app, exception):
     if exception is not None or app.builder.name not in ("html", "dirhtml"):
         return
     scripts_dir = str(_REPO_ROOT / "scripts")
@@ -618,6 +618,20 @@ def _write_llms_files(app, exception):
     gen_llms_txt.generate_from_sphinx(app)
 
 
+def _publish_well_known(app, exception):
+    """Copy .well-known discovery assets and .nojekyll into the HTML output."""
+    if exception is not None or app.builder.name not in ("html", "dirhtml"):
+        return
+    import shutil
+    from pathlib import Path as _Path
+
+    src_dir = _Path(app.confdir) / ".well-known"
+    out_dir = _Path(app.outdir)
+    if src_dir.is_dir():
+        shutil.copytree(src_dir, out_dir / ".well-known", dirs_exist_ok=True)
+    (out_dir / ".nojekyll").touch()
+
+
 def setup(app):
     app.connect("env-updated", _register_previews)
     app.connect("html-page-context", _preview_html)
@@ -626,4 +640,5 @@ def setup(app):
     app.connect("missing-reference", _plain_doxid_reference)
     app.connect("missing-reference", _python_alias_reference)
     app.connect("autoapi-skip-member", _keep_core_module)
-    app.connect("build-finished", _write_llms_files)
+    app.connect("build-finished", _write_site_index)
+    app.connect("build-finished", _publish_well_known)
