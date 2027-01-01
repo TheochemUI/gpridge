@@ -481,7 +481,7 @@ TEST(GprnCliTest, NumericOptionsRequireACompleteNumber)
     }
 }
 
-TEST(GprnCliTest, StablePosteriorVarianceAcceptsBareFlag)
+TEST(GprnCliTest, PosteriorArithmeticCannotBeSwitchedByFlag)
 {
     std::array<char*, 6> argv = {
         const_cast<char*>("gprn"),
@@ -491,9 +491,9 @@ TEST(GprnCliTest, StablePosteriorVarianceAcceptsBareFlag)
         const_cast<char*>("p.con"),
         const_cast<char*>("--stable-posterior-variance"),
     };
-    EXPECT_FALSE(parseCli(5, argv.data()).stable_posterior_variance);
-    EXPECT_TRUE(parseCli(static_cast<int>(argv.size()), argv.data())
-                    .stable_posterior_variance);
+    EXPECT_NO_THROW((void)parseCli(5, argv.data()));
+    EXPECT_EXIT((void)parseCli(static_cast<int>(argv.size()), argv.data()),
+                ::testing::ExitedWithCode(1), "stable-posterior-variance");
 }
 
 TEST(GprnCliTest, UnknownModelProfileNamesTheFlag)

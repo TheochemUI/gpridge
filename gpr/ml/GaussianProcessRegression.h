@@ -4692,11 +4692,6 @@ private:
     /// Select the subset for `positions` and cache its factor; false when
     /// the subset is off or would be the whole training set.
     [[nodiscard]] bool prepareVarianceSubset(const EigenMatrix& positions);
-    /// L_S^{-1} k_S(rows): the subset factor applied to the cross
-    /// covariance between the subset rows and `rows`.
-    [[nodiscard]] bool varianceSubsetSolve(const EigenMatrix& rows,
-                                           const Eigen::VectorXd& indices,
-                                           EigenMatrix& solved);
     /// Cross covariance in the selected factor's observation order.
     [[nodiscard]] bool varianceSubsetCrossCovariance(
         const EigenMatrix& rows, const Eigen::VectorXd& indices,
@@ -5114,7 +5109,6 @@ private:
         UncertaintyMode mode = UncertaintyMode::MAP;
         bool active = false;
         bool hssvd = false;
-        bool stable_variance = false;
         bool rff = false;
         bool precision = false;
         bool subset_footprint = false;

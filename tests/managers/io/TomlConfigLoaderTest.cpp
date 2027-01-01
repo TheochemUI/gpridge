@@ -1490,38 +1490,16 @@ TEST(TomlConfigLoader, RejectsRigidNullDeflationWithPrincipledNugget)
 #endif
 }
 
-TEST(TomlConfigLoader, CopiesStablePosteriorVarianceIntoGpnebConfig)
+TEST(TomlConfigLoader, RejectsTheRetiredPosteriorArithmeticKey)
 {
-    {
+    for (const char* value: {"true", "false", "1.5"}) {
+        const auto path = writeTempToml(
+            std::string("[uncertainty]\nstable_posterior_variance = ") +
+            value + "\n");
         capnp::MallocMessageBuilder message;
-        const auto path = writeTempToml("[uncertainty]\nmode = \"map\"\n");
-        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
+        EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
-        gpr::neb::GPNEBConfig neb;
-        neb.stable_posterior_variance = true;
-        gpr::io::applyNebConfigFromCapnp(
-            message.getRoot<gpr::schema::InputParameters>(), neb);
-        EXPECT_FALSE(neb.stable_posterior_variance);
     }
-    {
-        capnp::MallocMessageBuilder message;
-        const auto path =
-            writeTempToml("[uncertainty]\nstable_posterior_variance = true\n");
-        ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
-        std::remove(path.c_str());
-        const auto root =
-            message.getRoot<gpr::schema::InputParameters>().asReader();
-        EXPECT_TRUE(root.getUncertainty().getStablePosteriorVariance());
-        gpr::neb::GPNEBConfig neb;
-        gpr::io::applyNebConfigFromCapnp(root, neb);
-        EXPECT_TRUE(neb.stable_posterior_variance);
-    }
-    const auto bad_path =
-        writeTempToml("[uncertainty]\nstable_posterior_variance = 1.5\n");
-    capnp::MallocMessageBuilder bad_message;
-    EXPECT_ANY_THROW(
-        gpr::io::loadInputParametersFromToml(bad_path, bad_message));
-    std::remove(bad_path.c_str());
 }
 
 TEST(TomlConfigLoader, NewtonAgreementRejectsNegativeAndNonFinite)
@@ -1603,7 +1581,6 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
         "newton_agreement = 1.25\n"
         "[uncertainty]\n"
         "rff_features = 0\n"
-        "stable_posterior_variance = true\n"
         "[acquisition]\n"
         "three_phase_picker = false\n"
         "[gp]\n"
@@ -1635,7 +1612,7 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
     EXPECT_EQ(neb.getVibrationalStencil(),
               gpr::schema::VibrationalStencil::VIBRATIONAL);
     EXPECT_EQ(reader.getUncertainty().getRffFeatures(), 0);
-    EXPECT_TRUE(reader.getUncertainty().getStablePosteriorVariance());
+    EXPECT_FALSE(reader.getUncertainty().getStablePosteriorVariance());
     gpr::io::NebDriverConfig driver;
     ASSERT_NO_THROW(gpr::io::applyDriverConfigFromCapnp(reader, driver));
     EXPECT_EQ(driver.linalg_threads, 0);

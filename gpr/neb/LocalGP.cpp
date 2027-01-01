@@ -616,8 +616,6 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     Eigen::VectorXd v(rhs.size());
     spd_factor_->forward(rhs.data(), v.data(), 1,
                          safemath::SpdFactor::col_major);
-    if (!linalg::stablePosteriorVarianceEnabled())
-        return std::max(sf2_ - v.squaredNorm(), 0.0);
     linalg::ExactSum pivot;
     pivot.add(sf2_);
     for (Eigen::Index row = 0; row < v.size(); ++row)

@@ -172,7 +172,6 @@ inline void recordSharedArguments(ArgumentLines& add, const auto& a)
     add("secant_hessian_method", a.secant_hessian_method);
     add("secant_quadratic_mean", a.secant_quadratic_mean);
     add("secant_seed_curvature", a.secant_seed_curvature);
-    add("stable_posterior_variance", a.stable_posterior_variance);
     add("task_name", a.task_name);
     add("theta_shift_skip_auto", a.theta_shift_skip_auto);
     add("theta_shift_skip_tol", a.theta_shift_skip_tol);

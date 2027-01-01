@@ -596,9 +596,6 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     cstrOpt("--uncertainty-mode", a.uncertainty_mode);
     strOpt("--gp-variance-convention", a.variance_convention);
-    parser.add(Option("--stable-posterior-variance").handler([&a]() {
-        a.stable_posterior_variance = true;
-    }));
     cstrOpt("--hyperparameter-mode", a.hyperparameter_mode);
     cstrOpt("--rgsaddle-library", a.rgsaddle_library);
     cstrOpt("--index-test", a.index_test);

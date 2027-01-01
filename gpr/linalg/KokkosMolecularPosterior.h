@@ -68,8 +68,7 @@ public:
                              const std::vector<int>& group_slot,
                              double data_term_scale = 1.0);
     void predict(const EigenMatrix& rows, const Eigen::VectorXd& channels,
-                 Eigen::VectorXd* mean, Eigen::VectorXd* variance,
-                 bool stable_variance = false);
+                 Eigen::VectorXd* mean, Eigen::VectorXd* variance);
     void setTargets(const Eigen::VectorXd& targets);
     bool valid() const noexcept;
     /// The relative nugget the factor was conditioned with.

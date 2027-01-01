@@ -218,8 +218,6 @@ Eigen::VectorXd DenseCholeskySolver::posteriorVarianceDiagonal(
     // use, so the variance must come from it too: the host factor_ can be
     // empty, or a different factorization than the mean's.
     if (resident_) {
-        if (!stablePosteriorVarianceEnabled())
-            return prior - resident_->squaredNorms(B);
         return borderedCholeskyDiagonalWith(prior, resident_->forward(B), [&] {
             return resident_->schurRelativeError();
         });

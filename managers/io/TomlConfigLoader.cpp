@@ -887,8 +887,7 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
     rejectUnknownKeys(
         *table,
         {"mode", "variance_arm", "rff_features", "rff_force_tol_fraction",
-         "accept_tau", "accept_tau_relative", "inner_unc_relative",
-         "stable_posterior_variance"},
+         "accept_tau", "accept_tau_relative", "inner_unc_relative"},
         "uncertainty");
     auto options = params.getUncertainty();
     bindings.setIfPresent<std::string>(
@@ -961,11 +960,6 @@ void populateUncertainty(const toml::table& root, WireBindings& bindings,
                                   [options](const auto& value) mutable {
                                       options.setInnerUncRelative(value);
                                   });
-    bindings.setIfPresent<bool>(*table, "stable_posterior_variance",
-                                "uncertainty.stablePosteriorVariance",
-                                [options](const auto& value) mutable {
-                                    options.setStablePosteriorVariance(value);
-                                });
 }
 
 void populateAcquisition(const toml::table& root, WireBindings& bindings,
