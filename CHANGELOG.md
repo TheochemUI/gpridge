@@ -42,6 +42,7 @@ changelog management.
 ### Fixed
 
 - UMA and metatomic builds keep static OpenBLAS symbols local while ScaLAPACK and IRA use private aliases for their imports, so loading GPRidge before a model runtime no longer changes which BLAS computes model forces.
+- Promote `libgpridge.so` via `RTLD_NOLOAD | RTLD_GLOBAL` inside `ScalapackLib` when an `RTLD_LOCAL` host (such as Python `_core` or `ctypes.CDLL` on `libgpr_engine.so`) loads an adjacent stripped `libscalapack.so`, so private `gpridge_blas_*` imports and linked `libmpi` resolve cleanly without aborting.
 - The build SBOM records the `rgconf` shared library used by the parameter reader, and a native test checks its bytes and `rgdesc` against their lockfiles and the build manifest.
 - Keep the sign of zero in distributed covariance tiles, curvature samples, rank-local probes, and owned Cholesky entries / particle gradients across MPI ranks; share values in bounded panels and stop the fit on every rank when a particle gradient is malformed.
 - Bayesian quadrature uses the shared `rgsafemath` error functions for Gaussian integrals, preserving subnormal tails and removing the local polynomial evaluator.
