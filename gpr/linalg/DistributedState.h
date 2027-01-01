@@ -104,6 +104,28 @@ public:
         return inst;
     }
 
+    /// @brief Process-wide mutex serializing MPI startup and BLACS grid
+    /// lifecycle.
+    static std::mutex& blacs_lifecycle_mutex()
+    {
+        static auto* mutex = new std::mutex();
+        return *mutex;
+    }
+
+    /// @brief Ensure MPI is initialized and return a world communicator handle.
+    static std::shared_ptr<const MpiCommunicator> ensure_mpi_communication()
+    {
+        std::lock_guard<std::mutex> lifecycle(blacs_lifecycle_mutex());
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) {
+            auto& runtime = instance();
+            runtime.initialize_locked(0, 0);
+            return runtime.communication();
+        }
+        return std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
+    }
+
     /// Construct independent factor storage on a shared process group.
     /// Grid initialization and destruction are collective on that group.
     explicit DistributedState(
@@ -117,12 +139,13 @@ public:
 
     ~DistributedState()
     {
+        std::lock_guard<std::mutex> lifecycle(blacs_lifecycle_mutex());
         int mpi_up = 0;
         int mpi_fin = 0;
         MPI_Initialized(&mpi_up);
         MPI_Finalized(&mpi_fin);
         if (!mpi_up || mpi_fin) return;
-        release_grids();
+        release_grids_locked();
         communication_.reset();
         if (owns_mpi_) MPI_Finalize();
     }
@@ -249,157 +272,14 @@ public:
         // initialized, the requested grid cannot change. Skip all of
         // MPI_Initialized + MPI_Comm_size + MPI_Comm_rank + the
         // recommended-block / recommended-nprow math.
-        if (initialized_ &&
+        if (initialized_.load(std::memory_order_acquire) &&
             (requested_block_size <= 0 || requested_block_size == mb_) &&
             (requested_nprow <= 0 || requested_nprow == nprow_)) {
             return;
         }
 
-        // Ensure MPI is up (BLACS piggybacks on MPI)
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        int provided = MPI_THREAD_SINGLE;
-        if (!mpi_up) {
-            provided = startMpi();
-            owns_mpi_ = true;
-        } else if (MPI_Query_thread(&provided) != MPI_SUCCESS) {
-            throw std::runtime_error("could not inspect MPI thread support");
-        }
-        if (provided < requiredMpiThreadSupport()) {
-            if (owns_mpi_) {
-                MPI_Finalize();
-                owns_mpi_ = false;
-            }
-            throw std::runtime_error(mpiThreadSupportError());
-        }
-
-        if (!communication_)
-            communication_ = std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
-        const MpiContext process_group = communication_->view();
-        const int next_nprocs = process_group.nprocs;
-        const int next_myrank = process_group.rank;
-
-        if (requested_block_size > 0) {
-            block_size =
-                recommended_block_size(requested_block_size, next_nprocs);
-        } else if (block_size <= 0) {
-            block_size =
-                initialized_ ? mb_ : recommended_block_size(64, next_nprocs);
-        } else {
-            block_size = recommended_block_size(block_size, next_nprocs);
-        }
-
-        // Create BLACS process grid (as close to square as possible)
-        int next_nprow = recommended_nprow(next_nprocs, block_size);
-        if (requested_nprow > 0 && next_nprocs % requested_nprow == 0) {
-            next_nprow = requested_nprow;
-        }
-        const int next_npcol = next_nprocs / next_nprow;
-
-        if (initialized_) {
-            const bool same_grid = mb_ == block_size &&
-                                   nprocs_ == next_nprocs &&
-                                   myrank_ == next_myrank &&
-                                   nprow_ == next_nprow && npcol_ == next_npcol;
-            if (same_grid) return;
-
-            {
-                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-                desc_cache_.clear();
-                initialized_ = false;
-            }
-            release_grids();
-            has_L_ = false;
-            L_owner_ = nullptr;
-            has_inv_ = false;
-            L_cache_.clear();
-            U_cache_.clear();
-            has_U_ = false;
-            Inv_cache_.clear();
-            L_n_ = 0;
-            Inv_n_ = 0;
-            L_lin_cache_.clear();
-            L_lin_n_ = 0;
-            has_L_lin_ = false;
-        }
-
-        // A previous attempt may have published BLACS handles and then
-        // thrown before initialized_ was set. Drop those before creating
-        // new ones.
-        if (ictxt_ >= 0 || lin_ictxt_ >= 0 || col_ictxt_ >= 0 ||
-            system_handle_ >= 0 || blacs_communication_) {
-            {
-                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-                desc_cache_.clear();
-            }
-            release_grids();
-        }
-
-        nprocs_ = next_nprocs;
-        myrank_ = next_myrank;
-        mb_ = block_size;
-        nprow_ = next_nprow;
-        npcol_ = next_npcol;
-
-        gpr_comm_ = process_group.comm;
-        // BLACS interns system handles by MPI handle identity. A private
-        // duplicate gives this grid sole ownership of its system-table entry.
-        blacs_communication_ = std::make_unique<MpiCommunicator>(gpr_comm_);
-        system_handle_ = Csys2blacs_handle(blacs_communication_->view().comm);
-
-        ictxt_ = system_handle_;
-        Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
-        Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
-
-        // Linear (nprocs x 1) sub-context for deterministic distributed
-        // factorisations. With a single process column, pdpotrf / pdtrsm
-        // partition matrix rows across ranks in numerical order; column-wise
-        // sums stay local to one rank, and cross-rank reductions traverse
-        // ranks 0..nprocs-1 in fixed order. The dense factor / solve output
-        // is bit-stable across primary-grid topology choices, satisfying
-        // the ELPA-style invariant.
-        lin_ictxt_ = system_handle_;
-        Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
-        int lin_nprow = 0, lin_npcol = 0;
-        Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
-                        &lin_mycol_);
-
-        // Column-block (1 x nprocs) grid: process j owns the j-th contiguous
-        // block of mode columns for the mode-distributed HS-SVD design build.
-        col_ictxt_ = system_handle_;
-        Cblacs_gridinit(&col_ictxt_, "Row-major", 1, nprocs_);
-        int col_nprow = 0, col_npcol = 0;
-        Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
-                        &col_mycol_);
-
-        // Ranks sharing this node's memory, for the per-rank memory budget
-        // of large workspaces (MemoryBudget.h). Free the split communicator
-        // on every exit, including an exception from the affinity gather.
-        struct NodeComm {
-            MPI_Comm comm = MPI_COMM_NULL;
-            void reset()
-            {
-                if (comm != MPI_COMM_NULL) MPI_Comm_free(&comm);
-            }
-            ~NodeComm()
-            {
-                reset();
-            }
-            NodeComm() = default;
-            NodeComm(const NodeComm&) = delete;
-            NodeComm& operator=(const NodeComm&) = delete;
-        } node;
-        MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
-                            MPI_INFO_NULL, &node.comm);
-        MPI_Comm_size(node.comm, &node_ranks_);
-        cpu_share_ = node_cpu_share(node.comm);
-        node.reset();
-
-        {
-            std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-            initialized_ = true;
-            ++grid_generation_;
-        }
+        std::lock_guard<std::mutex> lifecycle(blacs_lifecycle_mutex());
+        initialize_locked(block_size, nprow);
     }
 
     /// Ranks of this process group on this node (one before initialize).
@@ -590,7 +470,9 @@ public:
         // call, ~10 ns); under multi-threaded callers it serialises
         // cache access without affecting the cached descinit_ output.
         std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-        if (initialized_) {
+        const bool is_initialized =
+            initialized_.load(std::memory_order_acquire);
+        if (is_initialized) {
             for (const auto& entry: desc_cache_) {
                 if (entry.m == m && entry.n == n) {
                     std::copy_n(entry.desc, 9, desc);
@@ -604,7 +486,7 @@ public:
         descinit_(desc, &m, &n, &mb_, &mb_, &zero, &zero, &ictxt_, &lld, &info);
         assert(info == 0);
         // A failed or pre-init descriptor must not stick in the cache.
-        if (info != 0 || !initialized_) return;
+        if (info != 0 || !is_initialized) return;
         DescCacheEntry entry;
         entry.m = m;
         entry.n = n;
@@ -1038,8 +920,8 @@ public:
     [[nodiscard]] bool can_restore_cached_L(
         const CholeskyFactorSnapshot& snapshot) const noexcept
     {
-        return initialized_ && snapshot.valid() &&
-               snapshot.state_id == state_id_ &&
+        return initialized_.load(std::memory_order_acquire) &&
+               snapshot.valid() && snapshot.state_id == state_id_ &&
                snapshot.grid_generation == grid_generation_;
     }
 
@@ -1363,7 +1245,8 @@ private:
     {
         int row = 0, col = 0;
         rows = cols = 0;
-        if (initialized_) Cblacs_gridinfo(desc[1], &rows, &cols, &row, &col);
+        if (initialized_.load(std::memory_order_acquire))
+            Cblacs_gridinfo(desc[1], &rows, &cols, &row, &col);
         if (rows <= 0 || cols <= 0) {
             rows = nprow_;
             cols = npcol_;
@@ -1375,7 +1258,170 @@ private:
         return has_L_ && L_generation_ == grid_generation_;
     }
 
-    void release_grids() noexcept
+    /// Caller must hold blacs_lifecycle_mutex().
+    void initialize_locked(int block_size, int nprow)
+    {
+        const int configured_block = effective_configured_block_size();
+        const int requested_block_size =
+            configured_block > 0 ? configured_block : block_size;
+        const int requested_nprow =
+            configured_nprow_ > 0 ? configured_nprow_ : nprow;
+        const bool was_initialized =
+            initialized_.load(std::memory_order_relaxed);
+        if (was_initialized &&
+            (requested_block_size <= 0 || requested_block_size == mb_) &&
+            (requested_nprow <= 0 || requested_nprow == nprow_)) {
+            return;
+        }
+
+        // Ensure MPI is up (BLACS piggybacks on MPI)
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        int provided = MPI_THREAD_SINGLE;
+        if (!mpi_up) {
+            provided = startMpi();
+            owns_mpi_ = true;
+        } else if (MPI_Query_thread(&provided) != MPI_SUCCESS) {
+            throw std::runtime_error("could not inspect MPI thread support");
+        }
+        if (provided < requiredMpiThreadSupport()) {
+            if (owns_mpi_) {
+                MPI_Finalize();
+                owns_mpi_ = false;
+            }
+            throw std::runtime_error(mpiThreadSupportError());
+        }
+
+        if (!communication_)
+            communication_ = std::make_shared<MpiCommunicator>(MPI_COMM_WORLD);
+        const MpiContext process_group = communication_->view();
+        const int next_nprocs = process_group.nprocs;
+        const int next_myrank = process_group.rank;
+
+        if (requested_block_size > 0) {
+            block_size =
+                recommended_block_size(requested_block_size, next_nprocs);
+        } else if (block_size <= 0) {
+            block_size =
+                was_initialized ? mb_ : recommended_block_size(64, next_nprocs);
+        } else {
+            block_size = recommended_block_size(block_size, next_nprocs);
+        }
+
+        // Create BLACS process grid (as close to square as possible)
+        int next_nprow = recommended_nprow(next_nprocs, block_size);
+        if (requested_nprow > 0 && next_nprocs % requested_nprow == 0) {
+            next_nprow = requested_nprow;
+        }
+        const int next_npcol = next_nprocs / next_nprow;
+
+        if (was_initialized) {
+            const bool same_grid = mb_ == block_size &&
+                                   nprocs_ == next_nprocs &&
+                                   myrank_ == next_myrank &&
+                                   nprow_ == next_nprow && npcol_ == next_npcol;
+            if (same_grid) return;
+
+            {
+                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+                desc_cache_.clear();
+                initialized_.store(false, std::memory_order_release);
+            }
+            release_grids_locked();
+            has_L_ = false;
+            L_owner_ = nullptr;
+            has_inv_ = false;
+            L_cache_.clear();
+            U_cache_.clear();
+            has_U_ = false;
+            Inv_cache_.clear();
+            L_n_ = 0;
+            Inv_n_ = 0;
+            L_lin_cache_.clear();
+            L_lin_n_ = 0;
+            has_L_lin_ = false;
+        }
+
+        // A previous attempt may have published BLACS handles and then
+        // thrown before initialized_ was set. Drop those before creating
+        // new ones.
+        if (ictxt_ >= 0 || lin_ictxt_ >= 0 || col_ictxt_ >= 0 ||
+            system_handle_ >= 0 || blacs_communication_) {
+            {
+                std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+                desc_cache_.clear();
+            }
+            release_grids_locked();
+        }
+
+        nprocs_ = next_nprocs;
+        myrank_ = next_myrank;
+        mb_ = block_size;
+        nprow_ = next_nprow;
+        npcol_ = next_npcol;
+
+        gpr_comm_ = process_group.comm;
+        // BLACS interns system handles by MPI handle identity. A private
+        // duplicate gives this grid sole ownership of its system-table entry.
+        blacs_communication_ = std::make_unique<MpiCommunicator>(gpr_comm_);
+        system_handle_ = Csys2blacs_handle(blacs_communication_->view().comm);
+
+        ictxt_ = system_handle_;
+        Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
+        Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
+
+        // Linear (nprocs x 1) sub-context for deterministic distributed
+        // factorisations. With a single process column, pdpotrf / pdtrsm
+        // partition matrix rows across ranks in numerical order; column-wise
+        // sums stay local to one rank, and cross-rank reductions traverse
+        // ranks 0..nprocs-1 in fixed order. The dense factor / solve output
+        // is bit-stable across primary-grid topology choices, satisfying
+        // the ELPA-style invariant.
+        lin_ictxt_ = system_handle_;
+        Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
+        int lin_nprow = 0, lin_npcol = 0;
+        Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
+                        &lin_mycol_);
+
+        // Column-block (1 x nprocs) grid: process j owns the j-th contiguous
+        // block of mode columns for the mode-distributed HS-SVD design build.
+        col_ictxt_ = system_handle_;
+        Cblacs_gridinit(&col_ictxt_, "Row-major", 1, nprocs_);
+        int col_nprow = 0, col_npcol = 0;
+        Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
+                        &col_mycol_);
+
+        // Ranks sharing this node's memory, for the per-rank memory budget
+        // of large workspaces (MemoryBudget.h). Free the split communicator
+        // on every exit, including an exception from the affinity gather.
+        struct NodeComm {
+            MPI_Comm comm = MPI_COMM_NULL;
+            void reset()
+            {
+                if (comm != MPI_COMM_NULL) MPI_Comm_free(&comm);
+            }
+            ~NodeComm()
+            {
+                reset();
+            }
+            NodeComm() = default;
+            NodeComm(const NodeComm&) = delete;
+            NodeComm& operator=(const NodeComm&) = delete;
+        } node;
+        MPI_Comm_split_type(gpr_comm_, MPI_COMM_TYPE_SHARED, myrank_,
+                            MPI_INFO_NULL, &node.comm);
+        MPI_Comm_size(node.comm, &node_ranks_);
+        cpu_share_ = node_cpu_share(node.comm);
+        node.reset();
+
+        {
+            std::lock_guard<std::mutex> guard(desc_cache_mutex_);
+            initialized_.store(true, std::memory_order_release);
+            ++grid_generation_;
+        }
+    }
+
+    void release_grids_locked() noexcept
     {
         if (tile_row_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_row_comm_);
         if (tile_col_comm_ != MPI_COMM_NULL) MPI_Comm_free(&tile_col_comm_);
@@ -1406,7 +1452,7 @@ private:
     int configured_block_size_ = 0;
     int configured_nprow_ = 0;
     bool computation_tile_ = false;
-    bool initialized_ = false;
+    std::atomic<bool> initialized_{false};
     bool owns_mpi_ = false;
     std::shared_ptr<const MpiCommunicator> communication_;
     std::unique_ptr<MpiCommunicator> blacs_communication_;
