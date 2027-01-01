@@ -112,6 +112,58 @@ TEST(OieOracleConsensusTest, AdaptiveCertificateEvaluatesEachGeometryOnce)
     EXPECT_EQ(result.oracle_calls, total);
 }
 
+TEST(OieOracleConsensusTest, LanczosUsesRootTangentWithCollapsedNeighbourBands)
+{
+    initializeMpiIfAvailable();
+    gpr::AtomsConfiguration atoms;
+    atoms.atomic_masses = Eigen::VectorXd::Ones(3);
+    atoms.is_frozen.resize(1, 3);
+    atoms.is_frozen << MOVING_ATOM, MOVING_ATOM, FROZEN_ATOM;
+    Eigen::VectorXd center(6), stiffness(6);
+    center << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    stiffness << -4.0, 1.0, 2.0, 3.0, 4.0, 5.0;
+    int calls = 0;
+    gpr::neb::NEBOracle oracle = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        const Eigen::VectorXd delta = x - center;
+        const Eigen::VectorXd gradient = stiffness.cwiseProduct(delta);
+        return std::pair<double, Eigen::VectorXd>{0.5 * delta.dot(gradient),
+                                                  gradient};
+    };
+
+    // The climbing image agrees on every rank. Only rank zero has a
+    // usable neighbouring image from which to infer the first probe.
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(6);
+    if (mpiRank() == 0) step(0) = 0.25;
+    gpr::neb::GPNEBResult result;
+    result.converged = true;
+    result.max_energy_image = 1;
+    result.path =
+        std::make_unique<gpr::neb::NEBPath>(center - step, center + step, 1);
+    for (int i = 0; i < 3; ++i) {
+        auto& image = result.path->image(i);
+        image.positions = center + (i - 1) * step;
+        image.energy = i == 1 ? 0.0 : -0.125;
+        image.gradient = Eigen::VectorXd::Zero(6);
+        image.evaluated = true;
+    }
+    EXPECT_EQ(result.path->tangentAt(1).norm(), mpiRank() == 0 ? 1.0 : 0.0);
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.ci_stencil_step = 1.0e-4;
+    config.force_stop_certificate = true;
+    config.saddle_stage_follows = false;
+    config.vibrational_stencil = gpr::optim::VibrationalStencil::Lanczos;
+    gpr::neb::certifyForceStoppedNeb(result, oracle, config, &atoms);
+    const int total = gpr::neb::reduceOracleProviderCalls(calls);
+    EXPECT_EQ(result.force_stop_certificate_calls, total);
+    EXPECT_TRUE(result.force_stop_certified);
+    EXPECT_EQ(result.index_negative, 1);
+    ASSERT_GE(result.force_stop_positions.cols(), 2);
+    const Eigen::VectorXd probe = result.force_stop_positions.col(1) - center;
+    EXPECT_GT(std::abs(probe.normalized()(0)), 0.999);
+}
+
 TEST(OieOracleConsensusTest, MeasuresRootSelectedPositionOnce)
 {
     initializeMpiIfAvailable();

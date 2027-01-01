@@ -1351,9 +1351,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                     mode_hint = surrogate.modes.col(0).normalized();
                 }
             }
-            if (mode_hint.size() == x.size()) {
-                mode_hint = detail::broadcastRootVector(mode_hint);
-            }
+            // An empty tangent or an unresolved surrogate mode can be
+            // local to one rank. Broadcast the root's size in either case.
+            mode_hint = detail::broadcastRootVector(mode_hint);
             const Eigen::VectorXd* hint_ptr =
                 mode_hint.size() == x.size() && mode_hint.allFinite() &&
                         mode_hint.norm() > 0.0
