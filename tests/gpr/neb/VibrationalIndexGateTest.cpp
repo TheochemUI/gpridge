@@ -367,6 +367,37 @@ TEST(VibrationalIndexGate, LanczosCertifiesIndexOneAndEscapesIndexTwo)
     EXPECT_EQ(accepted.step.size(), 0);
 }
 
+TEST(VibrationalIndexGate, LanczosRequiresAResolvedPositiveSecondMode)
+{
+    const ModelSurface surface;
+    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(ModelSurface::dof);
+    for (const double second: {-5.0e-4, 0.0, 5.0e-4, 0.2}) {
+        SCOPED_TRACE(second);
+        const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+            const Eigen::Vector3d q = surface.coordinates(x);
+            return surface.vibrational * Eigen::Vector3d(-q(0), second * q(1),
+                                                         q(2));
+        };
+        const auto measured = gpr::neb::measureVibrationalIndex(
+            surface.reference, surface.masses, 1.0e-3, 0.05, gradient, &zero,
+            nullptr, gpr::optim::VibrationalStencil::Lanczos);
+        ASSERT_TRUE(measured.measured) << measured.reason;
+        ASSERT_EQ(measured.curvatures.size(), 3);
+        EXPECT_NEAR(measured.curvatures(1), second, 1.0e-10);
+        const bool resolved = second == 0.2;
+        EXPECT_EQ(measured.negative, 1);
+        EXPECT_EQ(measured.positive, resolved ? 2 : 1);
+        EXPECT_EQ(measured.unresolved, resolved ? 0 : 1);
+        EXPECT_EQ(measured.pass, resolved);
+        if (!resolved) {
+            ASSERT_EQ(measured.soft_mode, 1);
+            ASSERT_EQ(measured.step.size(), ModelSurface::dof);
+            EXPECT_NEAR(std::abs(surface.vibrational.col(1).dot(measured.step)),
+                        0.05, 1.0e-10);
+        }
+    }
+}
+
 TEST(VibrationalIndexGate, LanczosDecideVibrationalIndexUsesTrueBlockLanczos)
 {
     ModelSurface surface;
