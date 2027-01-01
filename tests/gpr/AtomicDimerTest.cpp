@@ -17218,8 +17218,8 @@ void AtomicDimerTest::verifyAnalyticHvpCertifiesLanczosAndModeCurvature()
     EXPECT_GT(std::abs(orientation.row(0).dot(u0)), 0.999);
 
     const std::size_t before_curv_hvp = hvp_calls;
-    dimer.latest_mode_curvature_ = -1.2;
-    dimer.refineMeasuredModeCurvature(midpoint, orientation, -1.5, oracle);
+    dimer.latest_mode_curvature_ = -0.2;
+    dimer.refineMeasuredModeCurvature(midpoint, orientation, oracle, 0.5);
     EXPECT_EQ(totalRecoveryCalls(force_calls), 0u);
     EXPECT_EQ(totalRecoveryCalls(hvp_calls - before_curv_hvp), 1u);
     EXPECT_NEAR(dimer.latest_mode_curvature_, -1.5, 1.0e-8);
