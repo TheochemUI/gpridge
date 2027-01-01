@@ -22,6 +22,7 @@
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/CholeskyReductions.h"
 #include "gpr/linalg/CovarianceEquilibration.h"
+#include "gpr/linalg/ExactSum.h"
 #include "gpr/linalg/TeamFactor.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -149,11 +150,81 @@ struct NodeIntegral {
     double explained_variance = 0.0;
     double mean_shift_variance = 0.0;
     double raw_variance = 0.0;
+    double gp_variance = 0.0;
     double aleatoric_variance = 0.0;
     double epistemic_variance = 0.0;
     double mean = 0.0;
     double variance = 0.0;
     Eigen::VectorXd moment_residual;
+};
+
+// The two measures differ in their kernel moments. Both use the same
+// law of total variance. Retain only the scalar node means for its second
+// pass so the whitened vectors can be released after each node.
+struct IntegralMoments {
+    std::vector<double> means;
+    linalg::ExactAccumulator<2> mean, prior, explained, shift, noise, gp, epistemic;
+    BayesianQuadratureIntegralReport report;
+
+    explicit IntegralMoments(std::size_t count)
+    {
+        means.reserve(count);
+        report.loo_predictive_scale = 0.0;
+    }
+
+    void add(const Posterior& posterior, const NodeIntegral& node)
+    {
+        const double w = posterior.weight;
+        means.push_back(node.mean);
+        mean.addProduct(w, node.mean);
+        prior.addProduct(w, node.prior_variance);
+        explained.addProduct(w, node.explained_variance);
+        shift.addProduct(w, node.mean_shift_variance);
+        noise.addProduct(w, node.aleatoric_variance);
+        gp.addProduct(w, node.gp_variance);
+        epistemic.addProduct(w, node.epistemic_variance);
+        report.loo_calibration_scale +=
+            posterior.weight * (posterior.loo_scale - 1.0);
+        report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
+        const double roundoff =
+            kVarianceRoundoffFactor *
+            std::numeric_limits<double>::epsilon() *
+            (node.prior_variance + node.explained_variance +
+             std::abs(node.mean_shift_variance));
+        report.numerical_abs_tolerance =
+            std::max(report.numerical_abs_tolerance, roundoff);
+        report.tp_variance_scale +=
+            posterior.weight * (posterior.tp_scale - 1.0);
+        report.condition_number +=
+            posterior.weight * posterior.condition_number;
+        report.effective_nugget += posterior.weight * posterior.nugget;
+    }
+
+    BayesianQuadratureIntegralReport finish(const std::vector<Posterior>& posteriors)
+    {
+        report.mean = mean.value();
+        report.prior_integral_variance = prior.value();
+        report.explained_variance = explained.value();
+        report.mean_shift_variance = shift.value();
+        report.aleatoric_variance = noise.value();
+        report.observation_noise_variance = report.aleatoric_variance;
+        report.gp_variance = gp.value();
+        report.epistemic_variance = epistemic.value();
+        linalg::ExactTripleSum between;
+        for (std::size_t i = 0; i < means.size(); ++i) {
+            const double delta = means[i] - report.mean;
+            between.addTripleProduct(posteriors[i].weight, delta, delta);
+        }
+        report.hyperparameter_variance = between.value();
+        gp.merge(noise);
+        gp.add(report.hyperparameter_variance);
+        report.variance_model = gp.value();
+        epistemic.merge(noise);
+        epistemic.add(report.hyperparameter_variance);
+        report.variance = epistemic.value();
+        report.quadrature_models = static_cast<int>(posteriors.size());
+        return report;
+    }
 };
 
 void requireFinite(const Eigen::Ref<const Eigen::VectorXd>& values,
@@ -2246,12 +2317,13 @@ public:
             posterior.factor.whiten(node.kernel_mean);
         node.precision_kernel_mean =
             posterior.factor.unwhiten(whitened_kernel_mean);
-        long double explained_variance = 0.0L;
-        for (const double value: whitened_kernel_mean) {
-            explained_variance += static_cast<long double>(value) *
-                                  static_cast<long double>(value);
-        }
-        node.explained_variance = static_cast<double>(explained_variance);
+        // Retain all product bits until the prior and the mean correction
+        // have cancelled the explained variance. Extended precision varies
+        // with the host and still rounds before that subtraction.
+        linalg::ExactAccumulator<2> residual;
+        for (const double value: whitened_kernel_mean)
+            residual.addSquare(value, true);
+        node.explained_variance = -residual.value();
         node.weights = node.precision_kernel_mean;
         node.mean_shift_variance = 0.0;
         node.moment_residual = Eigen::VectorXd();
@@ -2267,19 +2339,26 @@ public:
                     "posterior integral variance is materially negative");
             }
             node.weights += posterior.basis_solved * coefficient;
-            node.mean_shift_variance = node.moment_residual.dot(coefficient);
+            linalg::ExactAccumulator<2> shift;
+            for (Eigen::Index i = 0; i < coefficient.size(); ++i)
+                shift.addProduct(node.moment_residual(i), coefficient(i));
+            node.mean_shift_variance = shift.value();
+            if (node.mean_shift_variance >= 0.0) residual.merge(shift);
         }
         if (targets.size() != node.weights.size() ||
             noises.size() != node.weights.size()) {
             throw std::logic_error(
                 "BQ posterior weights do not match observations");
         }
-        long double integral_mean = 0.0L;
-        for (Eigen::Index index = 0; index < node.weights.size(); ++index) {
-            integral_mean += static_cast<long double>(node.weights[index]) *
-                             static_cast<long double>(targets[index]);
+        linalg::ExactAccumulator<2> integral_mean;
+        linalg::ExactTripleSum noise;
+        for (Eigen::Index i = 0; i < node.weights.size(); ++i) {
+            integral_mean.addProduct(node.weights[i], targets[i]);
+            noise.addTripleProduct(
+                node.weights[i], node.weights[i],
+                posterior.noise_scale * (noises[i] + posterior.extra_noise_variance));
         }
-        node.mean = static_cast<double>(integral_mean);
+        node.mean = integral_mean.value();
         if (!std::isfinite(node.mean)) {
             throw std::runtime_error("posterior integral mean is not finite");
         }
@@ -2297,8 +2376,8 @@ public:
         if (node.mean_shift_variance < 0.0) {
             node.mean_shift_variance = 0.0;
         }
-        node.raw_variance = node.prior_variance - node.explained_variance +
-                            node.mean_shift_variance;
+        residual.add(node.prior_variance);
+        node.raw_variance = residual.value();
         // NaN compares false against the old `< -roundoff` test, and
         // std::max(0, NaN) is 0, which reports a false certain integral.
         if (!std::isfinite(node.raw_variance) ||
@@ -2307,10 +2386,7 @@ public:
                 "posterior integral variance is materially negative");
         }
         node.raw_variance = std::max(0.0, node.raw_variance);
-        node.aleatoric_variance =
-            (node.weights.array().square() * posterior.noise_scale *
-             (noises.array() + posterior.extra_noise_variance))
-                .sum();
+        node.aleatoric_variance = noise.value();
         if (!std::isfinite(node.aleatoric_variance) ||
             node.aleatoric_variance < 0.0) {
             throw std::runtime_error(
@@ -2329,8 +2405,11 @@ public:
             throw std::runtime_error(
                 "posterior integral variance is materially negative");
         }
-        node.aleatoric_variance =
-            std::min(node.aleatoric_variance, node.variance);
+        // A Student-t amplitude is part of the model. The LOO diagnostic
+        // scales the reported uncertainty only for fixed-amplitude fits.
+        const double model = posterior.student_t ? node.variance : node.raw_variance;
+        node.aleatoric_variance = std::min(node.aleatoric_variance, model);
+        node.gp_variance = model - node.aleatoric_variance;
         node.epistemic_variance = node.variance - node.aleatoric_variance;
         if (!std::isfinite(node.epistemic_variance) ||
             node.epistemic_variance < 0.0) {
@@ -2358,55 +2437,12 @@ public:
     {
         requireTrained();
         requireBox(lower, upper, config_.dimension);
-        std::vector<NodeIntegral> nodes;
-        nodes.reserve(posteriors_.size());
-        BayesianQuadratureIntegralReport report;
-        report.loo_predictive_scale = 0.0;
+        IntegralMoments moments(posteriors_.size());
         for (const Posterior& posterior: posteriors_) {
-            nodes.push_back(nodeIntegral(posterior, lower, upper));
-            const NodeIntegral& node = nodes.back();
-            report.mean += posterior.weight * node.mean;
-            report.prior_integral_variance +=
-                posterior.weight * node.prior_variance;
-            report.explained_variance +=
-                posterior.weight * node.explained_variance;
-            report.mean_shift_variance +=
-                posterior.weight * node.mean_shift_variance;
-            report.aleatoric_variance +=
-                posterior.weight * node.aleatoric_variance;
-            report.gp_variance += posterior.weight * node.epistemic_variance;
-            report.epistemic_variance +=
-                posterior.weight * node.epistemic_variance;
-            report.loo_calibration_scale +=
-                posterior.weight * (posterior.loo_scale - 1.0);
-            report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
-            const double roundoff =
-                kVarianceRoundoffFactor *
-                std::numeric_limits<double>::epsilon() *
-                (node.prior_variance + node.explained_variance +
-                 std::abs(node.mean_shift_variance));
-            report.numerical_abs_tolerance =
-                std::max(report.numerical_abs_tolerance, roundoff);
-            report.tp_variance_scale +=
-                posterior.weight * (posterior.tp_scale - 1.0);
-            report.condition_number +=
-                posterior.weight * posterior.condition_number;
-            report.effective_nugget += posterior.weight * posterior.nugget;
+            moments.add(posterior, nodeIntegral(posterior, lower, upper));
         }
-        for (std::size_t index = 0; index < nodes.size(); ++index) {
-            const double delta = nodes[index].mean - report.mean;
-            report.hyperparameter_variance +=
-                posteriors_[index].weight * delta * delta;
-        }
-        report.variance = report.aleatoric_variance +
-                          report.epistemic_variance +
-                          report.hyperparameter_variance;
-        report.observation_noise_variance = report.aleatoric_variance;
-        report.variance_model = report.observation_noise_variance +
-                                report.gp_variance +
-                                report.hyperparameter_variance;
+        auto report = moments.finish(posteriors_);
         report.measure_mass = product(upper - lower);
-        report.quadrature_models = static_cast<int>(posteriors_.size());
         if ((config_.kernel == Kernel::Matern32Isotropic ||
              config_.kernel == Kernel::Matern52Isotropic) &&
             config_.dimension > 1) {
@@ -2488,11 +2524,7 @@ public:
         const MaternMixture* rule =
             !matern ? nullptr
                     : (matern32 ? &matern32Mixture() : &matern52Mixture());
-        std::vector<NodeIntegral> nodes;
-        nodes.reserve(posteriors_.size());
-        BayesianQuadratureIntegralReport report;
-        report.loo_predictive_scale = 0.0;
-        report.measure_mass = 1.0;
+        IntegralMoments moments(posteriors_.size());
         for (const Posterior& posterior: posteriors_) {
             const Eigen::MatrixXd& design = posteriorLocations(posterior);
             NodeIntegral node;
@@ -2601,48 +2633,10 @@ public:
                 }
             }
             completeNode(posterior, basisMoment(1.0, measure.mean), node);
-            nodes.push_back(node);
-            report.mean += posterior.weight * node.mean;
-            report.prior_integral_variance +=
-                posterior.weight * node.prior_variance;
-            report.explained_variance +=
-                posterior.weight * node.explained_variance;
-            report.mean_shift_variance +=
-                posterior.weight * node.mean_shift_variance;
-            report.aleatoric_variance +=
-                posterior.weight * node.aleatoric_variance;
-            report.gp_variance += posterior.weight * node.epistemic_variance;
-            report.epistemic_variance +=
-                posterior.weight * node.epistemic_variance;
-            report.loo_calibration_scale +=
-                posterior.weight * (posterior.loo_scale - 1.0);
-            report.loo_predictive_scale += posterior.weight * posterior.loo_rms;
-            const double roundoff =
-                kVarianceRoundoffFactor *
-                std::numeric_limits<double>::epsilon() *
-                (node.prior_variance + node.explained_variance +
-                 std::abs(node.mean_shift_variance));
-            report.numerical_abs_tolerance =
-                std::max(report.numerical_abs_tolerance, roundoff);
-            report.tp_variance_scale +=
-                posterior.weight * (posterior.tp_scale - 1.0);
-            report.condition_number +=
-                posterior.weight * posterior.condition_number;
-            report.effective_nugget += posterior.weight * posterior.nugget;
+            moments.add(posterior, node);
         }
-        for (std::size_t index = 0; index < nodes.size(); ++index) {
-            const double delta = nodes[index].mean - report.mean;
-            report.hyperparameter_variance +=
-                posteriors_[index].weight * delta * delta;
-        }
-        report.variance = report.aleatoric_variance +
-                          report.epistemic_variance +
-                          report.hyperparameter_variance;
-        report.observation_noise_variance = report.aleatoric_variance;
-        report.variance_model = report.observation_noise_variance +
-                                report.gp_variance +
-                                report.hyperparameter_variance;
-        report.quadrature_models = static_cast<int>(posteriors_.size());
+        auto report = moments.finish(posteriors_);
+        report.measure_mass = 1.0;
         if (rule != nullptr) {
             const double axes =
                 product ? static_cast<double>(config_.dimension) : 1.0;
