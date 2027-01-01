@@ -48,7 +48,7 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
     const gpr::Coord& x_in, const gpr::FieldMatrixIdx& types_in);
 
 /**
- * @brief Solves the assignment problem using the Hungarian algorithm.
+ * @brief Find the minimum cost matching with rgsafemath.
  *
  * Given a cost matrix, this function finds the minimum cost assignment of
  * workers to jobs, which is equivalent to finding the minimum total distance
@@ -56,7 +56,7 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
  *
  * @param cost_matrix A square matrix where cost_matrix(i, j) is the cost of
  * assigning worker i to job j.
- * @return The minimum total cost of the optimal assignment.
+ * @return The minimum total cost, or positive infinity on failure.
  */
 double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix);
 
