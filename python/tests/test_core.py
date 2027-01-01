@@ -308,8 +308,13 @@ class TestDefaultParameters:
         assert gpridge.default_gpr_parameters()["use_rigid_null_deflation"] is False
         gp = gpridge._core.GaussianProcessRegression()
         assert gp.rigid_null_deflation_enabled() is False
-        gp.set_rigid_null_deflation(True)
-        assert gp.rigid_null_deflation_enabled() is True
+        if gpridge._core.backend_name() in {"scalapack", "slate"}:
+            with pytest.raises(gpridge.InvalidArgumentError, match="ScaLAPACK"):
+                gp.set_rigid_null_deflation(True)
+            assert gp.rigid_null_deflation_enabled() is False
+        else:
+            gp.set_rigid_null_deflation(True)
+            assert gp.rigid_null_deflation_enabled() is True
         gp.set_rigid_null_deflation(False)
         assert gp.rigid_null_deflation_enabled() is False
         assert gp.get_fit_rows() == 5
