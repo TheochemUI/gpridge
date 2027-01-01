@@ -563,7 +563,7 @@ TEST(ParameterLoading, ExplicitCustomPriorRoundTripsAndZeroIsStillRejected)
 
 TEST(ParameterLoading, SchemaVersionFiveRoundTripsAndRejectsNewerVersions)
 {
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 8u);
 
     const auto cfg = twoAtomsForCapnpInit();
 
@@ -730,7 +730,7 @@ TEST(ParameterLoading, SchemaVersionFiveOmittedPriorUsesPublishedDefault)
 
     gpr::io::UnifiedConfigMessage unified(path.string());
     EXPECT_EQ(unified.reader().getSchemaVersion(), 5u);
-    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 7u);
+    EXPECT_EQ(gpr::schema::CURRENT_SCHEMA_VERSION, 8u);
     gpr::InputParameters via;
     gpr::io::applyDimerConfigFromCapnp(unified.reader(), via);
     EXPECT_DOUBLE_EQ(via.prior_mu.value, 0.0);

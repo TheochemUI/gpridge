@@ -6,7 +6,8 @@ conda-forge libscalapack.so DT_NEEDs libblas.so.3/liblapack.so.3 which
 symlink to libopenblasp-*.so. Either maps cblas_sgemm_batch into gprn
 even after libgpridge static-includes libopenblas.a, and torch AOTI then
 SIGSEGVs at 0x160. The copy lives in the build dir so the donor tree is
-not mutated.
+not mutated. Rename the copy's BLAS imports to private aliases so loading
+it cannot redirect a model's Fortran BLAS calls into the static archive.
 
 An explicit runtime directory replaces the donor's library search path,
 so the copy resolves its Fortran dependencies in the host environment.
@@ -28,16 +29,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from openblas_symbols import PREFIX, archive_symbols, dynamic_symbols, write_response
 
 NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 OPENBLAS_RE = re.compile(r"^libopenblas", re.IGNORECASE)
 BLAS_ALIAS_RE = re.compile(r"^lib(?:c?blas|lapacke?)\.so(?:\.|$)", re.IGNORECASE)
-HIDDEN_SYMBOL_PREFIXES = (
-    "cblas_",
-    "openblas_",
-    "sgemm_batch",
-    "dgemm_batch",
-)
 
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -77,52 +75,48 @@ def _openblas_needed(binary: Path, search_dirs: list[Path]) -> list[str]:
     ]
 
 
-def _write_undef_rsp(src: Path, archive: Path, rsp_path: Path) -> int:
-    if not archive.is_file():
-        print(f"{archive}: not a file", file=sys.stderr)
-        return 1
-    undef_proc = _run(["nm", "-u", str(src)])
-    if undef_proc.returncode != 0:
-        print(
-            f"{src}: nm -u failed: "
-            + (
-                undef_proc.stderr.strip()
-                or undef_proc.stdout.strip()
-                or f"exit {undef_proc.returncode}"
-            ),
-            file=sys.stderr,
+def _symbols(binary: Path) -> tuple[set[str], set[str]]:
+    """A stripped library retains its dynamic symbol table."""
+    proc = _run(["nm", "-D", str(binary)])
+    if proc.returncode:
+        raise SystemExit(f"{binary}: nm -D failed: {proc.stderr}")
+    return dynamic_symbols(proc.stdout)
+
+
+def _bind_private(
+    dst: Path, archive: Path, rsp_path: Path, patchelf: str, dropped: bool
+) -> None:
+    defined = archive_symbols(archive)
+    imports, exports = _symbols(dst)
+    # Leave imports from an independent provider such as FlexiBLAS intact.
+    names = imports & defined if dropped else set()
+    # ScaLAPACK defines some LAPACK auxiliaries itself. Its internal
+    # references must still select its own routines, distinct from the
+    # archive aliases that libgpridge supplies to its callers.
+    shadow = exports & defined
+    owner = re.sub(r"[^A-Za-z0-9_]", "_", dst.stem)
+    rename = {name: PREFIX + name for name in names}
+    rename.update({name: f"gpridge_{owner}_{name}" for name in shadow})
+    if rename:
+        with TemporaryDirectory(dir=dst.parent) as directory:
+            mapping = Path(directory) / "symbols"
+            mapping.write_text(
+                "".join(f"{name} {rename[name]}\n" for name in sorted(rename)),
+                encoding="utf-8",
+            )
+            proc = _run([patchelf, "--rename-dynamic-symbols", str(mapping), str(dst)])
+            if proc.returncode:
+                raise SystemExit(
+                    f"{dst}: patchelf with --rename-dynamic-symbols is required: "
+                    + proc.stderr.strip()
+                )
+        actual = _symbols(dst)
+        expected = tuple(
+            {rename.get(name, name) for name in group} for group in (imports, exports)
         )
-        return 1
-    archive_proc = _run(["nm", "-g", "--defined-only", str(archive)])
-    if archive_proc.returncode != 0:
-        print(
-            f"{archive}: nm -g --defined-only failed: "
-            + (
-                archive_proc.stderr.strip()
-                or archive_proc.stdout.strip()
-                or f"exit {archive_proc.returncode}"
-            ),
-            file=sys.stderr,
-        )
-        return 1
-    undef_syms = {
-        parts[-1]
-        for line in undef_proc.stdout.splitlines()
-        if (parts := line.split()) and len(parts) >= 2 and parts[-2] == "U"
-    }
-    defined_syms: set[str] = set()
-    for line in archive_proc.stdout.splitlines():
-        parts = line.split()
-        if len(parts) == 3 and parts[1] in {"T", "W", "D", "B", "R"}:
-            defined_syms.add(parts[2])
-    matched = sorted(
-        sym
-        for sym in (undef_syms & defined_syms)
-        if not sym.startswith(HIDDEN_SYMBOL_PREFIXES)
-    )
-    rsp_path.parent.mkdir(parents=True, exist_ok=True)
-    rsp_path.write_text("".join(f"-u {sym}\n" for sym in matched), encoding="utf-8")
-    return 0
+        if actual != expected:
+            raise SystemExit(f"{dst}: unexpected symbols after BLAS renaming")
+    write_response(names, rsp_path)
 
 
 def main(argv: list[str]) -> int:
@@ -169,10 +163,7 @@ def main(argv: list[str]) -> int:
     # then fails with "open: Permission denied".
     dst.chmod(dst.stat().st_mode | 0o200)
     leftover = _openblas_needed(dst, search_dirs)
-    if not leftover and runtime_directory is None:
-        if ns.write_undef_rsp is not None:
-            ns.write_undef_rsp.parent.mkdir(parents=True, exist_ok=True)
-            ns.write_undef_rsp.write_text("", encoding="utf-8")
+    if not leftover and runtime_directory is None and ns.archive is None:
         print(f"{dst}: no DT_NEEDED libopenblas")
         return 0
     patchelf = shutil.which("patchelf")
@@ -229,13 +220,7 @@ def main(argv: list[str]) -> int:
         print(f"{dst}: still DT_NEEDs {still}", file=sys.stderr)
         return 1
     if ns.write_undef_rsp is not None:
-        if leftover:
-            rc = _write_undef_rsp(src, ns.archive, ns.write_undef_rsp)
-            if rc != 0:
-                return rc
-        else:
-            ns.write_undef_rsp.parent.mkdir(parents=True, exist_ok=True)
-            ns.write_undef_rsp.write_text("", encoding="utf-8")
+        _bind_private(dst, ns.archive, ns.write_undef_rsp, patchelf, bool(leftover))
     print(f"{dst}: dropped {leftover}")
     return 0
 

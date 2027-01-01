@@ -91,6 +91,28 @@ using NEBBatchOracle =
         const std::vector<Eigen::VectorXd>& positions)>;
 
 /**
+ * @brief Analytic Hessian-vector product oracle: (positions, direction) ->
+ *        H(positions) * direction (d(grad E)/dR * direction).
+ *
+ * Returns an empty vector when analytic HVP is unavailable on the underlying
+ * potential so callers can fall back to finite differences.
+ */
+using NEBHvpOracle = std::function<Eigen::VectorXd(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction)>;
+
+/**
+ * @brief Batched analytic Hessian-vector product oracle:
+ *        (positions, directions) -> H(positions) * directions.
+ *
+ * `directions` is `dof x n_dirs` (one Cartesian direction per column) and the
+ * returned matrix has the same `dof x n_dirs` shape. Returns an empty matrix
+ * when batched analytic HVP is unavailable on the underlying potential so
+ * callers can fall back to single-vector HVP or finite differences.
+ */
+using NEBHvpBatchOracle = std::function<Eigen::MatrixXd(
+    const Eigen::VectorXd& positions, const Eigen::MatrixXd& directions)>;
+
+/**
  * @brief Posterior variance estimator for one joint oracle observation.
  *
  * The returned record contains the energy variance and every gradient
@@ -251,6 +273,18 @@ struct GPNEBConfig {
     /// point. Not used while ~oracle_evaluation_context~ is set, since
     /// that hook acts per point.
     NEBBatchOracle batch_oracle;
+    /// Optional analytic Hessian-vector product oracle: when set and
+    /// active, block-Lanczos certification evaluates exact H(x) * v instead
+    /// of finite-difference force pairs.
+    NEBHvpOracle hvp_oracle;
+    /// Optional batched analytic Cartesian Hessian-vector product oracle
+    /// (column-wise `dof x n_dirs` directions -> `dof x n_dirs` actions)
+    /// for multi-vector block-Lanczos saddle-index certification.
+    NEBHvpBatchOracle hvp_batch_oracle;
+    /// Optional capability predicate for lazy potentials behind `hvp_oracle`
+    /// and `hvp_batch_oracle`. When unset, a non-empty callback is treated
+    /// as available.
+    std::function<bool()> has_hvp_oracle;
     /// pot::OracleBatchLayout::chunk for every oracle step: 0 shares the
     /// points out one by one and evaluates a rank's points in one call;
     /// K cuts a step into contiguous chunks of K points, so an engine
@@ -581,6 +615,8 @@ struct GPNEBConfig {
     bool use_zbl_prior_mean = false;
     // Teng/Bao Morse force-field prior mean. Default off.
     bool use_ff_prior_mean = false;
+    /// rgpot potential used as the residual prior mean. Empty selects none.
+    std::string prior_mean_potential;
     // Learn the likelihood noise sigma2 as an SCG hyperparameter
     // (Empirical Bayes on the joint [E,F] misfit scale). Honored under
     // the NLML objective; the noise floor still applies after each
@@ -695,6 +731,8 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // Descriptor of the environment residual candidate: soap (default) or ace.
+    std::string environment_residual_descriptor = "soap";
     // Descriptor chart of the pullback-metric correction kernel: off, soap,
     // ace or morse. With metric_kernel_only it replaces the other candidates.
     std::string metric_kernel = "off";
@@ -1285,6 +1323,11 @@ struct GPNEBConfig {
     std::function<void(const std::vector<Eigen::VectorXd>& history,
                        const std::vector<Eigen::VectorXd>& live)>
         gp_local_row_probe;
+
+    /// gp-state.npz loaded into the session before the search. Empty
+    /// leaves the session unseeded. A directory or an output path is
+    /// resolved the same way as the driver's --restart flag.
+    std::string restart_state_path;
 };
 
 namespace detail {
@@ -3849,6 +3892,10 @@ struct GPNEBResult {
     /// The stencil was measured and did not resolve an index. A following
     /// saddle stage also receives a minimum, with no negative mode, this way.
     bool force_stop_inconclusive = false;
+    /// Stencils of this result. A session copies its cache here before
+    /// the certificate, so a resumed band reuses its own measurements
+    /// and not those of another potential.
+    std::shared_ptr<ForceStopStencilCache> force_stop_stencil_cache;
     Eigen::MatrixXd force_stop_positions;
     /// Orthonormal Cartesian directions of that stencil, one column each.
     Eigen::MatrixXd force_stop_directions;

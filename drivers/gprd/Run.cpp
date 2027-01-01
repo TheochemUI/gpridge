@@ -3,8 +3,11 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <iostream>
+#include <vector>
 
 #include "drivers/gprd/Gprd.h"
+#include "drivers/gprd/ResolvedRun.h"
 
 namespace gprd::driver {
 
@@ -27,7 +30,9 @@ int runGprd(int argc, char** argv)
 
     // --help, --version and a rejected argv call std::exit inside parseCli.
     // std::exit skips destructors, so parse before MPI_Init; otherwise
-    // MPI_Finalize never runs.
+    // MPI_Finalize never runs. --params replaces argv before that parse so
+    // the stored command is what the run resolves.
+    gpr::cli::DriverRecord record("gprd", argc, argv);
     auto cli = parseCli(argc, argv);
     [[maybe_unused]] gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
@@ -46,6 +51,8 @@ int runGprd(int argc, char** argv)
     gpr::linalg::configureEnvironmentGpu(cli.environment_gpu_library);
     gpr::linalg::configureTrainingProductLibrary(cli.training_product_library);
     applyNwchemSafeGpDefaults(cli);
+    prepareRecord(record, cli, shouldReportProcessStatus());
+    long driver_calls = 0;
     atmd::AtomicDimer atomic_dimer;
     std::array<double, 9> validation_cell{};
     bool oracle_stencil_ok = cli.oracle_stencil_output.empty();
@@ -185,6 +192,8 @@ int runGprd(int argc, char** argv)
             const int status = fitSeededObservations(
                 atomic_dimer, cli.gp_fit_only, cli.gp_fit_warm_start,
                 cli.gp_fit_full_data);
+            if (!record.write(pot::oracleEvaluations()) && status == 0)
+                return EXIT_FAILURE;
             return status;
         }
 #ifdef USE_READCON_DB
@@ -270,8 +279,8 @@ int runGprd(int argc, char** argv)
                 pot::recordEngineProvenance(engine_report);
             }
             auto potential = pot::EnginePotential::wrap(engine);
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
-                               oracle_stencil_ok);
+            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
+                                              validation_cell, oracle_stencil_ok);
         } else {
 #ifdef USE_CAPNP
             if (native_request.potential == "nwchem" &&
@@ -303,8 +312,8 @@ int runGprd(int argc, char** argv)
                 pot::makeRgpotPotential(native_request);
             auto potential =
                 pot::PotentialWrapper::from_rgpot(std::move(backend));
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
-                               oracle_stencil_ok);
+            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
+                                              validation_cell, oracle_stencil_ok);
         }
     } else {
         if (cli.potential_set) {
@@ -331,8 +340,8 @@ int runGprd(int argc, char** argv)
         gprd::detail::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
-            executeDimerSearch(atomic_dimer, potential, cli, validation_cell,
-                               oracle_stencil_ok);
+            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
+                                              validation_cell, oracle_stencil_ok);
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';
@@ -350,6 +359,7 @@ int runGprd(int argc, char** argv)
 #endif
     }
 
+    if (!record.write(driver_calls)) gp_state_write_failed = true;
     const int search_exit_code = atmd::convergenceExitCode(atomic_dimer);
     const int exit_code = search_exit_code == EXIT_SUCCESS && !oracle_stencil_ok
                               ? 2

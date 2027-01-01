@@ -144,7 +144,7 @@ surfaces = ["toml", "capnp", "cli"]
 key = "band.endpoint_assign"
 type = "bool"
 default = "`true`"
-doc = "Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity."
+doc = "Pair atoms within each species before interpolation. Keep the input pairing when a swap would change the reaction."
 capnp = "NebParams.endpointAssign"
 cli = "`--endpoint-assign`"
 surfaces = ["toml", "capnp", "cli"]
@@ -205,9 +205,9 @@ surfaces = ["toml", "capnp", "cli"]
 
 [[option]]
 key = "band.vibrational_stencil"
-type = "string: `full`, `vibrational`"
+type = "string: `full`, `vibrational`, `lanczos`"
 default = "`full`"
-doc = "Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil."
+doc = "Coordinates a true-oracle Hessian stencil displaces, or the solver that certifies the index. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. lanczos runs rgsaddle block-Lanczos index certification. TOML: [band] vibrational_stencil."
 capnp = "NebParams.vibrationalStencil"
 cli = "`--vibrational-stencil`"
 surfaces = ["toml", "capnp", "cli"]

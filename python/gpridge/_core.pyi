@@ -23,8 +23,8 @@ def assess_traced_irc(
     saddle: NDArray[np.float64],
     reactant: NDArray[np.float64],
     product: NDArray[np.float64],
-    forward: NDArray[np.float64],
-    reverse: NDArray[np.float64],
+    forward: NDArray[np.float64] | Observation,
+    reverse: NDArray[np.float64] | Observation,
     force_tolerance: float,
     hessian_step: float = 0.01,
     check_minimum: Callable[[str, NDArray[np.float64], NDArray[np.float64]], bool]
@@ -83,6 +83,8 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG = 0
     INLA = 1
     MAP_LBFGS = 2
+    RGMIN_SCG = 3
+    RGMIN_OPT = 4
 
 class HyperparameterObjectiveMode(IntEnum):
     """Hyperparameter objective used to score theta."""
@@ -109,10 +111,11 @@ class NEBMode(IntEnum):
     GP_LOCAL = 5
 
 class VibrationalStencil(IntEnum):
-    """Coordinates a true-oracle Hessian stencil displaces."""
+    """Coordinates a true-oracle Hessian stencil displaces, or block-Lanczos."""
 
     Full = 0
     Vibrational = 1
+    Lanczos = 2
 
 class ConvergenceNorm(IntEnum):
     """Norm of the band force that the convergence test reads."""
@@ -1588,6 +1591,13 @@ class GaussianProcessRegression:
     def rigid_null_deflation_enabled(self) -> bool:
         """Return whether rigid-motion nullspace deflation is enabled."""
         ...
+    def set_prior_mean_potential(self, spec: str) -> None:
+        """Rgpot potential used as the residual prior mean.
+
+        Empty clears it. Combining it with the ZBL or Morse prior mean
+        raises ``InvalidArgumentError`` and leaves the previous mean.
+        """
+        ...
     def set_fit_rows(self, rows: int) -> None:
         """Set how many training observations the hyperparameter fit uses at
         most. 0 fits on every one, and the fit is then independent of their
@@ -1658,6 +1668,11 @@ class GaussianProcessRegression:
         stopped it, or it failed before the cap. A chemistry-factorized grid
         that selects a scale reports library. An atomic-environment fit
         reports budget or library for that optimizer.
+        """
+        ...
+    def fit_kept(self) -> tuple[bool, str, float, list[float]]:
+        """Whether the last train kept its length scales, the stop reason,
+        the last likelihood and those scales.
         """
         ...
     def predict_hessian(self, positions: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -2429,10 +2444,53 @@ def neb_request_vibrational_stencil(mode: int) -> None:
     """Stencil of the next non-local NEB search on this thread.
 
     ``0`` measures every coordinate. ``1`` measures the vibrational directions
-    and can resolve a borderline mode that ``0`` leaves unresolved. A local or
+    and can resolve a borderline mode that ``0`` leaves unresolved. ``2`` runs
+    rgsaddle block-Lanczos index certification. A local or
     periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
     ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
     discard a pending request."""
+    ...
+
+def neb_request_rgmin_method(name: str) -> None:
+    """Status: rgmin method of the next RGMIN_OPT band on this thread."""
+    ...
+
+def neb_request_restart(path: str) -> None:
+    """Status: restart the next band from this archive."""
+    ...
+
+def build_report() -> str:
+    """Library version, the commit when the build recorded one, and the
+    versions of the linked libraries."""
+    ...
+
+def tile_threads() -> int:
+    """Requested kernel-tile threads."""
+    ...
+
+def set_tile_threads(threads: int) -> None:
+    """Status: kernel tile threads."""
+    ...
+
+class NamedPotential:
+    def __init__(self, name: str, parameters: str) -> None: ...
+    def energy(
+        self, positions: np.ndarray, atomic_nrs: np.ndarray, box: np.ndarray
+    ) -> float: ...
+
+def potential_from_name(name: str, parameters: str) -> NamedPotential:
+    """Status: a named rgpot potential or a runtime engine library."""
+    ...
+
+def minimize_potential(
+    pot: NamedPotential,
+    atomic_nrs: np.ndarray,
+    box: np.ndarray,
+    x_init: np.ndarray,
+    atoms: AtomsConfig,
+    max_iter: int,
+) -> tuple[list[float], float, list[float], bool, int]:
+    """Status: gp_minimize on a named potential."""
     ...
 
 def neb_search_potential(
@@ -2721,6 +2779,14 @@ class AtomicDimer:
     def get_profile_dimer_times(self) -> bool:
         """Return whether dimer phase timing output is enabled."""
         ...
+    def set_use_sella_internal(self, enabled: bool) -> None:
+        """Use automatic redundant-internal Sella partitioned-RFO with analytic
+        GP HVP for surrogate relaxation."""
+        ...
+    def get_use_sella_internal(self) -> bool:
+        """Return whether automatic internal Sella surrogate relaxation is
+        enabled."""
+        ...
     def get_active_set_change_count(self) -> int:
         """Number of times activateFrozenAtoms grew the active frozen set (the
         bloat / stale-history stressor; CuH2-step demonstrator).
@@ -2741,6 +2807,13 @@ def set_linalg_threads(threads: int) -> None:
     Call this before constructing models. Workers share tiles and panels.
     Each Eigen or OpenBLAS product uses one thread. This also sets the
     OpenMP team size. A value below 1 raises ``InvalidArgumentError``.
+    """
+    ...
+
+def set_prior_mean_potential(spec: str) -> None:
+    """Thread-local rgpot potential used as the residual prior mean.
+
+    Empty clears it. A search that builds its own model reads it.
     """
     ...
 

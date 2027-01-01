@@ -15,7 +15,9 @@
 #include <functional>
 #include <iomanip>
 #include <limits>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -1072,14 +1074,22 @@ struct OracleMemory {
         return rows.find(Key{position}) != rows.end();
     }
 
-    void add(const Eigen::VectorXd& position, double energy,
+    /// @brief Accept a repeated row only when the energy and gradient agree.
+    bool add(const Eigen::VectorXd& position, double energy,
              const Eigen::VectorXd& gradient)
     {
         if (position.size() == 0 || gradient.size() != position.size() ||
             !position.allFinite() || !gradient.allFinite() ||
             !std::isfinite(energy))
-            return;
-        rows.emplace(Key{position}, Row{energy, gradient});
+            return false;
+        const auto [it, added] =
+            rows.emplace(Key{position}, Row{energy, gradient});
+        if (added) return true;
+        const Row& saved = it->second;
+        const auto n = static_cast<std::size_t>(gradient.size());
+        return std::memcmp(&saved.energy, &energy, sizeof(double)) == 0 &&
+               std::memcmp(saved.gradient.data(), gradient.data(),
+                           n * sizeof(double)) == 0;
     }
 };
 
@@ -1175,6 +1185,12 @@ struct TracedIrcEnds {
     std::function<bool(const char*, const Eigen::VectorXd&,
                        const Eigen::MatrixXd&)>
         check_minimum = {};
+
+    /// Energy and Cartesian gradient at the corresponding final point on
+    /// this surface. The independent check still measures its own centre.
+    using Measurement = endpoint_detail::OracleMemory::Row;
+    std::optional<Measurement> forward_measurement = {};
+    std::optional<Measurement> reverse_measurement = {};
 };
 
 /// Relax the deposited endpoints once, walk downhill both ways from the
@@ -1225,6 +1241,15 @@ EndpointConnectivityReport reportEndpointConnectivity(
     if (known != nullptr) {
         for (const KnownOracleRow& row: *known)
             memory.add(row.position, row.energy, row.gradient);
+    }
+    if (traced != nullptr) {
+        const auto remember = [&](const Eigen::VectorXd& x, const auto& row) {
+            if (row && !memory.add(x, row->energy, row->gradient))
+                throw std::invalid_argument(
+                    "invalid or conflicting IRC endpoint measurement");
+        };
+        remember(traced->forward, traced->forward_measurement);
+        remember(traced->reverse, traced->reverse_measurement);
     }
     int* call_bucket = &report.calls_deposit;
     state.oracle = [&](const Eigen::VectorXd& position, double& energy,

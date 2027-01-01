@@ -60,6 +60,7 @@
 #include "gpr/Enums.h"
 #include "gpr/PublicLayout.h"
 #include "gpr/linalg/BackendContext.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/linop/CovarianceSolver.h"
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
@@ -93,6 +94,10 @@ namespace gpr {
 
 namespace tests {
 class GaussianProcessRegressionTest;
+}
+
+namespace priors {
+class PotentialPriorMean;
 }
 
 namespace laplace {
@@ -600,12 +605,33 @@ public:
     {
         return active_posterior_refits_;
     }
-    /// Compare pair, SOAP and pair+SOAP corrections on the same conditional
-    /// observations. SOAP is selected only if NLML and geometry LOO improve.
+    /// @brief Atomic environment descriptor used by `--gp-environment-residuals`.
+    enum class EnvironmentResidualDescriptor { Soap, Ace };
+    /// Compare pair, environment (SOAP or ACE) and pair+environment
+    /// corrections on the same conditional observations. Selected only if NLML
+    /// and geometry LOO improve.
     void setEnvironmentResiduals(bool enabled);
     [[nodiscard]] bool environmentResidualsEnabled() const noexcept
     {
         return environment_residuals_;
+    }
+    /// @brief Select the descriptor (SOAP or ACE) used when
+    /// `setEnvironmentResiduals(true)` fits atomic environment corrections.
+    void setEnvironmentResidualDescriptor(
+        EnvironmentResidualDescriptor descriptor);
+    [[nodiscard]] EnvironmentResidualDescriptor environmentResidualDescriptor()
+        const noexcept
+    {
+        return environment_residual_descriptor_;
+    }
+    /// @brief Parse the environment residual descriptor name (`soap` or `ace`).
+    [[nodiscard]] static EnvironmentResidualDescriptor
+    environmentResidualDescriptorFromName(std::string_view name)
+    {
+        if (name == "soap") return EnvironmentResidualDescriptor::Soap;
+        if (name == "ace") return EnvironmentResidualDescriptor::Ace;
+        throw std::invalid_argument(
+            "the environment residual descriptor must be soap or ace");
     }
     /// Compare an additive two-body correction, one squared-exponential per
     /// chemical pair type on the inverse distance summed over the pairs,
@@ -1246,6 +1272,21 @@ public:
     [[nodiscard]] std::vector<int> farthestPointObservationRows(
         const Observation& observation, int count) const;
 
+    /// @brief Certified greedy MAP-DPP observation selection on the fitted
+    /// stationary energy kernel Gram matrix, conditioned on @p protected_rows.
+    ///
+    /// Computes the symmetric positive-semidefinite energy kernel matrix
+    /// `K_ij = magn * exp(-0.5 * d_ij^2)` from the fitted covariance metric
+    /// and selects up to @p count rows maximizing `log det(K_SS)` via
+    /// `rgsafemath` certified rank-1 Schur updates, stopping early when the
+    /// largest remaining Schur residual is `<= min_gain`. Returned row indices
+    /// are sorted in ascending order. Returns an empty vector when the
+    /// covariance parameters are unavailable or @p count <= 0.
+    [[nodiscard]] std::vector<int> selectDppObservationRows(
+        const Observation& observation, int count,
+        const std::vector<char>& protected_rows = {}, double min_gain = 0.0,
+        double* log_det_out = nullptr) const;
+
     /**
      * @brief Per-observation influence on the band posterior.
      *
@@ -1331,6 +1372,28 @@ public:
      * @param image1 Observation at image 1
      */
     void calculatePotential(Observation& image1);
+
+    /**
+     * @brief True when the fitted posterior supports certified nearest-even
+     *        binary64 mean predictions through the adaptive SPD query ledger.
+     */
+    [[nodiscard]] bool canCertifyPosteriorMeanPrediction() const;
+
+    /**
+     * @brief Predict energy and gradient with certified nearest-even binary64
+     *        rounding for every query channel `k_*^T K^{-1} y`.
+     *
+     * Uses the dense MAP Cholesky factor as the iterative preconditioner inside
+     * `gpr::safemath::roundedSpdQueries` (uniform noise) or
+     * `gpr::safemath::roundedSpdQueriesDiag` (heteroscedastic noise) after
+     * proving a positive noise floor on the assembled training Gram matrix.
+     * Writes `query.E` and `query.G` and increments the potential-call counter
+     * only when every channel is certified; leaves `query` untouched and
+     * returns `false` otherwise.
+     */
+    [[nodiscard]] bool tryPredictCertifiedPotential(
+        Observation& query, safemath::AdaptiveQueryOptions options = {},
+        safemath::AdaptiveQueryStats* stats = nullptr);
 
     struct PreparedHssvdHessianVector {
         Coord R;
@@ -2164,10 +2227,12 @@ public:
         return kappa_max_;
     }
 
+    /// @brief Select the physical mean as one validated configuration.
+    void setPhysicalPriorMeans(bool zbl, bool morse, const std::string& spec);
+
     void setUseZBLPriorMean(bool use)
     {
-        use_zbl_prior_mean_ = use;
-        configureZBLPriorMean(atoms_config);
+        setPhysicalPriorMeans(use, use_ff_prior_mean_, prior_mean_potential_);
     }
     [[nodiscard]] bool getUseZBLPriorMean() const noexcept
     {
@@ -2179,8 +2244,7 @@ public:
     /// flags are set so the residual is not ZBL+Morse stacked.
     void setUseFFPriorMean(bool use)
     {
-        use_ff_prior_mean_ = use;
-        configureFFPriorMean(atoms_config);
+        setPhysicalPriorMeans(use_zbl_prior_mean_, use, prior_mean_potential_);
     }
     /// Quadratic mean carried by an accepted true-force secant. When a ZBL or
     /// Morse prior is already active the quadratic is the residual of that
@@ -2229,6 +2293,18 @@ public:
     {
         return use_ff_prior_mean_;
     }
+
+    /// @brief Residual prior mean from an rgpot potential spec.
+    ///
+    /// Empty restores the compiled default, which is no potential mean.
+    /// The spec cannot be combined with the ZBL or Morse prior mean.
+    void setPriorMeanPotential(const std::string& spec);
+    [[nodiscard]] const std::string& priorMeanPotential() const noexcept
+    {
+        return prior_mean_potential_;
+    }
+    [[nodiscard]] std::uint64_t priorMeanEvaluations() const noexcept;
+    [[nodiscard]] double priorMeanSeconds() const noexcept;
 
     void setLogTrainingGeometry(bool enabled) noexcept
     {
@@ -2663,6 +2739,11 @@ public:
     {
         return fps_options.history;
     }
+    /// @brief Number of latest configurations protected by FPS/DPP subset selection.
+    [[nodiscard]] int getOptimizationLatestPoints() const noexcept
+    {
+        return fps_options.latest_points;
+    }
     /// Policy for a subset fit that does not converge. True (default) refits
     /// on every retained row with every length scale active, which swaps the
     /// estimator for a different objective. False keeps the subset
@@ -2871,6 +2952,14 @@ public:
     {
         return last_fit_stop_reason_;
     }
+
+    /// Last raw marginal-likelihood objective of the current fit, before
+    /// the MAP penalty. Non-finite when that evaluation was. NaN before
+    /// the fit evaluates one.
+    [[nodiscard]] double lastMarginalLikelihood() const noexcept
+    {
+        return last_marginal_likelihood_;
+    }
     void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
@@ -2958,27 +3047,24 @@ public:
         return false;
 #endif
     }
-    /// The training covariance C. Under a resident device posterior the
-    /// host matrix is not kept; L L^T of the downloaded factor stands in and
-    /// reproduces C to the rounding of the factorization.
+    /// @brief Copy this model's active lower factor for diagnostics.
+    /// Collective when the factor is distributed across MPI ranks.
+    [[nodiscard]] EigenMatrix trainingLowerForTesting() const;
+
+    /// @brief Return the training covariance, reconstructing it from the
+    /// active factor when the backend keeps no dense host copy.
+    /// Collective when the factor is distributed across MPI ranks.
     [[nodiscard]] EigenMatrix trainingCovarianceForTesting() const
     {
 #ifdef GPR_LINALG_KOKKOS
         if (hasDevicePosterior()) {
-            const EigenMatrix lower =
-                getL().template triangularView<Eigen::Lower>();
+            const EigenMatrix lower = trainingLowerForTesting();
             return lower * lower.transpose();
         }
 #endif
-#ifdef GPR_LINALG_SCALAPACK
-        if (C.rows() == 0) {
-            const EigenMatrix lower = wholeRankCachedCholeskyFactor();
-            if (lower.rows() > 0 && lower.cols() == lower.rows()) {
-                return lower * lower.transpose();
-            }
-        }
-#endif
-        return C;
+        if (C.rows() > 0) return C;
+        const EigenMatrix lower = trainingLowerForTesting();
+        return lower * lower.transpose();
     }
     [[nodiscard]] std::size_t activeEnergyVarianceSolvesForTesting()
         const noexcept
@@ -4044,7 +4130,8 @@ private:
         const EigenMatrix& x1, const EigenMatrix& x2,
         const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
         std::vector<double>& cov_dist, int* desc,
-        linalg::BackendContext* workspace = nullptr, bool lower_only = false);
+        linalg::BackendContext* workspace = nullptr, bool lower_only = false,
+        bool include_constant = true);
 
     void calculateCholeskyPosteriorCovarianceDistributed(
         linalg::BackendContext& execution, const EigenMatrix& factor,
@@ -4511,6 +4598,7 @@ private:
     std::uint64_t atomic_environment_noise_revision_ = 0;
     bool atomic_environment_zbl_mean_ = false;
     bool atomic_environment_ff_mean_ = false;
+    std::string atomic_environment_potential_mean_;
     PriorMeanStatistic atomic_environment_prior_mean_statistic_ =
         PriorMeanStatistic::Mean;
     void fitAtomicEnvironmentModel(const Observation& observations,
@@ -4527,6 +4615,8 @@ private:
     Observation full_fit_observations_;
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
+    EnvironmentResidualDescriptor environment_residual_descriptor_ =
+        EnvironmentResidualDescriptor::Soap;
     bool additive_pair_residuals_ = false;
     MetricKernelChart metric_kernel_chart_ = MetricKernelChart::Off;
     bool metric_kernel_only_ = false;
@@ -4901,6 +4991,8 @@ private:
         /// them. The release set is the objective; the dimension is not.
         bool length_scale_ties = false;
         std::vector<bool> released_length_scales;
+        /// Empty unless the residual mean is an rgpot potential.
+        std::string potential_prior_mean;
 
         [[nodiscard]] bool operator==(const ScgStallScope&) const = default;
     };
@@ -4908,6 +5000,12 @@ private:
     int last_fit_iterations_ = 0;
     int last_fit_restarts_ = 0;
     const char* last_fit_stop_reason_ = "unset";
+    double last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
+
+    void rememberMarginalLikelihood(double value) noexcept
+    {
+        last_marginal_likelihood_ = value;
+    }
     bool last_scg_fallback_used_ = false;
     /// SCG stopped on its step and objective-change test with the MAP
     /// gradient above tolerance once; subsequent fits on the same objective
@@ -5180,6 +5278,8 @@ private:
     std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
     bool use_ff_prior_mean_ = false;
     std::unique_ptr<priors::MorsePriorMean> ff_prior_mean_;
+    std::string prior_mean_potential_;
+    std::unique_ptr<priors::PotentialPriorMean> potential_prior_mean_;
     bool secant_quadratic_prior_active_ = false;
     Eigen::VectorXd secant_reference_position_;
     Eigen::VectorXd secant_reference_gradient_;
@@ -5191,8 +5291,12 @@ private:
                                    Eigen::VectorXd& targets) const;
     void addSecantQuadraticPrior(Observation& observation) const;
     void addPhysicalPriorToObservation(Observation& observation) const;
-    void configureZBLPriorMean(const AtomsConfiguration& conf_info);
-    void configureFFPriorMean(const AtomsConfiguration& conf_info);
+    std::uint64_t prior_evaluations_ = 0;
+    double prior_seconds_ = 0.0;
+    void configurePhysicalPriorMeans(const AtomsConfiguration& frame,
+                                     bool zbl, bool morse,
+                                     const std::string& spec);
+    void dropFactorForPriorMeanChange();
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
         return use_zbl_prior_mean_ && zbl_prior_mean_ &&
@@ -5202,10 +5306,17 @@ private:
     {
         return use_ff_prior_mean_ && ff_prior_mean_ && ff_prior_mean_->active();
     }
-    /// Morse/FF takes precedence so both-on does not stack nuclear + chemical.
+    [[nodiscard]] bool potentialPriorMeanActive() const noexcept
+    {
+        return static_cast<bool>(potential_prior_mean_);
+    }
+    /// Potential, else Morse, else ZBL. The potential spec is refused when
+    /// either of the other two is on, so an inactive potential leaves the
+    /// Morse-then-ZBL choice unchanged.
     [[nodiscard]] bool priorMeanActive() const noexcept
     {
-        return ffPriorMeanActive() || zblPriorMeanActive();
+        return potentialPriorMeanActive() || ffPriorMeanActive() ||
+               zblPriorMeanActive();
     }
     void subtractPriorMeanFromTargets(const Coord& positions,
                                       Eigen::Index energy_count,
@@ -5467,7 +5578,13 @@ private:
     /// Kernel self variances in joint [E; G] order, without a covariance
     /// matrix between distinct query configurations.
     [[nodiscard]] Eigen::VectorXd observationKernelDiagonal(
-        const EigenMatrix& positions) const;
+        const EigenMatrix& positions, bool include_constant = true) const;
+    /// First training column without the constant, for differences in energy.
+    [[nodiscard]] Eigen::VectorXd predictionEnergyReference();
+    void evaluateSignalCrossCovariance(
+        const EigenMatrix& x1, const EigenMatrix& x2,
+        const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+        EigenMatrix& cross, bool serial_per_rank) const;
     [[nodiscard]] double kernelNuggetCoefficient(
         Eigen::Index observations) const;
     void applyKernelNugget(EigenMatrix& kernel,
@@ -5491,6 +5608,9 @@ private:
     /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of
     /// reassembling and refactorizing the whole covariance. The same design
     /// at the same theta reuses L.
+    // The covariance column belongs to the factor. Recapturing the
+    // operator signature for the predictive weights leaves it intact.
+    Eigen::VectorXd serial_reference_column_;
     struct SerialFactorSignature {
         EigenMatrix rows;
         Eigen::VectorXd indices;

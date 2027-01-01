@@ -30,6 +30,9 @@ struct GaussianProcessRegression::DistributedFactorState {
         EigenMatrix rows;
         Eigen::VectorXd indices;
         Eigen::VectorXd constant;
+        // Local entries of the first covariance column before the
+        // constant update. The other ranks contribute zero at each entry.
+        Eigen::VectorXd reference_column;
         Eigen::VectorXd noise;
         Eigen::VectorXd theta;
         AtomsConfiguration kernel_configuration;

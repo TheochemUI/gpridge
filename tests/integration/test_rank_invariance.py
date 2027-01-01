@@ -27,9 +27,12 @@ MPIRUN = shutil.which("mpirun") or shutil.which("mpiexec")
 # rounding drift that vanishes on power-of-two communicator trees.
 RANKS = (1, 2, 3, 4)
 
-# Each launched process writes its own standard output. A serial build run
-# under the launcher is several independent programs sharing one pipe, and
-# their reports interleave; the per-process files keep every report whole.
+# Each launched process writes its own standard output and exit status. A
+# serial build run under the launcher is several independent programs sharing
+# one pipe, and their reports interleave; the per-process files keep every
+# report whole. Returning 0 to mpirun for expected non-converged exits (2)
+# keeps Open MPI 5 / PRTE from aborting slower sibling serial ranks before they
+# finish writing band.con while preserving each rank's exit code in rc.<rank>.
 # A distributed build reports from its root process alone, so the files of
 # the other processes carry no report and only the reporting ones count.
 _PER_PROCESS = (
@@ -38,13 +41,17 @@ _PER_PROCESS = (
     'mkdir -p "$work"; '
     'if [ -d "$PWD/input" ]; then ln -s "$PWD/input" "$work/input"; fi; '
     'cd "$work"; '
-    'exec "$@" > "$0/stdout.$rank"'
+    '"$@" > "$0/stdout.$rank"; '
+    "rc=$?; "
+    'printf "%s\\n" "$rc" > "$0/rc.$rank"; '
+    'if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then exit 0; fi; '
+    'exit "$rc"'
 )
 
 
 def _launch(
     ranks: int, argv: list[str], cwd: Path, outputs: Path, **run_kwargs
-) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+) -> tuple[subprocess.CompletedProcess[str], list[str], list[int]]:
     outputs.mkdir(parents=True, exist_ok=True)
     cmd = [
         MPIRUN,
@@ -61,7 +68,8 @@ def _launch(
         cmd, cwd=cwd, capture_output=True, text=True, env=_gprn_env(), **run_kwargs
     )
     stdouts = [path.read_text() for path in sorted(outputs.glob("stdout.*"))]
-    return proc, stdouts
+    rcs = [int(path.read_text().strip()) for path in sorted(outputs.glob("rc.*"))]
+    return proc, stdouts, rcs
 
 
 def _reports(stdouts: list[str], marker: str) -> list[str]:
@@ -150,9 +158,12 @@ def _run(tmp_path: Path, ranks: int) -> tuple[list[str], str]:
         "--write-con",
         str(band),
     ]
-    proc, stdouts = _launch(ranks, argv, work, work / "stdout", timeout=600)
-    assert proc.returncode in (0, 2), proc.stdout + proc.stderr
+    proc, stdouts, rcs = _launch(ranks, argv, work, work / "stdout", timeout=600)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
+    assert len(rcs) == ranks, proc.stdout + proc.stderr
+    assert all(rc in (0, 2) for rc in rcs), f"unexpected rank exit codes: {rcs}"
+    assert len(set(rcs)) == 1, f"rank exit codes differ: {rcs}"
     reports = _reports(stdouts, "Oracle calls (to convergence)")
     bands = sorted((work / "stdout").glob("work.*/band.con"))
     assert len(bands) == len(reports), "each reporting process must write its band"
@@ -194,11 +205,12 @@ def _run_dimer(tmp_path: Path, ranks: int) -> list[str]:
     """The built-in CuH2 dimer example (gprd without arguments, from the
     repository root where its input/ directory lives): 18 oracle calls in
     about a second, the same smoke run the build step performs."""
-    proc, stdouts = _launch(
+    proc, stdouts, rcs = _launch(
         ranks, [str(GPRD)], REPOSITORY, tmp_path / f"np{ranks}", timeout=600
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert len(stdouts) == ranks, proc.stdout + proc.stderr
+    assert rcs == [0] * ranks, f"unexpected dimer rank exit codes: {rcs}"
     return _reports(stdouts, "Oracle calls (dimer total)")
 
 

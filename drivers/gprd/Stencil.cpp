@@ -2,11 +2,14 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
+#include <Eigen/QR>
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <vector>
 
 #include "drivers/gprd/Gprd.h"
+#include "gpr/auxiliary/MinImage.h"
 
 namespace gprd::driver {
 
@@ -352,131 +355,503 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                         forces.data(), &energy, nullptr, cell.data());
         return std::pair<double, Eigen::VectorXd>{energy, -forces};
     };
+    gpr::neb::NEBBatchOracle batch_oracle;
+    if (potential.hasForceBatch()) {
+        batch_oracle = [&](const std::vector<Eigen::VectorXd>& batch_points)
+            -> std::vector<std::pair<double, Eigen::VectorXd>> {
+            const std::size_t count = batch_points.size();
+            std::vector<std::pair<double, Eigen::VectorXd>> out(
+                count,
+                {std::numeric_limits<double>::quiet_NaN(), Eigen::VectorXd{}});
+            if (count == 0) return out;
+            const auto dof_size = static_cast<Eigen::Index>(numbers.size() * 3);
+            std::vector<std::size_t> missing;
+            missing.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                const Eigen::VectorXd& point = batch_points[i];
+                if (point.size() != dof_size || !point.allFinite()) continue;
+                if (handed && handed->positions.cols() > 0 &&
+                    handed->gradients.rows() == handed->positions.cols()) {
+                    const Eigen::Index nearest =
+                        gpr::optim::forceStopHeldColumn(handed->positions,
+                                                        point);
+                    if (nearest >= 0) {
+                        const double energy =
+                            nearest < static_cast<Eigen::Index>(
+                                          handed->energies.size())
+                                ? handed->energies[static_cast<std::size_t>(
+                                      nearest)]
+                                : 0.0;
+                        out[i] = {energy,
+                                  handed->gradients.row(nearest).transpose()};
+                        continue;
+                    }
+                }
+                missing.push_back(i);
+            }
+            if (missing.empty() || dimer.wallClockLimitReached()) return out;
+            if (missing.size() == 1) {
+                const std::size_t idx = missing.front();
+                double energy = 0.0;
+                Eigen::VectorXd forces(dof_size);
+                ++local_calls;
+                potential.force(numbers.size(), batch_points[idx].data(),
+                                numbers.data(), forces.data(), &energy, nullptr,
+                                cell.data());
+                out[idx] = {energy, -forces};
+                return out;
+            }
+            const std::size_t B = missing.size();
+            const auto stride = static_cast<std::size_t>(dof_size);
+            std::vector<double> R(B * stride);
+            std::vector<double> F(B * stride, 0.0);
+            std::vector<double> U(B, 0.0);
+            for (std::size_t k = 0; k < B; ++k) {
+                std::copy_n(batch_points[missing[k]].data(), stride,
+                            R.data() + k * stride);
+            }
+            local_calls += static_cast<int>(B);
+            potential.forceBatch(static_cast<long>(numbers.size()), B, R.data(),
+                                 numbers.data(), F.data(), U.data(),
+                                 cell.data());
+            for (std::size_t k = 0; k < B; ++k) {
+                out[missing[k]] = {
+                    U[k], -Eigen::Map<const Eigen::VectorXd>(
+                              F.data() + k * stride, dof_size)};
+            }
+            return out;
+        };
+    }
+    const gpr::neb::NEBBatchOracle* batch_ptr =
+        batch_oracle ? &batch_oracle : nullptr;
     // full measures every coordinate. vibrational keeps the complement of
     // rigid motion, and a lone atom is measured in every coordinate either way.
+    // lanczos certifies the saddle index matrix-free with rgsaddle block-Lanczos.
     gpr::optim::VibrationalStencil stencil_mode =
         gpr::optim::VibrationalStencil::Full;
     if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
                                              stencil_mode))
         throw std::invalid_argument(
-            "--vibrational-stencil requires full or vibrational");
+            "--vibrational-stencil requires full, vibrational, or lanczos");
     const Eigen::VectorXd stencil_center = positions.row(0).transpose();
-    const Eigen::MatrixXd directions =
-        gpr::neb::oracleStencilDirections(stencil_center, &atoms, stencil_mode);
     gpr::neb::CartesianOracleStencil stencil;
-    if (raw_candidate != nullptr) {
-        const gpr::neb::CartesianOracleCenter measured{
-            raw_candidate->R.row(0).transpose(), raw_candidate->E(0, 0),
-            raw_candidate->G.row(0).transpose()};
-        stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
-            oracle, measured);
-    } else {
-        stencil = gpr::neb::evaluateCartesianOracleStencil(
-            positions.row(0).transpose(), cli.oracle_stencil_step, directions,
-            oracle);
-    }
-    const int stencil_local_calls = local_calls;
-    const Eigen::MatrixXd columns =
-        verdict != nullptr && atoms.atomic_masses.size() * 3 == positions.cols()
-            ? gpr::neb::stencilHessianColumns(stencil)
-            : Eigen::MatrixXd();
-    if (columns.rows() == positions.cols()) {
-        const Eigen::Index dof = positions.cols();
-        const Eigen::VectorXd center = positions.row(0).transpose();
-        const double h = cli.oracle_stencil_step;
-        const Eigen::VectorXd& masses = atoms.atomic_masses;
-        // Frozen atoms hold the geometry and have no mode of their own,
-        // whatever the stencil displaced.
-        const bool anchored = (atoms.is_frozen.array() != MOVING_ATOM).any();
-        const Eigen::MatrixXd moving =
-            anchored ? gpr::neb::oracleStencilDirections(
-                           center, &atoms,
-                           gpr::optim::VibrationalStencil::Vibrational)
-                     : stencil.directions;
-        const auto index = gpr::optim::analyzeStencilIndex(
-            columns, center, masses, &moving, anchored);
-        verdict->resolution = index.resolution;
-        const auto gradients = [&](const Eigen::MatrixXd& points) {
-            const auto state =
-                gpr::neb::detail::evaluateOwnedOraclePositions(points, oracle);
-            gpr::Observation& rows = verdict->refinement_rows;
-            const Eigen::Index offset = rows.R.rows();
-            rows.R.conservativeResize(offset + points.cols(), points.rows());
-            rows.R.bottomRows(points.cols()) = points.transpose();
-            rows.E.conservativeResize(offset + points.cols(), 1);
-            for (Eigen::Index i = 0; i < points.cols(); ++i)
-                rows.E(offset + i, 0) =
-                    state.energy[static_cast<std::size_t>(i)];
-            rows.G.conservativeResize(offset + points.cols(), points.rows());
-            rows.G.bottomRows(points.cols()) = state.gradient;
-            for (char valid: state.valid)
-                if (!valid)
-                    return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
-                        1, 1, std::numeric_limits<double>::quiet_NaN()));
-            return Eigen::MatrixXd(state.gradient);
+    int stencil_local_calls = 0;
+    if (stencil_mode == gpr::optim::VibrationalStencil::Lanczos) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const Eigen::VectorXd x =
+            gpr::neb::detail::broadcastRootVector(stencil_center);
+        const Eigen::Index dof = x.size();
+        const Eigen::Index n_atoms = dof / 3;
+        Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
+        if (atoms.atomic_masses.size() == n_atoms)
+            masses = atoms.atomic_masses;
+        const bool any_frozen = atoms.is_frozen.size() == n_atoms &&
+                                (atoms.is_frozen.array() != MOVING_ATOM).any();
+        Eigen::VectorXi frozen_flags;
+        if (any_frozen) {
+            frozen_flags.resize(n_atoms);
+            for (Eigen::Index i = 0; i < n_atoms; ++i)
+                frozen_flags(i) =
+                    atoms.is_frozen(0, i) != MOVING_ATOM ? 1 : 0;
+        }
+        const bool anchored = any_frozen || n_atoms == 1;
+        const bool periodic = gpr::geometry::cellIsMicLattice(atoms.cell);
+
+        bool reuse = false;
+        double center_energy = 0.0;
+        Eigen::VectorXd center_grad;
+        if (raw_candidate != nullptr && raw_candidate->R.rows() >= 1 &&
+            raw_candidate->R.cols() == dof && raw_candidate->G.rows() >= 1 &&
+            raw_candidate->G.cols() == dof && raw_candidate->E.rows() >= 1 &&
+            raw_candidate->E.cols() >= 1 && raw_candidate->R.row(0).allFinite() &&
+            raw_candidate->G.row(0).allFinite() &&
+            std::isfinite(raw_candidate->E(0, 0)) &&
+            (raw_candidate->R.row(0).transpose().array() == x.array()).all()) {
+            reuse = true;
+            center_energy = raw_candidate->E(0, 0);
+            center_grad = raw_candidate->G.row(0).transpose();
+        } else if (raw_candidate == nullptr && !any_frozen) {
+            const Eigen::VectorXd mid_pos = dimer.getFinalCoordOfMidPoint();
+            const Eigen::VectorXd mid_grad = dimer.getFinalGradientAtMidPoint();
+            const auto zero = dimer.getEnergyZeroLevel();
+            if (mid_pos.size() == dof && mid_grad.size() == dof &&
+                mid_pos.allFinite() && mid_grad.allFinite() &&
+                (mid_pos.array() == x.array()).all() && zero.rows() == 1 &&
+                zero.cols() == 1 && zero.allFinite() &&
+                std::isfinite(dimer.getFinalEnergy())) {
+                reuse = true;
+                center_energy = dimer.getFinalEnergy() + zero(0, 0);
+                center_grad = mid_grad;
+            }
+        }
+        {
+            Eigen::VectorXd flag(1);
+            flag(0) = reuse ? 1.0 : 0.0;
+            reuse = gpr::neb::detail::broadcastRootVector(flag)(0) == 1.0;
+            if (reuse) {
+                center_grad = gpr::neb::detail::broadcastRootVector(center_grad);
+                Eigen::VectorXd evec(1);
+                evec(0) = center_energy;
+                center_energy = gpr::neb::detail::broadcastRootVector(evec)(0);
+            }
+        }
+
+        Eigen::VectorXd mode_hint;
+        const gpr::Coord& orient = dimer.getFinalOrientation();
+        if (orient.rows() >= 1 && orient.row(0).allFinite() &&
+            orient.row(0).norm() > 0.0) {
+            if (orient.cols() == dof) {
+                mode_hint = orient.row(0).transpose().normalized();
+            } else if (any_frozen && atoms.is_frozen.size() == n_atoms) {
+                std::vector<Eigen::Index> moving_idx;
+                for (Eigen::Index atom = 0; atom < n_atoms; ++atom)
+                    if (atoms.is_frozen(0, atom) == MOVING_ATOM)
+                        for (Eigen::Index axis = 0; axis < 3; ++axis)
+                            moving_idx.push_back(3 * atom + axis);
+                if (static_cast<Eigen::Index>(moving_idx.size()) ==
+                    orient.cols()) {
+                    mode_hint = Eigen::VectorXd::Zero(dof);
+                    for (Eigen::Index k = 0; k < orient.cols(); ++k)
+                        mode_hint(moving_idx[static_cast<std::size_t>(k)]) =
+                            orient(0, k);
+                    if (mode_hint.norm() > 0.0) mode_hint.normalize();
+                }
+            }
+        }
+        if (mode_hint.size() == dof)
+            mode_hint = gpr::neb::detail::broadcastRootVector(mode_hint);
+        const Eigen::VectorXd* hint_ptr =
+            mode_hint.size() == dof && mode_hint.allFinite() &&
+                    mode_hint.norm() > 0.0
+                ? &mode_hint
+                : nullptr;
+
+        std::vector<Eigen::VectorXd> rec_pos;
+        std::vector<Eigen::VectorXd> rec_grad;
+        std::vector<double> rec_energy;
+        if (reuse) {
+            rec_pos.push_back(x);
+            rec_grad.push_back(center_grad);
+            rec_energy.push_back(center_energy);
+        }
+        const auto force_fn = [&](const Eigen::VectorXd& point) {
+            const Eigen::VectorXd p =
+                gpr::neb::detail::broadcastRootVector(point);
+            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
+                p, oracle, batch_ptr, cli.oracle_batch_chunk);
+            if (!observed.complete(1)) return Eigen::VectorXd{};
+            Eigen::VectorXd g = observed.gradient.row(0).transpose();
+            rec_pos.push_back(p);
+            rec_grad.push_back(g);
+            rec_energy.push_back(observed.energy.front());
+            return g;
         };
-        const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
-            index, center, masses, h, gradients, cli.oracle_stencil_noise);
-        verdict->refinement_points = certificate.refinement_points;
-        verdict->refinement_gradients = certificate.refinement_gradients;
-        verdict->index_evaluated = true;
-        verdict->certified = certificate.first_order;
-        verdict->higher_order = certificate.higher_order;
-        verdict->negative_upper = certificate.negative_upper;
-        verdict->negative_pair_upper = certificate.negative_pair_upper;
-        verdict->mass_weighted_basis = index.modes;
-        Eigen::VectorXd root(dof);
-        for (Eigen::Index k = 0; k < dof; ++k)
-            root(k) = std::sqrt(masses(k / 3));
-        if (certificate.hessian.rows() == dof &&
-            certificate.hessian.cols() == dof &&
-            certificate.hessian.allFinite())
-            verdict->cartesian_hessian =
-                root.asDiagonal() * certificate.hessian * root.asDiagonal();
-        verdict->weak_modes_present = certificate.refined_positive_modes > 0 &&
-                                      certificate.negative_upper < 0.0;
-        verdict->weak_lower_bound = certificate.positive_lower;
-        verdict->weak_uncertified = verdict->weak_modes_present &&
-                                    !certificate.first_order &&
-                                    !certificate.higher_order;
-        verdict->weak_higher_order =
-            certificate.higher_order && certificate.weak_higher_order;
-        if (verdict->weak_uncertified || verdict->weak_higher_order) {
-            // The refinement rows measure the Cartesian third derivative.
-            // The continuation converts it to the bound's mass-weighted
-            // units before choosing a displacement.
-            const auto continuation = gpr::optim::weakModeContinuation(
-                certificate, stencil.observations.gradient.row(0).transpose(),
-                index.resolution, dimer.getMaxStepLength());
-            if (continuation.valid) {
-                verdict->weak_direction = continuation.direction;
-                verdict->weak_length = continuation.length;
-            } else {
-                verdict->weak_uncertified = false;
-                verdict->weak_higher_order = false;
+        const gpr::neb::detail::LanczosForceBatchFn force_batch_fn =
+            [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
+            const Eigen::MatrixXd P =
+                gpr::neb::detail::broadcastRootArray(points);
+            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
+                P, oracle, batch_ptr, cli.oracle_batch_chunk);
+            if (!observed.complete(P.cols())) return {};
+            for (Eigen::Index k = 0; k < P.cols(); ++k) {
+                rec_pos.push_back(P.col(k));
+                rec_grad.push_back(observed.gradient.row(k).transpose());
+                rec_energy.push_back(
+                    observed.energy[static_cast<std::size_t>(k)]);
+            }
+            return observed.gradient;
+        };
+        gpr::neb::NEBHvpOracle hvp_fn;
+        if (potential.hasHvp()) {
+            hvp_fn = [&](const Eigen::VectorXd& point,
+                         const Eigen::VectorXd& dir) {
+                const Eigen::VectorXd p =
+                    gpr::neb::detail::broadcastRootVector(point);
+                const Eigen::VectorXd d =
+                    gpr::neb::detail::broadcastRootVector(dir);
+                int rank = 0;
+#ifdef GPR_HAVE_MPI
+                int mpi_up = 0;
+                MPI_Initialized(&mpi_up);
+                if (mpi_up) {
+                    int mpi_down = 0;
+                    MPI_Finalized(&mpi_down);
+                    if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                }
+#endif
+                Eigen::VectorXd local_hv;
+                if (rank == 0 && !dimer.wallClockLimitReached()) {
+                    try {
+                        ++local_calls;
+                        local_hv = Eigen::VectorXd::Constant(
+                            p.size(),
+                            std::numeric_limits<double>::quiet_NaN());
+                        potential.hvp(static_cast<long>(numbers.size()),
+                                      p.data(), numbers.data(), d.data(),
+                                      local_hv.data(), cell.data());
+                        if (!local_hv.allFinite()) local_hv.resize(0);
+                    } catch (...) {
+                        local_hv.resize(0);
+                    }
+                }
+                return gpr::neb::detail::broadcastRootVector(local_hv);
+            };
+        }
+        const auto lanczos = gpr::neb::detail::measureLanczosIndex(
+            x, masses, cli.oracle_stencil_step, cli.oracle_stencil_step,
+            force_fn, reuse ? &center_grad : nullptr,
+            any_frozen ? &frozen_flags : nullptr, hint_ptr, nullptr, periodic,
+            anchored, hvp_fn ? &hvp_fn : nullptr, &force_batch_fn);
+        stencil_local_calls = local_calls;
+
+        stencil.displacement = cli.oracle_stencil_step;
+        stencil.center_reused = reuse;
+        stencil.wall_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+                .count();
+        const Eigen::Index npts = static_cast<Eigen::Index>(rec_pos.size());
+        if (npts > 0) {
+            stencil.positions.resize(dof, npts);
+            stencil.observations.gradient.resize(npts, dof);
+            stencil.observations.energy = rec_energy;
+            stencil.observations.valid.assign(
+                static_cast<std::size_t>(npts),
+                lanczos.measurement.measured ? char{1} : char{0});
+            for (Eigen::Index k = 0; k < npts; ++k) {
+                stencil.positions.col(k) =
+                    rec_pos[static_cast<std::size_t>(k)];
+                stencil.observations.gradient.row(k) =
+                    rec_grad[static_cast<std::size_t>(k)].transpose();
             }
         }
-        if (certificate.higher_order) {
-            verdict->kick = certificate.escape.cwiseQuotient(root).normalized();
-            // A second negative curvature is soft, like a weak one, when
-            // the force the measured Hessian makes over one translation
-            // limit along the coarse second mode stays inside the
-            // convergence threshold, in the configured force norm: a
-            // force-driven search stops anywhere along it.
-            bool soft = certificate.weak_higher_order;
-            if (!soft && index.modes.cols() > 1) {
-                Eigen::VectorXd along = index.modes.col(1).cwiseQuotient(root);
-                along *= dimer.getMaxStepLength() / along.norm();
-                const Eigen::RowVectorXd response =
-                    (verdict->cartesian_hessian * along).transpose();
-                soft =
-                    dimer.convergenceForceNorm(center.transpose(), response) <=
-                    dimer.getConvergenceForce();
+        if (verdict != nullptr && lanczos.measurement.measured) {
+            const auto& m = lanczos.measurement;
+            verdict->index_evaluated = true;
+            verdict->certified = m.pass;
+            verdict->higher_order = m.negative > 1;
+            verdict->resolution = m.resolution;
+            if (m.curvatures.size() >= 1)
+                verdict->negative_upper = m.curvatures(0) + m.resolution;
+            if (m.curvatures.size() >= 2) {
+                verdict->negative_pair_upper = m.curvatures(1) + m.resolution;
+                verdict->weak_lower_bound = m.curvatures(1) - m.resolution;
             }
-            verdict->soft_higher_order = soft;
+            const Eigen::VectorXd root =
+                gpr::optim::cartesianMassRoots(masses);
+            const Eigen::Index k_modes = std::min<Eigen::Index>(
+                m.curvatures.size(), lanczos.modes.cols());
+            if (k_modes > 0 && lanczos.modes.rows() == dof) {
+                const Eigen::MatrixXd mw_raw =
+                    root.asDiagonal() * lanczos.modes.leftCols(k_modes);
+                Eigen::MatrixXd Q = Eigen::MatrixXd::Zero(dof, k_modes);
+                if (mw_raw.allFinite()) {
+                    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(mw_raw);
+                    Q = qr.householderQ() *
+                        Eigen::MatrixXd::Identity(dof, k_modes);
+                    // Preserve column signs matching the Lanczos Ritz modes.
+                    for (Eigen::Index c = 0; c < k_modes; ++c)
+                        if (Q.col(c).dot(mw_raw.col(c)) < 0.0)
+                            Q.col(c) = -Q.col(c);
+                }
+                verdict->mass_weighted_basis = Q;
+
+                // Build a symmetric Cartesian Ritz Hessian: exact Lanczos
+                // eigenvalues on the measured subspace and a positive ridge on
+                // the unmeasured vibrational complement (zero on rigid/frozen).
+                const Eigen::MatrixXd vib_dirs =
+                    gpr::optim::vibrationalStencilDirections(
+                        x, masses, periodic, anchored,
+                        any_frozen ? &frozen_flags : nullptr);
+                Eigen::MatrixXd B;
+                if (vib_dirs.rows() == dof && vib_dirs.cols() > 0 &&
+                    vib_dirs.allFinite()) {
+                    if (vib_dirs.cols() == dof && vib_dirs.isIdentity(0.0)) {
+                        B = Eigen::MatrixXd::Identity(dof, dof);
+                    } else if (gpr::optim::directionsAreCoordinateAxes(
+                                   vib_dirs)) {
+                        B = vib_dirs;
+                    } else {
+                        const Eigen::MatrixXd weighted =
+                            root.asDiagonal() * vib_dirs;
+                        const Eigen::HouseholderQR<Eigen::MatrixXd> bqr(
+                            weighted);
+                        B = bqr.householderQ() *
+                            Eigen::MatrixXd::Identity(dof, vib_dirs.cols());
+                    }
+                }
+                const double lam_perp = std::max(
+                    {1.0, m.curvatures.head(k_modes).cwiseAbs().maxCoeff(),
+                     m.curvatures(k_modes - 1) + 1.0});
+                Eigen::MatrixXd H_mw =
+                    Q * m.curvatures.head(k_modes).asDiagonal() * Q.transpose();
+                if (B.rows() == dof && B.cols() > 0) {
+                    const Eigen::MatrixXd P_perp =
+                        B * B.transpose() - Q * Q.transpose();
+                    H_mw += lam_perp * P_perp;
+                }
+                const Eigen::MatrixXd H_cart =
+                    root.asDiagonal() * H_mw * root.asDiagonal();
+                verdict->cartesian_hessian = 0.5 * (H_cart + H_cart.transpose());
+            }
+            if (verdict->higher_order) {
+                if (m.step.size() == dof && m.step.allFinite() &&
+                    m.step.norm() > 0.0) {
+                    verdict->kick = m.step.normalized();
+                } else if (k_modes > 1) {
+                    verdict->kick = lanczos.modes.col(1).normalized();
+                }
+                if (k_modes > 1 && verdict->cartesian_hessian.rows() == dof) {
+                    Eigen::VectorXd along = lanczos.modes.col(1);
+                    if (along.allFinite() && along.norm() > 0.0) {
+                        along *= dimer.getMaxStepLength() / along.norm();
+                        const Eigen::RowVectorXd response =
+                            (verdict->cartesian_hessian * along).transpose();
+                        verdict->soft_higher_order =
+                            dimer.convergenceForceNorm(x.transpose(),
+                                                       response) <=
+                            dimer.getConvergenceForce();
+                    }
+                }
+            }
+            if (npts > 0) {
+                verdict->refinement_points = stencil.positions;
+                verdict->refinement_gradients = stencil.observations.gradient;
+                verdict->refinement_rows.R = stencil.positions.transpose();
+                verdict->refinement_rows.G = stencil.observations.gradient;
+                verdict->refinement_rows.E.resize(npts, 1);
+                for (Eigen::Index k = 0; k < npts; ++k)
+                    verdict->refinement_rows.E(k, 0) =
+                        stencil.observations
+                            .energy[static_cast<std::size_t>(k)];
+            }
+            keepMovingCoordinates(atoms, *verdict);
         }
-        keepMovingCoordinates(atoms, *verdict);
+    } else {
+        const Eigen::MatrixXd directions = gpr::neb::oracleStencilDirections(
+            stencil_center, &atoms, stencil_mode);
+        if (raw_candidate != nullptr) {
+            const gpr::neb::CartesianOracleCenter measured{
+                raw_candidate->R.row(0).transpose(), raw_candidate->E(0, 0),
+                raw_candidate->G.row(0).transpose()};
+            stencil = gpr::neb::evaluateCartesianOracleStencil(
+                positions.row(0).transpose(), cli.oracle_stencil_step,
+                directions, oracle, measured, batch_ptr,
+                cli.oracle_batch_chunk);
+        } else {
+            stencil = gpr::neb::evaluateCartesianOracleStencil(
+                positions.row(0).transpose(), cli.oracle_stencil_step,
+                directions, oracle, batch_ptr, cli.oracle_batch_chunk);
+        }
+        stencil_local_calls = local_calls;
+        const Eigen::MatrixXd columns =
+            verdict != nullptr &&
+                    atoms.atomic_masses.size() * 3 == positions.cols()
+                ? gpr::neb::stencilHessianColumns(stencil)
+                : Eigen::MatrixXd();
+        if (columns.rows() == positions.cols()) {
+            const Eigen::Index dof = positions.cols();
+            const Eigen::VectorXd center = positions.row(0).transpose();
+            const double h = cli.oracle_stencil_step;
+            const Eigen::VectorXd& masses = atoms.atomic_masses;
+            // Frozen atoms hold the geometry and have no mode of their own,
+            // whatever the stencil displaced.
+            const bool anchored = (atoms.is_frozen.array() != MOVING_ATOM).any();
+            const Eigen::MatrixXd moving =
+                anchored ? gpr::neb::oracleStencilDirections(
+                               center, &atoms,
+                               gpr::optim::VibrationalStencil::Vibrational)
+                         : stencil.directions;
+            const auto index = gpr::optim::analyzeStencilIndex(
+                columns, center, masses, &moving, anchored);
+            verdict->resolution = index.resolution;
+            const auto gradients = [&](const Eigen::MatrixXd& points) {
+                const auto state =
+                    gpr::neb::detail::evaluateOwnedOraclePositions(points,
+                                                                   oracle);
+                gpr::Observation& rows = verdict->refinement_rows;
+                const Eigen::Index offset = rows.R.rows();
+                rows.R.conservativeResize(offset + points.cols(),
+                                          points.rows());
+                rows.R.bottomRows(points.cols()) = points.transpose();
+                rows.E.conservativeResize(offset + points.cols(), 1);
+                for (Eigen::Index i = 0; i < points.cols(); ++i)
+                    rows.E(offset + i, 0) =
+                        state.energy[static_cast<std::size_t>(i)];
+                rows.G.conservativeResize(offset + points.cols(),
+                                          points.rows());
+                rows.G.bottomRows(points.cols()) = state.gradient;
+                for (char valid: state.valid)
+                    if (!valid)
+                        return Eigen::MatrixXd(Eigen::MatrixXd::Constant(
+                            1, 1, std::numeric_limits<double>::quiet_NaN()));
+                return Eigen::MatrixXd(state.gradient);
+            };
+            const auto certificate = gpr::optim::certifyAdaptiveStencilIndex(
+                index, center, masses, h, gradients, cli.oracle_stencil_noise);
+            verdict->refinement_points = certificate.refinement_points;
+            verdict->refinement_gradients = certificate.refinement_gradients;
+            verdict->index_evaluated = true;
+            verdict->certified = certificate.first_order;
+            verdict->higher_order = certificate.higher_order;
+            verdict->negative_upper = certificate.negative_upper;
+            verdict->negative_pair_upper = certificate.negative_pair_upper;
+            verdict->mass_weighted_basis = index.modes;
+            Eigen::VectorXd root(dof);
+            for (Eigen::Index k = 0; k < dof; ++k)
+                root(k) = std::sqrt(masses(k / 3));
+            if (certificate.hessian.rows() == dof &&
+                certificate.hessian.cols() == dof &&
+                certificate.hessian.allFinite())
+                verdict->cartesian_hessian =
+                    root.asDiagonal() * certificate.hessian * root.asDiagonal();
+            verdict->weak_modes_present =
+                certificate.refined_positive_modes > 0 &&
+                certificate.negative_upper < 0.0;
+            verdict->weak_lower_bound = certificate.positive_lower;
+            verdict->weak_uncertified = verdict->weak_modes_present &&
+                                        !certificate.first_order &&
+                                        !certificate.higher_order;
+            verdict->weak_higher_order =
+                certificate.higher_order && certificate.weak_higher_order;
+            if (verdict->weak_uncertified || verdict->weak_higher_order) {
+                // The refinement rows measure the Cartesian third derivative.
+                // The continuation converts it to the bound's mass-weighted
+                // units before choosing a displacement.
+                const auto continuation = gpr::optim::weakModeContinuation(
+                    certificate,
+                    stencil.observations.gradient.row(0).transpose(),
+                    index.resolution, dimer.getMaxStepLength());
+                if (continuation.valid) {
+                    verdict->weak_direction = continuation.direction;
+                    verdict->weak_length = continuation.length;
+                } else {
+                    verdict->weak_uncertified = false;
+                    verdict->weak_higher_order = false;
+                }
+            }
+            if (certificate.higher_order) {
+                verdict->kick =
+                    certificate.escape.cwiseQuotient(root).normalized();
+                // A second negative curvature is soft, like a weak one, when
+                // the force the measured Hessian makes over one translation
+                // limit along the coarse second mode stays inside the
+                // convergence threshold, in the configured force norm: a
+                // force-driven search stops anywhere along it.
+                bool soft = certificate.weak_higher_order;
+                if (!soft && index.modes.cols() > 1) {
+                    Eigen::VectorXd along =
+                        index.modes.col(1).cwiseQuotient(root);
+                    along *= dimer.getMaxStepLength() / along.norm();
+                    const Eigen::RowVectorXd response =
+                        (verdict->cartesian_hessian * along).transpose();
+                    soft = dimer.convergenceForceNorm(center.transpose(),
+                                                      response) <=
+                           dimer.getConvergenceForce();
+                }
+                verdict->soft_higher_order = soft;
+            }
+            keepMovingCoordinates(atoms, *verdict);
+        }
     }
     // The stencil's allreduce has joined the ranks. Leave together.
     int wall_clock = dimer.wallClockLimitReached() ? 1 : 0;

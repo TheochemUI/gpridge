@@ -8,11 +8,16 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 #include "AotiPackageIsa.h"
+#include "ParameterText.h"
 #include "RgpotFactory.h"
 #include "gpr/StartupReport.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
@@ -310,6 +315,88 @@ bool engineIsGeneric(const std::string& potential)
 {
     const Entry* entry = find(potential);
     return entry != nullptr && entry->generic;
+}
+
+EngineRequest engineRequestFromSettings(
+    const std::string& potential,
+    const std::map<std::string, std::string>& settings)
+{
+    EngineRequest request;
+    request.potential = potential;
+    const Entry* entry = find(potential);
+    const Arm arm = entry != nullptr ? entry->arm : Arm::None;
+    const bool plugin = settings.contains("params_path");
+    if (entry == nullptr && !(plugin && settings.contains("library")))
+        throw std::invalid_argument(
+            "no engine is registered for potential '" + potential +
+            "'; an engine without an entry needs the parameters library and "
+            "params_path");
+
+    std::set<std::string> known;
+    std::map<std::string, std::function<void(const std::string&)>> fields;
+    const auto accept = [&](const char* key, auto& field) {
+        known.insert(key);
+        fields.emplace(key, [key, &field](const std::string& text) {
+            field = parameterFromText<std::remove_reference_t<decltype(field)>>(
+                key, text);
+        });
+    };
+    accept("library", request.library);
+    accept("engine_dir", request.engine_dir);
+    accept("params_path", request.params_path);
+    if (arm == Arm::Uma || arm == Arm::Metatomic)
+        accept("device", request.device);
+    if (!plugin) {
+        if (arm == Arm::Uma || arm == Arm::Metatomic)
+            accept("model_path", request.model_path);
+        if (arm == Arm::Uma) {
+            accept("task_name", request.task_name);
+            accept("charge", request.charge);
+            accept("spin", request.spin);
+        } else if (arm == Arm::Cpmd) {
+            accept("cpmd_scf_max_iter", request.cpmd_scf_max_iter);
+            accept("cpmd_scf_convergence", request.cpmd_scf_convergence);
+        } else if (arm == Arm::Cp2k) {
+            accept("cp2k_eps_scf", request.cp2k_eps_scf);
+            accept("cp2k_max_scf", request.cp2k_max_scf);
+            accept("cp2k_outer_max_scf", request.cp2k_outer_max_scf);
+        } else if (arm == Arm::Lammps) {
+            accept("lammps_params", request.lammps_params_path);
+        }
+    }
+    for (const auto& [key, text]: settings) {
+        const auto field = fields.find(key);
+        if (field == fields.end())
+            throw unknownParameter("the engine of '" + potential + "'" +
+                                       (plugin ? " with params_path" : ""),
+                                   key, known);
+        field->second(text);
+    }
+
+    const auto need = [&](const std::string& value, const char* key) {
+        if (value.empty())
+            throw std::invalid_argument("the engine of '" + potential +
+                                        "' needs the parameter " + key);
+    };
+    if (entry == nullptr || entry->library[0] == '\0')
+        need(request.library, "library");
+    if (plugin) {
+        need(request.params_path, "params_path");
+    } else {
+        if (arm == Arm::Uma || arm == Arm::Metatomic)
+            need(request.model_path, "model_path");
+        if (arm == Arm::Lammps) need(request.lammps_params_path, "lammps_params");
+    }
+    requirePositiveParameter("spin", request.spin);
+    requirePositiveParameter("cpmd_scf_max_iter", request.cpmd_scf_max_iter);
+    requirePositiveParameter("cpmd_scf_convergence",
+                             request.cpmd_scf_convergence);
+    requirePositiveParameter("cp2k_eps_scf", request.cp2k_eps_scf);
+    requirePositiveParameter("cp2k_max_scf", request.cp2k_max_scf);
+    if (request.cp2k_outer_max_scf < 0)
+        throw std::invalid_argument(
+            "potential parameter must be nonnegative: cp2k_outer_max_scf");
+    return request;
 }
 
 bool engineRequestIsPlugin(const EngineRequest& request)

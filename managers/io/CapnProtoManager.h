@@ -75,7 +75,7 @@ struct NebDriverConfig {
     std::string irc_saddle_hessian = "measured";
     /// gp-state.npz to load before the search. Empty starts from no seed.
     std::string gp_init;
-    /// Oracle stencil: "full" or "vibrational".
+    /// Oracle stencil: "full", "vibrational", or "lanczos".
     std::string vibrational_stencil = "full";
 };
 

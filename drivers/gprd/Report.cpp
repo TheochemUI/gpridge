@@ -197,7 +197,7 @@ long certificateCalls(const Eigen::VectorXd& reported_midpoint)
                : 0;
 }
 
-void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
+long reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
 {
     // Final saddle estimate in a parseable block so single-ended campaigns
     // can align it against a reference geometry (IRA) without re-deriving
@@ -218,6 +218,16 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
             atomic_dimer.getConverged() && index_certified, zero);
         std::cout << "Oracle calls (dimer total): " << oracle_calls << "\n";
         std::cout << "Oracle calls (driver total): " << provider_calls << "\n";
+        if (auto* prior_model = atomic_dimer.getGPRModel()) {
+            // The prior mean is part of every prediction, so its cost is
+            // reported beside the oracle cost when a potential mean is set.
+            if (!prior_model->priorMeanPotential().empty()) {
+                std::cout << "Prior mean time: "
+                          << prior_model->priorMeanSeconds() << " s, "
+                          << prior_model->priorMeanEvaluations()
+                          << " evaluations\n";
+            }
+        }
         std::cout << "Seeded: " << (dimer_seed.seeded ? "yes" : "no") << "\n";
         if (dimer_seed.seeded) {
             std::cout << "Seed file: " << dimer_seed.file << "\n";
@@ -296,6 +306,7 @@ void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified)
         std::cout << "End of final midpoint coordinates\n";
     }
     std::cout << std::flush;
+    return provider_calls;
 }
 
 }  // namespace gprd::driver

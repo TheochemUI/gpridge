@@ -34,6 +34,7 @@ namespace gpr {
 using ActiveEnvironmentDescriptor = FeatomicEnvironmentDescriptor;
 }
 #endif
+#include "../../prior/PotentialPriorMean.h"
 #include "../AtomicInducingPosterior.h"
 #include "../ConditionalPosterior.h"
 #include "../GaussianProcessRegression.h"
@@ -1021,6 +1022,22 @@ void GaussianProcessRegression::setEnvironmentResiduals(bool enabled)
     if (enabled) active_posterior_refits_ = true;
 }
 
+void GaussianProcessRegression::setEnvironmentResidualDescriptor(
+    EnvironmentResidualDescriptor descriptor)
+{
+#if !defined(GPR_HAS_RGDESC)
+    if (descriptor == EnvironmentResidualDescriptor::Ace)
+        throw std::invalid_argument(
+            "ACE environment residual fitting requires rgdesc support");
+#endif
+    if (descriptor != environment_residual_descriptor_) {
+        active_posterior_.reset();
+        active_kernel_evidence_.clear();
+        ++factor_epoch_;
+    }
+    environment_residual_descriptor_ = descriptor;
+}
+
 void GaussianProcessRegression::setMetricKernel(MetricKernelChart chart,
                                                 bool only)
 {
@@ -1973,8 +1990,21 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double baseline_nlml = state.posterior.negativeLogLikelihood();
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
+#if defined(GPR_HAS_RGDESC)
+    const bool use_ace = environment_residual_descriptor_ ==
+                         EnvironmentResidualDescriptor::Ace;
+    const auto descriptor = ActiveEnvironmentDescriptor::forConfiguration(
+        atoms_config, 4.0, true,
+        use_ace ? RgdescEnvironmentDescriptor::Kind::Ace
+                : RgdescEnvironmentDescriptor::Kind::Soap);
+    const char* env_name = use_ace ? "ace" : "soap";
+    const char* pair_env_name = use_ace ? "pair+ace" : "pair+soap";
+#else
     const auto descriptor =
         ActiveEnvironmentDescriptor::forConfiguration(atoms_config);
+    const char* env_name = "soap";
+    const char* pair_env_name = "pair+soap";
+#endif
     const Coord fit_positions =
         state.conditioning.positions(state.observations.R);
     std::vector<AtomicEnvironments> environments;
@@ -2229,7 +2259,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             state.posterior = std::move(posterior);
             state.kernel_projection = std::move(objective.projection);
             state.includes_pair = include_pairs;
-            state.kernel_name = include_pairs ? "pair+soap" : "soap";
+            state.kernel_name = include_pairs ? pair_env_name : env_name;
             state.environment_kernel =
                 std::make_shared<SpeciesEnvironmentKernel>(
                     descriptor, objective.lengths(theta),
@@ -2252,7 +2282,7 @@ void GaussianProcessRegression::selectEnvironmentResidual(
             best_nlml = nlml;
         }
         active_kernel_evidence_.push_back(
-            {include_pairs ? "pair+soap" : "soap", nlml, loo, optimized,
+            {include_pairs ? pair_env_name : env_name, nlml, loo, optimized,
              selected, default_initial, initial, value, warm_start_used,
              objective.evaluations});
     }
@@ -3456,7 +3486,9 @@ GaussianProcessRegression::prepareMeanHessianAction(const Coord& R,
     }
     if (step && add_physical_prior) {
         const auto prior_pairs =
-            ffPriorMeanActive()    ? ff_prior_mean_->hessianPairs(R.row(0))
+            potentialPriorMeanActive()
+                ? potential_prior_mean_->hessianPairs(R.row(0))
+            : ffPriorMeanActive()  ? ff_prior_mean_->hessianPairs(R.row(0))
             : zblPriorMeanActive() ? zbl_prior_mean_->hessianPairs(R.row(0))
                                    : std::vector<priors::PriorHessianPair>{};
         const Eigen::MatrixXd secant_hessian = secantQuadraticPriorActive()
@@ -3575,7 +3607,10 @@ bool GaussianProcessRegression::calculateMeanHessian(const Coord& R,
         if (status == Status::Unavailable) return std::nullopt;
         if (status == Status::Computed && hessian.rows() == dof &&
             hessian.cols() == dof) {
-            if (ffPriorMeanActive())
+            if (potentialPriorMeanActive())
+                priors::addPriorHessianPairs(
+                    potential_prior_mean_->hessianPairs(R.row(0)), hessian);
+            else if (ffPriorMeanActive())
                 priors::addPriorHessianPairs(
                     ff_prior_mean_->hessianPairs(R.row(0)), hessian);
             else if (zblPriorMeanActive())
@@ -3671,7 +3706,10 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
         return true;
     };
     auto add_prior = [&](Eigen::VectorXd& hessian_vector) {
-        if (ffPriorMeanActive())
+        if (potentialPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                potential_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -3819,7 +3857,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
         if (rff_standardized_targets_ && std::isfinite(y_scale_) &&
             y_scale_ > 0.0)
             hessian_vector *= y_scale_;
-        if (ffPriorMeanActive())
+        if (potentialPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                potential_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -3895,7 +3936,11 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                     }
                     hessian_vector.resize(0);
                 } else {
-                    if (ffPriorMeanActive())
+                    if (potentialPriorMeanActive())
+                        hessian_vector += priors::applyPriorHessianPairs(
+                            potential_prior_mean_->hessianPairs(R.row(0)),
+                            direction);
+                    else if (ffPriorMeanActive())
                         hessian_vector += priors::applyPriorHessianPairs(
                             ff_prior_mean_->hessianPairs(R.row(0)), direction);
                     else if (zblPriorMeanActive())
@@ -3933,7 +3978,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
                                                 R.row(0).transpose(), direction,
                                                 hessian_vector))
             return false;
-        if (ffPriorMeanActive())
+        if (potentialPriorMeanActive())
+            hessian_vector += priors::applyPriorHessianPairs(
+                potential_prior_mean_->hessianPairs(R.row(0)), direction);
+        else if (ffPriorMeanActive())
             hessian_vector += priors::applyPriorHessianPairs(
                 ff_prior_mean_->hessianPairs(R.row(0)), direction);
         else if (zblPriorMeanActive())
@@ -3985,7 +4033,10 @@ bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
             hessian_vector.size() == direction.size();
         if (residual_ok && background_ok) {
             hessian_vector += residual;
-            if (ffPriorMeanActive())
+            if (potentialPriorMeanActive())
+                hessian_vector += priors::applyPriorHessianPairs(
+                    potential_prior_mean_->hessianPairs(R.row(0)), direction);
+            else if (ffPriorMeanActive())
                 hessian_vector += priors::applyPriorHessianPairs(
                     ff_prior_mean_->hessianPairs(R.row(0)), direction);
             else if (zblPriorMeanActive())

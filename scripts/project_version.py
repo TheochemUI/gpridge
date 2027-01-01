@@ -18,3 +18,18 @@ def project_version() -> str:
             f"meson.build must contain one project version line, found {found!r}"
         )
     return found[0]
+
+
+if __name__ == "__main__":
+    import tomllib
+
+    version = project_version()
+    crate = ROOT / "rust" / "gpridge-sys" / "Cargo.toml"
+    with crate.open("rb") as stream:
+        crate_version = tomllib.load(stream)["package"]["version"]
+    if crate_version != version:
+        raise SystemExit(
+            f"meson.build ({version}) and {crate.relative_to(ROOT)} "
+            f"({crate_version}) disagree"
+        )
+    print(version)

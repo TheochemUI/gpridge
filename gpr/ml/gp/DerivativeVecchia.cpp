@@ -3,11 +3,12 @@
 
 #include "gpr/ml/gp/DerivativeVecchia.h"
 
+#include <rgsafemath_exp.h>
+
 #include <Eigen/Cholesky>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 
 namespace gpr {

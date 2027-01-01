@@ -9,6 +9,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/Distance.h"
 #include "../../linalg/ExactSchur.h"
+#include "../../linalg/SafeMath.h"
 #include "../AtomicInducingPosterior.h"
 #include "../GaussianProcessRegression.h"
 #include "../PhaseTimers.h"
@@ -392,14 +393,29 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
+    const Eigen::VectorXd reference = predictionEnergyReference();
+    const bool translate = reference.size() != 0;
+    // Var(E* - y_0) = S** + S00 - 2 S*0. The energy-independent
+    // rank-one term cancels. S00 includes the noise of observation zero.
+    const auto difference = [&](double prior, double cross) {
+        const double terms[] = {prior, reference(0), -cross, -cross};
+        return safemath::sum2(terms, 4);
+    };
+    V = observationKernelDiagonal(image1.R, !translate);
 #ifndef GPR_LINALG_SCALAPACK
-    // KK =
-    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
-    KK = trainingCrossCovarianceInFactorRows(R_mod, R_mod_ind,
-                                             /*serial_per_rank=*/false);
+    if (translate) {
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind,
+                                      KK, false);
+        KK = permuteTrainingRows(KK);
+        for (Eigen::Index j = 0; j < image1.R.rows(); ++j) {
+            V(j) = difference(V(j), KK(0, j));
+            KK.col(j) -= reference;
+        }
+    } else {
+        KK = trainingCrossCovarianceInFactorRows(R_mod, R_mod_ind,
+                                                 /*serial_per_rank=*/false);
+    }
 #endif
-
-    V = observationKernelDiagonal(image1.R);
     priorFromKernelDiagonal(R_mod, V);
 
     const bool has_training_factor = R_matrix.rows() > 0 &&
@@ -446,8 +462,34 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
                                           : R_indices;
         int desc_kk[9];
         std::vector<double> KK_dist;
-        assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
-                                           R_mod_ind_perm, KK_dist, desc_kk);
+        assembleCrossCovarianceDistributed(
+            R_train, R_mod_perm, R_train_ind, R_mod_ind_perm, KK_dist, desc_kk,
+            nullptr, /*lower_only=*/false, /*include_constant=*/!translate);
+        if (translate) {
+            auto& st = backend().distributed();
+            Eigen::VectorXd cross = Eigen::VectorXd::Zero(n_q);
+            const int step = static_cast<int>(D_q) + 1;
+            const int rows = st.local_rows(static_cast<int>(R_train.rows()));
+            const int cols = st.local_cols(static_cast<int>(mod_rows));
+            for (int j = 0; j < cols; ++j) {
+                const int col = st.global_index_for_local(
+                    j, desc_kk[5], st.mycol(), st.npcol());
+                if (col % step != 0) continue;
+                const auto start = static_cast<std::size_t>(j) * desc_kk[8];
+                for (int i = 0; i < rows; ++i) {
+                    const int row = st.global_index_for_local(
+                        i, desc_kk[4], st.myrow(), st.nprow());
+                    double& entry = KK_dist[start + i];
+                    if (row == 0) cross(col / step) = entry;
+                    entry -= reference(row);
+                }
+            }
+            // Each first-row entry belongs to one rank. The prior diagonal
+            // is replicated in observation order on the complete grid.
+            backend().ordered_sum_bcast(cross.data(), static_cast<int>(n_q));
+            for (Eigen::Index j = 0; j < cross.size(); ++j)
+                V_perm(j * step) = difference(V_perm(j * step), cross(j));
+        }
         Eigen::VectorXd VarEG_perm;
         if (linalg::stablePosteriorVarianceEnabled()) {
             VarEG_perm = backend().bordered_cholesky_diagonal_distributed(
@@ -516,7 +558,7 @@ bool GaussianProcessRegression::denseVariancePanelForTesting(
 }
 
 Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
-    const EigenMatrix& positions) const
+    const EigenMatrix& positions, bool include_constant) const
 {
     const Eigen::Index count = positions.rows();
     const Eigen::Index channels = positions.cols() + 1;
@@ -534,8 +576,9 @@ Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
         if (weights.valid) {
             pairlocal::TileEvaluator evaluator(geometry, weights);
             EigenMatrix entries;
-            const double constant =
-                const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+            const double constant = include_constant && const_cov_fun
+                                        ? const_cov_fun->getConstSigma2()
+                                        : 0.0;
             for (Eigen::Index row = 0; row < count; ++row) {
                 evaluator.prepare(row, row);
                 evaluator.diagonals(entries);
@@ -555,8 +598,11 @@ Eigen::VectorXd GaussianProcessRegression::observationKernelDiagonal(
     for (Eigen::Index row = 0; row < count; ++row) {
         auxiliary.assembleMatrixOfRepetitiveCoordinates(
             positions.middleRows(row, 1), query_rows, indices);
-        evaluateCovarianceMatrix(query_rows, query_rows, indices, indices, self,
-                                 /*serial_per_rank=*/true);
+        evaluateSignalCrossCovariance(query_rows, query_rows, indices, indices,
+                                      self, /*serial_per_rank=*/true);
+        if (include_constant)
+            detail::addConstantCovarianceBlock(const_cov_fun.get(), indices,
+                                               indices, self);
         for (Eigen::Index channel = 0; channel < channels; ++channel)
             diagonal(channel * count + row) = self(channel, channel);
     }

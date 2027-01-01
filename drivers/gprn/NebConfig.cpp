@@ -59,7 +59,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
             gpr::optim::VibrationalStencil::Full;
         if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil, mode))
             throw std::invalid_argument(
-                "--vibrational-stencil requires full or vibrational");
+                "--vibrational-stencil requires full, vibrational, or lanczos");
         config.vibrational_stencil = mode;
     }
     config.band_midpoint_certificate = cli.band_midpoint_certificate;
@@ -246,6 +246,7 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
     config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.use_rigid_null_deflation = cli.use_rigid_null_deflation;
     config.use_ff_prior_mean = cli.use_ff_prior_mean;
+    config.prior_mean_potential = cli.gp_prior_mean_potential;
     config.stable_posterior_variance = cli.stable_posterior_variance;
     config.learn_likelihood_noise = cli.gp_learn_noise;
     config.robust_nu = cli.gp_robust_nu;
@@ -266,6 +267,11 @@ void applyCliToNebConfig(const CliArgs& cli, const LoadedFrame& reactant,
                                      cli.gp_environment_residuals ||
                                      cli.gp_metric_kernel != "off";
     config.environment_residuals = cli.gp_environment_residuals;
+    (void)gpr::GaussianProcessRegression::
+        environmentResidualDescriptorFromName(
+            cli.gp_environment_residual_descriptor);
+    config.environment_residual_descriptor =
+        cli.gp_environment_residual_descriptor;
     (void)gpr::GaussianProcessRegression::metricKernelChartFromName(
         cli.gp_metric_kernel);
     config.metric_kernel = cli.gp_metric_kernel;

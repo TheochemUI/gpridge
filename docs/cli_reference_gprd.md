@@ -10,7 +10,7 @@ For a first run, follow the {doc}`gprd tutorial </tutorials/uma_dimer>`.
 
 `gprd` is the GP-accelerated atomic dimer driver, built from `main.cpp` and `drivers/gprd`.
 It reads one CON geometry with `--pos`.
-The page lists 153 options.
+The page lists 155 options.
 
 ## Build and invoke
 
@@ -42,7 +42,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--config <FILE>` | path | unset | config/parameters file (.bin etc). |
 | `--preset <NAME>` | string | unset | Named dimer method. `otgpd` follows the published OTGPD method (doi:10.1002/cphc.202500730) with the settings of its campaign. The GP fits raw targets with a constant kernel, range-based seeds and a log barrier on the signal variance. The dimer refits in every phase, rejects steps outside the adaptive EMD trust region, keeps every observation and stops when the L2 force norm falls below 0.01 eV/A. It measures no stencil at that stop, so the oracle count holds the dimer evaluations only. Rotation, translation and the SCG fit run on rgmin, so trajectories and force-call counts can differ from the original code. `--converged-force`, `--max-outer-iterations`, `--convergence-force-norm`, `--actdist-fro` and `--report-level` override the preset. The preset refuses a fixed list of flags that contradict it, among them `--gp-hssvd true`, `--eval-image1-each-phase true`, another `--gp-model-profile`, other optimizers, priors and seeds. Flags outside that list apply as usual. The preset requires `--pos` and cannot be combined with `--config`. Any other value is an error. |
 | `--orient <FILE>` | path | unset | Orientation file. |
-| `--gp-environment-types <FILE>` | path | unset | Fixed environment types: atom index, atomic number, and type per row. |
+| `--gp-environment-types <FILE>` | path | unset | Fixed environment types from a file (atom index, atomic number, and type per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, knn+ace, or `rgdesc:<spec>`). |
 | `--gp-population-prior <FILE>` | path | unset | Population prior table of log length scales per element pair (gpr/prior/PopulationPrior.h). |
 | `--gp-observation-archive <MODE>` | string | `auto` | off\|auto\|`<dir>`: readcon-db archive of every accurate observation (auto = `<pos dir>`/obs-archive). |
 | `--gp-dimer-trace <MODE>` | string | `off` | off\|auto\|`<dir>`: readcon-db dimer trajectory corpus (auto = `<pos dir>`/dimer-trace). |
@@ -71,7 +71,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-project-rotations <BOOL>` | bool | `true` | Exclude molecular rigid rotations from measured dimer orientation searches; default true. |
 | `--dimer-energy-floor <EV>` | float | unset | Absolute energy of the higher search endpoint; a measured partitioned-RFO refinement that steps below it is abandoned for the order-one restart. |
 | `--force-stop-certificate <BOOL>` | bool | `false` | Certify the midpoint whose true force is under tolerance: measure one Cartesian stencil, accept a first-order saddle and leave a higher-order point along its extra negative mode; false keeps the dimer's own stencil at the force stop, which refuses a point without exactly one negative mode but does not refine or leave it; default false, implied by `--oracle-stencil`. |
-| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Full (default) displaces every Cartesian coordinate of a true-oracle Hessian stencil; vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. |
+| `--vibrational-stencil <full\|vibrational\|lanczos>` | choice | `full` | Full (default) displaces every Cartesian coordinate of a true-oracle Hessian stencil; vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved; lanczos runs rgsaddle block-Lanczos index certification. |
 | `--dimer-index-recovery <BOOL>` | bool | `true` | Measure the Hessian index at a force-converged point inside the search and leave a higher-index point; false retains force and dimer-mode convergence without transverse index checks; default true. |
 | `--dimer-index-frequency-resolution <CM-1>` | float | `0.0` | Wavenumber below which the in-search index test treats a mode as flat; default 0, the stencil error alone. |
 | `--weak-mode-continuations <COUNT>` | int | `3` | Continuations along the softest weak mode from a midpoint whose weak modes the complete stencil cannot certify positive; default 3; 0 returns it at once. |
@@ -85,6 +85,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--dimer-pre-oracle-emd-near-skip [<BOOL>]` | bool | `false` | Use the GP mean for midpoint candidates inside the EMD admission reject band instead of an accurate oracle call whose row cannot enter the observation set. The final convergence certificate still calls the accurate potential when the GP midpoint satisfies the force threshold. |
 | `--dimer-rgmin-translation <BOOL>` | bool | unset | Deprecated. The dimer translation always takes a bounded rgmin step, and false is an error. |
 | `--dimer-hssvd-analytic-curvature [<BOOL>]` | bool | unset | Use analytic GP curvature in the dimer independently of the covariance solver. Unset follows `--gp-hssvd`. |
+| `--use-sella-internal [<BOOL>]` | bool | `false` | Use automatic redundant-internal Sella partitioned-RFO with analytic GP HVP for surrogate relaxation. |
 | `--eval-image1-each-phase <BOOL>` | bool | unset | Evaluate image 1 of the dimer on the oracle in every phase, which gives a companion force observation that constrains the learned curvature. Unset: true when `--gp-hssvd` is true, otherwise the dimer's own default of false. |
 | `--convergence-force-norm <NORM>` | string | `auto` | Force norm compared with the convergence threshold. auto keeps the norm of this search; l2, linf and max_force_on_atom select one. Default auto. |
 | `--converged-force <EV_PER_A>` | float | `0.0` | true-PES force norm that ends the search, in eV/A; overrides T_dimer. |
@@ -99,7 +100,8 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-active-posterior <BOOL>` | bool | `false` | Fit active corrections to a retained full GP when minimum-mode predictions remain trusted. |
 | `--gp-max-observations <N>` | int | `128` | dimer: condition the GP on at most N configurations, chosen by FPS-EMD (the latest, then the farthest in EMD); 0 = every configuration. |
 | `--gp-atomic-environments <BOOL>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments, retaining all energy and force observations. |
-| `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, SOAP and pair+SOAP active corrections using conditional NLML and whole-geometry LOO. |
+| `--gp-environment-residuals <BOOL>` | bool | `false` | Compare pair, environment (SOAP or ACE) and pair+environment active corrections using conditional NLML and whole-geometry LOO. |
+| `--gp-environment-residual-descriptor <DESC>` | string | `soap` | Atomic environment descriptor used when `--gp-environment-residuals` is enabled (soap or ace; ACE requires rgdesc; default soap). |
 | `--gp-metric-kernel <CHART>` | string | `off` | Add the Matern pullback kernel of a descriptor chart (off, soap, ace or morse), whose gradient covariance is the ridge pullback metric, alone and on top of the selected correction, using conditional NLML and whole-geometry LOO. |
 | `--gp-metric-kernel-only <BOOL>` | bool | `false` | Use the pullback-metric kernel alone as the active correction whenever it conditions, without the evidence comparison. |
 | `--gp-additive-pair-residuals <BOOL>` | bool | `false` | Compare an additive two-body correction, one squared exponential per pair type on the inverse distance summed over pairs, alone and on top of the pair correction. |
@@ -120,6 +122,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | `--gp-zbl-prior-mean [<BOOL>]` | bool | `false` | Use the switched ZBL residual prior mean. |
 | `--gp-rigid-null-deflation [<BOOL>]` | bool | `false` | Deflate rigid-motion nullspace modes from free-system training kernels (default=false; requires `--principled-nugget` false; unsupported on ScaLAPACK). |
 | `--gp-ff-prior-mean [<BOOL>]` | bool | `false` | Teng Morse force-field prior. |
+| `--gp-prior-mean-potential <NAME[:PARAMETERS]>` | string | unset | Rgpot potential used as the residual prior mean; empty selects none. |
 | `--secant-hessian-method <bfgs\|sr1\|bofill>` | choice | `bofill` | True-gradient secant update for the dimer and the measured P-RFO walk. One of bfgs, sr1, bofill. Default bofill. The summary always prints the secant counters. |
 | `--secant-hessian-consistency [<BOOL>]` | bool | `false` | Compare the GP Hessian action with the true-force secant and buy one force probe when they disagree. Default false. |
 | `--secant-quadratic-mean [<BOOL>]` | bool | `false` | Use the accepted secant quadratic as the GP prior mean, added to a ZBL or Morse prior when that prior is on. Default false. |
@@ -214,6 +217,7 @@ A binary Cap'n Proto file given to `--config` needs a build with `-Duse_capnp=tr
 | --- | --- | --- | --- |
 | `--help` | flag | off | Show this help message and exit. |
 | `--version` | flag | off | Print version information. |
+| `--params <FILE>` | path | unset | Repeat the command stored in a resolved-parameter record. The file is the only argument. |
 | `--no-cite` | flag | off | Suppress end-of-run citation banner on standard error (`GPRIDGE_NO_CITE=1` also suppresses it). |
 | `--report-level <N>` | int | `2` | Verbosity of the GP fit and optimizer reports. Levels of 1 and above print optimizer progress and levels of 2 and above print more detail; a negative value is read as 0. The default of an unflagged run is 2, whereas the canonical dimer helper's own default is 1. |
 | `--profile-dimer-times [<BOOL>]` | bool | `false` | Accumulate the wall time spent in the accurate potential, GP optimization, fixed-hyperparameter refreshes, GP prediction and mode search, and log a phase-timing summary at the end of the search. |

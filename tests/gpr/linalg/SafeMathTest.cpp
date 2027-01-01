@@ -7,6 +7,8 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 #include <vector>
@@ -800,15 +802,10 @@ TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
 {
     using namespace gpr::linalg;
     Eigen::MatrixXd a(4, 4);
-    a << 4.0, 0.6, 0.2, 0.1,
-         0.6, 3.5, 0.3, 0.2,
-         0.2, 0.3, 5.0, 0.4,
-         0.1, 0.2, 0.4, 4.5;
+    a << 4.0, 0.6, 0.2, 0.1, 0.6, 3.5, 0.3, 0.2, 0.2, 0.3, 5.0, 0.4, 0.1, 0.2,
+        0.4, 4.5;
     Eigen::MatrixXd k(4, 3);
-    k << 0.8, 1.5, 0.4,
-         0.3, 0.9, 1.2,
-         0.5, 0.2, 0.7,
-         0.2, 0.6, 0.3;
+    k << 0.8, 1.5, 0.4, 0.3, 0.9, 1.2, 0.5, 0.2, 0.7, 0.2, 0.6, 0.3;
     Eigen::VectorXd d(3);
     d << 2.0, 2.5, 2.2;
 
@@ -839,7 +836,8 @@ TEST(SafeMathTest, CertifiedVarianceGateTier1EnclosureAndFastSelection)
     EXPECT_GT(res.margin, 0.0);
 
     // Check true posterior variances lie inside [lower, upper].
-    const Eigen::VectorXd true_var = d - (k.array() * x.array()).colwise().sum().transpose().matrix();
+    const Eigen::VectorXd true_var =
+        d - (k.array() * x.array()).colwise().sum().transpose().matrix();
     for (Eigen::Index j = 0; j < d.size(); ++j) {
         EXPECT_LE(res.lower(j), true_var(j));
         EXPECT_GE(res.upper(j), true_var(j));
@@ -858,10 +856,7 @@ TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
     a(2, 3) = a(3, 2) = 0.25;
 
     Eigen::MatrixXd k(4, 2);
-    k << 1.0, 1.0,
-         0.5, 0.5,
-         -0.25, -0.25,
-         0.125, 0.125;
+    k << 1.0, 1.0, 0.5, 0.5, -0.25, -0.25, 0.125, 0.125;
     // Give candidate 1 a 1e-13 higher prior diagonal; exact solve makes
     // Tier 1 FMA radius (~4e-15 * ||A||) potentially wider or close to gap,
     // and adding a large-magnitude orthogonal perturbation ensures Tier 1
@@ -886,10 +881,7 @@ TEST(SafeMathTest, CertifiedVarianceGateEscalatesToExactResidualAndExactCenter)
     // center d_j - [k_j; x_j]^T [x_j; r_j].
     Eigen::MatrixXd a_cancel = Eigen::MatrixXd::Identity(4, 4);
     Eigen::MatrixXd k_cancel(4, 2);
-    k_cancel << 0.5, 0.5,
-                0.5, 0.5,
-                0.5, 0.5,
-                0.5, 0.5;
+    k_cancel << 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5;
     // Exact solve X = K => R = 0 exactly, k^T x = 1.0 exactly.
     Eigen::MatrixXd x_cancel = k_cancel;
     Eigen::VectorXd d_cancel(2);
@@ -911,9 +903,7 @@ TEST(SafeMathTest, CertifiedVarianceGateRefusesDuplicatesAndInvalidInputs)
     using namespace gpr::linalg;
     Eigen::MatrixXd a = Eigen::MatrixXd::Identity(3, 3) * 2.0;
     Eigen::MatrixXd k(3, 2);
-    k << 1.0, 1.0,
-         0.5, 0.5,
-         -0.25, -0.25;
+    k << 1.0, 1.0, 0.5, 0.5, -0.25, -0.25;
     Eigen::MatrixXd x = 0.5 * k;
     Eigen::VectorXd d(2);
     d << 2.0, 2.0;
@@ -1041,19 +1031,24 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     double out2[3] = {};
 
     lnSlice(pos, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], lnCertified(pos[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], lnCertified(pos[i]));
 
     ln1pSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], ln1pCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], ln1pCertified(xs[i]));
 
     expm1Slice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], expm1Certified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], expm1Certified(xs[i]));
 
     erfSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], erfCertified(xs[i]));
 
     erfcSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], erfcCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], erfcCertified(xs[i]));
 
     erfcxDerivSlice(pos, out, 3);
     for (int i = 0; i < 3; ++i) {
@@ -1061,7 +1056,8 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     atanSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], atanCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], atanCertified(xs[i]));
 
     atan2Slice(ys, xs, out, 3);
     for (int i = 0; i < 3; ++i) {
@@ -1069,10 +1065,12 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     sinSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], sinCertified(xs[i]));
 
     cosSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], cosCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], cosCertified(xs[i]));
 
     sincosSlice(xs, 3, out, out2);
     for (int i = 0; i < 3; ++i) {
@@ -1081,10 +1079,12 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     sinhSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], sinhCertified(xs[i]));
 
     coshSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], coshCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], coshCertified(xs[i]));
 
     sinhcoshSlice(xs, 3, out, out2);
     for (int i = 0; i < 3; ++i) {
@@ -1093,7 +1093,8 @@ TEST(SafeMathTest, FusedNormDotRowDotsAnglesAndSlices)
     }
 
     tanhSlice(xs, out, 3);
-    for (int i = 0; i < 3; ++i) EXPECT_DOUBLE_EQ(out[i], tanhCertified(xs[i]));
+    for (int i = 0; i < 3; ++i)
+        EXPECT_DOUBLE_EQ(out[i], tanhCertified(xs[i]));
 }
 
 TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
@@ -1159,7 +1160,8 @@ TEST(SafeMathTest, Layer1CertifiedEnclosuresAndSpdTrsm)
     ASSERT_TRUE(inv_bound.has_value());
     EXPECT_LT(inv_bound->r_inf, 1e-13);
     EXPECT_LT(inv_bound->inv_error, 1e-13);
-    EXPECT_FALSE(inverseResidualBound(a, Eigen::MatrixXd::Zero(2, 2)).has_value());
+    EXPECT_FALSE(
+        inverseResidualBound(a, Eigen::MatrixXd::Zero(2, 2)).has_value());
 
     EXPECT_TRUE(provesPositiveDefinite(a));
     EXPECT_FALSE(provesPositiveDefinite(-a));
@@ -1194,7 +1196,8 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
     using namespace gpr::safemath;
 
     // Header-only expScalar and expArray match expCertified bit-for-bit.
-    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5, 0.0, 0.5, 12.5, 800.0};
+    const double exp_xs[8] = {-800.0, -710.0, -12.5, -0.5,
+                              0.0,    0.5,    12.5,  800.0};
     double exp_out[8] = {};
     expArray(exp_xs, exp_out, 8);
     for (int i = 0; i < 8; ++i) {
@@ -1280,6 +1283,298 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
     gthSymSolveCm(slow, 2, 3, spiv, srhs, 1, 2);
     EXPECT_GT(srhs[0], 0.0);
     EXPECT_GT(srhs[1], 0.0);
+}
+
+TEST(SafeMathTest, PackedCholeskyBorderAndCertifiedGreedyDpp)
+{
+    using namespace gpr::safemath;
+
+    // 5x5 SPD matrix split into 3x3 prefix + 2x2 border.
+    Eigen::MatrixXd a(5, 5);
+    a << 4.0, 1.0, 0.5, 0.25, -0.5,  //
+        1.0, 5.0, 0.75, 0.5, 0.25,   //
+        0.5, 0.75, 6.0, 1.0, 0.5,    //
+        0.25, 0.5, 1.0, 7.0, 1.25,   //
+        -0.5, 0.25, 0.5, 1.25, 8.0;
+
+    EXPECT_EQ(spdPackedLen(5), 15u);
+    const std::vector<double> full_packed = packLowerRowMajor(a);
+    ASSERT_EQ(full_packed.size(), 15u);
+
+    SpdFactor full_dense(a.data(), 5, SpdFactor::col_major);
+    SpdFactor full_from_packed = SpdFactor::from_packed(full_packed.data(), 5);
+    EXPECT_EQ(full_dense.lower(SpdFactor::col_major),
+              full_from_packed.lower(SpdFactor::col_major));
+
+    // Border via SpdFactor::border (col-major cross + packed diag) matches
+    // full factorization bit-for-bit.
+    const Eigen::MatrixXd a_prefix = a.topLeftCorner(3, 3);
+    const Eigen::MatrixXd cross = a.bottomLeftCorner(2, 3);
+    const Eigen::MatrixXd diag = a.bottomRightCorner(2, 2);
+    SpdFactor bordered(a_prefix.data(), 3, SpdFactor::col_major);
+    bordered.border(cross.data(), packLowerRowMajor(diag).data(), 2,
+                    SpdFactor::col_major);
+    EXPECT_EQ(bordered.dimension(), 5u);
+    EXPECT_EQ(bordered.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+    EXPECT_DOUBLE_EQ(bordered.log_det(), full_dense.log_det());
+
+    // Border via packed tail matches bit-for-bit as well.
+    const std::size_t old_len = spdPackedLen(3);
+    SpdFactor tailed = SpdFactor::from_packed(full_packed.data(), 3);
+    tailed.border_packed_tail(full_packed.data() + old_len, 2);
+    EXPECT_EQ(tailed.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+
+    // Rollback guarantee: failed pivot leaves factor unchanged.
+    Eigen::MatrixXd bad_diag(1, 1);
+    bad_diag << -1.0;
+    Eigen::MatrixXd bad_cross = Eigen::MatrixXd::Zero(1, 5);
+    EXPECT_THROW(bordered.border(bad_cross.data(),
+                                 packLowerRowMajor(bad_diag).data(), 1,
+                                 SpdFactor::col_major),
+                 std::runtime_error);
+    EXPECT_EQ(bordered.dimension(), 5u);
+    EXPECT_EQ(bordered.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+
+    // Compensated packed triangular solve matches dense solve.
+    const std::vector<double> l_packed = full_dense.lower_packed();
+    Eigen::MatrixXd x_true(5, 2);
+    x_true << 1.0, -0.5, 2.0, 0.25, -1.5, 3.0, 0.75, -2.0, 1.25, 0.5;
+    const std::vector<double> l_dense_vec =
+        full_dense.lower(SpdFactor::col_major);
+    const Eigen::Map<const Eigen::MatrixXd> l_dense(l_dense_vec.data(), 5, 5);
+    Eigen::MatrixXd rhs = l_dense * x_true;
+    packedTrsmDot2(false, l_packed.data(), 5, rhs);
+    EXPECT_LT((rhs - x_true).norm(), 1e-13);
+
+    // Certified rank-1 Schur residual stays non-negative under exact
+    // cancellation and matches dppGreedyMapCertified / conditioned MAP-DPP.
+    const double c_row[2] = {1.0, 0.0};
+    EXPECT_DOUBLE_EQ(schurRank1ResidualCertified(1.0, c_row, 2), 0.0);
+
+    // 4-point RBF kernel with rows 0 and 1 identical duplicates, rows 2 and 3
+    // well separated. Unconditioned and conditioned MAP-DPP must never pick
+    // the exact duplicate row 1 while rows 2 and 3 remain.
+    const double xs[4] = {0.0, 0.0, 2.0, 5.0};
+    Eigen::MatrixXd k_dpp(4, 4);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const double d = xs[i] - xs[j];
+            k_dpp(i, j) = expScalar(-0.5 * d * d);
+        }
+    }
+    const DppMapResult greedy = dppGreedyMapCertified(k_dpp, 3, 1e-12);
+    ASSERT_EQ(greedy.selected.size(), 3u);
+    EXPECT_TRUE(std::find(greedy.selected.begin(), greedy.selected.end(), 1u) ==
+                greedy.selected.end());
+    EXPECT_TRUE(std::isfinite(greedy.log_det));
+
+    // Conditioned on required row {2}, still selects 3 unique distinct points
+    // and rejects duplicate row 1.
+    const DppMapResult cond =
+        dppConditionedGreedyMapCertified(k_dpp, {2u}, 3, 1e-12);
+    ASSERT_EQ(cond.selected.size(), 3u);
+    EXPECT_EQ(cond.selected[0], 2u);
+    EXPECT_TRUE(std::find(cond.selected.begin(), cond.selected.end(), 1u) ==
+                cond.selected.end());
+    // Both greedy and conditioned select the exact same 3-element set {0, 2, 3}
+    // so their log-determinants agree to floating-point precision.
+    EXPECT_NEAR(cond.log_det, greedy.log_det, 1e-12);
+
+    // Conditioned on duplicate anchors {0, 1} still keeps both required rows
+    // without throwing and picks distinct rows 2 and 3 next.
+    const DppMapResult dup_anchors =
+        dppConditionedGreedyMapCertified(k_dpp, {0u, 1u}, 4, 1e-12);
+    ASSERT_EQ(dup_anchors.selected.size(), 4u);
+    EXPECT_EQ(dup_anchors.selected[0], 0u);
+    EXPECT_EQ(dup_anchors.selected[1], 1u);
+    EXPECT_DOUBLE_EQ(dup_anchors.gains[1], 0.0);
+}
+
+TEST(SafeMathTest, AdaptiveSpdQueriesNoiseFloorAndDualGate)
+{
+    using namespace gpr::safemath;
+
+    // 1. provesNoiseFloor: strictly SPD diagonal subtraction proves; tight or
+    //    overstated floor does not prove; shape mismatch throws.
+    Eigen::MatrixXd a_diag(3, 3);
+    a_diag << 4.0, 1.0, 0.5, 1.0, 10.0, 0.25, 0.5, 0.25, 100.0;
+    Eigen::VectorXd good_floor(3);
+    good_floor << 0.5, 2.0, 50.0;
+    EXPECT_TRUE(provesNoiseFloor(a_diag, good_floor));
+
+    Eigen::VectorXd tight_floor(3);
+    tight_floor << 4.0, 2.0, 50.0;
+    EXPECT_FALSE(provesNoiseFloor(a_diag, tight_floor));
+
+    EXPECT_THROW((void)provesNoiseFloor(a_diag, Eigen::VectorXd::Ones(2)),
+                 std::invalid_argument);
+
+    // 2. compensatedSpdResidual: survives 1e16 cancellation and keeps outputs
+    //    untouched on invalid input.
+    Eigen::MatrixXd a_res(2, 2);
+    a_res << 1.0e8, 1.0, 1.0, 2.0;
+    Eigen::VectorXd x_res(2);
+    x_res << 1.0e8, 3.25;
+    Eigen::VectorXd b_res(2);
+    b_res << 1.0e16 + 4.0, 1.0e8 + 10.0;
+    Eigen::VectorXd hi, lo, rad;
+    ASSERT_EQ(compensatedSpdResidual(a_res, b_res, x_res, hi, lo, rad),
+              SolveStatus::certified);
+    ASSERT_EQ(hi.size(), 2);
+    EXPECT_DOUBLE_EQ(hi(0) + lo(0), 0.75);
+    EXPECT_DOUBLE_EQ(hi(1) + lo(1), 3.5);
+    EXPECT_LE(rad(0), 1e-12);
+    EXPECT_LE(rad(1), 1e-12);
+
+    Eigen::MatrixXd asym = a_res;
+    asym(0, 1) = 2.0;
+    const Eigen::VectorXd saved_hi = hi;
+    EXPECT_EQ(compensatedSpdResidual(asym, b_res, x_res, hi, lo, rad),
+              SolveStatus::invalid_input);
+    EXPECT_EQ(hi, saved_hi);
+
+    // 3. roundedSpdQueries on ill-conditioned A = I + u u^T where the exact
+    //    solution x = b - u (u^T b) / (1 + u^T u) is known in closed form.
+    const int n = 8;
+    Eigen::VectorXd u(n);
+    for (int i = 0; i < n; ++i) u(i) = 1.0e4 * static_cast<double>(i + 1);
+    const Eigen::MatrixXd a_sm =
+        Eigen::MatrixXd::Identity(n, n) + u * u.transpose();
+    Eigen::VectorXd b_sm(n);
+    for (int i = 0; i < n; ++i) b_sm(i) = static_cast<double>((i + 1) * (i + 1));
+    Eigen::MatrixXd q_sm(n, 3);
+    for (int i = 0; i < n; ++i) {
+        q_sm(i, 0) = static_cast<double>(i + 1);
+        q_sm(i, 1) = (i % 2 == 0) ? 1.0 : -0.5;
+        q_sm(i, 2) = static_cast<double>(n - i);
+    }
+
+    const Eigen::LLT<Eigen::MatrixXd> llt_sm(a_sm);
+    ASSERT_EQ(llt_sm.info(), Eigen::Success);
+    auto solve_sm = [&](std::span<double> rhs) -> bool {
+        Eigen::Map<Eigen::VectorXd> v(rhs.data(), n);
+        v = llt_sm.solve(v);
+        return v.allFinite();
+    };
+
+    AdaptiveQueryOptions opts;
+    opts.verify_floor = true;
+    AdaptiveQueryStats stats{};
+    Eigen::VectorXd out_sm;
+    ASSERT_EQ(roundedSpdQueries(a_sm, b_sm, q_sm, out_sm, 0.5, solve_sm, opts,
+                                &stats),
+              SolveStatus::certified);
+    EXPECT_GE(stats.steps, 1u);
+    EXPECT_EQ(stats.undecided, 0u);
+    ASSERT_EQ(out_sm.size(), 3);
+
+    // Exact integer Sherman-Morrison formula without cancellation:
+    //   q^T A^{-1} b = ((2 q^T b)(1 + u^T u) - (2 q^T u)(u^T b)) /
+    //                  (2 (1 + u^T u)).
+    // Both numerator and denominator are exact integers with magnitude < 2^53,
+    // so binary64 division produces the exact nearest-even IEEE 754 result.
+    std::int64_t uu = 0;
+    std::int64_t ub = 0;
+    for (int i = 0; i < n; ++i) {
+        const std::int64_t ui = 10000LL * static_cast<std::int64_t>(i + 1);
+        const std::int64_t bi =
+            static_cast<std::int64_t>(i + 1) * static_cast<std::int64_t>(i + 1);
+        uu += ui * ui;
+        ub += ui * bi;
+    }
+    const std::int64_t denom = 1 + uu;
+    const std::int64_t denom2 = 2 * denom;
+    ASSERT_LT(denom2, std::int64_t{1} << 53);
+    for (int j = 0; j < 3; ++j) {
+        std::int64_t qb2 = 0;
+        std::int64_t qu2 = 0;
+        for (int i = 0; i < n; ++i) {
+            const std::int64_t ui = 10000LL * static_cast<std::int64_t>(i + 1);
+            const std::int64_t bi = static_cast<std::int64_t>(i + 1) *
+                                    static_cast<std::int64_t>(i + 1);
+            const std::int64_t q2i =
+                static_cast<std::int64_t>(std::llround(2.0 * q_sm(i, j)));
+            qb2 += q2i * bi;
+            qu2 += q2i * ui;
+        }
+        const std::int64_t num2 = qb2 * denom - qu2 * ub;
+        ASSERT_LT(std::abs(num2), std::int64_t{1} << 53);
+        const double expected =
+            static_cast<double>(num2) / static_cast<double>(denom2);
+        EXPECT_EQ(out_sm(j), expected) << "query=" << j;
+    }
+
+    // Overstated floor rejected under verify_floor = true without clobbering.
+    const Eigen::VectorXd saved_out = out_sm;
+    EXPECT_EQ(roundedSpdQueries(a_sm, b_sm, q_sm, out_sm, 10.0, solve_sm, opts,
+                                &stats),
+              SolveStatus::inconclusive);
+    EXPECT_EQ(out_sm, saved_out);
+
+    // 4. roundedSpdQueriesDiag on a heteroscedastic matrix A = diag(d) + v v^T.
+    Eigen::VectorXd d_het(4);
+    d_het << 1.0e-6, 1.0, 1.0e3, 1.0e6;
+    Eigen::VectorXd v_het(4);
+    v_het << 0.25, -0.5, 1.5, -2.0;
+    const Eigen::MatrixXd a_het =
+        Eigen::MatrixXd(d_het.asDiagonal()) + v_het * v_het.transpose();
+    Eigen::VectorXd b_het(4);
+    b_het << 1.0, -2.0, 3.0, 4.0;
+    Eigen::MatrixXd q_het = Eigen::MatrixXd::Identity(4, 4);
+    const Eigen::LLT<Eigen::MatrixXd> llt_het(a_het);
+    ASSERT_EQ(llt_het.info(), Eigen::Success);
+    auto solve_het = [&](std::span<double> rhs) -> bool {
+        Eigen::Map<Eigen::VectorXd> v(rhs.data(), 4);
+        v = llt_het.solve(v);
+        return v.allFinite();
+    };
+    const Eigen::VectorXd diag_floor = 0.9 * d_het;
+    Eigen::VectorXd out_het;
+    AdaptiveQueryStats het_stats{};
+    ASSERT_EQ(roundedSpdQueriesDiag(a_het, b_het, q_het, out_het, diag_floor,
+                                    solve_het, opts, &het_stats),
+              SolveStatus::certified);
+    EXPECT_EQ(het_stats.undecided, 0u);
+    EXPECT_GE(het_stats.steps, 1u);
+
+    // Cross-check against roundedSpdQueries with scalar floor on same matrix.
+    Eigen::VectorXd out_het_scalar;
+    ASSERT_EQ(roundedSpdQueries(a_het, b_het, q_het, out_het_scalar,
+                                0.9 * d_het.minCoeff(), solve_het, opts),
+              SolveStatus::certified);
+    for (int j = 0; j < 4; ++j) {
+        EXPECT_DOUBLE_EQ(out_het(j), out_het_scalar(j)) << "het query=" << j;
+    }
+
+    // 5. certifySpdQueriesDual: sharp signed dual-residual contraction bound.
+    //    Choose A = diag(2, 2), b = (2, 0), q = (2, 0), x = (1 - e, 0),
+    //    z = (1 - e, 0) with e = 2^-28. Then r = s = (2e, 0), r^T s = 4e^2 > 0,
+    //    and exact q^T A^-1 b = 2. Center q^T x + z^T r = 2 - 2e^2, exact
+    //    remainder s^T A^-1 r = 2e^2 > 0, and signed interval for g = 2 is
+    //    [0, 2e^2], which lies strictly inside (2 - 2^-52, 2 + 2^-52) -> 2.0.
+    const Eigen::MatrixXd a_dual = 2.0 * Eigen::MatrixXd::Identity(2, 2);
+    const Eigen::VectorXd b_dual = (Eigen::VectorXd(2) << 2.0, 0.0).finished();
+    const double e = std::ldexp(1.0, -28);
+    const Eigen::VectorXd x_dual =
+        (Eigen::VectorXd(2) << 1.0 - e, 0.0).finished();
+    const Eigen::MatrixXd q_dual = b_dual;
+    const Eigen::MatrixXd z_dual = x_dual;
+    Eigen::VectorXd out_dual;
+    ASSERT_EQ(certifySpdQueriesDual(a_dual, b_dual, x_dual, q_dual, z_dual,
+                                    out_dual, 1.5, /*verify_floor=*/true),
+              SolveStatus::certified);
+    ASSERT_EQ(out_dual.size(), 1);
+    EXPECT_DOUBLE_EQ(out_dual(0), 2.0);
+
+    // Overstated floor rejected under verify_floor = true without modifying
+    // out.
+    EXPECT_EQ(certifySpdQueriesDual(a_dual, b_dual, x_dual, q_dual, z_dual,
+                                    out_dual, 2.5, /*verify_floor=*/true),
+              SolveStatus::inconclusive);
+    EXPECT_DOUBLE_EQ(out_dual(0), 2.0);
 }
 
 }  // namespace

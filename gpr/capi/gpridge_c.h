@@ -76,10 +76,18 @@ extern "C" {
 
 /** @brief ABI version of this header. See the ABI paragraph above. */
 #define GPR_C_ABI_MAJOR 2
-#define GPR_C_ABI_MINOR 0
+#define GPR_C_ABI_MINOR 1
 
 /** @brief Library version string ("major.minor.patch"). Never NULL. */
 const char* gpr_version(void);
+
+/**
+ * @brief Library, commit and linked-library versions (ABI 2.1).
+ *
+ * One static string. The commit line is present only when the build
+ * recorded one. Never NULL. Do not free.
+ */
+const char* gpr_build_report(void);
 
 /** @brief Version components. Any pointer may be NULL. */
 void gpr_version_components(int* major, int* minor, int* patch);
@@ -825,10 +833,11 @@ typedef struct {
                               Default: 50 */
     int use_ff_prior_mean; /**< Teng Morse FF prior mean. Default: 0 */
     int vibrational_stencil; /**< 0 = full Cartesian stencil, 1 = vibrational
-                                  directions. Default: 0. Any other value is
-                                  rejected. Appended in ABI 1.21; callers
-                                  built against an older header must recompile
-                                  before passing this struct. */
+                                  directions, 2 = block-Lanczos certification.
+                                  Default: 0. Any other value is rejected.
+                                  Appended in ABI 1.21; callers built against
+                                  an older header must recompile before
+                                  passing this struct. */
 } gpr_dimer_config_t;
 
 /**
@@ -893,8 +902,19 @@ typedef enum {
 } gpr_uncertainty_mode_t;
 
 /* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode.
- * GPR_HOPT_SCG selects rgmin's scaled conjugate gradient. */
-typedef enum { GPR_HOPT_SCG = 0, GPR_HOPT_INLA = 1 } gpr_hyperparameter_mode_t;
+ * Values match gpr::HyperparameterOptimizationMode and are only appended.
+ * GPR_HOPT_SCG and GPR_HOPT_RGMIN_SCG both run rgmin's scaled conjugate
+ * gradient. GPR_HOPT_MAP_LBFGS is rgmin's L-BFGS. GPR_HOPT_RGMIN_OPT runs
+ * the rgmin method named by gpr_neb_request_rgmin_method, or L-BFGS when
+ * that request is absent: the spelling the drivers document as rgmin:lbfgs.
+ */
+typedef enum {
+    GPR_HOPT_SCG = 0,
+    GPR_HOPT_INLA = 1,
+    GPR_HOPT_MAP_LBFGS = 2,
+    GPR_HOPT_RGMIN_SCG = 3,
+    GPR_HOPT_RGMIN_OPT = 4
+} gpr_hyperparameter_mode_t;
 
 /* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective.
  */
@@ -1056,8 +1076,9 @@ typedef struct {
     double certificate_step;    /**< Stencil step. 0 selects the library step.
                                      Default: 0 */
     int vibrational_stencil;    /**< 0 = full Cartesian stencil, 1 = vibrational
-                                     directions. Default: 0. Any other value is
-                                     rejected. Appended in ABI 1.21; callers
+                                     directions, 2 = block-Lanczos
+                                     certification. Default: 0. Any other value
+                                     is rejected. Appended in ABI 1.21; callers
                                      built against an older header must recompile
                                      before passing this struct. The tail padding
                                      of gpr_neb_config_t is not this field: that
@@ -1133,13 +1154,49 @@ int gpr_neb_request_sidpp(int enable);
 /**
  * @brief Choose the true-oracle Hessian stencil for the next non-local NEB
  * search on this thread (ABI 1.21). mode 0 is full, every Cartesian
- * coordinate, and mode 1 is vibrational. Any other value is
- * GPR_ERR_INVALID_ARG. The request is consumed by that search. A local or
- * periodic band takes the choice from gpr_local_band_config_t instead, and
- * still consumes the request. gpr_neb_config_t is unchanged: its tail
- * padding stays unread, so a caller built against ABI 1.14 keeps working.
+ * coordinate, mode 1 is vibrational, and mode 2 is block-Lanczos certification.
+ * Any other value is GPR_ERR_INVALID_ARG. The request is consumed by that
+ * search. A local or periodic band takes the choice from
+ * gpr_local_band_config_t instead, and still consumes the request.
+ * gpr_neb_config_t is unchanged: its tail padding stays unread, so a caller
+ * built against ABI 1.14 keeps working.
  */
 int gpr_neb_request_vibrational_stencil(int mode);
+
+/**
+ * @brief rgmin method for the next search whose hyperparameter mode is
+ * GPR_HOPT_RGMIN_OPT (ABI 2.1). name is one of lbfgs, bfgs, sr1, sr2,
+ * steepest, adam, bb, fire, fire2, dogleg, pso, polak-ribiere,
+ * fletcher-reeves, hestenes-stiefel, dai-yuan, conjugate-descent,
+ * hager-zhang, liu-storey, fr-pr. An unknown name is GPR_ERR_INVALID_ARG
+ * and leaves any previous request in place. The request is consumed by
+ * the next NEB search on this thread.
+ */
+int gpr_neb_request_rgmin_method(const char* name);
+
+/**
+ * @brief Load a previous band's gp-state.npz into the next NEB search on
+ * this thread (ABI 2.1). path is that file, the directory that contains
+ * it, or the output file it was written beside. The rows are prior
+ * observations. A missing path is GPR_ERR_INVALID_ARG. A path that exists
+ * but is not a gp-state is reported by the search, with a message, and
+ * does not abort. An empty path clears a pending request. The request is
+ * consumed by the next NEB search.
+ */
+int gpr_neb_request_restart(const char* path);
+
+/**
+ * @brief Threads the kernel tiles may use (ABI 2.1).
+ *
+ * The count is process-wide. A value below 1 is GPR_ERR_INVALID_ARG and
+ * leaves the current count. Under the Library factorization each tile
+ * stays on the calling thread; gpr_tile_threads still reports the
+ * requested count.
+ */
+int gpr_set_tile_threads(int threads);
+
+/** @brief Requested kernel-tile threads. At least 1. */
+int gpr_tile_threads(void);
 
 /**
  * @brief Minimizer configuration.
@@ -1339,6 +1396,25 @@ int gpr_model_fit_restarts(gpr_model_t model, int* out);
  * "missing" for a NULL handle. Never NULL. Do not free.
  */
 const char* gpr_model_fit_stop_reason(gpr_model_t model);
+
+/**
+ * @brief Report a hyperparameter fit that kept its length scales (ABI 2.1).
+ *
+ * gpr_model_train and gpr_model_update return GPR_SUCCESS when they install
+ * a posterior, including when the fit did not converge and the length
+ * scales already in the model were kept. failed is 1 in that case and 0
+ * when the fit converged. reason is the same static string as
+ * gpr_model_fit_stop_reason. likelihood is the last raw marginal-likelihood
+ * objective of that fit, which is non-finite when the kept input has none.
+ * lengthscales receives the scales that were kept; capacity is the number
+ * of doubles it can hold and must equal gpr_model_n_lengthscales. A short
+ * buffer, a NULL pointer, or a call before a successful train returns an
+ * error and writes nothing. GPR_ERR_NOT_TRAINED before the first successful
+ * train. A caller that passed a non-finite observation already got
+ * GPR_ERR_INVALID_ARG from the train and has no new fit to read.
+ */
+int gpr_model_fit_kept(gpr_model_t model, int* failed, const char** reason,
+                       double* likelihood, double* lengthscales, int capacity);
 
 /**
  * @brief Read the walls accumulated since the last reset.
@@ -3866,6 +3942,25 @@ gpr_potential_t gpr_potential_from_force_with_uncertainty(
  */
 gpr_potential_t gpr_potential_from_force(gpr_force_fn fn, void* user_data);
 
+/**
+ * @brief Build a potential from a registry name and a parameter text
+ * (ABI 2.1).
+ *
+ * name is an rgpot backend (lj, morse, zbl, nwchem, ...) or an engine the
+ * process loads at run time. parameters is a list of key=value pairs
+ * separated by whitespace, commas or semicolons, or NULL. Double quotes
+ * protect separators in a value. Repeated keys are invalid. Keys are the names
+ * RgpotFactory reads (u0, psi, cutoff, De, a, re, ...) and the engine keys
+ * library, params_path, device, model_path, engine_dir and oracle
+ * (engine or direct). The object is the same handle
+ * gpr_dimer_search_potential, gpr_neb_search_potential and
+ * gpr_minimize_potential take. A missing name, a bad parameter or an
+ * engine that fails to load returns NULL. The status and message are in
+ * gpr_last_status and gpr_last_error. The call does not abort.
+ */
+gpr_potential_t gpr_potential_from_name(const char* name,
+                                        const char* parameters);
+
 /** @brief Destroy a potential handle. Destroying NULL or a live handle clears
  *  gpr_last_status() and gpr_last_error(), while preserving a pending
  *  GPR_ERR_ORACLE during cleanup. A second call reports GPR_ERR_INVALID_ARG
@@ -4439,6 +4534,21 @@ int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
                  double* E_final, double* G_final, int* converged,
                  int* n_oracle_calls);
 
+/**
+ * @brief gp_minimize on a potential handle (ABI 2.1).
+ *
+ * The same configuration and outputs as gpr_minimize. atomic_nrs has one
+ * atomic number per atom and box is the 3x3 cell, row-major. The gradient
+ * the minimizer sees is the negative of the potential force, the sign the
+ * band oracle uses. An engine error is GPR_ERR_ORACLE with a message.
+ */
+int gpr_minimize_potential(gpr_potential_t pot, const int* atomic_nrs,
+                           const double* box, const double* R_init,
+                           int n_coords, gpr_atoms_t atoms,
+                           const gpr_minimize_config_t* config, double* R_final,
+                           double* E_final, double* G_final, int* converged,
+                           int* n_oracle_calls);
+
 /** @} */
 
 /* ======================================================================
@@ -4537,6 +4647,25 @@ int gpr_training_product_configured(void);
  * be read.
  */
 int gpr_check_model_package(const char* path);
+
+/**
+ * @brief Thread-local rgpot potential used as the residual prior mean.
+ *
+ * A NULL or empty spec clears the choice. The choice stays until this
+ * thread clears it, and a search that builds its own model reads it.
+ * It is refused when that model also selects the ZBL or Morse prior mean.
+ * The default is empty, so a caller that never sets it is unchanged.
+ */
+int gpr_set_prior_mean_potential(const char* spec);
+
+/**
+ * @brief Residual prior mean of one model, as an rgpot potential spec.
+ *
+ * A NULL or empty spec clears it. The model must already be initialised.
+ * Combining the spec with the ZBL or Morse prior mean returns
+ * GPR_ERR_INVALID_ARG and leaves the previous mean in place.
+ */
+int gpr_model_set_prior_mean_potential(gpr_model_t model, const char* spec);
 
 /** @} */
 

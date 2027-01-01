@@ -25,6 +25,7 @@
 #include "../../../gpr/linalg/MpiStart.h"
 #include "../../../gpr/linalg/ProbeExecutor.h"
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../gpr/ml/laplace/SteinVariational.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/optimization/SketchedHessianH0.h"
 #include "../../../managers/MpiLifetime.h"
@@ -286,6 +287,59 @@ TEST(MpiStartTest, ADriverWithoutALauncherMapsNoSharedSegment)
     EXPECT_FALSE(*mapped);
 }
 
+TEST(MpiCommunicatorTest, ParticleGradientsAgreeWithSerialEvenOnIdleRanks)
+{
+    initializeMpi();
+    using gpr::laplace::SteinVariational;
+    using gpr::linalg::MpiContext;
+    const auto world = MpiContext::world();
+    auto make = [] {
+        SteinVariational solver;
+        solver.initFromCCD(Eigen::VectorXd::Zero(1),
+                           Eigen::MatrixXd::Identity(1, 1));
+        return solver;
+    };
+    const auto normal = [](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+        return -x;
+    };
+    auto serial = make();
+    auto shared = make();
+    EXPECT_EQ(serial.fit(normal, 3, 0.05, 0.0, MpiContext::local()), 3);
+    int calls = 0;
+    auto counted = [&](const Eigen::VectorXd& x) {
+        ++calls;
+        return normal(x);
+    };
+    EXPECT_EQ(shared.fit(counted, 3, 0.05, 0.0, world), 3);
+    EXPECT_EQ(calls, 3 * ((3 + world.nprocs - 1 - world.rank) / world.nprocs));
+    ASSERT_EQ(shared.numParticles(), 3U);
+    for (std::size_t i = 0; i < 3; ++i)
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(shared.particles()[i][0]),
+                  std::bit_cast<std::uint64_t>(serial.particles()[i][0]));
+
+    // Only the owner of the negative axial point sees the bad value.
+    for (int size: {0, 1, 2}) {
+        auto solver = make();
+        auto malformed = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
+            if (x[0] >= 0.0) return normal(x);
+            return Eigen::VectorXd::Constant(
+                size,
+                size == 1 ? std::numeric_limits<double>::quiet_NaN() : 0.0);
+        };
+        const auto before = solver.particles();
+        EXPECT_EQ(solver.fit(malformed, 3, 0.05, 0.0, world), 0);
+        EXPECT_FALSE(solver.fitted());
+        EXPECT_EQ(solver.particles(), before);
+    }
+    auto throwing = [&](const Eigen::VectorXd& x) {
+        if (x[0] < 0.0) throw std::invalid_argument("invalid particle");
+        return normal(x);
+    };
+    EXPECT_THROW((void)shared.fit(throwing, 1, 0.05, 0.0, world),
+                 std::invalid_argument);
+    EXPECT_FALSE(shared.fitted());
+}
+
 TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
 {
     initializeMpi();
@@ -301,6 +355,25 @@ TEST(MpiCommunicatorTest, StatusAgreementRetainsEachIndependentFlag)
         EXPECT_EQ(rank_flags(mine, MpiContext::local()), mine);
     }
     EXPECT_EQ(rank_flags(0u, world), 0u);
+}
+
+TEST(MpiCommunicatorTest, RoundRobinProbesKeepTheOwnersZeroSignAndSubnormals)
+{
+    initializeMpi();
+    using namespace gpr::linalg;
+    const auto world = MpiContext::world();
+    const auto probe = [](int i) {
+        const double tiny = std::numeric_limits<double>::denorm_min();
+        return i % 3 == 0 ? -0.0 : (i % 3 == 1 ? -tiny : tiny);
+    };
+    const int count = 3 * world.nprocs + 1;
+    const auto values = ProbeExecutor{}.run(
+        count, probe, KernelInverse::Kind::RankLocal, world);
+    ASSERT_EQ(values.size(), count);
+    for (int i = 0; i < count; ++i)
+        EXPECT_EQ(std::bit_cast<std::uint64_t>(values(i)),
+                  std::bit_cast<std::uint64_t>(probe(i)))
+            << i;
 }
 
 TEST(MpiCommunicatorTest, OwnerBitsSurviveTheFinalPartialPanel)

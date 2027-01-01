@@ -25,7 +25,10 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 
+#include "../../../../gpr/ml/LaplaceINLA.h"
 #include "../../../../gpr/ml/laplace/SteinVariational.h"
 
 namespace gpr {
@@ -54,6 +57,47 @@ TEST_F(SteinVariationalTest, RectangularInitializationPreservesTiedCoordinates)
     EXPECT_EQ(posterior.fit(gradient, 5, 0.01, 0.0), 5);
     for (const auto& theta: posterior.particles()) {
         EXPECT_NEAR(theta(1), theta(2), 1e-12);
+    }
+}
+
+TEST_F(SteinVariationalTest, RejectsAnUnrepresentableCornerCount)
+{
+    constexpr int q = std::numeric_limits<int>::digits;
+    const Eigen::VectorXd mode = Eigen::VectorXd::Zero(q);
+    const Eigen::MatrixXd basis = Eigen::MatrixXd::Identity(q, q);
+    laplace::SteinVariational sv;
+    EXPECT_THROW(sv.initFromCCD(mode, basis), std::invalid_argument);
+    EXPECT_TRUE(sv.particles().empty());
+
+    LaplaceINLA inla;
+    inla.setTheta0(mode);
+    inla.setHessian(basis);
+    EXPECT_THROW(inla.buildGrid(), std::invalid_argument);
+    ASSERT_NO_THROW(inla.buildGrid(-1.0, false));
+    EXPECT_EQ(inla.nGridPoints(), 1 + 2 * q);
+}
+
+TEST_F(SteinVariationalTest, MatchesMappedGridAndKeepsUniformWeights)
+{
+    Eigen::Matrix<double, 4, 3> basis;
+    basis << 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0;
+    const Eigen::Vector4d mode = basis * Eigen::Vector3d(-1.0, 0.25, 0.5);
+    LaplaceINLA inla;
+    inla.setTheta0(mode);
+    inla.setHessian(Eigen::Vector3d(1.0, 2.0, 4.0).asDiagonal(), basis);
+    laplace::SteinVariational sv;
+    for (const double radius: {-1.0, 2.5}) {
+        inla.buildGrid(radius);
+        sv.initFromCCD(mode, inla.lScale(), radius);
+        ASSERT_EQ(sv.numParticles(), 15u);
+        ASSERT_EQ(inla.nGridPoints(), 15);
+        const auto weights = sv.uniformWeights();
+        ASSERT_EQ(weights.size(), 15);
+        for (int k = 0; k < 15; ++k) {
+            EXPECT_EQ(sv.particles()[k], inla.gridPoints()[k]) << k;
+            EXPECT_EQ(weights[k], 1.0 / 15.0);
+        }
+        EXPECT_NE(inla.gridWeights()[0], weights[0]);
     }
 }
 

@@ -20,6 +20,9 @@
 #include "gpr/bo/SplitMix64.h"
 #include "gpr/bo/StationaryKernel.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/CholeskyReductions.h"
+#include "gpr/linalg/CovarianceEquilibration.h"
+#include "gpr/linalg/TeamFactor.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
@@ -42,10 +45,64 @@ constexpr double kMaximumLengthFraction = 2.0;
 constexpr double kDefaultTpScaleFraction = 0.05;
 constexpr double kVarianceRoundoffFactor = 128.0;
 
+// A quadrature node owns its dense factor. A single panel fits on one
+// process, so scattering it for each vector and gathering it again adds
+// collectives without distributing the work.
 struct Factorization {
-    EigenMatrix factor;
+    EigenMatrix lower;
     double condition_number = 0.0;
     double nugget = 0.0;
+
+    static bool localPanel(Eigen::Index order)
+    {
+#ifdef GPR_LINALG_SCALAPACK
+        return order <= gpr::linalg::teamPanelWidth();
+#else
+        (void)order;
+        return false;
+#endif
+    }
+
+    Eigen::VectorXd whiten(const Eigen::VectorXd& rhs) const
+    {
+        if (localPanel(lower.rows()))
+            return gpr::linalg::hostSolveVector(lower, true, rhs);
+        return gpr::linalg::forward_solve(lower, rhs);
+    }
+
+    Eigen::VectorXd unwhiten(const Eigen::VectorXd& rhs) const
+    {
+        if (localPanel(lower.rows()))
+            return gpr::linalg::hostSolveVector(lower, false, rhs);
+        return gpr::linalg::back_solve(lower, rhs);
+    }
+
+    Eigen::VectorXd solve(const Eigen::VectorXd& rhs) const
+    {
+        return unwhiten(whiten(rhs));
+    }
+
+    Eigen::MatrixXd solveColumns(const Eigen::MatrixXd& rhs) const
+    {
+        Eigen::MatrixXd solved(rhs.rows(), rhs.cols());
+        for (Eigen::Index column = 0; column < rhs.cols(); ++column)
+            solved.col(column) = solve(rhs.col(column));
+        return solved;
+    }
+
+    double logDeterminant() const
+    {
+        if (localPanel(lower.rows()))
+            return 2.0 * gpr::linalg::sumLogDiagonal(lower);
+        return 2.0 * gpr::linalg::log_det_cholesky(lower);
+    }
+
+    Eigen::VectorXd inverseDiagonal() const
+    {
+        if (localPanel(lower.rows()))
+            return gpr::linalg::hostCholeskyInverse(lower).diagonal();
+        return gpr::linalg::cholesky_inverse(lower).diagonal();
+    }
 };
 
 struct Posterior {
@@ -53,7 +110,7 @@ struct Posterior {
     double signal_variance = 1.0;
     double extra_noise_variance = 0.0;
     double noise_scale = 1.0;
-    EigenMatrix factor;
+    Factorization factor;
     Eigen::VectorXd alpha;
     Eigen::VectorXd inverse_diagonal;
     int basis_count = 0;
@@ -240,8 +297,15 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
     }
     covariance.diagonal().array() += nugget;
     EigenMatrix factor;
-    if (!gpr::linalg::cholesky(covariance, factor) ||
-        (factor.size() != 0 && !factor.allFinite())) {
+    bool factored;
+    if (Factorization::localPanel(order)) {
+        gpr::linalg::CovarianceEquilibration scaling;
+        factored = scaling.compute(covariance.diagonal()) &&
+                   gpr::linalg::hostCholesky(covariance, scaling, factor);
+    } else {
+        factored = gpr::linalg::cholesky(covariance, factor);
+    }
+    if (!factored || (factor.size() != 0 && !factor.allFinite())) {
         throw BayesianQuadratureCholeskyError(
             "covariance Cholesky factorization failed");
     }
@@ -1097,17 +1161,6 @@ public:
         return moment;
     }
 
-    [[nodiscard]] static Eigen::MatrixXd solveColumns(
-        const EigenMatrix& factor, const Eigen::MatrixXd& rhs)
-    {
-        Eigen::MatrixXd solved(rhs.rows(), rhs.cols());
-        for (Eigen::Index column = 0; column < rhs.cols(); ++column) {
-            solved.col(column) = gpr::linalg::back_solve(
-                factor, gpr::linalg::forward_solve(factor, rhs.col(column)));
-        }
-        return solved;
-    }
-
     [[nodiscard]] static Eigen::LDLT<Eigen::MatrixXd> factorGram(
         const Eigen::MatrixXd& gram)
     {
@@ -1208,7 +1261,7 @@ public:
             Eigen::VectorXd unit_residual = train_values;
             if (basis_count > 0) {
                 const Eigen::MatrixXd unit_solved =
-                    solveColumns(unit_factorization.factor, design);
+                    unit_factorization.solveColumns(design);
                 const Eigen::LDLT<Eigen::MatrixXd> unit_gram =
                     factorGram(design.transpose() * unit_solved);
                 const Eigen::VectorXd unit_coefficients =
@@ -1217,13 +1270,10 @@ public:
                 evidence_basis_log_determinant =
                     unit_gram.vectorD().array().log().sum();
             }
-            const Eigen::VectorXd unit_alpha = gpr::linalg::back_solve(
-                unit_factorization.factor,
-                gpr::linalg::forward_solve(unit_factorization.factor,
-                                           unit_residual));
+            const Eigen::VectorXd unit_alpha =
+                unit_factorization.solve(unit_residual);
             evidence_quadratic = unit_residual.dot(unit_alpha);
-            evidence_log_determinant =
-                2.0 * gpr::linalg::log_det_cholesky(unit_factorization.factor);
+            evidence_log_determinant = unit_factorization.logDeterminant();
             const double scale =
                 config_.tp_hyperprior_b > 0.0
                     ? config_.tp_hyperprior_b
@@ -1239,37 +1289,31 @@ public:
         covariance_matrix.diagonal().array() +=
             noise_scale * (train_noise.array() + extra_noise) +
             signal * config_.jitter_sigma2 + profiled_nugget;
-        const Factorization factorization =
-            factorCovariance(std::move(covariance_matrix), config_.kappa_max);
         Posterior posterior;
         posterior.lengthscales = lengthscales;
         posterior.signal_variance = signal;
         posterior.extra_noise_variance = extra_noise;
         posterior.noise_scale = noise_scale;
         posterior.student_t = marginalize_amplitude;
-        posterior.factor = factorization.factor;
-        posterior.condition_number = factorization.condition_number;
-        posterior.nugget = profiled_nugget + factorization.nugget;
+        posterior.factor =
+            factorCovariance(std::move(covariance_matrix), config_.kappa_max);
+        posterior.condition_number = posterior.factor.condition_number;
+        posterior.nugget = profiled_nugget + posterior.factor.nugget;
         posterior.basis_count = basis_count;
         Eigen::VectorXd residual = train_values;
         if (basis_count > 0) {
             posterior.basis_design = design;
-            posterior.basis_solved = solveColumns(posterior.factor, design);
+            posterior.basis_solved = posterior.factor.solveColumns(design);
             posterior.basis_gram =
                 factorGram(design.transpose() * posterior.basis_solved);
             posterior.basis_coefficients = posterior.basis_gram.solve(
                 posterior.basis_solved.transpose() * train_values);
             residual = train_values - design * posterior.basis_coefficients;
         }
-        posterior.alpha = gpr::linalg::back_solve(
-            posterior.factor,
-            gpr::linalg::forward_solve(posterior.factor, residual));
+        posterior.alpha = posterior.factor.solve(residual);
         posterior.quadratic = residual.dot(posterior.alpha);
-        posterior.log_determinant =
-            2.0 * gpr::linalg::log_det_cholesky(posterior.factor);
-        const EigenMatrix inverse =
-            gpr::linalg::cholesky_inverse(posterior.factor);
-        posterior.inverse_diagonal = inverse.diagonal();
+        posterior.log_determinant = posterior.factor.logDeterminant();
+        posterior.inverse_diagonal = posterior.factor.inverseDiagonal();
         posterior.loo_precision = posterior.inverse_diagonal;
         if (basis_count > 0) {
             const Eigen::MatrixXd whitened_basis =
@@ -2199,9 +2243,9 @@ public:
         const Eigen::VectorXd& targets = posteriorTargets(posterior);
         const Eigen::VectorXd& noises = posteriorNoises(posterior);
         const Eigen::VectorXd whitened_kernel_mean =
-            gpr::linalg::forward_solve(posterior.factor, node.kernel_mean);
+            posterior.factor.whiten(node.kernel_mean);
         node.precision_kernel_mean =
-            gpr::linalg::back_solve(posterior.factor, whitened_kernel_mean);
+            posterior.factor.unwhiten(whitened_kernel_mean);
         long double explained_variance = 0.0L;
         for (const double value: whitened_kernel_mean) {
             explained_variance += static_cast<long double>(value) *
@@ -2828,9 +2872,8 @@ public:
                     cross[row] = covariance(posterior, design.row(row),
                                             candidates.row(candidate));
                 }
-                const Eigen::VectorXd precision_cross = gpr::linalg::back_solve(
-                    posterior.factor,
-                    gpr::linalg::forward_solve(posterior.factor, cross));
+                const Eigen::VectorXd precision_cross =
+                    posterior.factor.solve(cross);
                 const Eigen::MatrixXd point = candidates.row(candidate);
                 const double candidate_mean =
                     nodeKernelMean(posterior, lower, upper, point)[0];
@@ -2934,10 +2977,8 @@ public:
             Eigen::MatrixXd precision_cross(training_cross.rows(),
                                             training_cross.cols());
             for (int candidate = 0; candidate < candidate_count; ++candidate) {
-                precision_cross.col(candidate) = gpr::linalg::back_solve(
-                    posterior.factor,
-                    gpr::linalg::forward_solve(posterior.factor,
-                                               training_cross.col(candidate)));
+                precision_cross.col(candidate) =
+                    posterior.factor.solve(training_cross.col(candidate));
             }
             ConditionalNode node;
             node.covariance.resize(candidate_count, candidate_count);
@@ -3179,9 +3220,7 @@ public:
                                            points_.row(observation));
                     }
                     const Eigen::VectorXd precision_cross =
-                        gpr::linalg::back_solve(
-                            node.factor,
-                            gpr::linalg::forward_solve(node.factor, cross));
+                        node.factor.solve(cross);
                     double node_mean = cross.dot(node.alpha);
                     double node_latent =
                         node.signal_variance - cross.dot(precision_cross);
@@ -3776,9 +3815,8 @@ void BayesianQuadratureModel::predict(
                 cross[row] = impl_->covariance(posterior, design.row(row),
                                                queries.row(query));
             }
-            const Eigen::VectorXd precision_cross = gpr::linalg::back_solve(
-                posterior.factor,
-                gpr::linalg::forward_solve(posterior.factor, cross));
+            const Eigen::VectorXd precision_cross =
+                posterior.factor.solve(cross);
             const Eigen::VectorXd basis_residual = Impl::basisResidual(
                 posterior, impl_->basisValues(queries.row(query)), cross);
             means[query] = cross.dot(posterior.alpha);

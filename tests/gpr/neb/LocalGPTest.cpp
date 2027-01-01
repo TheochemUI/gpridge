@@ -363,6 +363,71 @@ TEST(LocalCartesianGP, AppendedConditioningMatchesAFullFactorisation)
     EXPECT_NEAR(grown.energyVariance(x), fresh.energyVariance(x), 1e-9);
 }
 
+TEST(LocalCartesianGP, CertifiedBorderingMatchesFullFactorAndSurvivesCopy)
+{
+    // High signal-to-noise ratio stresses Cholesky bordering; certified
+    // rgsafemath::SpdFactor::border must match fresh full conditioning tightly
+    // and copied instances must remain usable after further appends.
+    gpr::neb::LocalCartesianGP grown(3, {0, 1, 2});
+    gpr::neb::LocalCartesianGP fresh(3, {0, 1, 2});
+    for (auto* gp: {&grown, &fresh}) {
+        gp->setNoise(1e-5, 1e-4);
+        gp->setHyperparameters(1.0e5, 0.9);
+    }
+    std::mt19937 rng(19);
+    std::uniform_real_distribution<double> u(-0.6, 0.6);
+    std::vector<Eigen::VectorXd> xs;
+    std::vector<double> es;
+    std::vector<Eigen::VectorXd> gs;
+    for (int n = 0; n < 10; ++n) {
+        Eigen::VectorXd x(3);
+        x << u(rng), u(rng), u(rng);
+        Eigen::VectorXd g;
+        es.push_back(bowl(x, g));
+        xs.push_back(x);
+        gs.push_back(g);
+    }
+    for (int n = 0; n < 5; ++n)
+        grown.add(xs[n], es[n], gs[n]);
+    grown.condition();
+    ASSERT_TRUE(grown.ready());
+
+    // Copy after conditioning, then append remaining points to both.
+    gpr::neb::LocalCartesianGP copied = grown;
+    Eigen::VectorXd probe(3);
+    probe << 0.15, 0.02, -0.09;
+    const double before = grown.energyVariance(probe);
+    ASSERT_GT(before, 0.0);
+    EXPECT_EQ(copied.energyVariance(probe), before);
+    for (int n = 5; n < 10; ++n)
+        grown.add(xs[n], es[n], gs[n]);
+    grown.condition();
+    ASSERT_TRUE(copied.ready());
+    EXPECT_EQ(copied.energyVariance(probe), before);
+    for (int n = 5; n < 10; ++n)
+        copied.add(xs[n], es[n], gs[n]);
+    copied.condition();
+    for (int n = 0; n < 10; ++n)
+        fresh.add(xs[n], es[n], gs[n]);
+    fresh.condition();
+    ASSERT_TRUE(grown.ready());
+    ASSERT_TRUE(copied.ready());
+    ASSERT_TRUE(fresh.ready());
+
+    Eigen::VectorXd q(3);
+    q << 0.12, -0.08, 0.21;
+    double eg = 0.0, ec = 0.0, ef = 0.0;
+    Eigen::VectorXd gg, gc, gf;
+    grown.predict(q, eg, gg);
+    copied.predict(q, ec, gc);
+    fresh.predict(q, ef, gf);
+    EXPECT_NEAR(eg, ef, 1e-8);
+    EXPECT_LT((gg - gf).lpNorm<Eigen::Infinity>(), 1e-7);
+    EXPECT_NEAR(grown.energyVariance(q), fresh.energyVariance(q), 1e-7);
+    EXPECT_DOUBLE_EQ(ec, ef);
+    EXPECT_EQ(gc, gf);
+}
+
 TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)
 {
     Eigen::VectorXd a = Eigen::VectorXd::Zero(9), b = Eigen::VectorXd::Zero(9);

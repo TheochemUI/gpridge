@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -179,6 +180,39 @@ inline gpr::optim::StencilIndex frameIndex(const Eigen::MatrixXd& columns,
     return index;
 }
 
+inline void classifyMeasurement(VibrationalIndexMeasurement& out)
+{
+    const auto verdict =
+        classifyVibrationalIndex(out.curvatures, out.resolution);
+    out.measured = true;
+    out.pass = verdict.pass;
+    out.negative = verdict.negative;
+    out.unresolved = verdict.unresolved;
+    out.positive = verdict.positive;
+    out.soft_mode = verdict.soft_mode;
+}
+
+inline void setEscapeStep(VibrationalIndexMeasurement& out,
+                          Eigen::VectorXd direction, double move,
+                          const Eigen::VectorXd* center_gradient)
+{
+    const double norm = direction.norm();
+    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
+        out.reason = "soft mode has no Cartesian direction";
+        return;
+    }
+    direction /= norm;
+    if (center_gradient != nullptr &&
+        center_gradient->size() == direction.size() &&
+        center_gradient->allFinite() && center_gradient->dot(direction) > 0.0)
+        direction = -direction;
+    if (!(move > 0.0) || !std::isfinite(move)) {
+        out.reason = "no step length";
+        return;
+    }
+    out.step = move * direction;
+}
+
 inline VibrationalIndexMeasurement measurementFromIndex(
     const gpr::optim::StencilIndex& index, const Eigen::VectorXd& masses,
     double move, const Eigen::VectorXd* center_gradient)
@@ -188,41 +222,55 @@ inline VibrationalIndexMeasurement measurementFromIndex(
         out.reason = "stencil index is not valid";
         return out;
     }
-    const auto verdict =
-        classifyVibrationalIndex(index.curvatures, index.resolution);
-    out.measured = true;
-    out.pass = verdict.pass;
-    out.negative = verdict.negative;
-    out.unresolved = verdict.unresolved;
-    out.positive = verdict.positive;
-    out.soft_mode = verdict.soft_mode;
     out.resolution = index.resolution;
     out.curvatures = index.curvatures;
-    if (verdict.pass) return out;
-    if (verdict.soft_mode < 0 || verdict.soft_mode >= index.modes.cols()) {
+    classifyMeasurement(out);
+    if (out.pass) return out;
+    if (out.soft_mode < 0 || out.soft_mode >= index.modes.cols()) {
         out.reason = "soft mode is not available";
         return out;
     }
-    Eigen::VectorXd direction =
-        index.modes.col(verdict.soft_mode)
-            .cwiseQuotient(gpr::optim::cartesianMassRoots(masses));
-    const double norm = direction.norm();
-    if (!(norm > 0.0) || !std::isfinite(norm) || !direction.allFinite()) {
-        out.reason = "soft mode has no Cartesian direction";
-        return out;
-    }
-    direction /= norm;
-    if (center_gradient != nullptr &&
-        center_gradient->size() == direction.size() &&
-        center_gradient->allFinite() && center_gradient->dot(direction) > 0.0)
-        direction = -direction;
-    if (!(move > 0.0) || !std::isfinite(move)) {
-        out.reason = "no step length";
-        return out;
-    }
-    out.step = move * direction;
+    setEscapeStep(out,
+                  index.modes.col(out.soft_mode)
+                      .cwiseQuotient(gpr::optim::cartesianMassRoots(masses)),
+                  move, center_gradient);
     return out;
 }
+
+/// Result of a block-Lanczos saddle-index certification via rgsaddle.
+struct LanczosIndexResult {
+    VibrationalIndexMeasurement measurement;
+    /// Lowest unit Cartesian Ritz eigenvectors, ordered by ascending curvature.
+    Eigen::MatrixXd modes;
+};
+
+/// @brief Batched force callback for block-Lanczos certification: maps a
+/// `dof x k` matrix of Cartesian geometries (one geometry per column) to a
+/// `k x dof` matrix of Cartesian gradients (one gradient per row).
+using LanczosForceBatchFn =
+    std::function<Eigen::MatrixXd(const Eigen::MatrixXd& points)>;
+
+/// @brief Certify one geometry with rgsaddle's batched block-Lanczos solver
+/// on the mass-weighted vibrational complement.
+///
+/// `force` maps a Cartesian geometry to its Cartesian gradient; when
+/// `force_batch` is non-null and callable, every multi-vector finite-difference
+/// probe block goes through `force_batch` in one batched call. When `hvp_gp`
+/// is non-null, evaluates analytic GP mean-Hessian vector products with zero
+/// true surface calls. When `hvp_gp` is null and `hvp_batch_oracle` (or
+/// `hvp_oracle`) is non-null and callable, evaluates analytic oracle
+/// Hessian-vector products instead of finite-difference force pairs.
+LanczosIndexResult measureLanczosIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, double move,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& force,
+    const Eigen::VectorXd* center_gradient = nullptr,
+    const Eigen::VectorXi* frozen = nullptr,
+    const Eigen::VectorXd* mode_hint = nullptr,
+    gpr::GaussianProcessRegression* hvp_gp = nullptr, bool periodic = false,
+    bool anchored = false, const NEBHvpOracle* hvp_oracle = nullptr,
+    const LanczosForceBatchFn* force_batch = nullptr,
+    const NEBHvpBatchOracle* hvp_batch_oracle = nullptr);
 
 }  // namespace detail
 
@@ -302,6 +350,16 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     if (frozen != nullptr && frozen->size() != masses.size()) {
         out.reason = "frozen flags do not match the atoms";
         return out;
+    }
+    if (stencil == gpr::optim::VibrationalStencil::Lanczos) {
+        return detail::measureLanczosIndex(
+                   positions, masses, step, move,
+                   [&force](const Eigen::VectorXd& point) {
+                       return force(point);
+                   },
+                   center_gradient, frozen, nullptr, nullptr, periodic,
+                   /*anchored=*/false)
+            .measurement;
     }
     const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
         stencil, positions, masses, periodic, /*anchored=*/false, frozen);
@@ -414,7 +472,9 @@ inline constexpr double indexGateNoiseFloor() noexcept
     double stencil_step, const NEBOracle* oracle,
     const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
     gpr::optim::VibrationalStencil stencil =
-        gpr::optim::VibrationalStencil::Full);
+        gpr::optim::VibrationalStencil::Full,
+    const NEBHvpOracle* hvp_oracle = nullptr,
+    const NEBHvpBatchOracle* hvp_batch_oracle = nullptr);
 
 /// Directions of a true-oracle Hessian stencil of a band geometry in the
 /// frame of `atoms` (masses, frozen atoms, cell), the same frame
@@ -437,18 +497,25 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 [[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
                                               int n_images);
 
-/// The force loop has already stopped. Measure one Cartesian stencil and
-/// certify a first-order saddle. With more than one negative mode the image
-/// leaves along the extra one. With none it rests in a minimum and moves to
-/// the barrier beside it (detail::leaveMinimum). ~index_continue~ then asks
-/// the caller to resume the band.
+/// @brief Certify a force-stopped climbing image with an oracle Hessian stencil.
+///
+/// The force loop has already stopped. Measure one Cartesian stencil (or
+/// matrix-free block-Lanczos when configured) and certify a first-order
+/// saddle. With more than one negative mode the image leaves along the extra
+/// one. With none it rests in a minimum and moves to the barrier beside it
+/// (detail::leaveMinimum). ~index_continue~ then asks the caller to resume
+/// the band. When `gp` is non-null, its surrogate Hessian mode may refine
+/// the Lanczos starting direction alongside the climbing-image band tangent.
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
-                            const gpr::AtomsConfiguration* atoms);
+                            const gpr::AtomsConfiguration* atoms,
+                            gpr::GaussianProcessRegression* gp = nullptr);
 
-/// Drop the in-process stencil cache. Tests use this so a previous
-/// geometry cannot satisfy a later count.
-void resetForceStopStencilCache();
+/// Give result the session's stencil cache, creating one when the
+/// session has none. A null session leaves the result to allocate its
+/// own cache inside the certificate.
+void shareForceStopStencilCache(ActiveLearningSession* session,
+                                GPNEBResult& result);
 
 /// Write the handed stencil where a following saddle reads it: the
 /// observation archive the saddle opens as its seed archive.

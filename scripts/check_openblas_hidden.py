@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail if a UMA/metatomic binary still exposes OpenBLAS CBLAS.
+"""Fail if a UMA/metatomic binary still exposes the static OpenBLAS archive.
 
 Shared libopenblas.so.0 on gprn/libgpridge makes torch AOTI bind
 cblas_sgemm_batch to OpenBLAS inner_small_matrix_thread, which SIGSEGVs
@@ -19,6 +19,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from openblas_symbols import archive_symbols, dynamic_symbols
 
 NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 OPENBLAS_NEEDED_RE = re.compile(r"^libopenblas", re.IGNORECASE)
@@ -149,7 +151,13 @@ def _check_dso_no_openblas(owner: Path, dep: Path) -> list[str]:
     return errors
 
 
-def _check(binary: Path) -> list[str]:
+def _exports(dyn: str, private: set[str]) -> set[str]:
+    """A dynamic definition can interpose on a subsequently loaded model."""
+    _, exports = dynamic_symbols(dyn)
+    return exports & private
+
+
+def _check(binary: Path, private: set[str]) -> list[str]:
     errors: list[str] = []
     if not binary.is_file():
         return [f"{binary}: not a file"]
@@ -165,6 +173,8 @@ def _check(binary: Path) -> list[str]:
         errors.append(dyn_err)
     elif CBLAS_BATCH_RE.search(dyn):
         errors.append(f"{binary}: dynsym still exports cblas_sgemm_batch")
+    if leaked := sorted(_exports(dyn, private)):
+        errors.append(f"{binary}: exports {len(leaked)} OpenBLAS symbols: {leaked[:8]}")
     # Inspect ldd mappings on drivers and libraries that can pull libopenblas
     # transitively (e.g., via libira.so or libscalapack.so -> libblas.so.3).
     needs_ldd = binary.name.startswith(
@@ -199,12 +209,18 @@ def _check(binary: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    private: set[str] = set()
+    if len(argv) >= 3 and argv[1] == "--archive":
+        private = archive_symbols(Path(argv[2]))
+        argv = [argv[0], *argv[3:]]
     if len(argv) < 2:
-        print(f"usage: {argv[0]} <binary> [binary...]", file=sys.stderr)
+        print(
+            f"usage: {argv[0]} [--archive PATH] <binary> [binary...]", file=sys.stderr
+        )
         return 2
     errors: list[str] = []
     for raw in argv[1:]:
-        errors.extend(_check(Path(raw)))
+        errors.extend(_check(Path(raw), private))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

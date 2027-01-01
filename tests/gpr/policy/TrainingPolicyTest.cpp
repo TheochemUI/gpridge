@@ -373,4 +373,38 @@ TEST(TrainingPolicyTest, MinimizerCallsRetainOncePerOuterStep)
     EXPECT_EQ(policy.outer_sizes, expected_outer_sizes);
 }
 
+TEST(TrainingPolicyTest, DppDiversityPolicyRejectsDuplicatesAndMaximizesSpread)
+{
+    std::vector<Eigen::VectorXd> rows(5, Eigen::VectorXd::Zero(1));
+    rows[0] << 0.0;
+    rows[1] << 0.0;   // exact duplicate of row 0
+    rows[2] << 0.01;  // near-duplicate of row 0
+    rows[3] << 2.0;
+    rows[4] << 5.0;
+
+    gpr::policy::DppDiversityPolicy policy(3, 1.0, 1e-12);
+    EXPECT_EQ(policy.max_size(), 3);
+    EXPECT_DOUBLE_EQ(policy.length_scale(), 1.0);
+    EXPECT_DOUBLE_EQ(policy.min_gain(), 1e-12);
+    const std::vector<int> kept = policy.retain_training_rows(rows);
+    const std::vector<int> expected{0, 3, 4};
+    EXPECT_EQ(kept, expected);
+
+    // Invalid parameters throw.
+    EXPECT_THROW(gpr::policy::DppDiversityPolicy(0), std::invalid_argument);
+    EXPECT_THROW(gpr::policy::DppDiversityPolicy(2, 0.0),
+                 std::invalid_argument);
+    EXPECT_THROW(gpr::policy::DppDiversityPolicy(2, 1.0, -1e-6),
+                 std::invalid_argument);
+
+    // Integrates cleanly with gp_minimize.
+    const auto atoms = two_atoms();
+    const auto config = lj_run();
+    const auto x = lj_start();
+    gpr::policy::DppDiversityPolicy min_policy(2, 1.0);
+    const auto res =
+        gpr::optim::gp_minimize(lj_oracle, x, atoms, config, &min_policy);
+    EXPECT_TRUE(std::isfinite(res.e_final));
+}
+
 }  // namespace

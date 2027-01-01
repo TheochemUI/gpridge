@@ -1,0 +1,173 @@
+name: Publish Crates
+
+# crates.io trusts this file by its name. Dispatch with an existing stable v*
+# tag to publish gpridge-sys via Trusted Publishing (OIDC), or leave tag empty
+# for a dry-run package check that uploads nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to publish to crates.io. Empty verifies packaging only and publishes nothing.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish gpridge-sys to crates.io
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+
+      - name: Verify tag and crate version metadata
+        id: check
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ver="$(python3 scripts/project_version.py)"
+          if [ -n "${TAG}" ] && [ "${TAG}" != "v${ver}" ]; then
+            echo "::error::tag ${TAG} does not match v${ver}"
+            exit 1
+          fi
+          {
+            echo "tag=${TAG}"
+            echo "version=${ver}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Install build dependencies for libgpridge and bindgen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran liblapack-dev libblas-dev \
+            libeigen3-dev ninja-build pkg-config cmake python3 python3-pip \
+            python3-dev clang libclang-dev git curl ca-certificates binutils \
+            capnproto libcapnp-dev
+          python3 -m pip install 'meson>=1.8' ninja 'license-expression>=30,<31'
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Build and install libgpridge into a staging prefix
+        run: |
+          set -euo pipefail
+          export PATH="${HOME}/.local/bin:${PATH}"
+          export CC=gcc CXX=g++ FC=gfortran
+          export CMAKE_PREFIX_PATH=/usr/share/eigen3${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}
+          libclang=$(find /usr/lib /usr/lib64 -name 'libclang.so' -o -name 'libclang.so.1' 2>/dev/null | head -n 1)
+          test -n "${libclang}"
+          printf 'LIBCLANG_PATH=%s\n' "$(dirname "${libclang}")" >> "${GITHUB_ENV}"
+          export LIBCLANG_PATH="$(dirname "${libclang}")"
+          prefix="${RUNNER_TEMP}/gpridge-prefix"
+          meson setup builddir \
+            --prefix="${prefix}" \
+            --buildtype=release \
+            -Dwith_tests=false \
+            -Dwith_drivers=disabled \
+            -Dwith_python=false \
+            -Duse_hdf5=false \
+            -Duse_capnp=false \
+            -Duse_chemfiles=false \
+            -Duse_highs=false \
+            -Duse_ceres=false \
+            -Duse_openblas=false \
+            -Duse_openmp=false \
+            -Duse_mpi=false \
+            -Duse_readcon_db=disabled \
+            -Duse_anneal=disabled \
+            -Duse_highway=disabled \
+            -Duse_featomic=disabled \
+            -Duse_stdpar=disabled \
+            -Dsimd_baseline=
+          meson compile -C builddir
+          meson install -C builddir
+          pc=$(find "${prefix}" -name gpridge.pc -print -quit)
+          test -n "${pc}"
+          pcdir="$(dirname "${pc}")"
+          libdir="$(PKG_CONFIG_PATH="${pcdir}" pkg-config --variable=libdir gpridge)"
+          ldpath="${libdir}"
+          for dir in $(readelf -d "${libdir}"/libgpridge.so | sed -n 's/.*(R\(UN\)\{0,1\}PATH).*\[\(.*\)\]/\2/p' | tr ':' ' '); do
+            case "${dir}" in
+              /*) ldpath="${ldpath}:${dir}" ;;
+            esac
+          done
+          {
+            echo "PKG_CONFIG_PATH=${pcdir}"
+            echo "GPRIDGE_LIBDIR=${libdir}"
+            echo "LD_LIBRARY_PATH=${ldpath}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+          } >> "${GITHUB_ENV}"
+
+      - name: Run gpridge-sys tests against the staged prefix
+        working-directory: rust/gpridge-sys
+        run: cargo test --locked
+
+      - name: Check crates.io token secret
+        id: token_check
+        if: steps.check.outputs.tag != ''
+        env:
+          RAW_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        shell: bash
+        run: |
+          if [ -n "${RAW_TOKEN}" ]; then
+            echo "has_token=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_token=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+        if: steps.check.outputs.tag != '' && steps.token_check.outputs.has_token == 'false'
+
+      - name: Dry-run package check (untagged dispatch)
+        if: steps.check.outputs.tag == ''
+        working-directory: rust/gpridge-sys
+        run: cargo package --locked
+
+      - name: Publish gpridge-sys
+        if: steps.check.outputs.tag != ''
+        working-directory: rust/gpridge-sys
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN}" ]; then
+            echo "::error::no crates.io registry token available (configure Trusted Publishing or CARGO_REGISTRY_TOKEN)"
+            exit 1
+          fi
+          url="https://crates.io/api/v1/crates/gpridge-sys/${VERSION}"
+          code="$(curl -sS -o /dev/null -w '%{http_code}' -A 'gpridge-ci/1.0' "${url}" || true)"
+          if [ "${code}" = "200" ]; then
+            echo "gpridge-sys ${VERSION} already on crates.io; skipping"
+          else
+            cargo publish --locked
+            deadline=$((SECONDS + 120))
+            index_url="https://index.crates.io/gp/ri/gpridge-sys"
+            while true; do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' -A 'gpridge-ci/1.0' "${url}" || true)"
+              index_body="$(curl -fsSL -A 'gpridge-ci/1.0' "${index_url}" || true)"
+              if [ "${code}" = "200" ] && grep -Fq "\"vers\":\"${VERSION}\"" <<<"${index_body}"; then
+                echo "gpridge-sys ${VERSION} is visible in API and sparse index"
+                break
+              fi
+              if [ "${SECONDS}" -ge "${deadline}" ]; then
+                echo "::error::gpridge-sys ${VERSION} not visible after 120s (HTTP ${code})"
+                exit 1
+              fi
+              sleep 5
+            done
+          fi

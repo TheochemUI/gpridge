@@ -7,15 +7,13 @@ Author: Rohit Goswami <rgoswami@ieee.org>
 
 --- a/scripts/meson_cargo_build.py
 +++ b/scripts/meson_cargo_build.py
-@@ -257,6 +257,11 @@
-     if profile == "release":
-         cmd.append("--release")
+@@ -691,4 +691,9 @@
      env = os.environ.copy()
 +    if "darwin" in (env.get("CARGO_BUILD_TARGET", "").strip() or sys.platform):
 +        # The zlib inside chemfiles replaces fdopen by NULL on Darwin unless a
 +        # macro has that name, and then the declaration in <stdio.h> does not
 +        # parse. A macro that expands to itself keeps the declaration.
 +        env["CFLAGS"] = f"{env.get('CFLAGS', '')} -Dfdopen=fdopen".strip()
-     cc_file = env.pop("READCON_MESON_CC_FILE", "")
-     meson_cc: list[str] = []
-     if cc_file:
+     target_raw = (
+         env.get("CARGO_TARGET_DIR", args.target_dir)
+         if args.respect_cargo_target_dir

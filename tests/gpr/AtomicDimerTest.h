@@ -273,6 +273,10 @@ public:
     void verifyOtgpdSearchMeasuresEveryPhase();
     void verifyOtgpdSearchStopsAtPhaseBudget();
     void verifyOtgpdSeveralPairTypes();
+    void verifySellaInternalRelaxationWithAnalyticHvp();
+    void verifySellaInternalSubsystemFallsBackToCartesian();
+    void verifyForceStopCertificateLanczosCertifiesLargeSaddle();
+    void verifyAnalyticHvpCertifiesLanczosAndModeCurvature();
 
     atmd::AtomicDimer dimer;
 

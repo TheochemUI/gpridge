@@ -88,6 +88,8 @@ if mpmath_python.found()
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 test_env.set('GPR_TEST_SOURCE_ROOT', meson.project_source_root())
+test_env.set('GPRN_BIN', meson.project_build_root() / 'gprn')
+test_env.set('GPRD_BIN', meson.project_build_root() / 'gprd')
 rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'),
     '-c',
@@ -327,64 +329,18 @@ endif
 quantum_standalone = [
     ['segments', 'GaussianSegmentsTest.cpp'],
     ['molecular_ring_rate', 'MolecularRingRateTest.cpp'],
-    ['reflected_potential_path', 'ReflectedPotentialPathTest.cpp'],
-    ['reflected_path_assessment', 'ReflectedPotentialPathAssessmentTest.cpp'],
     ['surrogate_path_trust', 'SurrogatePathTrustTest.cpp'],
     ['periodic_hessian_residual', 'PeriodicHessianResidualTest.cpp'],
-    ['native_gp_path', 'NativeGPPathTest.cpp'],
-    ['native_gp_taylor_surrogate', 'NativeGPTaylorSurrogateTest.cpp'],
     ['jctc_map_turning_event', 'JctcMAPTurningEventTest.cpp'],
-    ['native_gp_path_history', 'NativeGPPathHistoryTest.cpp'],
-    ['native_gp_reference', 'NativeGPReferenceTest.cpp'],
     ['derivative_observation_kernel', 'DerivativeObservationKernelTest.cpp'],
     ['nwchem_native_cache', 'NwchemNativeCacheTest.cpp'],
     ['nwchem_mixed_batch', 'NwchemMixedBatchTest.cpp'],
     ['nwchem_orbital_seed', 'NwchemOrbitalSeedTest.cpp'],
     ['native_newton_krylov', 'NativeNewtonKrylovTest.cpp'],
-    ['reflected_search_cache', 'ReflectedSearchCacheTest.cpp'],
-    ['reflected_search_probe', 'ReflectedSearchProbeTest.cpp'],
-    ['reflected_sparse_search_factor', 'ReflectedSparseSearchFactorTest.cpp'],
-    ['arc_tail_force_gradient', 'ArcTailForceGradientTest.cpp'],
-    ['reflected_native_descent', 'ReflectedNativeDescentTest.cpp'],
-    ['arc_tail_action', 'ArcTailActionTest.cpp'],
     ['jacobi_action', 'JacobiActionTest.cpp'],
-    ['line_integral_neb', 'LineIntegralNEBTest.cpp'],
-    ['line_integral_benchmark', 'LineIntegralBenchmarkTest.cpp'],
-    ['line_integral_feasibility', 'LineIntegralFeasibilityTest.cpp'],
-    ['line_integral_metric', 'LineIntegralMetricTest.cpp'],
-    ['line_integral_action', 'LineIntegralActionTest.cpp'],
-    [
-        'line_integral_turning_orientation',
-        'LineIntegralTurningOrientationTest.cpp',
-    ],
-    ['gp_line_integral_neb', 'GPLineIntegralNEBTest.cpp'],
-    ['gp_line_integral_learning', 'GPLineIntegralLearningTest.cpp'],
-    [
-        'gp_line_integral_variance_lifecycle',
-        'GPLineIntegralVarianceLifecycleTest.cpp',
-    ],
-    ['gp_band_functional_variance', 'GPBandFunctionalVarianceTest.cpp'],
-    ['gp_band_information', 'GPBandInformationTest.cpp'],
-    ['gp_sequential_band', 'GPSequentialBandTest.cpp'],
-    ['gp_observation_identity', 'GPObservationIdentityTest.cpp'],
-    ['gp_training_query_covariance', 'GPTrainingQueryCovarianceTest.cpp'],
     ['harmonic_bath_response', 'HarmonicBathResponseTest.cpp'],
     ['centroid_response_fit', 'CentroidResponseFitTest.cpp'],
     ['quadratic_mean_gp_model', 'QuadraticMeanGPModelTest.cpp'],
-    ['gp_line_integral_acceptance', 'GPLineIntegralAcceptanceTest.cpp'],
-    [
-        'gp_line_integral_turning_acceptance',
-        'GPLineIntegralTurningAcceptanceTest.cpp',
-    ],
-    ['gp_line_integral_periodicity', 'GPLineIntegralPeriodicityTest.cpp'],
-    ['gp_observation_index', 'GPObservationIndexTest.cpp'],
-    ['gp_observation_membership', 'GPObservationMembershipTest.cpp'],
-    ['gp_observation_preload', 'GPObservationPreloadTest.cpp'],
-    ['gp_returned_batch', 'GPReturnedBatchTest.cpp'],
-    ['gp_training_window', 'GPTrainingWindowTest.cpp'],
-    ['gp_conditioned_path', 'GPConditionedPathTest.cpp'],
-    ['gp_mean_hessian', 'GPMeanHessianTest.cpp'],
-    ['line_integral_guards', 'LineIntegralGuardsTest.cpp'],
     ['jacobi_turning_point', 'JacobiTurningPointTest.cpp'],
     ['zero_energy_geodesic', 'ZeroEnergyGeodesicTest.cpp'],
     ['graded_geodesic', 'GradedGeodesicTest.cpp'],
@@ -392,42 +348,14 @@ quantum_standalone = [
     ['geodesic_mesh_oracle', 'GeodesicMeshOracleTest.cpp'],
     ['geodesic_damped_proposal', 'GeodesicDampedProposalTest.cpp'],
     ['sphere_energy_projection', 'SphereEnergyProjectionTest.cpp'],
-    ['harmonic_path_correction', 'HarmonicPathCorrectionTest.cpp'],
-    ['harmonic_saddle_section', 'HarmonicSaddleSectionTest.cpp'],
     ['zero_energy_regrid', 'ZeroEnergyRegridTest.cpp'],
     ['well_jet_correction', 'WellJetCorrectionTest.cpp'],
-    ['reference_force_gradient', 'ReferenceForceGradientTest.cpp'],
-    ['reference_force_gradient_gle', 'ReferenceForceGradientGLETest.cpp'],
     ['reduced_gaussian_gle', 'ReducedGaussianGLETest.cpp'],
     ['zero_energy_proposal', 'ZeroEnergyProposalTest.cpp'],
     ['zero_energy_residual_metric', 'ZeroEnergyResidualMetricTest.cpp'],
-    ['arc_tail_newton', 'ArcTailNewtonTest.cpp'],
-    ['fixed_time_arc_newton', 'FixedTimeArcNewtonTest.cpp'],
-    ['index_targeted_arc', 'IndexTargetedArcTest.cpp'],
-    ['gp_index_targeted_arc', 'GPIndexTargetedArcTest.cpp'],
-    ['gp_arc_frozen_prediction', 'GPArcFrozenPredictionTest.cpp'],
-    ['gp_band_learning', 'GPBandLearningTest.cpp'],
-    ['gp_rejected_band_conditioning', 'GPRejectedBandConditioningTest.cpp'],
-    ['gp_initial_native_conditioning', 'GPInitialNativeConditioningTest.cpp'],
-    ['gp_resumed_native_trial', 'GPResumedNativeTrialTest.cpp'],
-    ['gp_resumed_native_reflection', 'GPResumedNativeReflectionTest.cpp'],
-    ['reflection_even_band', 'ReflectionEvenBandTest.cpp'],
-    ['reflection_projection', 'ReflectionProjectionTest.cpp'],
-    ['positive_arc_action', 'PositiveArcActionTest.cpp'],
-    ['reference_calibrated_covariance', 'ReferenceCalibratedCovarianceTest.cpp'],
     ['affine_gaussian_jet', 'AffineGaussianJetTest.cpp'],
     ['affine_gaussian_arc_model', 'AffineGaussianArcModelTest.cpp'],
     ['affine_gaussian_band_coverage', 'AffineGaussianBandCoverageTest.cpp'],
-    ['fixed_time_arc_trust_region', 'FixedTimeArcTrustRegionTest.cpp'],
-    ['gp_fixed_time_trust_region', 'GPFixedTimeTrustRegionTest.cpp'],
-    ['fixed_time_arc_bounce', 'FixedTimeArcBounceTest.cpp'],
-    [
-        'fixed_time_arc_force_gradient_bounce',
-        'FixedTimeArcForceGradientBounceTest.cpp',
-    ],
-    ['arc_tail_optimizer', 'ArcTailOptimizerTest.cpp'],
-    ['gp_arc_tail_optimizer', 'GPArcTailOptimizerTest.cpp'],
-    ['gp_arc_tail_curvature_ownership', 'GPArcTailCurvatureOwnershipTest.cpp'],
     ['thermal_jacobi_period', 'ThermalJacobiPeriodTest.cpp'],
     ['thermal_geodesic_seed', 'ThermalGeodesicSeedTest.cpp'],
     ['geodesic_cut_retraction', 'GeodesicCutRetractionTest.cpp'],
@@ -447,7 +375,6 @@ quantum_standalone = [
         'RestrictedInverseDiagonalBlocksTest.cpp',
     ],
     ['twisted_constraints', 'TwistedConstraintNewtonTest.cpp'],
-    ['midpoint_action', 'MidpointTaylorActionTest.cpp'],
 ]
 nlohmann_json_dep = dependency(
     'nlohmann_json',
@@ -557,6 +484,21 @@ fortran_capi_parity_test = executable(
 test(
     'test_fortran_capi_parity',
     fortran_capi_parity_test,
+    env: test_env,
+    timeout: 300,
+)
+fortran_capi_gaps_test = executable(
+    'test_fortran_capi_gaps',
+    files('../fortran/gpridge.f90', 'fortran/CapiGapsTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpridge,
+    link_depends: rgpot_neighbour_link_depends,
+)
+test(
+    'test_fortran_capi_gaps',
+    fortran_capi_gaps_test,
     env: test_env,
     timeout: 300,
 )
@@ -1257,10 +1199,6 @@ foreach quantum_case : [
     ['potential_path', 'PotentialPathTest.cpp'],
     ['polynomial', 'GaussianPolynomialTest.cpp'],
     ['harmonic_reference', 'HarmonicReferenceTest.cpp'],
-    ['amplitude_continuation', 'AmplitudeContinuationTest.cpp'],
-    ['saddle_family_rate', 'SaddleFamilyRateTest.cpp'],
-    ['constrained_family_rate', 'ConstrainedFamilyRateTest.cpp'],
-    ['constrained_quantum_profile', 'ConstrainedQuantumProfileTest.cpp'],
     ['gaussian_influence_functional', 'GaussianInfluenceFunctionalTest.cpp'],
     ['quantum_bridge_residual', 'QuantumBridgeResidualTest.cpp'],
     [
@@ -1269,9 +1207,7 @@ foreach quantum_case : [
     ],
     ['gaussian_functional_design', 'GaussianFunctionalDesignTest.cpp'],
     ['gaussian_functional_noiseless', 'GaussianFunctionalNoiselessTest.cpp'],
-    ['phase_plane_amplitude', 'PhasePlaneAmplitudeTest.cpp'],
     ['cyclic_soft_mode', 'CyclicSoftModeTest.cpp'],
-    ['bounded_stationary_bath', 'BoundedStationaryBathTest.cpp'],
     ['central_hessian_columns', 'CentralHessianColumnsTest.cpp'],
     ['frequency_fitted_kinetic', 'FrequencyFittedKineticTest.cpp'],
     ['instanton_rate_posterior', 'InstantonRatePosteriorTest.cpp'],
@@ -1279,7 +1215,6 @@ foreach quantum_case : [
     ['harmonic_bead_correction', 'HarmonicBeadCorrectionTest.cpp'],
     ['ring_bath_kernel', 'RingBathKernelTest.cpp'],
     ['element_fluctuation', 'ElementFluctuationTest.cpp'],
-    ['spectral_determinant', 'SpectralDeterminantTest.cpp'],
 ]
     quantum_executable = executable(
         'test_quantum_' + quantum_case[0],
@@ -1583,6 +1518,11 @@ test_array = [  #
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
     ['test_endpoint_symmetry', files('gpr/neb/EndpointSymmetryTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
+    [
+        'test_rigid_library_parity',
+        files('gpr/auxiliary/RigidLibraryParityTest.cpp'),
+    ],
+    ['test_band_force_parity', files('gpr/neb/BandForceParityTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
@@ -1613,6 +1553,7 @@ test_array = [  #
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_fit_rows', files('gpr/capi/CapiFitRowsTest.cpp')],
+    ['test_capi_gaps', files('gpr/capi/CapiGapsTest.cpp')],
     [
         'test_capi_collapsed_scale_signal',
         files('gpr/capi/CapiCollapsedScaleSignalTest.cpp'),
@@ -1752,9 +1693,12 @@ test_array = [  #
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_rgpot_factory', files('gpr/potentials/RgpotFactoryTest.cpp')],
+    ['test_named_potential', files('gpr/potentials/NamedPotentialTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
+    ['test_prior_potential_mean', files('gpr/prior/PotentialPriorMeanTest.cpp')],
+    ['test_resolved_params', files('gpr/cli/ResolvedParamsTest.cpp')],
     ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
     ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
@@ -2683,12 +2627,18 @@ if not is_disabler(cpmd_engine_lib)
     rgpot_host_loader_manifest = wrap_sources['rgpot'] / 'rgpot-core/Cargo.toml'
     rgpot_host_loader_test = 'configured_external_engine_passes_the_abi_check'
     rgpot_host_loader_env = environment(test_thread_env)
+    # Only the test executable gets these directories. cargo compiles C++ first,
+    # and a system clang++ that finds the LLVM library of conda does not start.
+    rgpot_host_loader_libdirs = toolchain_libdirs
     if conda_prefix != ''
-        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+        rgpot_host_loader_libdirs += [conda_prefix / 'lib']
     endif
-    foreach _toolchain_libdir : toolchain_libdirs
-        rgpot_host_loader_env.prepend('LD_LIBRARY_PATH', _toolchain_libdir)
-    endforeach
+    if rgpot_host_loader_libdirs.length() > 0
+        rgpot_host_loader_env.set(
+            'GPR_TEST_LIBRARY_PATH',
+            ':'.join(rgpot_host_loader_libdirs),
+        )
+    endif
     rgpot_host_loader_env.set(
         'CARGO_TARGET_DIR',
         meson.project_build_root() / 'rgpot-host-loader-target',
@@ -2739,14 +2689,26 @@ foreach test : test_array
         'test_gpr_engine_loader_contract',
     ]
         runtime_dependencies += libgpr_engine
-    elif test.get(0) in ['test_engine_potential', 'test_engine_registry']
+    elif test.get(0) in [
+        'test_engine_potential',
+        'test_engine_registry',
+        'test_named_potential',
+    ]
         runtime_dependencies += fake_engine
     elif test.get(0) == 'test_device_product_failure'
         runtime_dependencies += product_probe
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) == 'test_rgpot_factory'
+    if test.get(0) == 'test_resolved_params'
+        runtime_dependencies += [gprn, gprd]
+    endif
+    if test.get(0) in [
+        'test_rgpot_factory',
+        'test_capi_gaps',
+        'test_named_potential',
+        'test_prior_potential_mean',
+    ]
         # Morse loads liblinkcell from the directory of librgpot.
         exe_depends += rgpot_neighbour_link_depends
     endif
@@ -2840,6 +2802,9 @@ foreach test : test_array
         # ASan and UBSan job, 409 to 883 s without optimization under gcov,
         # whose job multiplies this limit by 20.
         _case_timeout = unoptimized_build ? 150 : 60
+    elif test.get(0) == 'test_resolved_params'
+        # Two driver processes each build a band and write a record.
+        _case_timeout = 120
     elif test.get(0) in [
         'test_gpneb',
         'test_capi_hssvd_neb',
@@ -4226,6 +4191,17 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    if sbom_enabled
+        test(
+            'test_sbom_cargo_libraries',
+            _sbom_python,
+            args: [
+                meson.project_source_root() / 'scripts' / 'check_sbom_cargo.py',
+                gpr_sbom_gen[0],
+            ] + _cargo_shared.keys(),
+            depends: gpr_sbom_gen,
+        )
+    endif
     # pytest is probed on its own and is not one of these. The default
     # pixi environment does not install it: Meson's python3 is what a
     # subproject probes, and rgpot registers ipi_driver_ase when that

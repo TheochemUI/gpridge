@@ -1,0 +1,1 @@
+Serial and distributed GP fits preserve small energy differences and observation noise when a large constant prior is present. Distributed fits reuse complete tiles of the existing factor when appending rows.

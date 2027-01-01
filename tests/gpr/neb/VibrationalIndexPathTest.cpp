@@ -254,7 +254,6 @@ constexpr int kResumedOuterBudget = 80;
 
 TEST(VibrationalIndexPath, HigherOrderForceStopDefersToTheSaddle)
 {
-    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     int calls = 0;
     auto oracle = [&](const Eigen::VectorXd& x) {
@@ -345,7 +344,6 @@ TEST(VibrationalIndexPath, EveryForceStopProbeHasOneOwner)
     const auto atoms = atomsFor(surface.reference);
     for (bool batched: {false, true}) {
         SCOPED_TRACE(batched);
-        gpr::neb::resetForceStopStencilCache();
         auto config = bandConfig(surface);
         gpr::neb::GPNEBResult result;
         result.converged = true;
@@ -386,12 +384,10 @@ TEST(VibrationalIndexPath, EveryForceStopProbeHasOneOwner)
         EXPECT_EQ(singles + batches, result.oracle_calls);
         EXPECT_EQ(batched ? singles : batches, 0);
     }
-    gpr::neb::resetForceStopStencilCache();
 }
 
 TEST(VibrationalIndexPath, GpNebRefusesAnIndexTwoClimbingImage)
 {
-    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     ASSERT_EQ(surface.vibrational.cols(), 3);
     int calls = 0;
@@ -451,7 +447,6 @@ TEST(VibrationalIndexPath, BandLeavesAMinimumOnTopOfTheBarrier)
             SCOPED_TRACE(::testing::Message()
                          << "mode=" << static_cast<int>(mode)
                          << " backward=" << backward);
-            gpr::neb::resetForceStopStencilCache();
             auto searched = config;
             searched.mode = mode;
             if (backward)
@@ -469,7 +464,6 @@ TEST(VibrationalIndexPath, BandLeavesAMinimumOnTopOfTheBarrier)
         }
     }
 
-    gpr::neb::resetForceStopStencilCache();
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = config.gp_setup;
     gpr::neb::OCINEBConfig oci;
@@ -495,7 +489,6 @@ TEST(VibrationalIndexPath, SpentBandReturnsTheMinimumItMeasured)
     config.max_outer_iter = 1;
     config.initial_path.row(1) =
         surface.position(HollowTop::kHollow, 0.0).transpose();
-    gpr::neb::resetForceStopStencilCache();
     auto oracle = [&](const Eigen::VectorXd& x) { return surface.evaluate(x); };
     gpr::neb::GPNEBResult result;
     {
@@ -544,7 +537,6 @@ TEST(VibrationalIndexPath, MinimumWithoutAHigherPointIsRefused)
     const Eigen::VectorXd stopped_at = climbing.positions;
     const auto config = bandConfig(surface);
     const auto atoms = atomsFor(surface.reference);
-    gpr::neb::resetForceStopStencilCache();
     gpr::neb::certifyForceStoppedNeb(result, bowl, config, &atoms);
     EXPECT_TRUE(result.index_checked);
     EXPECT_EQ(result.index_negative, 0);
@@ -588,7 +580,6 @@ TEST(VibrationalIndexPath, WithdrawnConvergenceIsNoStopReason)
 // image, so the hyperprior alone set its length scale.
 TEST(VibrationalIndexPath, ResumedBandKeepsTheRowsItMeasured)
 {
-    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     const Eigen::VectorXd reactant = surface.position(-1.0, 0.0);
     const Eigen::VectorXd product = surface.position(1.0, 0.0);
@@ -653,7 +644,6 @@ TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
     auto config = bandConfig(surface);
     config.force_stop_certificate = false;
 
-    gpr::neb::resetForceStopStencilCache();
     int calls = 0;
     auto oracle = [&](const Eigen::VectorXd& x) {
         ++calls;
@@ -690,7 +680,6 @@ TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
 
     // The requested search on the same surface pays for the stencil, so
     // the unrequested one is strictly cheaper.
-    gpr::neb::resetForceStopStencilCache();
     auto asked = config;
     asked.force_stop_certificate = true;
     int asked_calls = 0;
@@ -707,7 +696,6 @@ TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
     EXPECT_GT(certified.force_stop_certificate_calls, 0);
     EXPECT_LT(calls, asked_calls);
 
-    gpr::neb::resetForceStopStencilCache();
     int oci_calls = 0;
     auto oci_oracle = [&](const Eigen::VectorXd& x) {
         ++oci_calls;
@@ -736,7 +724,6 @@ TEST(VibrationalIndexPath, UnrequestedCertificateReturnsAtTheForceStop)
 
 TEST(VibrationalIndexPath, OcinebRefusesAnIndexTwoClimbingImage)
 {
-    gpr::neb::resetForceStopStencilCache();
     Surface surface;
     int calls = 0;
     auto oracle = [&](const Eigen::VectorXd& x) {

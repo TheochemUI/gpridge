@@ -121,6 +121,12 @@ public:
         long N, std::size_t B, const double* R, const int* atomicNrs, double* F,
         double* U, double* energy_noise_rms, double* force_noise_rms,
         const double* box)>;
+    /// Analytic energy Hessian-vector product H(R) * direction, in eV/A
+    /// for a direction in A. direction and hv_out hold 3*N doubles and
+    /// must not overlap.
+    using HvpFn = std::function<void(
+        long N, const double* R, const int* atomicNrs, const double* direction,
+        double* hv_out, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn)
     {
@@ -177,6 +183,41 @@ public:
     [[nodiscard]] bool hasForceBatchWithUncertainty() const noexcept
     {
         return static_cast<bool>(m_force_batch_with_uncertainty);
+    }
+
+    /// True when the wrapped source exposes an analytic Hessian-vector
+    /// product surface (e.g. rgpot_engine_hvp with analytic_hvp != 0).
+    [[nodiscard]] bool hasHvp() const noexcept
+    {
+        return static_cast<bool>(m_hvp);
+    }
+
+    void setHvp(HvpFn fn)
+    {
+        m_hvp = std::move(fn);
+    }
+
+    void setHvp(std::nullptr_t)
+    {
+        m_hvp = {};
+    }
+
+    /// Evaluate the analytic energy Hessian-vector product H(R) * direction.
+    /// Requires hasHvp(). Counts as one oracle evaluation.
+    void hvp(long N, const double* R, const int* atomicNrs,
+             const double* direction, double* hv_out, const double* box)
+    {
+        if (!m_hvp) {
+            throw std::logic_error(
+                "PotentialWrapper: no analytic HVP surface on this potential");
+        }
+        if (N <= 0 || R == nullptr || atomicNrs == nullptr ||
+            direction == nullptr || hv_out == nullptr) {
+            throw std::invalid_argument(
+                "PotentialWrapper: invalid analytic HVP arguments");
+        }
+        const OracleEvaluationScope scope(1);
+        m_hvp(N, R, atomicNrs, direction, hv_out, box);
     }
 
     void setForceBatch(ForceBatchFn fn)
@@ -305,7 +346,8 @@ public:
     static PotentialWrapper composeGeometryAndEnergyUncertainty(
         PotentialWrapper geometry, PotentialWrapper uncertainty)
     {
-        return from_force_with_uncertainty(
+        auto hvp_fn = geometry.m_hvp;
+        auto composed = from_force_with_uncertainty(
             [geometry = std::move(geometry),
              uncertainty = std::move(uncertainty)](
                 long N, const double* R, const int* atomicNrs, double* F,
@@ -333,6 +375,8 @@ public:
                     &source_energy_noise_rms, &discarded_force_noise_rms, box);
                 *energy_noise_rms = source_energy_noise_rms;
             });
+        if (hvp_fn) composed.setHvp(std::move(hvp_fn));
+        return composed;
     }
 
     /**
@@ -344,7 +388,8 @@ public:
     static PotentialWrapper routeEnergyUncertaintyToForceChannel(
         PotentialWrapper source)
     {
-        return from_force_with_uncertainty(
+        auto hvp_fn = source.m_hvp;
+        auto routed = from_force_with_uncertainty(
             [source = std::move(source)](
                 long N, const double* R, const int* atomicNrs, double* F,
                 double* U, double* energy_noise_rms, double* force_noise_rms,
@@ -357,6 +402,8 @@ public:
                 if (energy_noise_rms) *energy_noise_rms = 0.0;
                 if (force_noise_rms) *force_noise_rms = routed_force_noise_rms;
             });
+        if (hvp_fn) routed.setHvp(std::move(hvp_fn));
+        return routed;
     }
 
     /**
@@ -602,6 +649,7 @@ public:
 private:
     ForceBatchFn m_force_batch;
     ForceBatchWithUncertaintyFn m_force_batch_with_uncertainty;
+    HvpFn m_hvp;
 
     template <typename T>
     struct dependent_false : std::false_type { };

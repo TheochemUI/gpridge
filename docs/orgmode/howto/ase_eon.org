@@ -375,8 +375,10 @@ from exactly those answers. The settings must satisfy
 
 =libgpr_engine.so= is built by the Meson target =gpr_engine=. A wheel build
 or =do_install= installs it. It exports the generic engine C ABI of rgpot
-(=gpr/potentials/rgpot_engine_c_abi.h=, ABI 1.12 with layout revision 1;
-positions in Angstrom, energies in eV, forces in eV/Angstrom). The host
+through =gpr/potentials/rgpot_engine_c_abi.h= (ABI 1.14 with layout revision 1).
+Each row of the position array holds one atom's Cartesian coordinates in
+Angstrom. The engine returns one energy in eV and three force components per
+atom in eV/Angstrom. The host
 chooses the backend by choosing which library it opens. The comments of
 =tests/gpr/potentials/GprEngineLoaderContractTest.cpp= record what eOn's
 =GenericEngineLoader= (=client/potentials/Rgpot/GenericEngineLoader.cpp= in
@@ -394,14 +396,11 @@ the eOn source, not in this repository) does with the library:
 A missing symbol or a different ABI version makes eOn throw an error that
 reads "engine C ABI missing/mismatch", before it asks for any force.
 
-rgpot's own engine loader (=EnginePotential::load= in rgpot-core) also
-resolves =rgpot_engine_abi_stamp=, which returns the major, the minor and
-the layout revision. At the rgpot revision this tree pins, it requires the
-same major and the same layout revision, and a plugin minor no greater than
-the host minor (12). A library without the symbol is served as 1.0, layout
-revision 1, without the later optional symbols. A newer minor, for example
-"engine ABI stamp 1.13 (layout 1) cannot serve host stamp 1.12 (layout 1)",
-or a different major or layout, is refused.
+The rgpot loader also reads =rgpot_engine_abi_stamp=. The example below
+checks the major, minor and layout revision from the rgpot header used to
+build this plugin (1.14, layout revision 1). A host with an older minor
+refuses the plugin before it sees any coordinates. See
+[[file:../reference/native_library_abi.org][Native library ABI checks]] for the loader rules.
 
 The block repeats steps 1 to 4 from Python with =ctypes= and reads the
 stamp. It then passes two other blobs: a valid gate struct and 16 zero
@@ -434,7 +433,7 @@ class Stamp(ctypes.Structure):
 
 lib.rgpot_engine_abi_stamp.restype = Stamp
 stamp = lib.rgpot_engine_abi_stamp()
-assert (stamp.abi_major, stamp.abi_minor, stamp.layout_revision) == (1, 12, 1)
+assert (stamp.abi_major, stamp.abi_minor, stamp.layout_revision) == (1, 14, 1)
 
 err = ctypes.create_string_buffer(512)
 handle = lib.rgpot_engine_create(None, 0, err, 512)

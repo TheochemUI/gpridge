@@ -4,6 +4,8 @@
 
 #include "SpectralMaternPullbackKernel.h"
 
+#include <rgsafemath_exp.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -15,7 +17,6 @@
 #include <mutex>
 #include <numbers>
 #include <random>
-#include <rgsafemath_exp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>

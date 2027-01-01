@@ -39,6 +39,19 @@ TEST(PortableMathTest, PriorConstantsRoundExactly)
     EXPECT_EQ(gpr::numerics::log(0x1.bfc2367ed3252p-2), -0x1.a7890bfd34464p-1);
 }
 
+TEST(PortableMathTest, QuadratureTailsMatchRoundedReferences)
+{
+    // MPFR at 192 bits, including the joins in the Gaussian integral.
+    EXPECT_EQ(gpr::numerics::erf(-1.25), -0x1.d8865d98abe01p-1);
+    EXPECT_EQ(gpr::numerics::erf(0.25), 0x1.1af54e232d609p-2);
+    EXPECT_EQ(gpr::numerics::erfc(0.03125), 0x1.edf3a9ba22dadp-1);
+    EXPECT_EQ(gpr::numerics::erfc(0.78125), 0x1.13af1e11be721p-2);
+    EXPECT_EQ(gpr::numerics::erfc(0.84375), 0x1.dcb8cae2d747fp-3);
+    EXPECT_TRUE(std::signbit(gpr::numerics::erf(-0.0)));
+    EXPECT_GT(gpr::numerics::erfc(27.0), 0.0);
+    EXPECT_EQ(gpr::numerics::erfc(28.0), 0.0);
+}
+
 TEST(PortableMathTest, SpecialValuesKeepTheirDomains)
 {
     const double inf = std::numeric_limits<double>::infinity();

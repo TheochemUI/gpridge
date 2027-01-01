@@ -132,6 +132,7 @@ void initializeDimerDefaults(gpr::schema::InputParameters::Builder params)
     dimer.setConvergenceForceNorm(
         encodeForceNorm(static_cast<ConvergenceNormType>(
             defaults.convergence_force_norm.value)));
+    dimer.setUseSellaInternal(defaults.use_sella_internal.value);
 }
 
 }  // namespace

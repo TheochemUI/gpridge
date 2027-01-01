@@ -805,6 +805,13 @@ MMFRunResult continueImmediateOciRecovery(MMFRunResult burst,
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
     gpr::AtomsConfiguration& tmp, bool use_analytic_hssvd);
 
+/// @brief Start a dimer with fresh observations and the band's GP settings.
+void initializeFreshDimer(atmd::AtomicDimer& dimer, const GPNEBConfig& band,
+                          const OCINEBConfig& config,
+                          const gpr::AtomsConfiguration& atoms,
+                          const gpr::Observation& middle,
+                          const Eigen::VectorXd& orientation);
+
 }  // namespace detail
 
 /// OCINEB controller config. All fields match the eOn

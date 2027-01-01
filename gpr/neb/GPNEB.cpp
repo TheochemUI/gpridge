@@ -8626,13 +8626,13 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
-    gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setPhysicalPriorMeans(config.use_zbl_prior_mean, config.use_ff_prior_mean,
+                             config.prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         config.use_rigid_null_deflation, config.principled_nugget);
     if (!config.principled_nugget) gp.setPrincipledNugget(false);
     if (!config.use_rigid_null_deflation) gp.setRigidNullDeflation(false);
     gp.setRigidNullDeflation(config.use_rigid_null_deflation);
-    gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {
@@ -8697,6 +8697,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
     }
     gp.setActivePosteriorRefits(config.active_posterior_refits);
+    gp.setEnvironmentResidualDescriptor(
+        GaussianProcessRegression::environmentResidualDescriptorFromName(
+            config.environment_residual_descriptor));
     gp.setEnvironmentResiduals(config.environment_residuals);
     gp.setMetricKernel(GaussianProcessRegression::metricKernelChartFromName(
                            config.metric_kernel),
@@ -18579,13 +18582,39 @@ GPNEBResult runGpOieNeb(
         // for every mode. This gate is the stop that has not reached it.
         // Both belong to the requested certificate.
         if (config.force_stop_certificate && !force_already_under_tolerance) {
+            const NEBHvpOracle* hvp_ptr = nullptr;
+            const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+            if (config.hvp_oracle || config.hvp_batch_oracle) {
+                bool hvp_ready = true;
+                if (config.has_hvp_oracle) {
+                    int rank = 0;
+#ifdef GPR_HAVE_MPI
+                    int mpi_up = 0;
+                    MPI_Initialized(&mpi_up);
+                    if (mpi_up) {
+                        int mpi_down = 0;
+                        MPI_Finalized(&mpi_down);
+                        if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                    }
+#endif
+                    Eigen::VectorXd flag(1);
+                    flag(0) =
+                        (rank == 0 && config.has_hvp_oracle()) ? 1.0 : 0.0;
+                    hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
+                }
+                if (hvp_ready) {
+                    if (config.hvp_oracle) hvp_ptr = &config.hvp_oracle;
+                    if (config.hvp_batch_oracle)
+                        hvp_batch_ptr = &config.hvp_batch_oracle;
+                }
+            }
             const auto decision = decideVibrationalIndex(
                 positions, gradient, &atoms_config, &gp, variance, threshold,
                 config.lbfgs_max_move > 0.0 ? config.lbfgs_max_move
                                             : config.ci_stencil_step,
                 gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                 &oracle, &config.batch_oracle, config.oracle_batch_chunk,
-                config.vibrational_stencil);
+                config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
             applyVibrationalIndexDecision(result, decision, budget);
         }
     } else {
@@ -21946,9 +21975,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                      std::isfinite(path.saddleForce(image)) &&
                                      path.saddleForce(image) < config.conv_tol;
             if (force_under) {
+                shareForceStopStencilCache(session, result);
                 certifyForceStoppedNeb(
                     result, oracle, cfg,
-                    session != nullptr ? &session->atoms_config : nullptr);
+                    session != nullptr ? &session->atoms_config : nullptr,
+                    session != nullptr ? &session->gp : nullptr);
             } else if (image > 0 && image < path.numImages() - 1) {
                 const double move = config.lbfgs_max_move > 0.0
                                         ? config.lbfgs_max_move
@@ -21959,6 +21990,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     session != nullptr
                         ? indexGateVarianceThreshold(session->gp.getSigma2())
                         : std::numeric_limits<double>::infinity();
+                const NEBHvpOracle* hvp_ptr = nullptr;
+                const NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+                if (cfg.hvp_oracle || cfg.hvp_batch_oracle) {
+                    bool hvp_ready = true;
+                    if (cfg.has_hvp_oracle) {
+                        int rank = 0;
+#ifdef GPR_HAVE_MPI
+                        int mpi_up = 0;
+                        MPI_Initialized(&mpi_up);
+                        if (mpi_up) {
+                            int mpi_down = 0;
+                            MPI_Finalized(&mpi_down);
+                            if (!mpi_down) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                        }
+#endif
+                        Eigen::VectorXd flag(1);
+                        flag(0) =
+                            (rank == 0 && cfg.has_hvp_oracle()) ? 1.0 : 0.0;
+                        hvp_ready = detail::broadcastRootVector(flag)(0) == 1.0;
+                    }
+                    if (hvp_ready) {
+                        if (cfg.hvp_oracle) hvp_ptr = &cfg.hvp_oracle;
+                        if (cfg.hvp_batch_oracle)
+                            hvp_batch_ptr = &cfg.hvp_batch_oracle;
+                    }
+                }
                 const auto decision = decideVibrationalIndex(
                     path.image(image).positions, path.image(image).gradient,
                     session != nullptr ? &session->atoms_config : nullptr,
@@ -21966,7 +22023,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(image).posterior_variance, threshold, move,
                     gpr::optim::stencilStepOrDefault(config.ci_stencil_step),
                     &oracle, &cfg.batch_oracle, config.oracle_batch_chunk,
-                    config.vibrational_stencil);
+                    config.vibrational_stencil, hvp_ptr, hvp_batch_ptr);
                 applyVibrationalIndexDecision(result, decision, budget);
             }
         }

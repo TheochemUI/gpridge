@@ -21,8 +21,8 @@
 namespace aux {
 
 struct EndpointAlignResult {
-    bool available = false;        //!< built with WITH_IRA and libira linked
-    bool applied = false;          //!< libira_match succeeded (error == 0)
+    bool available = false;        //!< requested alignment method is available
+    bool applied = false;          //!< endpoint assignment succeeded
     bool identity = false;         //!< identity assignment found: the caller
                                    //!< MUST keep the original product
                                    //!< coordinates (bit-equal pass-through)
@@ -72,9 +72,8 @@ EndpointAlignResult alignProductToReactant(
     const std::vector<int>& product_types, double kmax_factor = 1.8);
 
 //! Rigid (rotation + translation) alignment of the product endpoint onto
-//! the reactant frame using the identity atom correspondence (rgmin's
-//! rgmin_rigid_align, the Horn quaternion solution of the Wahba problem,
-//! over flat 3N xyzxyz coordinates).
+//! the reactant frame. rgdesc fits the paired atoms in input order with
+//! unit weights. Both arrays contain 3N interleaved xyz coordinates.
 //!
 //! Unlike alignProductToReactant this never permutes atoms. A reaction
 //! whose endpoints are written in a rotated or translated frame (e.g. a
@@ -104,7 +103,7 @@ double rigidAlignedRmsd(const Eigen::VectorXd& reference,
 //!
 //! Anchors the rigid alignment to the IDENTITY atom correspondence (a Kabsch
 //! rotation over the input pairing), then solves the type-constrained
-//! minimum-total-distance assignment (Hungarian) in that fixed frame.
+//! minimum-distance assignment within each species in that frame.
 //! Decoupling the rotation from the permutation is what makes the result
 //! consistent: a free-rotation RMSD/Hausdorff search (IRA) co-optimises both
 //! and shuffles a reaction's equivalent atoms into a lower-score but
@@ -117,8 +116,8 @@ double rigidAlignedRmsd(const Eigen::VectorXd& reference,
 //! Endpoints that do not list the same elements in the same order have no
 //! supplied correspondence and take the assignment.
 //!
-//! Needs no IRA: pure Eigen Kabsch + Hungarian, so it is always available
-//! and deterministic. Returns identity=true for a bit-equal pass-through.
+//! rgdesc fits the rigid frame, then pairs atoms within each species.
+//! Returns identity=true for a bit-equal pass-through.
 EndpointAlignResult alignProductToReactantMinDist(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions,

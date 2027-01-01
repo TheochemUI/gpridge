@@ -33,6 +33,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/ForceNorm.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
+#include "../../linalg/SafeMath.h"
 #include "../../linalg/TeamFactor.h"
 #include "../../numerics/DecisionBand.h"
 #include "../PhaseTimers.h"
@@ -575,6 +576,9 @@ void GaussianProcessRegression::recordConvergedSubsetFit(
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    // A fit that returns before an evaluation must not report the previous
+    // fit's objective.
+    last_marginal_likelihood_ = std::numeric_limits<double>::quiet_NaN();
     const auto optimize_start = std::chrono::steady_clock::now();
     const double solve0 = linalg::teamSolveWallSeconds();
     const double factor0 = linalg::teamFactorWallSeconds();
@@ -1575,6 +1579,81 @@ std::vector<int> GaussianProcessRegression::farthestPointObservationRows(
     const Observation& observation, int count) const
 {
     return selectFarthestPointRows(observation, count, /*fit_subset=*/false);
+}
+
+std::vector<int> GaussianProcessRegression::selectDppObservationRows(
+    const Observation& observation, int count,
+    const std::vector<char>& protected_rows, double min_gain,
+    double* log_det_out) const
+{
+    ScopedPhaseTimer subset_timer(PhaseTimers::subset_seconds);
+    if (log_det_out != nullptr) *log_det_out = 0.0;
+    const int n = static_cast<int>(observation.R.rows());
+    if (n <= 0 || count <= 0 || sexpat_cov_func == nullptr ||
+        !std::isfinite(min_gain) || min_gain < 0.0) {
+        return {};
+    }
+    if (count >= n && min_gain == 0.0 && log_det_out == nullptr) {
+        std::vector<int> all(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            all[static_cast<std::size_t>(i)] = i;
+        return all;
+    }
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const auto& scales = sexpat_cov_func->getLengthScaleRef();
+    if (!std::isfinite(magn) || !(magn > 0.0) || scales.size() == 0 ||
+        !scales.allFinite() || !(scales.minCoeff() > 0.0)) {
+        return {};
+    }
+    FieldMatrixd distances;
+    sexpat_cov_func->correlationDistances(observation.R, observation.R,
+                                          atoms_config, distances);
+    if (distances.rows() != n || distances.cols() != n) return {};
+
+    Eigen::MatrixXd kernel(n, n);
+    for (int i = 0; i < n; ++i) {
+        kernel(i, i) = magn;
+        for (int j = 0; j < i; ++j) {
+            const double dij = distances(i, j);
+            const double dji = distances(j, i);
+            double d = dij;
+            if (std::isfinite(dij) && std::isfinite(dji)) {
+                d = 0.5 * (dij + dji);
+            } else if (!std::isfinite(dij)) {
+                d = dji;
+            }
+            const double entry =
+                std::isfinite(d) ? magn * safemath::expScalar(-0.5 * d * d)
+                                 : 0.0;
+            kernel(i, j) = entry;
+            kernel(j, i) = entry;
+        }
+    }
+
+    std::vector<std::size_t> required;
+    const int prot_n = std::min(n, static_cast<int>(protected_rows.size()));
+    required.reserve(static_cast<std::size_t>(prot_n));
+    for (int i = 0; i < prot_n; ++i) {
+        if (protected_rows[static_cast<std::size_t>(i)] != 0) {
+            required.push_back(static_cast<std::size_t>(i));
+        }
+    }
+
+    try {
+        const safemath::DppMapResult result =
+            safemath::dppConditionedGreedyMapCertified(
+                kernel, required, static_cast<std::size_t>(count), min_gain);
+        if (log_det_out != nullptr) *log_det_out = result.log_det;
+        std::vector<int> ordered;
+        ordered.reserve(result.selected.size());
+        for (const std::size_t idx: result.selected) {
+            ordered.push_back(static_cast<int>(idx));
+        }
+        std::sort(ordered.begin(), ordered.end());
+        return ordered;
+    } catch (const std::exception&) {
+        return {};
+    }
 }
 
 std::vector<int> GaussianProcessRegression::selectFarthestPointRows(
@@ -3478,7 +3557,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             ffPriorMeanActive(),
             secantQuadraticPriorActive(),
             ties_active,
-            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
+            ties_active ? length_scale_ties_.released : std::vector<bool>{},
+            prior_mean_potential_};
         if constexpr (kUsesScg<Optimizer>) {
             if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
                 scg_stalled_ = false;
@@ -5019,8 +5099,8 @@ void GaussianProcessRegression::updateConfiguration(
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
     if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
+    configurePhysicalPriorMeans(conf_info, use_zbl_prior_mean_,
+                                use_ff_prior_mean_, prior_mean_potential_);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);

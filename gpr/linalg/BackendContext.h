@@ -235,11 +235,6 @@ public:
         linalg::exact_sum_bcast(sums, count, distributed());
     }
 
-    void disjoint_sum_bcast(double* data, int count)
-    {
-        linalg::disjoint_sum_bcast(data, count, distributed());
-    }
-
     [[nodiscard]] bool distributed_gemm_nn(const EigenMatrix& A,
                                            const EigenMatrix& B, EigenMatrix& C)
     {

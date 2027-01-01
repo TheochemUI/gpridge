@@ -244,7 +244,7 @@ TEST(GprnCliTest, PairCutoffOptionsRetainAnUnboundedDefault)
 
 TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
 {
-    std::array<char*, 7> argv = {
+    std::array<char*, 9> argv = {
         const_cast<char*>("gprn"),
         const_cast<char*>("--reactant"),
         const_cast<char*>("r.con"),
@@ -252,10 +252,28 @@ TEST(GprnCliTest, EnvironmentResidualsAreSelectable)
         const_cast<char*>("p.con"),
         const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
     };
+    const auto defaults = parseCli(5, argv.data());
+    EXPECT_FALSE(defaults.gp_environment_residuals);
+    EXPECT_EQ(defaults.gp_environment_residual_descriptor, "soap");
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
-    EXPECT_FALSE(parseCli(5, argv.data()).gp_environment_residuals);
+    EXPECT_EQ(selected.gp_environment_residual_descriptor, "ace");
+    const auto lines = cliArgLines(selected);
+    EXPECT_NE(std::find(lines.begin(), lines.end(),
+                        "gp_environment_residual_descriptor=ace"),
+              lines.end());
+    LoadedFrame frame;
+    gpr::neb::GPNEBConfig config;
+    applyCliToNebConfig(selected, frame, frame, config);
+    EXPECT_EQ(config.environment_residual_descriptor, "ace");
+
+    auto invalid = selected;
+    invalid.gp_environment_residual_descriptor = "unknown";
+    EXPECT_THROW(applyCliToNebConfig(invalid, frame, frame, config),
+                 std::invalid_argument);
 }
 
 TEST(GprnCliTest, MetricKernelIsSelectable)
@@ -1669,4 +1687,48 @@ TEST(GprnCliTest, NoCiteFlagIsParsedReportedAndSuppressesCitations)
         EXPECT_NE(emitted.str().find("--no-cite"), std::string::npos);
         EXPECT_NE(emitted.str().find("GPRIDGE_NO_CITE=1"), std::string::npos);
     }
+}
+
+TEST(GprnCliTest, ResolvedFieldsNameTheStageThatSetEachValue)
+{
+    std::array<char*, 12> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--seed"),
+        const_cast<char*>("7"),
+        const_cast<char*>("--gp-model-profile"),
+        const_cast<char*>("gprd_zbl"),
+        const_cast<char*>("--gp-prior-mean-potential"),
+        const_cast<char*>("morse"),
+        nullptr,
+    };
+    const CliArgs cli = parseCli(11, argv.data());
+    const auto fields = resolvedCliFields(cli, false);
+    const auto find = [&](const char* key) -> const gpr::cli::ResolvedField* {
+        for (const auto& field: fields)
+            if (field.key == key) return &field;
+        return nullptr;
+    };
+    const auto* seed = find("seed");
+    ASSERT_NE(seed, nullptr);
+    EXPECT_EQ(seed->value, "7");
+    EXPECT_EQ(seed->origin, "cli");
+    const auto* profile = find("model_profile");
+    ASSERT_NE(profile, nullptr);
+    EXPECT_EQ(profile->value, "gprd_zbl");
+    EXPECT_EQ(profile->origin, "profile");
+    const auto* prior = find("gp_prior_mean_potential");
+    ASSERT_NE(prior, nullptr);
+    EXPECT_EQ(prior->value, "morse");
+    EXPECT_EQ(prior->origin, "cli");
+    const auto* images = find("n_images");
+    ASSERT_NE(images, nullptr);
+    EXPECT_EQ(images->origin, "default");
+
+    const auto replay = resolvedCliFields(cli, true);
+    for (const auto& field: replay)
+        EXPECT_EQ(field.origin, "params");
 }

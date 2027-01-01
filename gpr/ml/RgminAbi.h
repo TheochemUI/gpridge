@@ -16,8 +16,8 @@
 
 /// Major of the rgmin C ABI gpridge is written against.
 #define GPR_RGMIN_ABI_MAJOR 1
-/// Minor 77 distinguishes curvature refusals from an unchanged BFGS update.
-#define GPR_RGMIN_ABI_MIN_MINOR 77
+/// Minor 84 supplies the standard coordinates for the Laplace and Stein grids.
+#define GPR_RGMIN_ABI_MIN_MINOR 84
 
 static_assert(RGMIN_ABI_VERSION_MAJOR == GPR_RGMIN_ABI_MAJOR,
               "gpridge is written against rgmin C ABI major "

@@ -21020,6 +21020,70 @@ TEST(ActivePosteriorTest,
 }
 #endif
 
+#ifdef GPR_HAS_RGDESC
+TEST(ActivePosteriorTest,
+     AceEnvironmentSelectionPreservesTheBackgroundAndScoresEveryCandidate)
+{
+    GaussianProcessRegression model;
+    configureActivePosteriorModel(model);
+    model.setEnvironmentResidualDescriptor(
+        GaussianProcessRegression::EnvironmentResidualDescriptor::Ace);
+    model.setEnvironmentResiduals(true);
+    EXPECT_EQ(model.environmentResidualDescriptor(),
+              GaussianProcessRegression::EnvironmentResidualDescriptor::Ace);
+    EXPECT_TRUE(model.activePosteriorRefitsEnabled());
+    const Observation full = activePosteriorTraining();
+    Observation old;
+    old.R = full.R.topRows(1);
+    old.E = full.E.topRows(1);
+    old.G = full.G.topRows(1);
+    model.updateModelWithFullData(old);
+    const Eigen::VectorXd theta =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    const auto rebuilds = model.fullDataRebuildsForTesting();
+    ASSERT_TRUE(model.fitActivePosterior(full, {true}));
+    EXPECT_EQ(model.fullDataRebuildsForTesting(), rebuilds);
+    EXPECT_EQ((model.getSexpAtCovarianceFunction().combineParameters() - theta)
+                  .norm(),
+              0.0);
+    const auto& evidence = model.activeKernelEvidence();
+    ASSERT_EQ(evidence.size(), 3);
+    EXPECT_EQ(evidence[0].kernel, "pair");
+    EXPECT_EQ(evidence[1].kernel, "ace");
+    EXPECT_EQ(evidence[2].kernel, "pair+ace");
+    EXPECT_TRUE(evidence[1].optimized || evidence[2].optimized);
+    int selected = 0;
+    for (std::size_t candidate = 0; candidate < evidence.size(); ++candidate) {
+        const auto& score = evidence[candidate];
+        EXPECT_TRUE(std::isfinite(score.nlml));
+        EXPECT_TRUE(std::isfinite(score.geometry_loo));
+        if (score.selected) {
+            ++selected;
+            EXPECT_TRUE(score.optimized);
+            if (candidate > 0) {
+                EXPECT_LT(score.nlml, evidence[0].nlml);
+                EXPECT_LT(score.geometry_loo, evidence[0].geometry_loo);
+            }
+        }
+    }
+    EXPECT_EQ(selected, 1);
+    Observation query, plus, minus;
+    query.R = h2ZblPositions(1.17);
+    plus.R = minus.R = query.R;
+    plus.R(0, 3) += 1e-5;
+    minus.R(0, 3) -= 1e-5;
+    model.calculatePotentialDispatched(query);
+    model.calculatePotentialDispatched(plus);
+    model.calculatePotentialDispatched(minus);
+    EXPECT_NEAR((plus.E(0, 0) - minus.E(0, 0)) / 2e-5, query.G(0, 3), 2e-7);
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(6), product;
+    direction(3) = 1.0;
+    ASSERT_TRUE(model.calculateMeanHessianVectorDispatched(query.R, direction,
+                                                           product));
+    EXPECT_LT((product - (plus.G - minus.G).transpose() / 2e-5).norm(), 2e-6);
+}
+#endif
+
 TEST(ActivePosteriorTest, ComposedHessianDifferentiatesTheDispatchedGradient)
 {
     GaussianProcessRegression model;
@@ -25687,6 +25751,171 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_TRUE(model.failedOptim());
     EXPECT_LT((fitted - (entry + kept)).norm(), 1.0e-8);
     EXPECT_GT((fitted - entry).norm(), 1.0e-3);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CertifiedPosteriorMeanPredictionMatchesExactSolve)
+{
+    const gpr::AtomsConfiguration cfg = makePairLocalConfiguration();
+    gpr::Observation training;
+    training.R.resize(3, 9);
+    training.E.resize(1, 3);
+    training.G.resize(3, 9);
+    for (Eigen::Index row = 0; row < training.R.rows(); ++row) {
+        training.R.row(row) = cfg.atoms_mov.positions.row(0);
+        training.R(row, 0) += 0.11 * static_cast<double>(row);
+        training.R(row, 4) -= 0.05 * static_cast<double>(row);
+        training.E(0, row) = -1.25 + 0.35 * static_cast<double>(row);
+        for (Eigen::Index d = 0; d < 9; ++d) {
+            training.G(row, d) = 0.2 * static_cast<double>(d + 1) -
+                                 0.15 * static_cast<double>(row);
+        }
+    }
+
+    gpr::InputParameters params;
+    params.report_level.value = 0;
+    params.curvature_mode.value = "finite_difference";
+    params.use_training_geometry_handle.value = false;
+    this->initialize(params, cfg);
+    this->setDisableOutputNormalization(true);
+    this->setHssvdBackend(false);
+    this->setUseZBLPriorMean(false);
+    this->setUseFFPriorMean(false);
+    this->setRigidNullDeflation(false);
+    this->getLikGaussian().setSigma2(1.0e-4);
+    this->getConstantCovarianceFunction().setConstSigma2(0.5);
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, cfg.n_pt);
+    const Eigen::VectorXd theta = pairLocalTheta();
+    for (Eigen::Index t = 0; t < cfg.n_pt; ++t)
+        sexpat.getLengthScaleRef()(0, t) = std::exp(theta(1 + t));
+    sexpat.setMagnSigma2(std::exp(theta(0)));
+    sexpat.setConfInfo(cfg);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->canCertifyPosteriorMeanPrediction());
+
+    gpr::Observation query;
+    query.R.resize(2, 9);
+    query.R.row(0) = 0.4 * training.R.row(0) + 0.6 * training.R.row(1);
+    query.R.row(1) = 0.25 * training.R.row(1) + 0.75 * training.R.row(2);
+    query.R(1, 2) += 0.04;
+
+    const auto check_against_exact = [&]() {
+        const auto calls_before = this->getNumberOfPotentialCalls();
+        gpr::safemath::AdaptiveQueryStats stats{};
+        ASSERT_TRUE(this->tryPredictCertifiedPotential(query, {}, &stats));
+        EXPECT_GE(stats.steps, 1u);
+        EXPECT_EQ(stats.undecided, 0u);
+        EXPECT_EQ(this->getNumberOfPotentialCalls(), calls_before + 1);
+        ASSERT_EQ(query.E.rows(), 1);
+        ASSERT_EQ(query.E.cols(), query.R.rows());
+        ASSERT_EQ(query.G.rows(), query.R.rows());
+        ASSERT_EQ(query.G.cols(), query.R.cols());
+
+        // Compare against independent unpermuted exact solve + exact dot.
+        EigenMatrix K_ref;
+        this->evaluateTrainingCovarianceMatrix(
+            this->R_matrix, this->R_indices, K_ref, /*serial_per_rank=*/true,
+            /*include_constant=*/true, /*include_noise=*/true);
+        const double jitter = this->getJitterSigma2();
+        if (jitter > 0.0) K_ref.diagonal().array() += jitter;
+        K_ref = K_ref.selfadjointView<Eigen::Lower>();
+
+        EigenMatrix R_mod;
+        Eigen::VectorXd R_mod_ind;
+        aux::AuxiliaryFunctionality aux_func;
+        aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod,
+                                                       R_mod_ind);
+        EigenMatrix KK_ref;
+        this->evaluateCovarianceMatrix(this->R_matrix, R_mod, this->R_indices,
+                                       R_mod_ind, KK_ref,
+                                       /*serial_per_rank=*/true);
+
+        const Eigen::LLT<EigenMatrix> llt_ref(K_ref);
+        ASSERT_EQ(llt_ref.info(), Eigen::Success);
+        auto ref_solve = [&](std::span<double> rhs) -> bool {
+            Eigen::Map<Eigen::VectorXd> v(rhs.data(), K_ref.rows());
+            v = llt_ref.solve(v);
+            return v.allFinite();
+        };
+        Eigen::VectorXd ref_eg;
+        Eigen::VectorXd ref_floor =
+            this->getLikGaussian().evaluateTrainingVariance(this->R_matrix);
+        if (jitter > 0.0) ref_floor.array() += jitter;
+        ref_floor *= 0.5;
+        ASSERT_EQ(gpr::safemath::roundedSpdQueriesDiag(
+                      K_ref, this->energy_and_gradient, KK_ref, ref_eg,
+                      ref_floor, ref_solve),
+                  gpr::safemath::SolveStatus::certified);
+
+        const Eigen::Index n_im = query.R.rows();
+        const Eigen::Index dof = query.R.cols();
+        for (Eigen::Index m = 0; m < n_im; ++m) {
+            EXPECT_DOUBLE_EQ(query.E(0, m), ref_eg(m)) << "energy m=" << m;
+            for (Eigen::Index d = 0; d < dof; ++d) {
+                EXPECT_DOUBLE_EQ(query.G(m, d), ref_eg(n_im + d * n_im + m))
+                    << "grad m=" << m << " d=" << d;
+            }
+        }
+    };
+
+    // Uniform noise floor path (roundedSpdQueries).
+    check_against_exact();
+
+    // Heteroscedastic noise floor path (roundedSpdQueriesDiag) via a virtual
+    // geometry pin on the last training geometry.
+    gpr::Coord virtual_geom(1, training.R.cols());
+    virtual_geom.row(0) = training.R.row(2);
+    this->getLikGaussian().setVirtualGeometryNoise(virtual_geom, 2.5e-2);
+    this->updateModelWithFullData(training);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->canCertifyPosteriorMeanPrediction());
+    check_against_exact();
+    this->getLikGaussian().setVirtualGeometryNoise(gpr::Coord(), 0.0);
+    this->updateModelWithFullData(training);
+
+    // Refusal paths must leave query untouched and not bump call counter.
+    gpr::Observation sentinel;
+    sentinel.R = query.R;
+    sentinel.E = Eigen::RowVectorXd::Constant(1, 77.0);
+    sentinel.G = gpr::FieldMatrixd::Constant(1, 1, -33.0);
+
+    // 1) Invalid query (NaN coordinate).
+    gpr::Observation bad_query = sentinel;
+    bad_query.R(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    const auto calls_before_bad = this->getNumberOfPotentialCalls();
+    EXPECT_FALSE(this->tryPredictCertifiedPotential(bad_query));
+    EXPECT_EQ(this->getNumberOfPotentialCalls(), calls_before_bad);
+    EXPECT_DOUBLE_EQ(bad_query.E(0, 0), 77.0);
+    EXPECT_DOUBLE_EQ(bad_query.G(0, 0), -33.0);
+
+    // 2) Active ZBL physical prior mean disables single-rounding contract.
+    this->setUseZBLPriorMean(true);
+    if (this->physicalPriorMeanActive()) {
+        EXPECT_FALSE(this->canCertifyPosteriorMeanPrediction());
+        gpr::Observation prior_query = sentinel;
+        const auto calls_before_prior = this->getNumberOfPotentialCalls();
+        EXPECT_FALSE(this->tryPredictCertifiedPotential(prior_query));
+        EXPECT_EQ(this->getNumberOfPotentialCalls(), calls_before_prior);
+        EXPECT_DOUBLE_EQ(prior_query.E(0, 0), 77.0);
+    }
+    this->setUseZBLPriorMean(false);
+
+    // 3) Active HS-SVD backend disables dense Cholesky certificate.
+    this->setHssvdBackend(true);
+    EXPECT_FALSE(this->canCertifyPosteriorMeanPrediction());
+    gpr::Observation hssvd_query = sentinel;
+    EXPECT_FALSE(this->tryPredictCertifiedPotential(hssvd_query));
+    EXPECT_DOUBLE_EQ(hssvd_query.E(0, 0), 77.0);
+    this->setHssvdBackend(false);
+
+    // 4) Non-unit output standardization disables single-rounding contract.
+    this->setOutputScaleForTesting(2.5);
+    EXPECT_FALSE(this->canCertifyPosteriorMeanPrediction());
+    gpr::Observation scaled_query = sentinel;
+    EXPECT_FALSE(this->tryPredictCertifiedPotential(scaled_query));
+    EXPECT_DOUBLE_EQ(scaled_query.E(0, 0), 77.0);
 }
 
 }  // namespace gpr::tests

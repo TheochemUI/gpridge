@@ -56,6 +56,15 @@ if rgdesc_dep.found()
 endif
 
 executable(
+    'bench_certified_gram',
+    'bench_certified_gram.cpp',
+    dependencies: [gpridge_deps, gpridge_dep],
+    cpp_args: gpridge_args,
+    link_language: 'cpp',
+    install: false,
+)
+
+executable(
     'bench_training_product',
     'bench_training_product.cpp',
     dependencies: [gpridge_deps, gpridge_dep],

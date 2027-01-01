@@ -114,35 +114,6 @@ inline void exact_sum_bcast(ExactAccumulator<Factors>* sums, Count count,
     exact_sum_bcast(sums, count, st.communication()->view());
 }
 
-/**
- * Reduction for buffers whose per-rank contributions have DISJOINT
- * support: every entry is nonzero on at most one rank and +0.0 (from
- * setZero) everywhere else. IEEE-754 addition gives x + (+0.0) = x and
- * (+0.0) + (+0.0) = +0.0 exactly, so MPI_SUM under any reduction tree
- * returns the unique contributor bit-for-bit -- identical to
- * ordered_sum_bcast and to the single-rank assembly, at
- * MPI_Allreduce's O(log P) cost instead of the Gather(P * count) +
- * root long-double sum + Bcast round-trip.
- *
- * Applies to the one-owner-per-block covariance assemblies
- * (ownsBlock gating writes each block and its transpose partner
- * from exactly one rank via assignBlockToMatrix assignment, never
- * accumulation). Overlapping partial sums (per-rank training-slice
- * means, trace terms, scalar log-marginal contributions) require
- * ordered_sum_bcast to fix their reduction order for a given partition.
- * Different partitions can produce different rounded local sums.
- */
-inline void disjoint_sum_bcast(
-    double* data, int count,
-    DistributedState& st = DistributedState::instance())
-{
-    if (count <= 0) return;
-
-    if (st.nprocs() == 1) return;
-
-    disjoint_sum_bcast(data, count, st.communication()->view());
-}
-
 // Replicated inputs and output, with each rank computing disjoint output
 // columns. Column-major storage makes each contribution contiguous; gathering
 // these blocks requires no floating-point reduction. All ranks must provide

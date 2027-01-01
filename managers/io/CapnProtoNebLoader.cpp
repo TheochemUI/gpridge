@@ -282,11 +282,20 @@ void applyCoreNebConfig(gpr::schema::InputParameters::Reader params,
     }
     config.use_ls_prior =
         params.getOptimizer().getLengthScalePriors().getLengthScalePrior();
-    config.vibrational_stencil =
-        neb.getVibrationalStencil() ==
-                gpr::schema::VibrationalStencil::VIBRATIONAL
-            ? gpr::optim::VibrationalStencil::Vibrational
-            : gpr::optim::VibrationalStencil::Full;
+    switch (neb.getVibrationalStencil()) {
+        case gpr::schema::VibrationalStencil::VIBRATIONAL:
+            config.vibrational_stencil =
+                gpr::optim::VibrationalStencil::Vibrational;
+            break;
+        case gpr::schema::VibrationalStencil::LANCZOS:
+            config.vibrational_stencil =
+                gpr::optim::VibrationalStencil::Lanczos;
+            break;
+        case gpr::schema::VibrationalStencil::FULL:
+        default:
+            config.vibrational_stencil = gpr::optim::VibrationalStencil::Full;
+            break;
+    }
 }
 
 void applyCoreOciConfig(gpr::schema::InputParameters::Reader params,
@@ -401,6 +410,7 @@ void applyDimerConfigFromCapnp(gpr::schema::InputParameters::Reader params,
     parameters.convergence_force_norm.value = static_cast<int>(
         decodeForceNorm(dimer.getConvergenceForceNorm(),
                         "Unknown convergence force norm in configuration"));
+    parameters.use_sella_internal.value = dimer.getUseSellaInternal();
 
     const auto run = params.getRunSelector();
     parameters.i_dist.value = run.getIDist();
@@ -648,11 +658,18 @@ void applyDriverConfigFromCapnp(gpr::schema::InputParameters::Reader params,
             : "measured";
     if (params.getGpInit().size() > 0)
         driver.gp_init = params.getGpInit().cStr();
-    driver.vibrational_stencil =
-        neb.getVibrationalStencil() ==
-                gpr::schema::VibrationalStencil::VIBRATIONAL
-            ? "vibrational"
-            : "full";
+    switch (neb.getVibrationalStencil()) {
+        case gpr::schema::VibrationalStencil::VIBRATIONAL:
+            driver.vibrational_stencil = "vibrational";
+            break;
+        case gpr::schema::VibrationalStencil::LANCZOS:
+            driver.vibrational_stencil = "lanczos";
+            break;
+        case gpr::schema::VibrationalStencil::FULL:
+        default:
+            driver.vibrational_stencil = "full";
+            break;
+    }
 }
 
 void loadNebConfigFromCapnp(const std::string& filename,

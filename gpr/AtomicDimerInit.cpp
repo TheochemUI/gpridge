@@ -149,6 +149,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     // are both on.
     assume_many_iterations = parameters.islarge_num_iter.value > 0;
     evaluate_image1_each_phase_ = parameters.eval_image1.value != 0;
+    use_sella_internal_ = parameters.use_sella_internal.value;
 
     dimer_sep = parameters.dimer_sep.value;
     ratio_at_limit = parameters.ratio_at_limit.value;
@@ -226,12 +227,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
             gpr_model = owned_gpr_model_.get();
         }
         gpr_model->initialize(parameters, atoms_config);
-        gpr_model->setModelProfile(self_owned_model_profile_);
-        gpr_model->setUseZBLPriorMean(self_owned_use_zbl_prior_mean_);
-        gpr_model->setUseFFPriorMean(self_owned_use_ff_prior_mean_);
-        // The self-owned surrogate fits exact NLML with SCG. A covering
-        // derivative layout, cutoff 0 included, uses the pair tiles. An
-        // attached session GP keeps the owner's switch.
+        // The owner configures the fit after initialization. Borrowed
+        // models keep the tile policy of the session that owns them.
         if (gpr_model->pairLocalTilesEnabled())
             gpr_model->setPairLocalDirectionalTiles(true);
     }

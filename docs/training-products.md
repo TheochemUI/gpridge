@@ -36,7 +36,9 @@ library that cannot load or execute raises an error.
 ## Build and select
 
 The standalone build in `gpr/linalg/gemmul8` links the GEMMul8 static library.
-Its default revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
+It reads the training ABI from the installed `rgsafemath_gram.h` or the
+rgsafemath checkout selected by the GPRidge wrap.
+The default GEMMul8 revision is `ce63fe92c2de14b89b364f805cd27911fcf0d668`.
 CUDA builds require toolkit 12.9 or newer. The build also provides a HIP
 configuration for the Heterogeneous-compute Interface for Portability (HIP)
 through `GPR_GPU_BACKEND=HIP`.
@@ -247,7 +249,7 @@ through the v1 ABI by path.
 
 ## rgsafemath Q16.112 GPU plugin
 
-`rgsafemath` (pinned at `v0.20.2` in `subprojects/rgsafemath.wrap`) ships a
+`rgsafemath` (pinned at `v0.27.1` in `subprojects/rgsafemath.wrap`) ships a
 drop-in `TrainingProductApi.h` v1 plugin in
 `integrations/gpridge/rgsafemath_gpr_training_product.cu` for both CUDA
 (cuBLAS INT8) and HIP (hipBLAS INT8).
@@ -292,6 +294,23 @@ active environment settings:
 [rgsafemath-training-product] Q16.112+CS-L2 calls=12 wall_seconds=0.042310 moduli=14 cs_l2=1
 ```
 
+### Timing the host Gram product
+
+Run `builddir/benchmarks/bench_certified_gram 16 4` on 16 physical cores.
+The arguments give the largest worker budget and an even number of measured
+pairs. The program doubles the budget from one up to the limit. Each row
+of the output gives the observation count, feature count, worker budget,
+pair number, implementation (0 for serial strided exact sums, 1 for the
+library call) and elapsed nanoseconds. Each pair reverses the order of the
+two implementations. The first pair warms both paths and is omitted.
+
+Both intervals include allocating the output. The library interval also
+includes packing and dispatch. Outside the interval the program checks
+every output bit against the strided sum, including the zero and cancelling
+rows. A mismatch stops the run. These times measure `certifiedTrainingGram`
+in isolation. A search also evaluates the potential, fits the model and
+moves the images. Report its elapsed time from the driver.
+
 ### Certified Gram filter and enclosed kernel exponential
 
 The same `integrations/gpridge/` directory in `rgsafemath` provides two
@@ -305,8 +324,16 @@ companion host/device utilities tailored for GP covariance assembly:
   `gpr/linalg/TrainingProduct.h` (`trainingProductHasCertifiedGram`,
   `tryCertifiedTrainingGram`, `certifiedTrainingGram`) and exports it from
   `libgpr_scheme2_product.so`, completing any undecided entries on the host
-  with `rgsafemath::ExactAccumulator<2>` (and falling back to exact host
-  accumulation when no certified Gram plugin is loaded).
+  with `rgsafemath::exact_gram_column`. Each column owns its reflection.
+  An undecided entry in either triangle causes the pair to be evaluated.
+  A copy of at most 16,384 entries runs on the calling thread. A triangle
+  of at most 4,096 scalar products also stays on that thread. Neither
+  choice changes the sum for an entry.
+  For a full host product, GPRidge packs the rows once and assigns columns
+  to its tile workers. The rgsafemath dot product uses the error bound to
+  certify a rounding interval and sums the products exactly on refusal.
+  When the copy would exceed the rank's workspace budget, the same kernel
+  works directly on the strided input.
 - `rgsafemath_kernel_exp.hpp`: `rgsm::covariance::enclosed_kernel_exp` encloses
   `exp(x)` for nonpositive binary64 kernel arguments in Q16.112 arithmetic
   without calling libm `exp`, succeeding only when both interval endpoints
@@ -315,4 +342,3 @@ companion host/device utilities tailored for GP covariance assembly:
   standalone GPU-resident blocked Cholesky benchmarks for the `1/r` `SexpatCF`
   energy-and-force covariance matrix, combining INT8 MMA trailing updates with
   fused Q16.112 CRT recovery and explicit round-to-nearest diagonal panels.
-

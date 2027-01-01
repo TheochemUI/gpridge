@@ -2,6 +2,8 @@ name: native registries
 
 on:
   push:
+    branches: [main, develop]
+    tags: ["v*"]
   pull_request:
 
 # Build and smoke-test the native packages. Nothing here publishes.
@@ -9,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-registries-${{ github.ref }}
-  cancel-in-progress: true
+  group: native-registries-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')) }}
 
 jobs:
   meson-subproject:

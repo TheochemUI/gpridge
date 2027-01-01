@@ -17,11 +17,14 @@
 #define GPR_POLICY_TRAININGPOLICY_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "../linalg/SafeMath.h"
 
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
 #include <mpi.h>
@@ -449,6 +452,121 @@ public:
 
 private:
     int max_size_;
+};
+
+/// @brief Keep at most @p max_size rows by certified greedy MAP-DPP selection
+/// on an isotropic squared-exponential RBF kernel of length scale
+/// @p length_scale. Row 0 is retained when finite; remaining rows maximize
+/// `log det(K_SS)` via `rgsafemath` certified rank-1 Schur residual updates,
+/// stopping early once the largest residual is `<= min_gain`. Returned
+/// indices are sorted ascending.
+[[nodiscard]] inline std::vector<int> dppRbfIndices(
+    const std::vector<Eigen::VectorXd>& rows, int max_size,
+    double length_scale = 1.0, double min_gain = 0.0)
+{
+    if (!(std::isfinite(length_scale) && length_scale > 0.0)) {
+        throw std::invalid_argument(
+            "dppRbfIndices length_scale must be finite and positive");
+    }
+    if (!(std::isfinite(min_gain) && min_gain >= 0.0)) {
+        throw std::invalid_argument(
+            "dppRbfIndices min_gain must be finite and non-negative");
+    }
+    const int n = static_cast<int>(rows.size());
+    if (n == 0 || max_size <= 0) return {};
+    if (max_size >= n && min_gain == 0.0) {
+        std::vector<int> all(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i)
+            all[static_cast<std::size_t>(i)] = i;
+        return all;
+    }
+
+    const double inv2 = 1.0 / (length_scale * length_scale);
+    std::vector<char> valid(static_cast<std::size_t>(n), 0);
+    Eigen::Index ref_dim = 0;
+    for (int i = 0; i < n; ++i) {
+        const auto& r = rows[static_cast<std::size_t>(i)];
+        if (r.size() > 0 && r.allFinite()) {
+            if (ref_dim == 0) ref_dim = r.size();
+            if (r.size() == ref_dim) valid[static_cast<std::size_t>(i)] = 1;
+        }
+    }
+
+    Eigen::MatrixXd kernel = Eigen::MatrixXd::Zero(n, n);
+    for (int i = 0; i < n; ++i) {
+        if (!valid[static_cast<std::size_t>(i)]) continue;
+        kernel(i, i) = 1.0;
+        for (int j = 0; j < i; ++j) {
+            if (!valid[static_cast<std::size_t>(j)]) continue;
+            const double d2 = squaredDistance(rows[static_cast<std::size_t>(i)],
+                                              rows[static_cast<std::size_t>(j)]);
+            const double k = std::isfinite(d2)
+                                 ? safemath::expScalar(-0.5 * d2 * inv2)
+                                 : 0.0;
+            kernel(i, j) = k;
+            kernel(j, i) = k;
+        }
+    }
+
+    std::vector<std::size_t> required;
+    if (valid[0]) required.push_back(0u);
+    const safemath::DppMapResult dpp =
+        safemath::dppConditionedGreedyMapCertified(
+            kernel, required, static_cast<std::size_t>(max_size), min_gain);
+    std::vector<int> ordered;
+    ordered.reserve(dpp.selected.size());
+    for (const std::size_t idx: dpp.selected) {
+        ordered.push_back(static_cast<int>(idx));
+    }
+    std::sort(ordered.begin(), ordered.end());
+    return ordered;
+}
+
+/// @brief Training-set cap using certified greedy MAP-DPP diversity selection
+/// on an RBF kernel of length scale @p length_scale.
+class DppDiversityPolicy : public TrainingPolicy {
+public:
+    explicit DppDiversityPolicy(int max_size, double length_scale = 1.0,
+                                double min_gain = 0.0)
+        : max_size_(max_size), length_scale_(length_scale), min_gain_(min_gain)
+    {
+        if (max_size < 1) {
+            throw std::invalid_argument(
+                "DppDiversityPolicy max_size must be at least 1");
+        }
+        if (!(std::isfinite(length_scale) && length_scale > 0.0)) {
+            throw std::invalid_argument(
+                "DppDiversityPolicy length_scale must be finite and positive");
+        }
+        if (!(std::isfinite(min_gain) && min_gain >= 0.0)) {
+            throw std::invalid_argument(
+                "DppDiversityPolicy min_gain must be finite and non-negative");
+        }
+    }
+
+    [[nodiscard]] int max_size() const noexcept
+    {
+        return max_size_;
+    }
+    [[nodiscard]] double length_scale() const noexcept
+    {
+        return length_scale_;
+    }
+    [[nodiscard]] double min_gain() const noexcept
+    {
+        return min_gain_;
+    }
+
+    std::vector<int> retain_training_rows(
+        const std::vector<Eigen::VectorXd>& rows) const override
+    {
+        return dppRbfIndices(rows, max_size_, length_scale_, min_gain_);
+    }
+
+private:
+    int max_size_;
+    double length_scale_;
+    double min_gain_;
 };
 
 /// Drop a candidate whose Euclidean distance to a retained point is
