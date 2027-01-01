@@ -2596,26 +2596,6 @@ public:
         return otgpd_search_;
     }
 
-    /// Model profile for the SELF-OWNED surrogate built by ~initialize~
-    /// from ~empty_obs~. An attached external GP keeps its owner's
-    /// profile; the fresh-bootstrap burst must run the same coherent
-    /// model family (classic CHEMGP/GPRD_ZBL vs EXTENDED) as the session
-    /// it rescues.
-    void setSelfOwnedModelProfile(gpr::GPModelProfile profile) noexcept
-    {
-        self_owned_model_profile_ = profile;
-    }
-    /// ZBL residual prior mean for the self-owned surrogate; keeps the
-    /// fresh-bootstrap burst on the same compression wall as the session
-    /// model that hands off to it.
-    void setSelfOwnedUseZblPriorMean(bool use) noexcept
-    {
-        self_owned_use_zbl_prior_mean_ = use;
-    }
-    void setSelfOwnedUseFfPriorMean(bool use) noexcept
-    {
-        self_owned_use_ff_prior_mean_ = use;
-    }
     [[nodiscard]] double getAlignmentAbortTol() const noexcept
     {
         return alignment_abort_tol_;
@@ -2782,11 +2762,7 @@ private:
         DimerRelaxationTerminationReason::Unspecified;
     double likelihood_noise_floor_sigma2_ =
         std::numeric_limits<double>::quiet_NaN();
-    gpr::GPModelProfile self_owned_model_profile_ =
-        gpr::GPModelProfile::EXTENDED;
     bool otgpd_search_ = false;
-    bool self_owned_use_zbl_prior_mean_ = false;
-    bool self_owned_use_ff_prior_mean_ = false;
     double alignment_abort_tol_ = 0.0;
     bool abort_on_degenerate_probes_ = false;
     gpr::Index_t max_oracle_calls_ = 0;

@@ -1904,6 +1904,33 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
         shouldUseHssvdAnalyticDimerCurvature(neb_config));
 }
 
+void initializeFreshDimer(atmd::AtomicDimer& dimer, const GPNEBConfig& band,
+                          const OCINEBConfig& config,
+                          const gpr::AtomsConfiguration& atoms,
+                          const gpr::Observation& middle,
+                          const Eigen::VectorXd& orientation)
+{
+    gpr::AtomsConfiguration tmp;
+    auto parameters = buildDimerParameters(band, config, tmp);
+
+    // The oracle supplies the same energy noise to both fits. Keep its
+    // variance as a floor when the dimer reestimates the likelihood.
+    const double* rms = oracleEnergyNoiseRmsPtr(band);
+    const double variance =
+        rms && std::isfinite(*rms) && *rms > 0.0 ? *rms * *rms : 0.0;
+    if (variance > 0.0)
+        parameters.gp_sigma2.value =
+            std::max(parameters.gp_sigma2.value, variance);
+
+    dimer.setKappaDimer(config.dimer_kappa_beta);
+    dimer.initialize(parameters, gpr::Observation{}, middle,
+                     flatToCoord1xD(orientation), atoms);
+    // The fresh model has no rows. Apply the same optimizer, objective,
+    // priors and posterior limits as the band before its first fit.
+    applyConfigToGP(band, *dimer.getGPRModel());
+    if (variance > 0.0) dimer.setLikelihoodNoiseFloorSigma2(variance);
+}
+
 MmfPosteriorActionFingerprint probeMmfPosteriorAction(
     ActiveLearningSession& session, int image_idx, bool dimer_use_global_gp,
     const Eigen::VectorXd& seed, const Eigen::VectorXd& seed_gradient,
@@ -2938,45 +2965,8 @@ void OCINEBController::runBurstOnTruePotential(
     MMFRunResult& result,
     std::vector<StagedDimerObservation>& staged_dimer_observations)
 {
-    // No GP surrogate (Standard / AIE): run a standalone dimer directly
-    // on the true potential, as gprd does -- no session model lease, no
-    // external GP attach, no observation staging. AtomicDimer builds its
-    // own internal surrogate from the oracle evaluations it makes around
-    // the climbing image, and the result handling below reads the dimer
-    // trajectory exactly as in the GP path.
-    gpr::Observation empty_obs;
-    gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
-    gpr::AtomsConfiguration tmp;
-    gpr::InputParameters parameters =
-        detail::buildDimerParameters(neb_config, cfg_, tmp);
-    // The fresh dimer's own likelihood must carry the same model-noise
-    // floor the session GP uses: its rows come from the same oracle,
-    // whose reported energy uncertainty (running median) IS the data
-    // noise. A default 1e-5 likelihood against near-duplicate dimer
-    // steps makes the local fit near-singular and its min-mode
-    // curvature garbage (observed -253 to -1.2e11 on the rejected
-    // bursts of 01/03/25), so every recovery phase rejects.
-    const double* energy_noise_rms =
-        detail::oracleEnergyNoiseRmsPtr(neb_config);
-    if (energy_noise_rms != nullptr) {
-        const double rms = *energy_noise_rms;
-        if (std::isfinite(rms) && rms > 0.0) {
-            parameters.gp_sigma2.value =
-                std::max(parameters.gp_sigma2.value, rms * rms);
-        }
-    }
-    dimer.setKappaDimer(cfg_.dimer_kappa_beta);
-    dimer.setSelfOwnedModelProfile(neb_config.model_profile);
-    dimer.setSelfOwnedUseZblPriorMean(neb_config.use_zbl_prior_mean);
-    dimer.setSelfOwnedUseFfPriorMean(neb_config.use_ff_prior_mean);
-    dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
-                     session.atoms_config);
-    if (energy_noise_rms != nullptr) {
-        const double rms = *energy_noise_rms;
-        if (std::isfinite(rms) && rms > 0.0) {
-            dimer.setLikelihoodNoiseFloorSigma2(rms * rms);
-        }
-    }
+    detail::initializeFreshDimer(dimer, neb_config, cfg_, session.atoms_config,
+                                 middle_point, initialMode);
     dimer.setUseHssvdAnalyticCurvature(
         detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
     dimer.setHssvdModeSelectionPolicy(
@@ -3017,7 +3007,7 @@ void OCINEBController::runBurstOnTruePotential(
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
     // When a session GP exists (the trapped-CI route), stage EVERY fresh
-    // dimer row (the burst started from empty_obs, so all rows are new
+    // dimer row (the burst started without training data, so all rows are new
     // oracle evaluations) back into the active set so the global band GP
     // sharpens around the saddle the fresh local fit just located. In the
     // genuine no-GP modes (Standard/AIE) has_gp is false, nothing is staged
@@ -3031,7 +3021,7 @@ void OCINEBController::runBurstOnTruePotential(
         const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
         const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
         staged_dimer_observations = detail::stageDimerObservationUpdates(
-            empty_obs, dimer_R, dimer_E, dimer_G, e0);
+            gpr::Observation{}, dimer_R, dimer_E, dimer_G, e0);
     }
 }
 
