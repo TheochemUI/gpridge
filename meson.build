@@ -560,13 +560,33 @@ if featomic_dep.found()
     gpridge_args += ['-DGPR_USE_FEATOMIC']
 endif
 
+# Command-line drivers. gprd (dimer) and gprn (NEB) are installed
+# products: they link the library dependency set only, never gtest, and
+# build for a top-level project with or without the test suite.
+# with_drivers=disabled leaves them out of library-only builds (Python
+# wheels); auto also leaves them out when gpridge is a subproject. The
+# test suite runs both binaries, so with_tests=true builds them.
+_with_drivers_opt = get_option('with_drivers')
+if get_option('with_tests') and _with_drivers_opt.disabled()
+    error('with_tests=true runs gprd and gprn; drop -Dwith_drivers=disabled')
+endif
+build_drivers = (
+    get_option('with_tests')
+    or _with_drivers_opt.enabled()
+    or (_with_drivers_opt.auto()
+    and not meson.is_subproject())
+)
+
 # Keep each Rust shared library in the build root so the loader can
 # resolve its bare name through RUNPATH. The same file feeds the SBOM.
 rgdesc_dep = dependency(
     'rgdesc',
-    version: '>=0.5.3',
+    version: '>=0.6.0',
     fallback: ['rgdesc', 'rgdesc_dep'],
-    required: get_option('use_rgdesc'),
+    required: get_option('use_rgdesc').enable_if(
+        build_drivers,
+        error_message: 'gprn matches endpoints with rgdesc. Disable the drivers for a library-only build.',
+    ),
 )
 _cargo_deps = {'rgdesc': rgdesc_dep}
 if get_option('use_capnp')
@@ -3256,22 +3276,6 @@ else
 endif
 gpridge_sources += gpr_sbom_digest_h
 
-# Command-line drivers. gprd (dimer) and gprn (NEB) are installed
-# products: they link the library dependency set only, never gtest, and
-# build for a top-level project with or without the test suite.
-# with_drivers=disabled leaves them out of library-only builds (Python
-# wheels); auto also leaves them out when gpridge is a subproject. The
-# test suite runs both binaries, so with_tests=true builds them.
-_with_drivers_opt = get_option('with_drivers')
-if get_option('with_tests') and _with_drivers_opt.disabled()
-    error('with_tests=true runs gprd and gprn; drop -Dwith_drivers=disabled')
-endif
-build_drivers = (
-    get_option('with_tests')
-    or _with_drivers_opt.enabled()
-    or (_with_drivers_opt.auto()
-    and not meson.is_subproject())
-)
 if build_drivers
     # IRA (Iterative Rotations and Assignments): Fortran library used by
     # gprn for endpoint pre-assignment (product permuted + rotated +

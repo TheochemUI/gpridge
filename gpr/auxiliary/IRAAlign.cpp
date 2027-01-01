@@ -6,14 +6,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <numeric>
+#include <rgdesc.h>
 #include <set>
 #include <utility>
 
 #include "../prior/CovalentBondPrior.h"
-#include "Distance.h"
 #include "MinImage.h"
 
 #ifdef WITH_IRA
@@ -31,7 +32,8 @@ using BondSet = std::set<std::pair<int, int>>;
 // tolerance pymatgen's CovalentBondNN and RDKit's xyz2mol apply.
 constexpr double kCovalentBondTolerance = 1.2;
 
-BondSet covalentBonds(const PosMap& P, const std::vector<int>& types)
+BondSet covalentBonds(const PosMap& P, const std::vector<int>& types,
+                      const gpr::geometry::PairBox& box)
 {
     BondSet bonds;
     const int nat = static_cast<int>(P.cols());
@@ -42,7 +44,8 @@ BondSet covalentBonds(const PosMap& P, const std::vector<int>& types)
                                               types[static_cast<size_t>(i)]) +
                                           gpr::priors::cordero_radius_angstrom(
                                               types[static_cast<size_t>(j)]));
-            if ((P.col(i) - P.col(j)).norm() < cutoff) bonds.emplace(i, j);
+            if (box.displacement(P.col(i), P.col(j)).norm() < cutoff)
+                bonds.emplace(i, j);
         }
     }
     return bonds;
@@ -57,6 +60,94 @@ int bondChangeCount(const BondSet& a, const BondSet& b)
         n += a.count(e) == 0;
     return n;
 }
+BondSet relabel(const BondSet& bonds, const std::vector<int>& permutation)
+{
+    BondSet result;
+    for (const auto& [i, j]: bonds) {
+        const auto [a, b] = std::minmax(permutation[i], permutation[j]);
+        result.emplace(a, b);
+    }
+    return result;
+}
+
+// Map each reactant slot to a product atom of the same species. The rigid
+// frame is fixed before assignment. Only the distance sees periodicity.
+aux::EndpointAlignResult assignEndpoints(
+    const Eigen::VectorXd& reactant, const Eigen::VectorXd& product,
+    const Eigen::VectorXd& placed, const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types, const double* cell = nullptr)
+{
+    aux::EndpointAlignResult res;
+    res.available = true;
+    const auto n = reactant_types.size();
+    const std::vector<std::uint32_t> left(reactant_types.begin(),
+                                          reactant_types.end());
+    const std::vector<std::uint32_t> right(product_types.begin(),
+                                           product_types.end());
+    auto cloud = [&](const double* xyz, const std::uint32_t* species) {
+        rgdesc_align_cloud_t points{};
+        points.version = RGDESC_VERSION_INIT;
+        points.n_atoms = n;
+        points.positions = xyz;
+        points.species = species;
+        points.cell = cell;
+        if (cell) {
+            const auto axes = gpr::geometry::cellPeriodicAxes(cell);
+            std::copy(axes.begin(), axes.end(), points.periodic);
+        }
+        return points;
+    };
+    const auto reference = cloud(reactant.data(), left.data());
+    const auto mobile = cloud(placed.data(), right.data());
+    rgdesc_align_assign_config_t config{};
+    config.version = RGDESC_VERSION_INIT;
+    config.cost = 1;  // Minimize the sum of distances in the input units.
+    std::vector<std::size_t> rows(n), columns(n);
+    std::vector<double> distances(n);
+    rgdesc_align_assign_out_t pairs{};
+    pairs.version = RGDESC_VERSION_INIT;
+    pairs.capacity = n;
+    pairs.reference_index = rows.data();
+    pairs.mobile_index = columns.data();
+    pairs.distances = distances.data();
+    if (rgdesc_align_assign(&reference, &mobile, &config, &pairs) != RGDESC_OK) {
+        res.error = -4;
+        return res;
+    }
+    // A partial matching is valid for clouds with unequal species counts.
+    // A reaction path needs one partner for every atom.
+    if (pairs.count != n) {
+        res.error = -3;
+        return res;
+    }
+    res.applied = true;
+    auto& perm = res.permutation;
+    perm.resize(n);
+    for (std::size_t i = 0; i < n; ++i)
+        perm[rows[i]] = static_cast<int>(columns[i]);
+    if (std::is_sorted(perm.begin(), perm.end())) return res;
+
+    // A permutation can turn a proton relay into a direct transfer. When
+    // the input order pairs like atoms, accept only a symmetry of either
+    // endpoint. Compare edges in product numbering so each graph is built
+    // once, on the original coordinates.
+    gpr::geometry::PairBox box;
+    if (cell) box.reset(cell);
+    const auto initial =
+        covalentBonds(PosMap(reactant.data(), 3, n), reactant_types, box);
+    const auto final =
+        covalentBonds(PosMap(product.data(), 3, n), product_types, box);
+    const auto mapped = relabel(initial, perm);
+    res.bond_changes_identity = bondChangeCount(initial, final);
+    res.bond_changes_assigned = bondChangeCount(mapped, final);
+    if (reactant_types == product_types && mapped != initial &&
+        relabel(final, perm) != final) {
+        std::iota(perm.begin(), perm.end(), 0);
+        res.bond_graph_kept_identity = true;
+    }
+    return res;
+}
+
 }  // namespace
 
 namespace aux {
@@ -234,13 +325,11 @@ EndpointAlignResult alignProductToReactantMinDist(
     const Eigen::Index n = reactant_positions.size();
     const int nat = static_cast<int>(n / 3);
     if (n == 0 || n != product_positions.size() || n % 3 != 0 ||
-        static_cast<int>(reactant_types.size()) != nat ||
-        static_cast<int>(product_types.size()) != nat) {
+        reactant_types.size() != static_cast<std::size_t>(nat) ||
+        product_types.size() != static_cast<std::size_t>(nat)) {
         res.error = -2;  // shape mismatch
         return res;
     }
-    res.available = true;
-
     // Anchor the rigid frame to the IDENTITY correspondence: the input
     // ordering is the authoritative chemical pairing, so the Kabsch rotation
     // is computed over the identity pairing. This removes a spurious frame
@@ -257,92 +346,11 @@ EndpointAlignResult alignProductToReactantMinDist(
     Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod_id(
         aligned_id.data(), 3, nat);
 
-    // Type-constrained minimum-total-distance assignment in the fixed
-    // identity-anchored frame. A type mismatch is penalised above any
-    // feasible same-type total, so the Hungarian only pairs like with like.
-    Eigen::MatrixXd cost(nat, nat);
-    double max_dist = 0.0;
-    for (int i = 0; i < nat; ++i)
-        for (int j = 0; j < nat; ++j)
-            max_dist =
-                std::max(max_dist, (react.col(i) - prod_id.col(j)).norm());
-    const double type_penalty = (max_dist + 1.0) * (nat + 1);
-    for (int i = 0; i < nat; ++i) {
-        for (int j = 0; j < nat; ++j) {
-            double d = (react.col(i) - prod_id.col(j)).norm();
-            if (reactant_types[i] != product_types[j]) d += type_penalty;
-            cost(i, j) = d;
-        }
-    }
-
-    const std::vector<int> perm = aux::solve_assignment_indices(cost);
-    if (static_cast<int>(perm.size()) != nat) {
-        res.error = -4;  // solver failure
-        return res;
-    }
-    for (int i = 0; i < nat; ++i) {
-        if (perm[static_cast<size_t>(i)] < 0 ||
-            perm[static_cast<size_t>(i)] >= nat ||
-            product_types[static_cast<size_t>(perm[static_cast<size_t>(i)])] !=
-                reactant_types[static_cast<size_t>(i)]) {
-            res.error = -3;  // assignment crossed atom types
-            return res;
-        }
-    }
-    res.applied = true;
-    res.permutation.assign(perm.begin(), perm.end());
-
-    bool perm_identity = true;
-    for (int i = 0; i < nat; ++i)
-        if (perm[static_cast<size_t>(i)] != i) {
-            perm_identity = false;
-            break;
-        }
-    if (!perm_identity) {
-        // A shorter total displacement is a valid re-pairing only when it
-        // is the same reaction: the supplied correspondence states which
-        // bonds form and which break, and minimum total distance across a
-        // rearrangement swaps like atoms between partners into another
-        // reaction (a proton relay through a second water becomes the
-        // direct four-centre transfer, with fewer bond changes and a
-        // higher barrier). Two correspondences describe one reaction when
-        // they differ by a symmetry of an endpoint: the re-pairing stands
-        // when the permutation maps the reactant's bond graph onto itself
-        // (it renames equivalent reactant atoms, two carboxylate oxygens
-        // or the hydrogens of a methyl group) or the product's. When the
-        // two endpoints do not list the same elements in the same order
-        // the input ordering is no correspondence and the assignment is
-        // taken.
-        Eigen::VectorXd prod_swapped(n);
-        for (int i = 0; i < nat; ++i)
-            for (int d = 0; d < 3; ++d)
-                prod_swapped[3 * i + d] =
-                    product_positions[3 * perm[static_cast<size_t>(i)] + d];
-        const BondSet react_bonds = covalentBonds(react, reactant_types);
-        const BondSet identity_bonds = covalentBonds(
-            PosMap(product_positions.data(), 3, nat), product_types);
-        const BondSet assigned_bonds =
-            covalentBonds(PosMap(prod_swapped.data(), 3, nat), reactant_types);
-        res.bond_changes_identity =
-            bondChangeCount(react_bonds, identity_bonds);
-        res.bond_changes_assigned =
-            bondChangeCount(react_bonds, assigned_bonds);
-        BondSet permuted_react_bonds;
-        for (const auto& bond: react_bonds) {
-            const int a = perm[static_cast<size_t>(bond.first)];
-            const int b = perm[static_cast<size_t>(bond.second)];
-            permuted_react_bonds.insert({std::min(a, b), std::max(a, b)});
-        }
-        const bool endpoint_symmetry = assigned_bonds == identity_bonds ||
-                                       permuted_react_bonds == react_bonds;
-        if (product_types == reactant_types && !endpoint_symmetry) {
-            std::iota(res.permutation.begin(), res.permutation.end(), 0);
-            perm_identity = true;
-            res.bond_graph_kept_identity = true;
-        }
-    }
-
-    if (perm_identity) {
+    res = assignEndpoints(reactant_positions, product_positions, aligned_id,
+                          reactant_types, product_types);
+    if (!res.applied) return res;
+    const auto& perm = res.permutation;
+    if (std::is_sorted(perm.begin(), perm.end())) {
         // Identity correspondence: keep the rigid reframe. A true no-op
         // (already a common frame) passes the product through bit-equal.
         res.method = "kabsch_identity";
@@ -369,7 +377,7 @@ EndpointAlignResult alignProductToReactantMinDist(
                     product_positions[3 * perm[static_cast<size_t>(i)] + d];
         res.aligned =
             kabschAlignProductToReactant(reactant_positions, prod_perm);
-        res.method = "kabsch_hungarian";
+        res.method = "kabsch_min_distance";
         Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> pa(
             res.aligned.data(), 3, nat);
         double hd = 0.0;
@@ -410,110 +418,20 @@ EndpointAlignResult alignProductPeriodicMinImage(
     const Eigen::Index n = reactant_positions.size();
     const int nat = static_cast<int>(n / 3);
     if (n == 0 || n != product_positions.size() || n % 3 != 0 ||
-        static_cast<int>(reactant_types.size()) != nat ||
-        static_cast<int>(product_types.size()) != nat ||
+        reactant_types.size() != static_cast<std::size_t>(nat) ||
+        product_types.size() != static_cast<std::size_t>(nat) ||
         !gpr::geometry::cellIsMicLattice(cell.data())) {
         res.error = -2;
         return res;
     }
-    res.available = true;
-    const gpr::geometry::PairBox box(cell);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> react(
-        reactant_positions.data(), 3, nat);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod(
-        product_positions.data(), 3, nat);
-
-    auto mic_norm = [&](int i, int j) {
-        return box.displacement(react.col(i), prod.col(j)).norm();
-    };
-    Eigen::MatrixXd cost(nat, nat);
-    double max_dist = 0.0;
-    for (int i = 0; i < nat; ++i)
-        for (int j = 0; j < nat; ++j)
-            max_dist = std::max(max_dist, mic_norm(i, j));
-    const double type_penalty = (max_dist + 1.0) * (nat + 1);
-    for (int i = 0; i < nat; ++i) {
-        for (int j = 0; j < nat; ++j) {
-            double d = mic_norm(i, j);
-            if (reactant_types[static_cast<std::size_t>(i)] !=
-                product_types[static_cast<std::size_t>(j)])
-                d += type_penalty;
-            cost(i, j) = d;
-        }
-    }
-    const std::vector<int> perm = aux::solve_assignment_indices(cost);
-    if (static_cast<int>(perm.size()) != nat) {
-        res.error = -4;
-        return res;
-    }
-    for (int i = 0; i < nat; ++i) {
-        const int p = perm[static_cast<std::size_t>(i)];
-        if (p < 0 || p >= nat ||
-            product_types[static_cast<std::size_t>(p)] !=
-                reactant_types[static_cast<std::size_t>(i)]) {
-            res.error = -3;
-            return res;
-        }
-    }
-    res.applied = true;
+    res = assignEndpoints(reactant_positions, product_positions,
+                          product_positions, reactant_types, product_types,
+                          cell.data());
+    if (!res.applied) return res;
     res.method = "periodic_min_image";
-    res.permutation.assign(perm.begin(), perm.end());
-
-    bool perm_identity = true;
-    for (int i = 0; i < nat; ++i)
-        if (perm[static_cast<std::size_t>(i)] != i) {
-            perm_identity = false;
-            break;
-        }
-
-    auto bonds_of = [&](const Eigen::VectorXd& flat,
-                        const std::vector<int>& types) {
-        BondSet bonds;
-        Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> P(
-            flat.data(), 3, nat);
-        for (int i = 0; i < nat; ++i) {
-            for (int j = i + 1; j < nat; ++j) {
-                const double cutoff = kCovalentBondTolerance *
-                                      (gpr::priors::cordero_radius_angstrom(
-                                           types[static_cast<std::size_t>(i)]) +
-                                       gpr::priors::cordero_radius_angstrom(
-                                           types[static_cast<std::size_t>(j)]));
-                if (box.displacement(P.col(i), P.col(j)).norm() < cutoff)
-                    bonds.emplace(i, j);
-            }
-        }
-        return bonds;
-    };
-
-    if (!perm_identity) {
-        Eigen::VectorXd prod_swapped(n);
-        for (int i = 0; i < nat; ++i)
-            prod_swapped.segment<3>(3 * i) = product_positions.segment<3>(
-                3 * perm[static_cast<std::size_t>(i)]);
-        const BondSet react_bonds =
-            bonds_of(reactant_positions, reactant_types);
-        const BondSet identity_bonds =
-            bonds_of(product_positions, product_types);
-        const BondSet assigned_bonds = bonds_of(prod_swapped, reactant_types);
-        res.bond_changes_identity =
-            bondChangeCount(react_bonds, identity_bonds);
-        res.bond_changes_assigned =
-            bondChangeCount(react_bonds, assigned_bonds);
-        BondSet permuted_react_bonds;
-        for (const auto& bond: react_bonds) {
-            const int a = perm[static_cast<std::size_t>(bond.first)];
-            const int b = perm[static_cast<std::size_t>(bond.second)];
-            permuted_react_bonds.insert({std::min(a, b), std::max(a, b)});
-        }
-        const bool endpoint_symmetry = assigned_bonds == identity_bonds ||
-                                       permuted_react_bonds == react_bonds;
-        if (product_types == reactant_types && !endpoint_symmetry) {
-            std::iota(res.permutation.begin(), res.permutation.end(), 0);
-            perm_identity = true;
-            res.bond_graph_kept_identity = true;
-        }
-    }
-
+    const PosMap react(reactant_positions.data(), 3, nat);
+    const bool perm_identity =
+        std::is_sorted(res.permutation.begin(), res.permutation.end());
     Eigen::VectorXd chosen = product_positions;
     if (!perm_identity) {
         for (int i = 0; i < nat; ++i)

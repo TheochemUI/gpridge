@@ -460,7 +460,7 @@ struct CliArgs {
                                         // (libira km_factor; feeds only
                                         // the --midrun-realign hook;
                                         // endpoint assignment itself is
-                                        // pure Kabsch+Hungarian)
+                                        // rgmin and rgdesc)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
                                         // each image onto its
                                         // predecessor at the reparam

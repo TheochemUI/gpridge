@@ -124,9 +124,8 @@ constexpr FlagDoc kFlagDocs[] = {
      "Add the soft geodesic heat-kernel prior term to image placement. "
      "Default false."},
     {"Path initialization", "--endpoint-assign <bool>",
-     "Align the product onto the reactant frame via Kabsch+Hungarian "
-     "before interpolation, only when the match preserves atom "
-     "identity. Default true."},
+     "Pair atoms within each species before interpolation. Keep the "
+     "input pairing when a swap would change the reaction. Default true."},
     {"Path initialization", "--endpoint-assign-kmax <k>",
      "libira km_factor used only by --midrun-realign. Default 1.8."},
     {"Path initialization", "--midrun-realign <bool>",

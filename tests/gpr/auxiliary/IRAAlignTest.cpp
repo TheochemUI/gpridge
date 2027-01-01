@@ -467,6 +467,42 @@ TEST(LebedevLaikov, RotatedIdenticalGeometryUnchangedWhenAlignOff)
     EXPECT_EQ(out.translation.norm(), 0.0);
 }
 
+TEST(IRAAlignTest, SpeciesCoverageMustBeCompleteForAReaction)
+{
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0;
+    const std::vector<int> left{1, 6, 1};
+    const std::vector<int> right{1, 6, 6};
+    const std::array<double, 9> cell{4, 0, 0, 0, 4, 0, 0, 0, 0};
+    for (const auto& match:
+         {aux::alignProductToReactantMinDist(positions, positions, left, right),
+          aux::alignProductPeriodicMinImage(positions, positions, left, right,
+                                            cell)}) {
+        EXPECT_FALSE(match.applied);
+        EXPECT_TRUE(match.permutation.empty());
+        EXPECT_EQ(match.error, -3);
+    }
+}
+
+TEST(IRAAlignTest, SlabMatchesAcrossAnEdgeAndKeepsTheOpenAxis)
+{
+    const std::array<double, 9> cell{4, 0, 0, 0, 4, 0, 0, 0, 0};
+    const std::vector<int> types{1, 1};
+    Eigen::VectorXd left(6), right(6);
+    left << 0.0, 0.0, 0.0, 1.0, 0.0, 4.0;
+    right << 5.0, 0.0, 0.0, 4.0, 0.0, 4.0;
+    const auto match =
+        aux::alignProductPeriodicMinImage(left, right, types, types, cell);
+    ASSERT_TRUE(match.applied);
+    EXPECT_EQ(match.permutation, (std::vector<int>{0, 1}));
+    ASSERT_EQ(match.aligned.size(), 6);
+    EXPECT_EQ(match.aligned[0], 1.0);
+    EXPECT_EQ(match.aligned[2], 0.0);
+    EXPECT_EQ(match.aligned[3], 0.0);
+    EXPECT_EQ(match.aligned[5], 4.0);
+    EXPECT_EQ(match.hausdorff, 1.0);
+}
+
 TEST(IRAAlignTest, PeriodicEndpointsUnwrapWithoutARotation)
 {
     const std::vector<int> types{29, 29};
