@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "gpr/bo/StationaryKernel.h"
-#include "gpr/linalg/SafeMath.h"
+#include "gpr/linalg/LegendreRule.h"
 
 namespace gpr::bo {
 
@@ -110,54 +110,6 @@ inline double analyticUnitMatern(double squared_distance, double nu)
                      : Matern52()(squared_distance);
 }
 
-inline void gaussLegendreInterval(int order, std::vector<double>& nodes,
-                                  std::vector<double>& weights)
-{
-    nodes.resize(static_cast<std::size_t>(order));
-    weights.resize(static_cast<std::size_t>(order));
-    for (int index = 0; index < (order + 1) / 2; ++index) {
-        double root = gpr::safemath::cospi((static_cast<double>(index) + 0.75) /
-                                           (static_cast<double>(order) + 0.5));
-        for (int iteration = 0; iteration < 40; ++iteration) {
-            double previous = 1.0;
-            double current = root;
-            for (int degree = 2; degree <= order; ++degree) {
-                const double next = ((2.0 * degree - 1.0) * root * current -
-                                     (degree - 1.0) * previous) /
-                                    degree;
-                previous = current;
-                current = next;
-            }
-            const double derivative =
-                order * (previous - root * current) / (1.0 - root * root);
-            const double delta = current / derivative;
-            root -= delta;
-            if (std::abs(delta) <=
-                4.0 * std::numeric_limits<double>::epsilon()) {
-                break;
-            }
-        }
-        const int mirror = order - 1 - index;
-        nodes[static_cast<std::size_t>(index)] = -root;
-        nodes[static_cast<std::size_t>(mirror)] = root;
-        double previous = 1.0;
-        double current = root;
-        for (int degree = 2; degree <= order; ++degree) {
-            const double next = ((2.0 * degree - 1.0) * root * current -
-                                 (degree - 1.0) * previous) /
-                                degree;
-            previous = current;
-            current = next;
-        }
-        const double derivative =
-            order * (previous - root * current) / (1.0 - root * root);
-        const double weight =
-            2.0 / ((1.0 - root * root) * derivative * derivative);
-        weights[static_cast<std::size_t>(index)] = weight;
-        weights[static_cast<std::size_t>(mirror)] = weight;
-    }
-}
-
 /// Plain generalized Gauss–Laguerre at a few hundred nodes leaves a relative
 /// kernel error near 5e-5, because exp(-a/t) is not a polynomial in t. The
 /// substitution t = exp(u) makes the gamma-mixture integrand smooth, and a
@@ -171,9 +123,7 @@ inline MaternMixture maternMixture(double nu)
     constexpr int kLegendreOrder = 32;
     constexpr int kPanels = 8;
     const double acceptance = 1024.0 * std::numeric_limits<double>::epsilon();
-    std::vector<double> legendre_nodes;
-    std::vector<double> legendre_weights;
-    gaussLegendreInterval(kLegendreOrder, legendre_nodes, legendre_weights);
+    static const auto panel_rule = quadrature::gaussLegendre(kLegendreOrder);
     const double gamma = std::tgamma(nu);
     const int count = kPanels * kLegendreOrder;
     MaternMixture rule;
@@ -186,12 +136,8 @@ inline MaternMixture maternMixture(double nu)
         const double panel_lower = kLogLower + panel * panel_width;
         const double midpoint = panel_lower + 0.5 * panel_width;
         for (int index = 0; index < kLegendreOrder; ++index) {
-            const double u =
-                midpoint + 0.5 * panel_width *
-                               legendre_nodes[static_cast<std::size_t>(index)];
-            const double jacobian =
-                0.5 * panel_width *
-                legendre_weights[static_cast<std::size_t>(index)];
+            const double u = midpoint + 0.5 * panel_width * panel_rule.nodes[index];
+            const double jacobian = 0.5 * panel_width * panel_rule.weights[index];
             const double t = std::exp(u);
             const double log_weight = nu * u - t;
             rule.nodes[slot] = t;
