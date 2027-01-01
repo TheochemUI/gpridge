@@ -5,7 +5,7 @@
 import numpy as np
 import pytest
 
-from gpridge import assess_traced_irc
+from gpridge import Observation, assess_traced_irc
 
 
 def geometry(q):
@@ -62,6 +62,73 @@ def test_measured_ends_need_opposite_wells(end):
     np.testing.assert_array_equal(report["forward"], geometry(2))
     np.testing.assert_array_equal(report["reverse"], geometry(end))
     assert report["reactant_bonds"] != report["product_bonds"]
+
+
+def measured(x):
+    row = Observation()
+    energy, gradient = double_well(x)
+    row.R = x.reshape(1, -1)
+    row.E = np.array([[energy]])
+    row.G = gradient.reshape(1, -1)
+    return row
+
+
+def test_reuse_removes_only_the_two_exact_requests():
+    def capture(forward, reverse):
+        requests, checks = [], []
+
+        def oracle(x):
+            requests.append(x.tobytes())
+            return double_well(x)
+
+        def accept(label, x, columns):
+            checks.append((label, x.tobytes(), columns.tobytes()))
+            return True
+
+        report = run(oracle, forward, reverse, check_minimum=accept)
+        assert report["connected"] and report["oracle_calls"] == len(requests)
+        return requests, checks, report
+
+    left, right = geometry(2.0 + 2.0e-6), geometry(1.0e-6)
+    old, first, baseline = capture(left, right)
+    new, second, reused = capture(measured(left), measured(right))
+    end_bits = {left.tobytes(), right.tobytes()}
+    assert len(new) + 2 == len(old)
+    assert new == [x for x in old if x not in end_bits]
+    assert first == second and len(first) == 2
+    for key in ("forward", "reverse", "product", "reactant"):
+        assert baseline[key].tobytes() == reused[key].tobytes()
+        assert baseline[key + "_eV"].hex() == reused[key + "_eV"].hex()
+
+
+def test_measured_end_does_not_answer_for_a_neighbouring_deposit():
+    wanted = geometry(2)
+    neighbour = geometry(np.nextafter(2.0, 3.0))
+    seen = []
+
+    def oracle(x):
+        seen.append(x.tobytes())
+        return double_well(x)
+
+    run(oracle, measured(neighbour), geometry(0))
+    assert wanted.tobytes() in seen and neighbour.tobytes() not in seen
+
+
+def test_inconsistent_irc_measurements_are_refused_before_any_call():
+    def unused(x):
+        pytest.fail("invalid measurement reached the oracle")
+
+    for field in ("R", "E", "G"):
+        valid = getattr(measured(geometry(0)), field)
+        for bad in (np.zeros((2, 1)), np.full_like(valid, np.nan)):
+            row = measured(geometry(0))
+            setattr(row, field, bad)
+            with pytest.raises(ValueError, match="one finite Observation"):
+                run(unused, row, geometry(2))
+    other = measured(geometry(2))
+    other.E = np.array([[1.0]])
+    with pytest.raises(ValueError, match="conflicting"):
+        run(unused, measured(geometry(2)), other)
 
 
 def test_rejects_incomplete_geometry_and_missing_radius_before_oracle():

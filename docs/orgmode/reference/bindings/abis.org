@@ -22,7 +22,7 @@ search:
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
-GPRidge accepts rgmin C ABI major 1, minor 77 or later, and readcon-db C ABI
+GPRidge accepts rgmin C ABI major 1, minor 84 or later, and readcon-db C ABI
 major 1, minor 4 or later (which provides trajectory metadata and in-memory
 CON string extension). The in-tree rgmin wrap declares ABI 1.83 with layout
 revision 8, including =rgmin_bfgs_hessian_update= and
@@ -33,13 +33,13 @@ the Rust core of rgpot prints the stamps below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
-#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.83/8"
+#+begin_src bash :needs-option use_rgmin :expect "library=rgmin header=1.84/8"
 gprn --dump-cli-args | grep '^\[startup\] abi '
 #+end_src
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.83/8 loaded=1.83/8 status=verified
+[startup] abi library=rgmin header=1.84/8 loaded=1.84/8 status=verified
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED
@@ -70,14 +70,14 @@ gpridge.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 77 or later at compile time; header and loaded stamps at start |
+| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 84 or later at compile time; header and loaded stamps at start |
 | readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
 | readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
 | rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, dimer kernels, auto-internal Sella, block-Lanczos mode certification, DLPack stepping, and IRC samples, relaxation and matching | major 2, minor 88 or later; the library is linked at build time             |
-| rgsafemath       | binary64 math, reductions, GEV/SPD refinement, packed Cholesky/TRSM, adaptive query certification, normal tails and log beta | version >= 0.27.1 plus the C++ scalar, exact sum and solver headers in the pinned revision. |
-| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.4.1 via pkg-config / Meson subproject (wrap pin 0.4.5)         |
-| rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | version >= 0.6.0 via pkg-config / Meson subproject (wrap pin 0.6.0)                 |
+| rgsafemath       | binary64 math, reductions, GEV/SPD refinement, packed Cholesky/TRSM, adaptive query certification, Gram products, normal tails and log beta | version >= 0.27.1 with the scalar, exact sum, Gram product and solver headers. |
+| rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.4.1 via pkg-config / Meson subproject (wrap pin 0.5.4)         |
+| rgconf           | canonical TOML/CLI schema resolution and legacy INI translation | version >= 0.6.0 via pkg-config / Meson subproject (wrap pin 0.10.0)        |
 | linkcell         | periodic cell-list neighbour search and k-nearest queries       | version >= 0.3.11 via pkg-config / Meson subproject                        |
 | anneal, minimage | box-ensemble stage, minimum-image distances                    | through their C headers (=anneal-core.h=, the =mi_*= functions)            |
 
@@ -102,7 +102,7 @@ Trusted Publishing.
 
 | ABI                          | Symbols                              | Version                         | Errors                              |
 |------------------------------+--------------------------------------+---------------------------------+-------------------------------------|
-| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1; =rgpot_engine_abi_stamp()= returns 1.14, layout revision 1 | 0 success, positive recoverable, negative fatal; =RGPOT_ENGINE_ERR_LOCK= (-2) is fatal |
+| rgpot engine (=libgpr_engine=) | =rgpot_engine_*=                   | =rgpot_engine_abi_version()= returns 1 and =rgpot_engine_abi_stamp()= returns 1.14, layout revision 1 | 0 success, positive recoverable, negative fatal; =RGPOT_ENGINE_ERR_LOCK= (-2) is fatal |
 | Training product             | =gpr_training_product_*_v1=          | =_v1= suffix                    | status plus caller-supplied message buffer |
 | stdpar environment kernels   | =gpr_stdpar_environment_*_v1=        | =_v1= suffix                    | status plus caller-supplied message buffer |
 
@@ -114,15 +114,13 @@ positions, eV for energy and eV/Angstrom for forces (=rgpot_engine_c_abi.h=).
 The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 =_destroy= and =_force=. eOn's loader resolves four of them
 (=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=). The library
-also exports =rgpot_engine_abi_stamp=, which returns ABI 1.14, layout
-revision 1, the stamp of the header copy (=RgpotEngineAbiStamp.cc=). The
-engine loader of the pinned rgpot reads that fifth symbol. It accepts major 1
-and layout revision 1 when the plugin minor is at most the host minor (14). A
-library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.15
-(layout 1) cannot serve host stamp 1.14 (layout 1)", or a different major or
-layout, is refused. =gpr/potentials/EnginePotential.cpp= reads that stamp with
-the same rule. Minor 7 adds =rgpot_engine_unload_policy=. Minor 11 adds
+also exports =rgpot_engine_abi_stamp=. The function in
+=RgpotEngineAbiStamp.cc= reads the three fields from the rgpot header (ABI
+1.14, layout revision 1). The loaders in GPRidge and rgpot use the same
+[[file:../native_library_abi.org][compatibility check]].
+
+Optional operations depend on the symbols a plugin exports.
+Minor 7 adds =rgpot_engine_unload_policy=. Minor 11 adds
 =rgpot_engine_set_cache=, =rgpot_engine_cache_counts=,
 =rgpot_engine_taylor_jet=, =RgpotEngineDerivativeReport= and the trailing
 =RgpotEngineCaps.jet_order= field. Minor 12 adds =rgpot_engine_set_periodic=.

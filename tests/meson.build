@@ -4232,6 +4232,17 @@ if python_for_checks.found()
         ],
         workdir: meson.project_source_root(),
     )
+    if sbom_enabled
+        test(
+            'test_sbom_cargo_libraries',
+            _sbom_python,
+            args: [
+                meson.project_source_root() / 'scripts' / 'check_sbom_cargo.py',
+                gpr_sbom_gen[0],
+            ] + _cargo_shared.keys(),
+            depends: gpr_sbom_gen,
+        )
+    endif
     # pytest is probed on its own and is not one of these. The default
     # pixi environment does not install it: Meson's python3 is what a
     # subproject probes, and rgpot registers ipi_driver_ase when that

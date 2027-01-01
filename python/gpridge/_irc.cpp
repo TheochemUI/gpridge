@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "gpr/optimization/EndpointConnectivity.h"
+#include "structures/Structures.h"
 
 namespace nb = nanobind;
 
@@ -25,8 +26,8 @@ using Geometry = Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>;
 nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
                    const Eigen::VectorXd &masses, const Geometry &saddle,
                    const Geometry &reactant, const Geometry &product,
-                   const Geometry &forward, const Geometry &reverse,
-                   double tolerance, double step, nb::object check_minimum) {
+                   nb::object forward, nb::object reverse, double tolerance,
+                   double step, nb::object check_minimum) {
   const Eigen::Index n = masses.size();
   if (n < 2 || static_cast<std::size_t>(n) != numbers.size() ||
       !masses.allFinite() || (masses.array() <= 0).any() || !(tolerance > 0) ||
@@ -61,7 +62,27 @@ nb::dict assessIrc(nb::callable oracle, const std::vector<int> &numbers,
     }
     return std::pair<double, Eigen::VectorXd>{};
   };
-  gpr::optim::TracedIrcEnds ends{pack(forward), pack(reverse)};
+  gpr::optim::TracedIrcEnds ends;
+  const auto endpoint = [&](const nb::object &value,
+                            auto &measurement) -> Eigen::VectorXd {
+    if (!nb::isinstance<gpr::Observation>(value)) {
+      Geometry xyz;
+      if (!nb::try_cast(value, xyz))
+        throw nb::type_error("IRC end must be an xyz array or Observation");
+      return pack(xyz);
+    }
+    const auto &row = nb::cast<const gpr::Observation &>(value);
+    if (row.R.rows() != 1 || row.R.cols() != 3 * n ||
+        !row.hasSurfaceShape(1, 3 * n) || !row.R.allFinite() ||
+        !row.E.allFinite() || !row.G.allFinite())
+      throw std::invalid_argument(
+          "IRC end requires one finite Observation with 3N coordinates");
+    measurement.emplace(gpr::optim::TracedIrcEnds::Measurement{
+        row.E(0, 0), row.G.row(0).transpose()});
+    return row.R.row(0).transpose();
+  };
+  ends.forward = endpoint(forward, ends.forward_measurement);
+  ends.reverse = endpoint(reverse, ends.reverse_measurement);
   if (!check_minimum.is_none()) {
     if (!PyCallable_Check(check_minimum.ptr()))
       throw nb::type_error("check_minimum must be callable");
@@ -133,6 +154,8 @@ void bindTracedIrc(nb::module_ &m) {
       "Relax and match both ends of a measured IRC to a reactant and product. "
       "Each geometry has one xyz row per atom in angstrom. The callback "
       "returns energy in eV and an (N, 3) gradient in eV/angstrom. "
+      "Either end can be a one-row Observation from the same surface. "
+      "Only a bitwise coordinate match reuses the energy and gradient. "
       "check_minimum(label, xyz, columns) checks the raw Cartesian Hessian. "
       "A rejection permits one tighter relaxation before assignment. "
       "Validate the saddle index and the path energies independently.");

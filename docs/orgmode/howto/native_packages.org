@@ -47,12 +47,26 @@ Checked: the option set above configures in the =python= pixi environment
 (=meson setup= only; the build was not run for this page). The CI job builds
 and installs it on =ubuntu-latest=.
 
-A Meson project can instead take gpridge as a subproject and link the variable
-=gpridge_dep= from it, as =tests/subproject= does. An rgpot of the parent has
-to be 3.8.0 or newer. A parent that configures its rgpot before gpridge has to
-configure an rgsafemath of 0.26.0 or newer before both: rgpot asks for the scalar
-headers alone, and Meson configures a subproject only once. The parent's minimage may be headers only, when
-the parent itself links the library. A subproject writes no SBOM.
+A Meson project can also use =gpridge_dep= from the subproject, as
+=tests/subproject= does. The parent needs rgpot 3.8.0 or newer.
+If the parent configures rgpot first, configure rgsafemath 0.27.1 or newer
+before either package. Meson configures each subproject only once.
+rgpot needs the scalar headers. GPRidge also needs the exact sums, solvers
+and the Gram product interface in =rgsafemath_gram.h= and
+=rgsafemath_gram.hpp=.
+
+With =use_openblas=true= and either =use_rgpot_uma=true= or
+=use_rgpot_metatomic=true=, supply a static =libopenblas.a=.
+When IRA or ScaLAPACK needs that archive, the build adapts a private copy
+of the shared library. Supply =readelf= and a =patchelf= that supports
+=--rename-dynamic-symbols=. The build gives the imported BLAS and LAPACK
+routines private names and hides the original names in GPRidge.
+Otherwise, loading the Python extension before a model can change which
+matrix product the model calls, and change its forces at fixed coordinates.
+The installed IRA and ScaLAPACK files on the system stay intact.
+
+The parent's minimage may be headers only when the parent itself links the
+library. A subproject writes no SBOM.
 =librgpot= loads =liblinkcell.so= and =libminimage.so= from its own directory. A
 parent with a linkcell or minimage of its own in =subprojects= installs both
 itself, and gpridge leaves them alone. For any other parent gpridge installs

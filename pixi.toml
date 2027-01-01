@@ -74,18 +74,18 @@ pycapnp = ">=2.2.4,<3"
 # the default dependencies for test_dimer_pentamer_calls.
 default = {features = ["sbom-test"]}
 analysis = {features = ["analysis"]}
-bench = {features = ["bench", "scalapack"], solve-group = "default"}
+bench = {features = ["bench", "scalapack", "readcon"], solve-group = "default"}
 cutlass = {features = ["cutlass"], solve-group = "default"}
 docs = {features = ["docs"]}
 jcim = {features = ["jcim"], no-default-feature = true}
 petmad-assets = {features = ["petmad_assets"]}
-python = {features = ["python"]}
+python = {features = ["python", "readcon"]}
 proofs = {features = ["proofs"]}
-scalapack = {features = ["scalapack"], solve-group = "default"}
-scalapack-cutlass = {features = ["scalapack", "cutlass"], solve-group = "default"}
+scalapack = {features = ["scalapack", "readcon"], solve-group = "default"}
+scalapack-cutlass = {features = ["scalapack", "cutlass", "readcon"], solve-group = "default"}
 # scalapack + CUDA-built torch wheels, separate solve group so the
 # CPU torch (default scalapack) can coexist on the same checkout.
-gpu-scalapack = {features = ["scalapack", "gpu-cuda"], solve-group = "gpu"}
+gpu-scalapack = {features = ["scalapack", "gpu-cuda", "readcon"], solve-group = "gpu"}
 symbolic = {features = ["sympy_derivation"]}
 
 [feature.sbom-test.dependencies]
@@ -254,10 +254,11 @@ pydseamslib = ">=2.11.1"
 # so both come from PyPI.
 featomic = ">=0.6.7"
 snakemake = ">=8.0"
-# readcon 0.26.x + readcon-db 0.3.2 speak CON spec v4 (matching C++ readcon-core
-# in gprn) while requesting the Chemfiles extra.
-readcon = { version = ">=0.26,<0.27", extras = ["chemfiles"] }
-readcon-db = ">=0.3.2,<0.4"
+
+# The MPI drivers and the Python tools use the same endpoint reader and corpus.
+[feature.readcon.pypi-dependencies]
+readcon = { version = ">=0.27.4,<0.28", extras = ["chemfiles"] }
+readcon-db = ">=0.4.1,<0.5"
 
 [feature.jcim.dependencies]
 python = ">=3.12,<3.13"
@@ -548,7 +549,6 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
-readcon-chemfiles = ">=0.26, <0.27"
 pycapnp = ">=2.2.4,<3"
 # Workflow driver and dataset fetch live in the same env so a campaign
 # worker runs natively in scalapack (no nested pixi run when a task

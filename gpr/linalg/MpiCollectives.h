@@ -5,12 +5,12 @@
 #define GPR_LINALG_MPI_COLLECTIVES_H_
 
 #include <algorithm>
-#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -40,44 +40,36 @@ inline bool any_rank(bool flag, const MpiContext& context)
     return rank_flags(static_cast<unsigned>(flag), context) != 0;
 }
 
-/// Replicate entries with exactly one owner and positive zero elsewhere.
-/// Integer OR preserves the owner's bits, including signed zero, without
-/// rounding or a rank-dependent floating-point reduction.
-inline void replicate_owned_values(double* data, std::size_t count,
-                                   const MpiContext& context)
+/// @brief Share rows with one writer and all-zero bytes on every other rank.
+/// The group uses a common representation. Keep counts in bytes until each
+/// panel fits an MPI int and leave the caller's buffers in place.
+inline void replicate_owned_bytes(std::span<std::byte> bytes,
+                                  const MpiContext& context)
 {
-    if (count == 0 || context.nprocs == 1) return;
+    if (bytes.empty() || !context.is_distributed()) return;
 #if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    constexpr std::size_t panel_size = 131072;
-    std::vector<std::uint64_t> bits(std::min(count, panel_size));
-    for (std::size_t offset = 0; offset < count; offset += bits.size()) {
-        const auto length = std::min(bits.size(), count - offset);
-        for (std::size_t i = 0; i < length; ++i)
-            bits[i] = std::bit_cast<std::uint64_t>(data[offset + i]);
-        MPI_Allreduce(MPI_IN_PLACE, bits.data(), static_cast<int>(length),
-                      MPI_UINT64_T, MPI_BOR, context.comm);
-        for (std::size_t i = 0; i < length; ++i)
-            data[offset + i] = std::bit_cast<double>(bits[i]);
+    constexpr std::size_t panel_bytes = 1U << 20;
+    while (!bytes.empty()) {
+        const auto n = std::min(bytes.size(), panel_bytes);
+        if (MPI_Allreduce(MPI_IN_PLACE, bytes.data(), static_cast<int>(n),
+                          MPI_BYTE, MPI_BOR, context.comm) != MPI_SUCCESS)
+            throw std::runtime_error("owned value replication failed");
+        bytes = bytes.subspan(n);
     }
 #else
-    (void)data;
     throw std::logic_error("distributed replication requires MPI");
 #endif
 }
 
-/// Replicate a sum with at most one nonzero contributor per entry. Adding
-/// positive zeros preserves that contributor's value regardless of the
-/// reduction tree. Overlapping contributions require ordered_sum_bcast.
-inline void disjoint_sum_bcast(double* data, int count,
-                               const MpiContext& context)
+/// @brief Replicate each owner's binary64 values, including negative zero.
+/// Other ranks supply positive zero. Overlapping terms need a sum.
+inline void replicate_owned_values(double* data, std::size_t count,
+                                   const MpiContext& context)
 {
-    if (count <= 0 || context.nprocs == 1) return;
-#if defined(GPR_HAVE_MPI) || defined(GPR_LINALG_SCALAPACK)
-    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM, context.comm);
-#else
-    (void)data;
-    throw std::logic_error("distributed reduction requires MPI");
-#endif
+    static_assert(sizeof(double) == sizeof(std::uint64_t) &&
+                  std::numeric_limits<double>::is_iec559);
+    replicate_owned_bytes(std::as_writable_bytes(std::span(data, count)),
+                          context);
 }
 
 /// Round the exact sum of the supplied binary64 contributions once.

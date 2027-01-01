@@ -317,6 +317,21 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     return true;
 }
 
+// Each rank owns whole tiles. The first derivative slot is a copy of the
+// assembled covariance and needs no separate transfer.
+void shareCovarianceTiles(EigenMatrix& covariance,
+                          std::vector<EigenMatrix>* derivatives,
+                          const linalg::MpiContext& context)
+{
+    const auto share = [&](EigenMatrix& matrix) {
+        linalg::replicate_owned_values(matrix.data(), matrix.size(), context);
+    };
+    share(covariance);
+    if (derivatives)
+        for (std::size_t k = 1; k < derivatives->size(); ++k)
+            share((*derivatives)[k]);
+}
+
 /// Assembles the training covariance (and, on request, its derivative
 /// matrices or their contractions with a weight) from the pair-local
 /// tiles. Every rank produces the whole matrix.
@@ -417,15 +432,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
         } else if (workers == 1) {
             run_contraction_worker(0);
         }
-        // Workers enter no collectives. Every entry has one owner, so this
-        // reduction gathers values without changing their rounding order.
-        for (Eigen::Index offset = 0; offset < products.size();) {
-            const int count = static_cast<int>(std::min<Eigen::Index>(
-                products.size() - offset, std::numeric_limits<int>::max()));
-            linalg::disjoint_sum_bcast(products.data() + offset, count,
+        // Host workers join before any rank shares its block products.
+        linalg::replicate_owned_values(products.data(), products.size(),
                                        context);
-            offset += count;
-        }
         std::vector<linalg::CompensatedSum> sums(
             static_cast<std::size_t>(parameter_count));
         for (std::size_t index = 0; index < n_tiles; ++index) {
@@ -513,23 +522,7 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     } else if (workers == 1) {
         run_tile_worker(0);
     }
-    if (do_reduce) {
-        // One rank owns each tile and its transpose. Summing zero-filled
-        // partial matrices preserves every computed covariance value.
-        const auto gather = [&](EigenMatrix& matrix) {
-            for (Eigen::Index offset = 0; offset < matrix.size();) {
-                const int count = static_cast<int>(std::min<Eigen::Index>(
-                    matrix.size() - offset, std::numeric_limits<int>::max()));
-                linalg::disjoint_sum_bcast(matrix.data() + offset, count,
-                                           context);
-                offset += count;
-            }
-        };
-        gather(Ktemp);
-        if (covariance_derivatives != nullptr)
-            for (std::size_t k = 1; k < covariance_derivatives->size(); ++k)
-                gather((*covariance_derivatives)[k]);
-    }
+    if (do_reduce) shareCovarianceTiles(Ktemp, covariance_derivatives, context);
     if (covariance_derivatives != nullptr)
         covariance_derivatives->front() = Ktemp;
     return true;
@@ -790,18 +783,9 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
 #ifdef GPR_LINALG_SCALAPACK
         // One owner writes each block product. Collectives occur only after
         // host workers join, and the final sum uses the same block order.
-        if (do_reduce && !serial_per_rank && mpi_np > 1) {
-            // MPI counts are int. A wrapped count is <= 0 and the
-            // reduction returns without sending, leaving rank-local sums.
-            for (Eigen::Index offset = 0; offset < block_products.size();) {
-                const int count = static_cast<int>(
-                    std::min<Eigen::Index>(block_products.size() - offset,
-                                           std::numeric_limits<int>::max()));
-                workspace.disjoint_sum_bcast(block_products.data() + offset,
-                                             count);
-                offset += count;
-            }
-        }
+        if (do_reduce && !serial_per_rank && mpi_np > 1)
+            linalg::replicate_owned_values(
+                block_products.data(), block_products.size(), workspace.mpi());
 #endif
         contractions->resize(block_products.cols());
         for (Eigen::Index parameter = 0; parameter < block_products.cols();
@@ -815,24 +799,8 @@ bool activeLogParameters(SexpatCF* kernel, const Eigen::VectorXd& theta,
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    // One owner per (block, transpose-partner) pair: disjoint support,
-    // exact under Allreduce (see disjoint_sum_bcast).
-    if (do_reduce && !serial_per_rank && mpi_np > 1) {
-        // Same chunking as assemblePairLocalCovariance. n >= 46341 makes
-        // n * n exceed INT_MAX, and static_cast<int> then drops the Allreduce.
-        const auto gather = [&](EigenMatrix& matrix) {
-            for (Eigen::Index offset = 0; offset < matrix.size();) {
-                const int count = static_cast<int>(std::min<Eigen::Index>(
-                    matrix.size() - offset, std::numeric_limits<int>::max()));
-                workspace.disjoint_sum_bcast(matrix.data() + offset, count);
-                offset += count;
-            }
-        };
-        gather(Ktemp);
-        if (covariance_derivatives != nullptr)
-            for (std::size_t i = 1; i < covariance_derivatives->size(); ++i)
-                gather((*covariance_derivatives)[i]);
-    }
+    if (do_reduce && !serial_per_rank && mpi_np > 1)
+        shareCovarianceTiles(Ktemp, covariance_derivatives, workspace.mpi());
 #else
     (void)do_reduce;
 #endif
@@ -2060,20 +2028,11 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         const auto ownership = applyCovarianceFunction(
             x, x_ind, uDdim, *sexpat_cov_func, Ktemp, false /* no reduce */);
 
-        // Reduce the one-owner-per-block sexpat partials BEFORE the
-        // constant block and noise diagonal: every Ktemp entry then has
-        // exactly one contributor, so the disjoint Allreduce is exact
-        // and the subsequent rank-local const + lik adds reproduce the
-        // single-rank assembly order (const, sexpat, lik) bit-for-bit
-        // at every rank count.
+        // Share the kernel before each rank adds the constant and noise.
         if (_st.nprocs() > 1 &&
             ownership == CovarianceAssemblyOwnership::Disjoint) {
-            for (Eigen::Index offset = 0; offset < Ktemp.size();) {
-                const int count = static_cast<int>(std::min<Eigen::Index>(
-                    Ktemp.size() - offset, std::numeric_limits<int>::max()));
-                backend().disjoint_sum_bcast(Ktemp.data() + offset, count);
-                offset += count;
-            }
+            linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                           backend().mpi());
             ++distributed_training_covariance_assemblies_for_testing_;
         }
         addConstantCovarianceBlock(
@@ -2425,23 +2384,16 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (!assembled && std::getenv("GPR_GEOM_DEBUG"))
         std::fprintf(stderr, "[geom] fallback at apply line %d\n", __LINE__);
     // do_reduce is false, so a worker failure is not reduced inside
-    // assembleSexpatCovFromGeometry. Agree before the disjoint sum below;
+    // assembleSexpatCovFromGeometry. Agree before sharing the blocks.
     // a serial caller never enters either collective.
     bool assembly_failed = !assembled;
     if (!serial_per_rank)
         assembly_failed = linalg::any_rank(assembly_failed, backend().mpi());
     if (assembly_failed) return false;
-    // Reduce the one-owner-per-block sexpat partials BEFORE the
-    // constant block and noise diagonal: disjoint support keeps the
-    // Allreduce exact, and the rank-local const + lik adds reproduce
-    // the single-rank assembly order bit-for-bit at every rank count.
+    // Each rank adds the constant and noise in the same order as a local fit.
     if (!replicated && !serial_per_rank && _st.nprocs() > 1) {
-        for (Eigen::Index offset = 0; offset < Ktemp.size();) {
-            const int count = static_cast<int>(std::min<Eigen::Index>(
-                Ktemp.size() - offset, std::numeric_limits<int>::max()));
-            backend().disjoint_sum_bcast(Ktemp.data() + offset, count);
-            offset += count;
-        }
+        linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                       backend().mpi());
         ++distributed_training_covariance_assemblies_for_testing_;
     }
     addConstantCovarianceBlock(include_constant ? const_cov_fun.get() : nullptr,

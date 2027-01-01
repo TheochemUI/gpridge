@@ -11,9 +11,8 @@ namespace gpr {
 
 // Invariant:
 //   - When serial_per_rank is false (reduce mode): every block_idx is owned
-//     by exactly one rank, namely rank == (block_idx % nprocs). This one-
-//     owner-per-block disjointness makes Allreduce / disjoint_sum_bcast
-//     assemblies exact.
+//     by exactly one rank, namely rank == (block_idx % nprocs). All other ranks
+//     leave the block at positive zero so its owner's bits can be replicated.
 //   - When serial_per_rank is true: every rank owns every block (each rank
 //     computes the full matrix locally; no collective reduce).
 //

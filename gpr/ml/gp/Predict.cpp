@@ -31,6 +31,7 @@
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
 #include "../../linalg/ExactSum.h"
+#include "../../linalg/MpiCollectives.h"
 #include "../../linalg/ScalapackBackend.h"
 #include "ScalapackState.h"
 #endif
@@ -97,10 +98,8 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
                                                 descriptor[8]];
             }
         }
-        if (ranks > 1)
-            MPI_Allreduce(MPI_IN_PLACE, packed.data(),
-                          static_cast<int>(packed.size()), MPI_DOUBLE, MPI_SUM,
-                          state->world_comm());
+        linalg::replicate_owned_values(packed.data(), packed.size(),
+                                       state->communication()->view());
     }
 #endif
     // A diagonal block of L^-1 is the inverse of the same diagonal block
@@ -119,9 +118,9 @@ Eigen::VectorXd blockPrecisionLowerBounds(const EigenMatrix& factor,
         if (lower.size() == count) bounds.segment(start, count) = lower;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    if (state && ranks > 1)
-        MPI_Allreduce(MPI_IN_PLACE, bounds.data(), static_cast<int>(order),
-                      MPI_DOUBLE, MPI_SUM, state->world_comm());
+    if (state)
+        linalg::replicate_owned_values(bounds.data(), bounds.size(),
+                                       state->communication()->view());
 #endif
     return bounds;
 }
@@ -588,9 +587,8 @@ Eigen::VectorXd GaussianProcessRegression::trainingCholeskyDiagonal() const
         diagonal(i) = state.cached_L()[row + static_cast<std::size_t>(column) *
                                                  descriptor[8]];
     }
-    if (state.nprocs() > 1)
-        MPI_Allreduce(MPI_IN_PLACE, diagonal.data(), static_cast<int>(order),
-                      MPI_DOUBLE, MPI_SUM, state.world_comm());
+    linalg::replicate_owned_values(diagonal.data(), diagonal.size(),
+                                   state.communication()->view());
     return diagonal;
 #else
     return {};

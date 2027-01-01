@@ -20,7 +20,11 @@ else()
     message(FATAL_ERROR "GPR_GPU_BACKEND must be CUDA or HIP")
 endif()
 add_library(gpr_training_product SHARED TrainingGemm.cu)
-target_include_directories(gpr_training_product PRIVATE "${GEMMUL8_ROOT}/include")
+find_path(RGSAFEMATH_INCLUDE_DIR rgsafemath_gram.h
+    HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../subprojects/rgsafemath/include"
+    REQUIRED)
+target_include_directories(gpr_training_product PRIVATE
+    "${GEMMUL8_ROOT}/include" "${RGSAFEMATH_INCLUDE_DIR}")
 target_link_libraries(gpr_training_product PRIVATE "${GEMMUL8_ROOT}/lib/libgemmul8.a" ${gpu_libraries})
 target_compile_definitions(gpr_training_product PRIVATE GPR_GEMMUL8_REVISION="${GPR_GEMMUL8_REVISION}")
 set_target_properties(gpr_training_product PROPERTIES CUDA_STANDARD 20 HIP_STANDARD 20 CXX_STANDARD 20)

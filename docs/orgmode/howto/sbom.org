@@ -108,6 +108,10 @@ hashed from that file; =meson.build= lists these in
 =sbom-in-tree-libraries.json=, which is a generator input. Other configured
 subprojects are listed without a file hash. The SBOM target depends on those
 library targets.
+For a build with the descriptor and parameter readers, the manifest names the
+=rgdesc-capi= and =rgconf-c-abi= crates. Each hash covers the shared library
+that the loader opens. The parameter reader links =rgconf= when =use_capnp=
+is true. A wheel built without that reader has no in-tree =rgconf= artifact.
 If the file is missing, generation stops and names the dependency. It does
 not hash a system library of the same name, and it does not leave the hash
 out. A library Meson resolved as an external system library may be hashed

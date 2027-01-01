@@ -5,11 +5,14 @@
 #include "OracleBatch.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
-#include <cstring>
-#include <limits>
+#include <numeric>
+#include <span>
 #include <stdexcept>
+
+#include "../linalg/MpiCollectives.h"
 
 namespace pot {
 
@@ -59,9 +62,11 @@ int oracleBatchOwner(Eigen::Index point, Eigen::Index count,
 {
     if (layout.nprocs <= 1 || count <= 1 || point < 0) return 0;
     const Eigen::Index unit = layout.chunk > 0 ? point / layout.chunk : point;
-    const long long offset =
-        ((layout.owner_offset % layout.nprocs) + layout.nprocs) % layout.nprocs;
-    return static_cast<int>((unit + offset) % layout.nprocs);
+    const std::int64_t ranks = layout.nprocs;
+    // Reduce before rotating so both the point index and the offset may
+    // span their whole ranges.
+    return static_cast<int>(
+        (unit % ranks + layout.owner_offset % ranks + ranks) % ranks);
 }
 
 std::vector<std::vector<Eigen::Index>> ownedOracleGroups(
@@ -69,23 +74,31 @@ std::vector<std::vector<Eigen::Index>> ownedOracleGroups(
 {
     std::vector<std::vector<Eigen::Index>> groups;
     if (count <= 0) return groups;
+    const std::int64_t ranks = std::max(1, layout.nprocs);
+    if (layout.rank < 0 || layout.rank >= ranks) return groups;
+    const Eigen::Index width = std::max<Eigen::Index>(layout.chunk, 1);
+    const Eigen::Index units = 1 + (count - 1) / width;
+    const auto owner = oracleBatchOwner(0, count, layout);
+    const Eigen::Index first = (layout.rank - owner + ranks) % ranks;
+    if (first >= units) return groups;
+    const Eigen::Index owned = 1 + (units - 1 - first) / ranks;
+
+    // Visit just this rank's units. Form offsets only for valid indices,
+    // including a short final chunk.
     if (layout.chunk <= 0) {
-        std::vector<Eigen::Index> owned;
-        for (Eigen::Index i = 0; i < count; ++i) {
-            if (oracleBatchOwner(i, count, layout) == layout.rank)
-                owned.push_back(i);
+        auto& points = groups.emplace_back();
+        points.reserve(static_cast<std::size_t>(owned));
+        for (Eigen::Index i = 0; i < owned; ++i)
+            points.push_back(first + i * ranks);
+    } else {
+        groups.reserve(static_cast<std::size_t>(owned));
+        for (Eigen::Index i = 0; i < owned; ++i) {
+            const Eigen::Index start = (first + i * ranks) * width;
+            const Eigen::Index length = std::min(width, count - start);
+            auto& points =
+                groups.emplace_back(static_cast<std::size_t>(length));
+            std::iota(points.begin(), points.end(), start);
         }
-        if (!owned.empty()) groups.push_back(std::move(owned));
-        return groups;
-    }
-    for (Eigen::Index first = 0; first < count; first += layout.chunk) {
-        if (oracleBatchOwner(first, count, layout) != layout.rank) continue;
-        const Eigen::Index last = std::min(count, first + layout.chunk);
-        std::vector<Eigen::Index> chunk;
-        chunk.reserve(static_cast<std::size_t>(last - first));
-        for (Eigen::Index i = first; i < last; ++i)
-            chunk.push_back(i);
-        groups.push_back(std::move(chunk));
     }
     return groups;
 }
@@ -146,33 +159,23 @@ void allreduceOwnedOracleValues(std::vector<double>& energies,
 #ifdef GPR_HAVE_MPI
     if (layout.nprocs <= 1 || !mpiRunning()) return;
     const auto start = std::chrono::steady_clock::now();
-    static_assert(sizeof(double) == sizeof(std::uint64_t) &&
-                  std::numeric_limits<double>::is_iec559);
-    const auto gradient_count = static_cast<std::size_t>(gradients.size());
-    std::vector<std::uint64_t> bits(energies.size() + gradient_count);
-    if (!energies.empty())
-        std::memcpy(bits.data(), energies.data(),
-                    energies.size() * sizeof(double));
-    if (gradient_count > 0)
-        std::memcpy(bits.data() + energies.size(), gradients.data(),
-                    gradient_count * sizeof(double));
-    // Each entry has one owner. Positive zero contributes no set bits, so
-    // integer OR preserves the owner's signed zero and subnormal values.
-    // Energies and gradients share a collective; no floating sum is needed.
-    for (std::size_t offset = 0; offset < bits.size();) {
-        const int count = static_cast<int>(std::min(
-            bits.size() - offset,
-            static_cast<std::size_t>(std::numeric_limits<int>::max())));
-        MPI_Allreduce(MPI_IN_PLACE, bits.data() + offset, count, MPI_UINT64_T,
-                      MPI_BOR, layout.comm);
-        offset += static_cast<std::size_t>(count);
+    const gpr::linalg::MpiContext context{layout.rank, layout.nprocs,
+                                          layout.comm};
+    const auto n = energies.size();
+    const auto m = static_cast<std::size_t>(gradients.size());
+    // Small image batches share a single collective. For large stencils
+    // send each array in place so no rank allocates a second gradient.
+    std::array<double, 2048> joined;
+    if (n == 0 || m == 0 || n > joined.size() || m > joined.size() - n) {
+        gpr::linalg::replicate_owned_values(energies.data(), n, context);
+        gpr::linalg::replicate_owned_values(gradients.data(), m, context);
+    } else {
+        std::copy_n(energies.data(), n, joined.data());
+        std::copy_n(gradients.data(), m, joined.data() + n);
+        gpr::linalg::replicate_owned_values(joined.data(), n + m, context);
+        std::copy_n(joined.data(), n, energies.data());
+        std::copy_n(joined.data() + n, m, gradients.data());
     }
-    if (!energies.empty())
-        std::memcpy(energies.data(), bits.data(),
-                    energies.size() * sizeof(double));
-    if (gradient_count > 0)
-        std::memcpy(gradients.data(), bits.data() + energies.size(),
-                    gradient_count * sizeof(double));
     if (communication_seconds) {
         *communication_seconds += std::chrono::duration<double>(
                                       std::chrono::steady_clock::now() - start)
@@ -189,17 +192,11 @@ void allreduceOwnedOracleMask(std::vector<char>& accepted,
 {
 #ifdef GPR_HAVE_MPI
     if (layout.nprocs <= 1 || !mpiRunning() || accepted.empty()) return;
-    std::vector<unsigned char> bits(accepted.begin(), accepted.end());
-    for (std::size_t offset = 0; offset < bits.size();) {
-        const int count = static_cast<int>(std::min(
-            bits.size() - offset,
-            static_cast<std::size_t>(std::numeric_limits<int>::max())));
-        MPI_Allreduce(MPI_IN_PLACE, bits.data() + offset, count,
-                      MPI_UNSIGNED_CHAR, MPI_BOR, layout.comm);
-        offset += static_cast<std::size_t>(count);
-    }
-    for (std::size_t i = 0; i < bits.size(); ++i)
-        accepted[i] = static_cast<char>(bits[i] ? 1 : 0);
+    gpr::linalg::replicate_owned_bytes(
+        std::as_writable_bytes(std::span(accepted)),
+        {layout.rank, layout.nprocs, layout.comm});
+    for (char& flag: accepted)
+        flag = static_cast<char>(flag != 0);
 #else
     (void)accepted;
     (void)layout;

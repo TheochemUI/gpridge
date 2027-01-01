@@ -12,10 +12,8 @@
  *
  *   - @c Kind::RankLocal: each probe runs on exactly one rank, partitioned
  *     round-robin (@c idx % nprocs == rank). Ranks fill 0.0 in their own
- *     local result vector for probes they did not own. A single
- *     @c MPI_Allreduce(MPI_SUM) at the end reconstitutes the global vector
- *     on every rank. Ideal for backends whose @c solve / @c solve_mat is
- *     entirely rank-local.
+ *     local result vector for probes they did not own. The bitwise union
+ *     preserves every owner's answer, including a negative zero.
  *
  *   - @c Kind::Distributed: every rank runs every probe. The operator's
  *     @c solve / @c solve_mat is itself an MPI collective (e.g. ScaLAPACK
@@ -26,11 +24,8 @@
  * Failure propagation: a probe that returns NaN sets a per-rank
  * @c local_failed flag. An @c MPI_Allreduce(MPI_LOR) on the flag (always
  * issued before the result reduce, so all ranks agree) flips the global
- * outcome to NaN-vector when any rank's probe failed. This avoids the
- * footgun where a single rank's NaN pollutes the SUM-reduce silently into
- * a finite-looking but wrong answer (NaN + finite = NaN, but the global
- * pattern is still confusing across ranks; the explicit OR-flag makes the
- * failure obvious in tests and downstream code).
+ * outcome to a NaN vector when any rank's probe fails. Only a successful
+ * group shares the result vector.
  *
  * Stateless. The executor holds no caches, no statics. @c run is @c const.
  */
