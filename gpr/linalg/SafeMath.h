@@ -4,7 +4,7 @@
 
 /**
  * @file SafeMath.h
- * @brief Certified numerical primitives from rgsafemath v0.25.0.
+ * @brief Certified numerical primitives from rgsafemath v0.27.1.
  *
  * Exposes singularity-free Kahan Sec. 12 full and acute axis angles (with
  * optional fused norms), subspace principal angles, Machler (2012)
@@ -31,8 +31,11 @@
  * slice kernels, Layer-1 certified enclosures (`divisionCutoffGe`,
  * `affineNormSqCmp`, `exactWeightedDot`, `logdetMomentBounds`,
  * `erfcxMomentsCertified`, `erfcxGapCertified`, `rowAbsUpperCm`,
- * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors and
- * positive-definiteness proofs (`SpdFactor`, `provesPositiveDefinite`),
+ * `fmaResidualBoundCm`, `inverseResidualBound`), SPD Cholesky factors,
+ * positive-definiteness and noise-floor proofs, compensated SPD residuals, and
+ * adaptive correctly-rounded SPD query certificates (`SpdFactor`,
+ * `provesPositiveDefinite`, `provesNoiseFloor`, `compensatedSpdResidual`,
+ * `roundedSpdQueries`, `roundedSpdQueriesDiag`, `certifySpdQueriesDual`),
  * subtraction-free GTH elimination and solves (`gthEliminateFront`,
  * `gthSymEliminateFront`, `gthSolveCm`, `gthSymSolveCm`), compensated CSR
  * residuals (`csrDot2Residual`), NUMA page placement (`placeLocal`), and
@@ -58,6 +61,8 @@
 #include <rgsafemath.hpp>
 #include <rgsafemath_exact.hpp>
 #include <rgsafemath_exp.h>
+#include <rgsafemath_solve.hpp>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -76,6 +81,15 @@ namespace detail {
 {
     return rgsafemath::detail::round_barrier(x);
 }
+
+struct SerialRows {
+    template <class Work>
+    void operator()(std::size_t n, Work&& work) const
+    {
+        for (std::size_t i = 0; i < n; ++i)
+            work(i);
+    }
+};
 
 }  // namespace detail
 
@@ -1551,7 +1565,7 @@ inline bool softmaxWeights(const double* log_weights, std::size_t n,
     return true;
 }
 
-/// @brief Status codes shared with rgsafemath v0.20.2 (`RGSAFEMATH_ERR_*`).
+/// @brief Status codes shared with rgsafemath v0.26.0 (`RGSAFEMATH_ERR_*`).
 inline constexpr std::int32_t kStatusOk = 0;
 inline constexpr std::int32_t kStatusInvalidArg = 1;
 inline constexpr std::int32_t kStatusShape = 2;
@@ -2584,6 +2598,180 @@ using SpdFactor = ::rgsafemath::SpdFactor;
         throw std::invalid_argument("safemath::provesPositiveDefinite failed");
     }
     return proved == 1;
+}
+
+/// @brief Outcome of a certified solve or query certificate from rgsafemath.
+using SolveStatus = ::rgsafemath::SolveStatus;
+
+/// @brief Options controlling adaptive correctly-rounded SPD query refinement.
+using AdaptiveQueryOptions = ::rgsafemath::AdaptiveQueryOptions;
+
+/// @brief Diagnostics from one adaptive correctly-rounded SPD query solve.
+using AdaptiveQueryStats = ::rgsafemath::AdaptiveQueryStats;
+
+/// @brief Certify that `a - diag(floor)` is strictly symmetric positive
+/// definite from the lower triangle of `a`. Returning `false` makes no
+/// negative statement.
+[[nodiscard]] inline bool provesNoiseFloor(const Eigen::MatrixXd& a,
+                                           const Eigen::VectorXd& floor)
+{
+    if (a.rows() != a.cols() || floor.size() != a.rows()) {
+        throw std::invalid_argument(
+            "safemath::provesNoiseFloor shape mismatch");
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    std::int32_t proved = 0;
+    const std::int32_t rc = rgsafemath_proves_noise_floor(
+        n == 0 ? nullptr : a.data(), n, RGSAFEMATH_ORDER_COL_MAJOR,
+        n == 0 ? nullptr : floor.data(), &proved);
+    if (rc != RGSAFEMATH_OK) {
+        throw std::invalid_argument("safemath::provesNoiseFloor failed");
+    }
+    return proved == 1;
+}
+
+/// @brief Compute a twofold compensated residual `r = b - a * x` with rigorous
+/// componentwise error radii `|r_i - (hi_i + lo_i)| <= radius_i`.
+///
+/// Only `SolveStatus::certified` modifies `hi`, `lo`, and `radius`.
+template <class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus compensatedSpdResidual(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& x, Eigen::VectorXd& hi, Eigen::VectorXd& lo,
+    Eigen::VectorXd& radius, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        x.size() != a.rows()) {
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    Eigen::VectorXd hi_buf(a.rows());
+    Eigen::VectorXd lo_buf(a.rows());
+    Eigen::VectorXd rad_buf(a.rows());
+    const SolveStatus status = ::rgsafemath::compensated_spd_residual_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(x.data(), n),
+        std::span<double>(hi_buf.data(), n),
+        std::span<double>(lo_buf.data(), n),
+        std::span<double>(rad_buf.data(), n), std::move(rows));
+    if (status == SolveStatus::certified) {
+        hi = std::move(hi_buf);
+        lo = std::move(lo_buf);
+        radius = std::move(rad_buf);
+    }
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` under a positive scalar floor `a >= floor * I`.
+///
+/// `solve` replaces a length-`n` residual `std::span<double>` in place with an
+/// approximate solution of `a * delta = r` and returns `true` on success. Only
+/// `SolveStatus::certified` modifies `result`.
+template <class Solve, class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus roundedSpdQueries(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::MatrixXd& queries, Eigen::VectorXd& result, double floor,
+    Solve&& solve, AdaptiveQueryOptions options = {},
+    AdaptiveQueryStats* stats = nullptr, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        queries.rows() != a.rows() || queries.cols() <= 0) {
+        if (stats != nullptr) {
+            *stats = AdaptiveQueryStats{};
+            stats->undecided = queries.cols() > 0
+                                   ? static_cast<std::size_t>(queries.cols())
+                                   : 0;
+        }
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::rounded_spd_queries_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<double>(out.data(), k), floor, std::forward<Solve>(solve),
+        options, stats, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` under a positive diagonal floor
+/// `a >= diag(diag_floor)`.
+///
+/// Preferred over `roundedSpdQueries` for heteroscedastic observation noise.
+/// Only `SolveStatus::certified` modifies `result`.
+template <class Solve, class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus roundedSpdQueriesDiag(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::MatrixXd& queries, Eigen::VectorXd& result,
+    const Eigen::VectorXd& diag_floor, Solve&& solve,
+    AdaptiveQueryOptions options = {}, AdaptiveQueryStats* stats = nullptr,
+    Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        queries.rows() != a.rows() || queries.cols() <= 0 ||
+        diag_floor.size() != a.rows()) {
+        if (stats != nullptr) {
+            *stats = AdaptiveQueryStats{};
+            stats->undecided = queries.cols() > 0
+                                   ? static_cast<std::size_t>(queries.cols())
+                                   : 0;
+        }
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::rounded_spd_queries_diag_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<double>(out.data(), k),
+        std::span<const double>(diag_floor.data(), n),
+        std::forward<Solve>(solve), options, stats, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
+}
+
+/// @brief Certify nearest-even binary64 rounding of linear queries
+/// `queries.col(j)^T a^{-1} b` from approximate primal `x` and dual solves
+/// `dual_solves` using the sharp signed dual-residual contraction bound.
+///
+/// Only `SolveStatus::certified` modifies `result`.
+template <class Rows = detail::SerialRows>
+[[nodiscard]] inline SolveStatus certifySpdQueriesDual(
+    const Eigen::MatrixXd& a, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& x, const Eigen::MatrixXd& queries,
+    const Eigen::MatrixXd& dual_solves, Eigen::VectorXd& result, double floor,
+    bool verify_floor = false, Rows rows = {})
+{
+    if (a.rows() <= 0 || a.rows() != a.cols() || b.size() != a.rows() ||
+        x.size() != a.rows() || queries.rows() != a.rows() ||
+        queries.cols() <= 0 || dual_solves.rows() != a.rows() ||
+        dual_solves.cols() != queries.cols()) {
+        return SolveStatus::invalid_input;
+    }
+    const auto n = static_cast<std::size_t>(a.rows());
+    const auto k = static_cast<std::size_t>(queries.cols());
+    Eigen::VectorXd out(queries.cols());
+    const SolveStatus status = ::rgsafemath::certify_spd_queries_dual_cm(
+        std::span<const double>(a.data(), static_cast<std::size_t>(a.size())),
+        n, std::span<const double>(b.data(), n),
+        std::span<const double>(x.data(), n),
+        std::span<const double>(queries.data(),
+                                static_cast<std::size_t>(queries.size())),
+        std::span<const double>(dual_solves.data(),
+                                static_cast<std::size_t>(dual_solves.size())),
+        std::span<double>(out.data(), k), floor, verify_floor, std::move(rows));
+    if (status == SolveStatus::certified) result = std::move(out);
+    return status;
 }
 
 /// @brief Exact power-of-two equilibration factor for a maximum rate magnitude.

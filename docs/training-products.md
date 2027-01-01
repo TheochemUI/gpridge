@@ -247,7 +247,7 @@ through the v1 ABI by path.
 
 ## rgsafemath Q16.112 GPU plugin
 
-`rgsafemath` (pinned at `v0.20.2` in `subprojects/rgsafemath.wrap`) ships a
+`rgsafemath` (pinned at `v0.26.0` in `subprojects/rgsafemath.wrap`) ships a
 drop-in `TrainingProductApi.h` v1 plugin in
 `integrations/gpridge/rgsafemath_gpr_training_product.cu` for both CUDA
 (cuBLAS INT8) and HIP (hipBLAS INT8).

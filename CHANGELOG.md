@@ -8,6 +8,25 @@ changelog management.
 
 <!-- towncrier release notes start -->
 
+## 2.3.0 - 2026-12-31
+
+### Added
+
+- `gpr::safemath` wraps `rgsafemath`'s noise-floor proof (`provesNoiseFloor`), compensated SPD residuals (`compensatedSpdResidual`), adaptive correctly-rounded SPD query ledger (`roundedSpdQueries`, `roundedSpdQueriesDiag`), and sharp signed dual-residual query certification (`certifySpdQueriesDual`). `GaussianProcessRegression::tryPredictCertifiedPotential` and `canCertifyPosteriorMeanPrediction` expose certified nearest-even binary64 energy and gradient mean predictions on dense MAP Cholesky models with verified scalar or heteroscedastic noise floors.
+- `gprd --preset otgpd` follows the published OTGPD method, with rotation, translation and the SCG fit on rgmin, so trajectories and force-call counts can differ from the original code.
+
+### Changed
+
+- Bundled `rgsafemath` pins signed `v0.26.0` (`4ee8b428a2093fc6cd0a9b144cd3639c387da37c`) and bumps the Meson dependency floor to `>=0.26.0`.
+- In `gprd`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
+- In `gprn`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
+- Release workflows verify uploaded PyPI digests, publish signed GitHub Releases with CycloneDX bills of materials and provenance attestations, add crates.io Trusted Publishing for `gpridge-sys` (`.github/workflows/publish.yml`), and scope CI push triggers to integration and release refs.
+
+### Fixed
+
+- Updated the documented `rgpot_engine_abi_stamp` minor version to `1.14` (layout `1`) to match the pinned `rgpot` wrap, fixing the ASE/eOn documentation example test and restoring documentation deployment.
+- Pinned the TLA+ formal workflow to `v1.7.4` and scoped conda library paths in `test_cpmd_rgpot_host_loader` to the test executable only.
+
 ## 2.2.0 - 2026-12-30
 
 ### Developer

@@ -1,6 +1,6 @@
 [package]
 name = "gpridge-sys"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 authors = [
     "Rohit Goswami <rgoswami@ieee.org>",

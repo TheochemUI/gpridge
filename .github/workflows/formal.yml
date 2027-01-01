@@ -2,6 +2,8 @@ name: Formal proofs
 
 on:
   push:
+    branches: [main, develop]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -59,12 +61,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # TLA+ rebuilds its v1.8.0 release from master, so that jar's checksum
+      # changes without a new version. v1.7.4 is the last release that stays.
       - name: Fetch pinned TLA+ tools
         run: |
           set -euo pipefail
           curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
-            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-          echo "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8  $RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" \
             | sha256sum -c -
 
       - name: Check safety invariants and termination
