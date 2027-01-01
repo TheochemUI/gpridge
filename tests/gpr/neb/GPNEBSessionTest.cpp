@@ -6890,17 +6890,30 @@ TEST(GPNEBTest, CertifiedDppActiveSetPruningPreservesAnchorsAndDropsDuplicates)
         g(5) = dx;
         return g;
     };
-    // 4 band points + 1 well-separated point + 2 exact duplicates of an
-    // interior point (dx = 0.0).
+    // Live acquisition merges exact repeats. An imported training table
+    // can contain all three copies, which exercises the selector itself.
+    gpr::neb::ActiveLearningSession live;
+    live.gp_setup = session.gp_setup;
+    live.initialise();
     const double raw_dx[7] = {-0.4, 0.0, 0.0, 0.0, 0.4, 1.2, 2.2};
     for (double dx: raw_dx) {
-        session.appendObservation(displaced(dx), 0.5 * dx * dx,
-                                  harmonic_grad(dx));
+        const auto x = displaced(dx);
+        const auto gradient = harmonic_grad(dx);
+        const double energy = 0.5 * dx * dx;
+        live.appendObservation(x, energy, gradient);
+        gpr::neb::detail::appendObservationRow(session.training_obs, x, energy,
+                                               gradient);
     }
+    ASSERT_EQ(live.training_obs.R.rows(), 5);
+    EXPECT_EQ(live.training_multiplicity, (std::vector<int>{1, 3, 1, 1, 1}));
+    session.syncTrainingMultiplicity();
+    session.noteExternalTrainingEdit();
+    ASSERT_EQ(session.training_obs.R.rows(), 7);
     session.refitGP(true);
     ASSERT_TRUE(session.gp.hasBeenOptimized());
 
     double log_det = 0.0;
+    ASSERT_EQ(session.training_obs.R.rows(), 7);
     std::vector<char> protected_rows(7, 0);
     protected_rows[0] = 1;
     protected_rows[4] = 1;
