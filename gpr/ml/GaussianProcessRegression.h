@@ -5442,9 +5442,8 @@ private:
     /// variance the caller's prior carries on top of the kernel (what
     /// priorFromKernelDiagonal adds to zero); a matched channel reports its
     /// latent variance plus that term, as the dense posterior does.
-    /// Returns false when stable posterior variance is on and a matched
-    /// channel is non-finite or negative by more than the rounding allowance.
-    /// The flag-off path keeps the historical updates and returns true.
+    /// Returns false when a matched channel is non-finite or negative
+    /// beyond the rounding allowance.
     [[nodiscard]] bool applyHssvdTrainingRowLatentVariance(
         const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
         double total_sigma2, const Eigen::VectorXd* observation_noise = nullptr,
@@ -5461,6 +5460,9 @@ private:
         std::vector<char>* replaced_diagonal = nullptr) const;
     [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
         const EigenMatrix& query_positions) const;
+    [[nodiscard]] Eigen::VectorXi hssvdTrainingChannelsForQueries(
+        const EigenMatrix& query_positions, const EigenMatrix& training_rows,
+        const Eigen::VectorXd& indices) const;
     void calculateVarianceHssvdDual(Observation& image1);
     [[nodiscard]] bool hasMaterializedHssvdBackground() const noexcept;
     [[nodiscard]] bool canUseHssvdVariance() const noexcept;
@@ -5488,6 +5490,10 @@ private:
         Eigen::Index observation_count = 0;
         double condition_number = 0.0;
     };
+    void applyHssvdLocalTrainingRows(const HssvdDualLocalModel& model,
+                                     const EigenMatrix& positions,
+                                     const EigenMatrix& cross,
+                                     EigenMatrix& covariance) const;
     [[nodiscard]] std::vector<int> selectHssvdLocalActiveSet(
         const Coord& R, int active_set_size) const;
     [[nodiscard]] std::vector<int> selectHssvdLocalActiveSetForPositions(
