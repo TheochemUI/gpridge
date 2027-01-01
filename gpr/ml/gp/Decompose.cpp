@@ -280,6 +280,7 @@ void GaussianProcessRegression::invalidateTrainingFactorCache()
     C.resize(0, 0);
     clearTrainingCholeskyFactor();
     training_inverse_diagonal_.resize(0);
+    serial_reference_column_.resize(0);
     a.resize(0);
     b.resize(0);
     serial_factor_signature_.valid = false;
@@ -3888,6 +3889,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         detail::constantCovarianceUpdate(const_cov_fun.get(), x_ind));
     const Eigen::Index n_rows = x_ordered.rows();
     auto invalidate_serial_signature = [&]() {
+        serial_reference_column_.resize(0);
         serial_factor_signature_.valid = false;
         serial_factor_signature_.predictive = false;
     };
@@ -3977,7 +3979,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (signature.rows.cols() != x_ordered.cols() ||
             signature.indices.size() != n_old ||
             signature.constant.size() != n_old ||
-            signature.reference_column.size() != m_old ||
+            serial_reference_column_.size() != m_old ||
             (constant_update(0) == 0.0 && !constant_update.isZero(0.0)) ||
             signature.noise.size() != n_old || signature.theta.size() == 0)
             return false;
@@ -4085,7 +4087,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         const Eigen::Index k_eff = right_block.rows();
         const Eigen::Index m_new = m_old + k_eff;
         Eigen::VectorXd reference(m_new);
-        reference.head(m_old) = signature.reference_column;
+        reference.head(m_old) = serial_reference_column_;
         reference.tail(k_eff) = left_block.col(0);
         Eigen::VectorXd update(m_new);
         if (rigid_deflation_.active) {
@@ -4195,7 +4197,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
         is_training_cov_matrix_evaluated = true;
         ++incremental_cholesky_updates_for_testing_;
-        signature.reference_column = std::move(reference);
+        serial_reference_column_ = std::move(reference);
         record_serial_signature();
         return signature.valid;
     };
@@ -4280,7 +4282,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         return timedFactor(matrix);
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
-        if (C.cols() > 0) serial_factor_signature_.reference_column = C.col(0);
+        if (C.cols() > 0) serial_reference_column_ = C.col(0);
         C.noalias() += factor_constant * factor_constant.transpose();
         record_serial_signature();
         return true;

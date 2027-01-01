@@ -5554,9 +5554,10 @@ private:
     /// block bordering step (Woodbury / Schur, O(n^2 k)) instead of
     /// reassembling and refactorizing the whole covariance. The same design
     /// at the same theta reuses L.
+    // The covariance column belongs to the factor. Recapturing the
+    // operator signature for the predictive weights leaves it intact.
+    Eigen::VectorXd serial_reference_column_;
     struct SerialFactorSignature {
-        // First column before the constant prior, in factor order.
-        Eigen::VectorXd reference_column;
         EigenMatrix rows;
         Eigen::VectorXd indices;
         Eigen::VectorXd constant;
