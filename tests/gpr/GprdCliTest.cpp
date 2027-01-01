@@ -1917,7 +1917,15 @@ EscapeSurfaceRun runEscapeSurface(
     atoms.n_pt = 1;
     gpr::Coord orient = gpr::Coord::Zero(1, 9);
     orient(0, 0) = 1.0;
-    return runSearch(atoms, orient, surface, configure, trace);
+    // Only the three molecular bond lengths enter this surface. The
+    // enclosing box supplies no restoring torque.
+    return runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.gp_nonperiodic = true;
+            configure(cli);
+        },
+        trace);
 }
 
 /// The count printed on one "Oracle calls (LABEL): N" line, or -1.
