@@ -494,8 +494,8 @@ double LocalCartesianGP::fit(int max_iterations,
     ObjectiveFactor& accepted =
         rollback || (sf2 == sf2_ && ell == ell_) ? seed : candidate;
     if (accepted.factor) {
-        spd_factor_ = std::make_shared<safemath::SpdFactor>(
-            std::move(*accepted.factor));
+        spd_factor_ =
+            std::make_shared<safemath::SpdFactor>(std::move(*accepted.factor));
         sf2_ = accepted.signal;
         ell_ = accepted.length;
         acceptFactor(&accepted);
