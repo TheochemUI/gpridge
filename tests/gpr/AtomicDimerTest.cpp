@@ -2195,6 +2195,23 @@ TEST_F(AtomicDimerTest, RotationalConvergenceTreatsAxisFlipAsZeroAngle)
     EXPECT_FALSE(checkRotationalConvergenceForTest(axis, orthogonal, 1.0e-12));
 }
 
+// The cosine of an angle below 1e-8 rounds to one, so an arc cosine of the dot
+// product would call a rotation by 1e-10 finished at every tolerance.
+TEST_F(AtomicDimerTest, RotationalConvergenceResolvesSmallAngles)
+{
+    gpr::Coord axis(1, 6);
+    axis << 1.0, 0.0, 0.0, 0.0, 0.0, 0.0;
+    gpr::Coord turned(1, 6);
+    turned << 1.0, 1.0e-10, 0.0, 0.0, 0.0, 0.0;
+    const gpr::Coord turned_flipped = -turned;
+    EXPECT_FALSE(checkRotationalConvergenceForTest(axis, turned, 1.0e-12));
+    EXPECT_FALSE(
+        checkRotationalConvergenceForTest(axis, turned_flipped, 1.0e-12));
+    EXPECT_TRUE(checkRotationalConvergenceForTest(axis, turned, 1.0e-9));
+    turned(0, 1) = 1.0e-13;
+    EXPECT_TRUE(checkRotationalConvergenceForTest(axis, turned, 1.0e-12));
+}
+
 // A refused finite-difference rotation leaves the axis where it was. The
 // angle of an unchanged axis is zero, which is inside a positive tolerance,
 // but the rotation did not run. The GP stencil test already refuses a

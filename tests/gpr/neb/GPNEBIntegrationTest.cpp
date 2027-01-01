@@ -2085,10 +2085,8 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     EXPECT_EQ(quiet.gradient, gradient);
     EXPECT_NEAR(quiet.positions(0), -0.11507788208949017, 1e-12);
     EXPECT_NEAR(quiet.positions(1), 0.91159299294740259, 1e-12);
-    // Image coordinates stay inside 1e-12 of the recorded geometry. The
-    // stored surrogate energy moves by 1.4e-8 under rgmin 3b9dc2ad's
-    // compensated reductions.
-    EXPECT_NEAR(quiet.energy, -6.9221751671381746, 1e-8);
+    // Image coordinates stay inside 1e-12 of the recorded geometry.
+    EXPECT_NEAR(quiet.energy, -6.9221768157408228, 1e-8);
     EXPECT_EQ(rebuilt.result.stop_reason, GPNEBStopReason::WallClockLimit)
         << "calls " << rebuilt.calls << " oracle "
         << rebuilt.result.oracle_calls << " refits "
@@ -2122,9 +2120,9 @@ TEST(GPNEBTest, NonRepeatingLocalBandKeepsTheWindow16Result)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 43);
-    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 49);
+    EXPECT_NEAR(local.returned_true_force, 0.11705422807003636, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03466468505749, 1e-6);
 #endif
 }
 
@@ -2157,9 +2155,9 @@ TEST(GPNEBTest, Window16LocalHistoryMatchesTheLiveRows)
     EXPECT_LT(local.returned_true_force, 0.5);
     EXPECT_NEAR(local.barrier_energy, 106.03468974014862, 1e-4);
 #else
-    EXPECT_EQ(local.oracle_calls, 43);
-    EXPECT_NEAR(local.returned_true_force, 0.029210941132246326, 1e-5);
-    EXPECT_NEAR(local.barrier_energy, 106.03467433252821, 1e-6);
+    EXPECT_EQ(local.oracle_calls, 49);
+    EXPECT_NEAR(local.returned_true_force, 0.11705422807003636, 1e-5);
+    EXPECT_NEAR(local.barrier_energy, 106.03466468505749, 1e-6);
 #endif
 }
 

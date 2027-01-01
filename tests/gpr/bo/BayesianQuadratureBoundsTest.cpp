@@ -139,11 +139,11 @@ TEST(BayesianQuadratureBounds, DefaultTrainingMatchesTheV1EndpointIntegral)
     model.train(design.points, design.values, Eigen::VectorXd::Zero(5));
     const auto integral = model.integrate(Eigen::VectorXd::Constant(1, 0.0),
                                           Eigen::VectorXd::Constant(1, 1.0));
-    expectBits(integral.mean, 0x3fce8cecc566fac5ULL);
-    // Scalar Eigen's summation order replaces packet order in the
-    // marginalized variance. Packet order was 0x3f39acb64b7a6220.
-    expectBits(integral.variance, 0x3f39acb64b7a6242ULL);
-    expectBits(model.lengthscales()[0], 0x3fc63bc75c67aa86ULL);
+    expectBits(integral.mean, 0x3fce8cecc566fac6ULL);
+    // Scalar Eigen's summation order with rgmin's certified Gauss-Legendre
+    // quadrature rule.
+    expectBits(integral.variance, 0x3f39acb64b7a61edULL);
+    expectBits(model.lengthscales()[0], 0x3fc63bc75c67aa87ULL);
 
     auto bounded = oneDimensional();
     bounded.train(design.points, design.values, Eigen::VectorXd::Zero(5),
@@ -168,11 +168,11 @@ TEST(BayesianQuadratureBounds,
     auto inferred = oneDimensional();
     inferred.train(design.points, design.values, noise);
     const auto inferred_integral = inferred.integrate(lower, upper);
-    // Scalar Eigen's summation order replaces packet order. Packet mean
-    // was 0x3fd071666c9ecc42 and packet variance was 0x3f1891beef0b803b.
-    expectBits(inferred_integral.mean, 0x3fd071666c9ecc41ULL);
-    expectBits(inferred_integral.variance, 0x3f1891beef0b7f12ULL);
-    expectBits(inferred.lengthscales()[0], 0x3fcce4263b5d12feULL);
+    // Scalar Eigen's summation order with rgmin's certified Gauss-Legendre
+    // quadrature rule.
+    expectBits(inferred_integral.mean, 0x3fd071666c9ecc42ULL);
+    expectBits(inferred_integral.variance, 0x3f1891beef0b7f25ULL);
+    expectBits(inferred.lengthscales()[0], 0x3fcce4263b5d1306ULL);
 
     auto bounded = oneDimensional();
     bounded.train(design.points, design.values, noise, lower, upper);
