@@ -44,8 +44,8 @@ static_assert(
 static_assert(
     std::is_same_v<gpr_rgsaddle_kappa_report_t, rgsaddle_kappa_report_t>);
 static_assert(std::is_same_v<gpr_rgsaddle_hessian_fn, rgsaddle_hessian_fn>);
-static_assert(std::is_same_v<gpr_rgsaddle_topology_config_t,
-                             rgsaddle_topology_config_t>);
+static_assert(
+    std::is_same_v<gpr_rgsaddle_topology_config_t, rgsaddle_topology_config_t>);
 static_assert(std::is_same_v<gpr_rgsaddle_hvp_fn, rgsaddle_minmode_hvp_fn>);
 static_assert(
     std::is_same_v<gpr_rgsaddle_saddle_check_t, rgsaddle_saddle_check_t>);
@@ -741,18 +741,17 @@ TEST(RgsaddleClientTest, AutoInternalSellaWithAnalyticHvpAndSeed)
     EXPECT_TRUE(client.hasSaddleIndexBatched());
     EXPECT_TRUE(client.hasDlpackStepping());
 
-    const std::array<double, 9> pos = {0.0,   0.0, 0.0, 0.96, 0.0,
-                                       0.0,   -0.24, 0.93, 0.0};
+    const std::array<double, 9> pos = {0.0, 0.0,   0.0,  0.96, 0.0,
+                                       0.0, -0.24, 0.93, 0.0};
     const std::array<double, 3> masses = {16.0, 1.0, 1.0};
     const std::array<uint8_t, 3> elements = {8, 1, 1};
     gpr_rgsaddle_topology_config_t topo{};
     ASSERT_EQ(client.topologyConfigDefault(&topo), RGSADDLE_OK);
 
     gpr::neb::RgSellaSaddle saddle;
-    ASSERT_TRUE(saddle.bindAutoInternal(client, 3, pos.data(), masses.data(),
-                                        elements.data(), 1e-4,
-                                        RGSADDLE_FORCE_MAX_ATOM, 1, nullptr,
-                                        &topo));
+    ASSERT_TRUE(saddle.bindAutoInternal(
+        client, 3, pos.data(), masses.data(), elements.data(), 1e-4,
+        RGSADDLE_FORCE_MAX_ATOM, 1, nullptr, &topo));
     EXPECT_TRUE(saddle.isInternal());
     EXPECT_EQ(client.orderOneSessionKind(), 1);
 
@@ -778,9 +777,8 @@ TEST(RgsaddleClientTest, AutoInternalSellaWithAnalyticHvpAndSeed)
             double* g = req->gradients + s * 9;
             double e = 0.0;
             for (int i = 0; i < 9; ++i) {
-                const double d =
-                    p[i] - q->ref[static_cast<std::size_t>(i)] +
-                    (i == 3 ? 0.03 : 0.0);
+                const double d = p[i] - q->ref[static_cast<std::size_t>(i)] +
+                                 (i == 3 ? 0.03 : 0.0);
                 e += 0.5 * q->diag[static_cast<std::size_t>(i)] * d * d;
                 g[i] = q->diag[static_cast<std::size_t>(i)] * d;
             }
@@ -806,8 +804,8 @@ TEST(RgsaddleClientTest, SaddleIndexWithModesAnalyticHvpZeroGradientCalls)
     gpr::neb::RgsaddleClient client;
     ASSERT_TRUE(client.load()) << client.lastMessage();
 
-    const std::array<double, 9> pos = {0.0,  0.0, 0.0, 1.2, 0.1,
-                                       0.0,  0.2, 1.1, 0.05};
+    const std::array<double, 9> pos = {0.0, 0.0, 0.0, 1.2, 0.1,
+                                       0.0, 0.2, 1.1, 0.05};
     const std::array<double, 9> zero_grad = {};
     struct QuadDiag {
         std::array<double, 9> diag;
@@ -853,8 +851,8 @@ TEST(RgsaddleClientTest, SaddleIndexWithModesBatchedHvpAndSurface)
     ASSERT_TRUE(client.load()) << client.lastMessage();
     ASSERT_TRUE(client.hasSaddleIndexBatched());
 
-    const std::array<double, 9> pos = {0.0,  0.0, 0.0, 1.2, 0.1,
-                                       0.0,  0.2, 1.1, 0.05};
+    const std::array<double, 9> pos = {0.0, 0.0, 0.0, 1.2, 0.1,
+                                       0.0, 0.2, 1.1, 0.05};
     const std::array<double, 9> zero_grad = {};
     const std::array<uint8_t, 3> fixed = {1, 0, 0};
 
@@ -910,9 +908,8 @@ TEST(RgsaddleClientTest, SaddleIndexWithModesBatchedHvpAndSurface)
     check.lowest = 4;
     check.max_actions = 40;
 
-    BatchQuad hvp_ctx{pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0},
-                      0,   0,
-                      0};
+    BatchQuad hvp_ctx{
+        pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0}, 0, 0, 0};
     gpr_rgsaddle_saddle_index_t out_hvp{};
     std::array<double, 4> curv_hvp{};
     std::array<double, 4 * 9> modes_hvp{};
@@ -929,9 +926,8 @@ TEST(RgsaddleClientTest, SaddleIndexWithModesBatchedHvpAndSurface)
     EXPECT_NEAR(curv_hvp[0], -2.0, 1e-4);
     EXPECT_NEAR(curv_hvp[1], -0.5, 1e-4);
 
-    BatchQuad surf_ctx{pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0},
-                       0,   0,
-                       0};
+    BatchQuad surf_ctx{
+        pos, {0.0, 0.0, 0.0, -2.0, -0.5, 1.0, 2.0, 3.0, 4.0}, 0, 0, 0};
     gpr_rgsaddle_saddle_index_t out_surf{};
     std::array<double, 4> curv_surf{};
     std::array<double, 4 * 9> modes_surf{};

@@ -611,7 +611,8 @@ public:
     {
         return active_posterior_refits_;
     }
-    /// @brief Atomic environment descriptor used by `--gp-environment-residuals`.
+    /// @brief Atomic environment descriptor used by
+    /// `--gp-environment-residuals`.
     enum class EnvironmentResidualDescriptor { Soap, Ace };
     /// Compare pair, environment (SOAP or ACE) and pair+environment
     /// corrections on the same conditional observations. Selected only if NLML
@@ -2745,7 +2746,8 @@ public:
     {
         return fps_options.history;
     }
-    /// @brief Number of latest configurations protected by FPS/DPP subset selection.
+    /// @brief Number of latest configurations protected by FPS/DPP subset
+    /// selection.
     [[nodiscard]] int getOptimizationLatestPoints() const noexcept
     {
         return fps_options.latest_points;
@@ -5293,9 +5295,8 @@ private:
     void addPhysicalPriorToObservation(Observation& observation) const;
     std::uint64_t prior_evaluations_ = 0;
     double prior_seconds_ = 0.0;
-    void configurePhysicalPriorMeans(const AtomsConfiguration& frame,
-                                     bool zbl, bool morse,
-                                     const std::string& spec);
+    void configurePhysicalPriorMeans(const AtomsConfiguration& frame, bool zbl,
+                                     bool morse, const std::string& spec);
     void dropFactorForPriorMeanChange();
     [[nodiscard]] bool zblPriorMeanActive() const noexcept
     {
@@ -5581,10 +5582,12 @@ private:
         const EigenMatrix& positions, bool include_constant = true) const;
     /// First training column without the constant, for differences in energy.
     [[nodiscard]] Eigen::VectorXd predictionEnergyReference();
-    void evaluateSignalCrossCovariance(
-        const EigenMatrix& x1, const EigenMatrix& x2,
-        const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
-        EigenMatrix& cross, bool serial_per_rank) const;
+    void evaluateSignalCrossCovariance(const EigenMatrix& x1,
+                                       const EigenMatrix& x2,
+                                       const Eigen::VectorXd& x1_ind,
+                                       const Eigen::VectorXd& x2_ind,
+                                       EigenMatrix& cross,
+                                       bool serial_per_rank) const;
     [[nodiscard]] double kernelNuggetCoefficient(
         Eigen::Index observations) const;
     void applyKernelNugget(EigenMatrix& kernel,

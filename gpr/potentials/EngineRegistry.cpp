@@ -385,7 +385,8 @@ EngineRequest engineRequestFromSettings(
     } else {
         if (arm == Arm::Uma || arm == Arm::Metatomic)
             need(request.model_path, "model_path");
-        if (arm == Arm::Lammps) need(request.lammps_params_path, "lammps_params");
+        if (arm == Arm::Lammps)
+            need(request.lammps_params_path, "lammps_params");
     }
     requirePositiveParameter("spin", request.spin);
     requirePositiveParameter("cpmd_scf_max_iter", request.cpmd_scf_max_iter);

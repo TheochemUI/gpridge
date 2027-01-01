@@ -497,7 +497,8 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 [[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
                                               int n_images);
 
-/// @brief Certify a force-stopped climbing image with an oracle Hessian stencil.
+/// @brief Certify a force-stopped climbing image with an oracle Hessian
+/// stencil.
 ///
 /// The force loop has already stopped. Measure one Cartesian stencil (or
 /// matrix-free block-Lanczos when configured) and certify a first-order

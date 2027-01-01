@@ -3,27 +3,26 @@
 // See LICENSE for details.
 
 #include "ResolvedParams.h"
-#include "gpr_resolved_schema.h"
 
 #include <Eigen/Core>
-#include <nlohmann/json.hpp>
-#include <toml++/toml.hpp>
-
 #include <algorithm>
-#include <cstdio>
 #include <cerrno>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
+#include <toml++/toml.hpp>
 #include <utility>
 
 #include "../auxiliary/Sha256.h"
 #include "../linalg/MpiContext.h"
 #include "../potentials/RgpotFactory.h"
+#include "gpr_resolved_schema.h"
 #include "gpridge_version.h"
 
 namespace gpr::cli {
@@ -61,8 +60,7 @@ toml::table stringTable(const std::map<std::string, std::string>& values)
 }
 
 // The schema covers strings, arrays of strings and tables of strings.
-void validate(const toml::node& node, const Json& rule,
-              const std::string& key)
+void validate(const toml::node& node, const Json& rule, const std::string& key)
 {
     if (rule.contains("enum")) {
         const auto& allowed = rule.at("enum");
@@ -112,7 +110,8 @@ ResolvedRun decode(const toml::table& root)
     run.oracle_calls = requireText(root.get("oracle_calls"), "oracle_calls");
     const auto* args = root["argv"].as_array();
     if (!args || args->empty() ||
-        args->size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        args->size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max()))
         throw std::invalid_argument("invalid argument list");
     for (const auto& arg: *args)
         run.argv.push_back(requireText(&arg, "argv"));
@@ -319,9 +318,8 @@ void DriverRecord::prepare(const std::string& output,
                            const std::vector<std::string>& inputs, bool writer)
 {
     if (!writer && !replaying()) return;
-    std::sort(fields.begin(), fields.end(), [](const auto& a, const auto& b) {
-        return a.key < b.key;
-    });
+    std::sort(fields.begin(), fields.end(),
+              [](const auto& a, const auto& b) { return a.key < b.key; });
     run_.fields = std::move(fields);
     run_.seed_origin = "default";
     for (const auto& field: run_.fields) {
@@ -345,8 +343,10 @@ void DriverRecord::prepare(const std::string& output,
     if (replaying()) {
         if (saved_.digests != run_.digests)
             throw std::invalid_argument("input digest changed since recording");
-        if (saved_.seed != run_.seed || saved_.fields.size() != run_.fields.size())
-            throw std::invalid_argument("resolved seed or parameter set changed");
+        if (saved_.seed != run_.seed ||
+            saved_.fields.size() != run_.fields.size())
+            throw std::invalid_argument(
+                "resolved seed or parameter set changed");
         for (std::size_t i = 0; i < run_.fields.size(); ++i) {
             const auto& field = run_.fields[i];
             if (field.key != saved_.fields[i].key ||

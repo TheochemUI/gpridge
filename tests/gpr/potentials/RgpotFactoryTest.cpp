@@ -141,7 +141,8 @@ TEST(RgpotFactory, ANumberIsTheWholeText)
     for (const char* text: {"", " 2", "2 ", "2a", "1,5", "nan", "inf", "1e999",
                             "e5", "0x", "--2", "2 3"}) {
         SCOPED_TRACE(text);
-        const std::string message = refusal(lennardJonesRequest({{"u0", text}}));
+        const std::string message =
+            refusal(lennardJonesRequest({{"u0", text}}));
         EXPECT_NE(message.find("'u0'"), std::string::npos) << message;
     }
     for (const char* text: {"0", "-2", "-0.0"}) {

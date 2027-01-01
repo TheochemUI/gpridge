@@ -10453,8 +10453,7 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
                   stable_tolerance);
         EXPECT_GT(std::abs(measured - (expected - curvature_resolution)),
                   stable_tolerance);
-        EXPECT_GT(std::abs(measured - expected_independent),
-                  stable_tolerance);
+        EXPECT_GT(std::abs(measured - expected_independent), stable_tolerance);
     }
 }
 

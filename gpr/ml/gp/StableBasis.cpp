@@ -4620,8 +4620,7 @@ Eigen::VectorXd StableBasisND::posteriorMeanWeights(
     if (alpha.size() != Psi_.rows() || !std::isfinite(dropped_s2_max_))
         throw std::invalid_argument(
             "posterior mean weights do not match the stable basis");
-    if (dropped_s2_max_ > 0.0 || Psi_.cols() == Psi_.rows())
-        return alpha;
+    if (dropped_s2_max_ > 0.0 || Psi_.cols() == Psi_.rows()) return alpha;
     Eigen::VectorXd coefficients = Psi_.transpose() * alpha;
     coefficients += Psi_.transpose() * (alpha - Psi_ * coefficients);
     return Psi_ * coefficients;
@@ -4903,7 +4902,8 @@ double affineResidualTail(double squared_radius)
     const double x = 2.0 * squared_radius;
     if (x >= 48.0) return 1.0;
     if (x >= 1.0 / 16.0)
-        return std::fma(-x, rgsafemath_exp_scalar(-x), -rgsafemath_expm1_certified(-x));
+        return std::fma(-x, rgsafemath_exp_scalar(-x),
+                        -rgsafemath_expm1_certified(-x));
 
     // Integrate the exponential series through degree eight. For this
     // interval the first omitted term is below binary64 unit roundoff

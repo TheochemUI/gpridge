@@ -835,8 +835,8 @@ TEST(ReadConLoaderTest,
             gpr::geometry::tryParseEnvironmentDescriptorSpec(spec, kind));
         gpr::geometry::EnvironmentAtomTypesOptions opts;
         opts.descriptor = kind;
-        const auto assigned =
-            gpr::geometry::assignEnvironmentAtomTypes({reactant, product}, opts);
+        const auto assigned = gpr::geometry::assignEnvironmentAtomTypes(
+            {reactant, product}, opts);
         ASSERT_EQ(assigned.types.size(), 5u);
         ASSERT_EQ(assigned.base_types.size(), 5u);
         // Transferring H (index 2) is reactive; spectator hydrogens (3, 4)

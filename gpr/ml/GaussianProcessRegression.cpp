@@ -979,8 +979,8 @@ void GaussianProcessRegression::reduceTiedLengthScaleGradient(
             ties.leader[t] == t ? sum[static_cast<std::size_t>(t)] : 0.0;
 }
 
-void GaussianProcessRegression::setPhysicalPriorMeans(
-    bool zbl, bool morse, const std::string& spec)
+void GaussianProcessRegression::setPhysicalPriorMeans(bool zbl, bool morse,
+                                                      const std::string& spec)
 {
     if (zbl == use_zbl_prior_mean_ && morse == use_ff_prior_mean_ &&
         spec == prior_mean_potential_)
@@ -998,14 +998,14 @@ void GaussianProcessRegression::configurePhysicalPriorMeans(
             "prior mean");
 
     // Validate the complete choice before touching a fitted posterior.
-    auto zbl_mean = zbl ? std::make_unique<priors::ZBLPriorMean>(frame)
-                        : nullptr;
-    auto ff_mean = morse ? std::make_unique<priors::MorsePriorMean>(frame)
-                         : nullptr;
-    auto potential = spec.empty()
-                         ? nullptr
-                         : std::make_unique<priors::PotentialPriorMean>(frame,
-                                                                        spec);
+    auto zbl_mean =
+        zbl ? std::make_unique<priors::ZBLPriorMean>(frame) : nullptr;
+    auto ff_mean =
+        morse ? std::make_unique<priors::MorsePriorMean>(frame) : nullptr;
+    auto potential =
+        spec.empty()
+            ? nullptr
+            : std::make_unique<priors::PotentialPriorMean>(frame, spec);
     if (zbl_mean && !zbl_mean->active()) zbl_mean.reset();
     if (ff_mean && !ff_mean->active()) ff_mean.reset();
     if (potential && !potential->active()) potential.reset();
@@ -1856,9 +1856,11 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     laplace_posterior_.reset();
 }
 
-void GaussianProcessRegression::setSearchProfile(
-    GPModelProfile profile, int curvature_rows, int posterior_rows,
-    int features, double force_tol_fraction)
+void GaussianProcessRegression::setSearchProfile(GPModelProfile profile,
+                                                 int curvature_rows,
+                                                 int posterior_rows,
+                                                 int features,
+                                                 double force_tol_fraction)
 {
     if (features < -1)
         throw std::invalid_argument(

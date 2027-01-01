@@ -647,8 +647,8 @@ EigenMatrix GaussianProcessRegression::trainingLowerForTesting() const
         const auto& state = backend().distributed();
         if (!state.cached_L_owned_by(this) || state.cached_n() <= 0) return {};
         const int n = state.cached_n();
-        EigenMatrix lower = state.gather(state.cached_L(), state.cached_L_desc(),
-                                         n, n, true);
+        EigenMatrix lower =
+            state.gather(state.cached_L(), state.cached_L_desc(), n, n, true);
         lower.template triangularView<Eigen::StrictlyUpper>().setZero();
         return lower;
     }
@@ -909,8 +909,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // The descriptor shortcut assembles the full cross covariance for a
     // nonzero constant prior. Center first if that sum would lose the signal.
     const Eigen::VectorXd reference = predictionEnergyReference();
-    const bool translate = reference.size() > 0 && reference.size() == a.size() &&
-                           b.size() == a.size();
+    const bool translate = reference.size() > 0 &&
+                           reference.size() == a.size() && b.size() == a.size();
     if (!translate && descriptor_predictor_ready_ && !use_hssvd_backend_ &&
         hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
         hssvd_train_qtil_.rows() > 0) {
@@ -943,8 +943,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     const auto _t0 = std::chrono::steady_clock::now();
     if (!translate)
         accumulateCrossCovarianceMatVecLocal(
-            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-            a_unpermuted, EG_R_local,
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+            *const_cov_fun, a_unpermuted, EG_R_local,
             scalapack_state_->training_cholesky_is_distributed, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
@@ -1170,8 +1170,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     EG_R = EG_R_local;
 #else
     if (translate)
-        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind,
-                                      KK, false);
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                                      false);
     else
         evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
@@ -1207,7 +1207,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // covariance column cancels the constant before contraction.
         const double pivot =
             std::sqrt(const_cov_fun->getConstSigma2() + reference(0));
-        const double origin = std::fma(pivot, b(0), -safemath::dot2(reference, a));
+        const double origin =
+            std::fma(pivot, b(0), -safemath::dot2(reference, a));
         EG_R.head(N_im).array() += origin;
     }
 

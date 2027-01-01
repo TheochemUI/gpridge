@@ -63,7 +63,8 @@ inline VibrationalStencil vibrationalStencilFromInt(int value)
     if (value == static_cast<int>(VibrationalStencil::Lanczos))
         return VibrationalStencil::Lanczos;
     throw std::invalid_argument(
-        "vibrational_stencil must be 0 (full), 1 (vibrational), or 2 (lanczos)");
+        "vibrational_stencil must be 0 (full), 1 (vibrational), or 2 "
+        "(lanczos)");
 }
 
 }  // namespace gpr::optim

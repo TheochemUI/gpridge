@@ -1622,9 +1622,9 @@ std::vector<int> GaussianProcessRegression::selectDppObservationRows(
             } else if (!std::isfinite(dij)) {
                 d = dji;
             }
-            const double entry =
-                std::isfinite(d) ? magn * safemath::expScalar(-0.5 * d * d)
-                                 : 0.0;
+            const double entry = std::isfinite(d)
+                                     ? magn * safemath::expScalar(-0.5 * d * d)
+                                     : 0.0;
             kernel(i, j) = entry;
             kernel(j, i) = entry;
         }

@@ -93,14 +93,19 @@ def main() -> int:
     source = subprojects / "rgpot"
     if source.is_dir():
         if (source / ".git").exists():
-            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True)
+            head = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=source, text=True
+            )
             if head.strip() != revision:
                 print(f"rgpot checkout differs from {revision}", file=sys.stderr)
                 return 1
         helper = source / "tools" / "aoti" / "src" / "rgpot_aoti" / "__init__.py"
         loaded = Path(sys.modules[clear_pt2_execstack.__module__].__file__).resolve()
         digest = "9370364b18b90ea907e4c72b5128cb4dfdf31008529cc3389d1bd0d01fc61e27"
-        if loaded != helper.resolve() or hashlib.sha256(loaded.read_bytes()).hexdigest() != digest:
+        if (
+            loaded != helper.resolve()
+            or hashlib.sha256(loaded.read_bytes()).hexdigest() != digest
+        ):
             print(f"unexpected AOTI helper {loaded}", file=sys.stderr)
             return 1
         uma = source / "CppCore" / "rgpot" / "UmaPot"

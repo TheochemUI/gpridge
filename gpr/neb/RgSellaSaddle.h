@@ -53,14 +53,13 @@ public:
         cfg.force_tol = force_tol > 0.0 ? force_tol : 1e-3;
         cfg.force_gate = static_cast<rgsaddle_force_gate_t>(force_gate);
         cfg.order = order > 0 ? order : 1;
-        auto* candidate =
-            fixed != nullptr
-                ? client.sellaSaddleCreateAutoInternalFrozen(
-                      &cfg, n_atoms, position, masses, elements, cell, fixed,
-                      topology)
-                : client.sellaSaddleCreateAutoInternal(
-                      &cfg, n_atoms, position, masses, elements, cell,
-                      topology);
+        auto* candidate = fixed != nullptr
+                              ? client.sellaSaddleCreateAutoInternalFrozen(
+                                    &cfg, n_atoms, position, masses, elements,
+                                    cell, fixed, topology)
+                              : client.sellaSaddleCreateAutoInternal(
+                                    &cfg, n_atoms, position, masses, elements,
+                                    cell, topology);
         if (!candidate) return false;
         resetHandle(candidate, n_atoms);
         internal_ = true;
@@ -75,7 +74,8 @@ public:
                                              3 * nAtoms()) == RGSADDLE_OK;
     }
 
-    /// @brief Seed the session's Hessian with a 3N Cartesian mode and curvature.
+    /// @brief Seed the session's Hessian with a 3N Cartesian mode and
+    /// curvature.
     bool seedMode(const double* mode, double curvature)
     {
         if (!rawHandle() || !mode) return false;

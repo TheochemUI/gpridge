@@ -1381,8 +1381,7 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     if (prior != nullptr && posterior_diagonal != nullptr) {
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
-        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m,
-                                         st);
+        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m, st);
     }
 
     const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);

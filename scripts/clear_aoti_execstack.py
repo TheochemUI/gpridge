@@ -15,7 +15,14 @@ import sys
 from pathlib import Path
 
 # Configured trees include the helper, including on offline compute nodes.
-source = Path(__file__).resolve().parents[1] / "subprojects" / "rgpot" / "tools" / "aoti" / "src"
+source = (
+    Path(__file__).resolve().parents[1]
+    / "subprojects"
+    / "rgpot"
+    / "tools"
+    / "aoti"
+    / "src"
+)
 if source.is_dir():
     sys.path.insert(0, str(source))
 

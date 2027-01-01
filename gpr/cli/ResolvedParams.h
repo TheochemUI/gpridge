@@ -65,7 +65,10 @@ public:
     DriverRecord(const DriverRecord&) = delete;
     DriverRecord& operator=(const DriverRecord&) = delete;
 
-    [[nodiscard]] bool replaying() const noexcept { return !saved_.argv.empty(); }
+    [[nodiscard]] bool replaying() const noexcept
+    {
+        return !saved_.argv.empty();
+    }
     /// @brief Verify replay inputs and effective parameters before any search.
     void prepare(const std::string& output, std::vector<ResolvedField> fields,
                  const std::vector<std::string>& inputs, bool writer);

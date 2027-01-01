@@ -229,7 +229,9 @@ def test_wheel_metadata_is_a_single_meson_python_record(wheel_path):
 
 
 @pytest.mark.slow
-def test_wheel_install_finds_the_embedded_sbom(tmp_path: Path, wheel_path: Path) -> None:
+def test_wheel_install_finds_the_embedded_sbom(
+    tmp_path: Path, wheel_path: Path
+) -> None:
     site = tmp_path / "site"
     subprocess.run(
         [

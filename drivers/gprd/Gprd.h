@@ -425,8 +425,8 @@ struct CliArgs {
     std::string hyperparameter_mode;  // --hyperparameter-mode
                                       // scg|inla|map_lbfgs|rgmin_scg
     std::string
-        hyperparameter_objective;   // --hyperparameter-objective nlml|loo
-    bool use_hssvd = true;          // --gp-hssvd: stable-basis GP solver
+        hyperparameter_objective;  // --hyperparameter-objective nlml|loo
+    bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
     bool use_hssvd_provided = false;
     bool principled_nugget = true;  // --principled-nugget: shared NEB default
     bool principled_nugget_provided = false;

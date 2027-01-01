@@ -26,7 +26,8 @@ inline CentralCompositeDesign mapCentralComposite(
     bool include_corners, std::vector<Eigen::VectorXd>& points)
 {
     if (scale.rows() != mode.size() || scale.cols() == 0) {
-        throw std::invalid_argument("CCD scale must map directions into the mode");
+        throw std::invalid_argument(
+            "CCD scale must map directions into the mode");
     }
     ::gpr::rgmin_abi::requireCompatibleLibrary();
     const auto q = static_cast<std::size_t>(scale.cols());
@@ -44,7 +45,8 @@ inline CentralCompositeDesign mapCentralComposite(
     for (std::size_t i = 0; i < count; ++i) {
         if (rgmin_ccd_point(q, resolved, include_corners, i, z.data(), q) !=
             RGMIN_SUCCESS) {
-            throw std::runtime_error("rgmin rejected a point in its CCD layout");
+            throw std::runtime_error(
+                "rgmin rejected a point in its CCD layout");
         }
         points.emplace_back(mode + scale * z);
     }

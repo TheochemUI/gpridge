@@ -5236,7 +5236,8 @@ TEST(OCINEBControllerTest, FreshDimerUsesBandFitBeforeTheFirstObservation)
 
     auto* gp = dimer.getGPRModel();
     ASSERT_NE(gp, nullptr);
-    EXPECT_EQ(gp->getHyperparameterOptimizationMode(), band.hyperparameter_mode);
+    EXPECT_EQ(gp->getHyperparameterOptimizationMode(),
+              band.hyperparameter_mode);
     EXPECT_EQ(gp->getHyperparameterObjectiveMode(),
               gpr::HyperparameterObjectiveMode::NLML);
     EXPECT_EQ(gp->getModelProfile(), band.model_profile);

@@ -1026,8 +1026,8 @@ TEST(PotentialWrapperTest, AnalyticHvpForwardingAndComposition)
     EXPECT_DOUBLE_EQ(hv[1], -3.0);
     EXPECT_DOUBLE_EQ(hv[2], 6.0);
 
-    auto routed = pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(
-        base);
+    auto routed =
+        pot::PotentialWrapper::routeEnergyUncertaintyToForceChannel(base);
     ASSERT_TRUE(routed.hasHvp());
     std::fill_n(hv, 3, 0.0);
     routed.hvp(1, positions, types, direction, hv, box);

@@ -591,12 +591,11 @@ const std::vector<Entry>& entries()
         {"cuh2", {}, {}, "rgpot CuH2 or Fortran kernels"},
 #endif
 #ifdef RGPOT_HAS_FORTRAN_POTS
-#define FORTRAN_ENTRY(name, aliases, type)                                \
-    {name, aliases,                                                       \
-     [](const RgpotRequest&, Parameters&) -> Constructor {                \
-         return                                                           \
-             [] { return std::make_unique<rgpot::fortranpots::type>(); }; \
-     },                                                                   \
+#define FORTRAN_ENTRY(name, aliases, type)                                   \
+    {name, aliases,                                                          \
+     [](const RgpotRequest&, Parameters&) -> Constructor {                   \
+         return [] { return std::make_unique<rgpot::fortranpots::type>(); }; \
+     },                                                                      \
      ""}
 #else
 #define FORTRAN_ENTRY(name, aliases, type)            \
@@ -643,7 +642,8 @@ const std::vector<Entry>& entries()
              c.charge = p.get("charge", c.charge);
              c.uhf = p.get("uhf", c.uhf);
              requirePositiveParameter("accuracy", c.accuracy);
-             requirePositiveParameter("electronic_temperature", c.electronic_temperature);
+             requirePositiveParameter("electronic_temperature",
+                                      c.electronic_temperature);
              requirePositiveParameter("max_iterations", c.max_iterations);
              if (c.uhf < 0)
                  throw std::invalid_argument("uhf must be nonnegative");
@@ -675,7 +675,8 @@ const std::vector<Entry>& entries()
              c.charge = p.get("charge", c.charge);
              c.uhf = p.get("uhf", c.uhf);
              requirePositiveParameter("accuracy", c.accuracy);
-             requirePositiveParameter("electronic_temperature", c.electronic_temperature);
+             requirePositiveParameter("electronic_temperature",
+                                      c.electronic_temperature);
              requirePositiveParameter("max_iterations", c.max_iterations);
              if (c.uhf < 0)
                  throw std::invalid_argument("uhf must be nonnegative");

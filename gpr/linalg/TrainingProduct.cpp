@@ -279,10 +279,10 @@ bool tryCertifiedTrainingGram(ConstProductMatrix x, ProductMatrix out,
     {
         std::lock_guard lock(state->execution);
         char error[1024]{};
-        const int rc = state->gram_filter(
-            state->workspace, n, k, x.data(), x.outerStride(),
-            correction ? 1 : 0, out.data(), out.outerStride(), &undecided,
-            error, sizeof(error));
+        const int rc = state->gram_filter(state->workspace, n, k, x.data(),
+                                          x.outerStride(), correction ? 1 : 0,
+                                          out.data(), out.outerStride(),
+                                          &undecided, error, sizeof(error));
         if (rc != 0) {
             throw std::runtime_error(
                 error[0] ? error : "rgsafemath_gram_filter_v1 failed");

@@ -370,7 +370,8 @@ TEST(KokkosFactor, PosteriorVarianceDiagonalReadsTheResidentFactor)
     EXPECT_LT((variance - expected).cwiseAbs().maxCoeff(), 1e-12);
     const Eigen::VectorXd norms = solver.quadraticDiagonal(cross);
     EXPECT_LT((prior - norms - variance).cwiseAbs().maxCoeff(), 1e-12);
-    const Eigen::VectorXd again = solver.posteriorVarianceDiagonal(cross, prior);
+    const Eigen::VectorXd again =
+        solver.posteriorVarianceDiagonal(cross, prior);
     EXPECT_EQ(variance, again);
 }
 

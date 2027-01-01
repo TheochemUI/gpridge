@@ -1991,8 +1991,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
 #if defined(GPR_HAS_RGDESC)
-    const bool use_ace = environment_residual_descriptor_ ==
-                         EnvironmentResidualDescriptor::Ace;
+    const bool use_ace =
+        environment_residual_descriptor_ == EnvironmentResidualDescriptor::Ace;
     const auto descriptor = ActiveEnvironmentDescriptor::forConfiguration(
         atoms_config, 4.0, true,
         use_ace ? RgdescEnvironmentDescriptor::Kind::Ace
@@ -4314,7 +4314,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             target_signal.add(residual_self(channel, channel));
             for (Eigen::Index row = 0; row < whitened.rows(); ++row)
                 target_pivot.addProduct(-whitened(row, source),
-                                                  whitened(row, source));
+                                        whitened(row, source));
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -4329,8 +4329,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     // negative.
     if (!linalg::acceptStablePosteriorVariance(
             target_variance, target_signal.value(),
-            target_variance < 0.0 ? state.posterior.schurRelativeError()
-                                  : 0.0))
+            target_variance < 0.0 ? state.posterior.schurRelativeError() : 0.0))
         return std::nullopt;
     return jointObservationVarianceReduction(std::move(candidate),
                                              target_candidate, target_variance,

@@ -1494,8 +1494,8 @@ TEST(TomlConfigLoader, RejectsTheRetiredPosteriorArithmeticKey)
 {
     for (const char* value: {"true", "false", "1.5"}) {
         const auto path = writeTempToml(
-            std::string("[uncertainty]\nstable_posterior_variance = ") +
-            value + "\n");
+            std::string("[uncertainty]\nstable_posterior_variance = ") + value +
+            "\n");
         capnp::MallocMessageBuilder message;
         EXPECT_ANY_THROW(gpr::io::loadInputParametersFromToml(path, message));
         std::remove(path.c_str());
@@ -1637,7 +1637,8 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
 
 TEST(TomlConfigLoader, BandVibrationalStencilLanczosRoundTrips)
 {
-    const auto path = writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
+    const auto path =
+        writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
     capnp::MallocMessageBuilder message;
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
     std::remove(path.c_str());

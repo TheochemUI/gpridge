@@ -43,9 +43,7 @@ def _prepared(rows, energy, gradient):
 
 
 def test_contradicting_geometries_keep_the_scales():
-    rows = np.array(
-        [[0.0, 0.0, 0.0, 0.2, 0.0, 0.0], [0.0, 0.0, 0.0, 0.2, 0.0, 0.0]]
-    )
+    rows = np.array([[0.0, 0.0, 0.0, 0.2, 0.0, 0.0], [0.0, 0.0, 0.0, 0.2, 0.0, 0.0]])
     model, obs = _prepared(rows, [0.0, 1.0], np.zeros((2, 6)))
     model.optimize(obs)
     failed, reason, _likelihood, scales = model.fit_kept()
@@ -70,9 +68,7 @@ def test_constant_energy_keeps_the_scales():
 
 
 def test_nonfinite_energy_is_rejected_before_the_fit():
-    rows = np.array(
-        [[0.0, 0.0, 0.0, 0.2, 0.0, 0.0], [0.1, 0.0, 0.0, 0.3, 0.0, 0.0]]
-    )
+    rows = np.array([[0.0, 0.0, 0.0, 0.2, 0.0, 0.0], [0.1, 0.0, 0.0, 0.3, 0.0, 0.0]])
     energy = np.array([0.0, np.nan])
     with pytest.raises(gpridge.GPRidgeError, match="finite"):
         _prepared(rows, energy, np.zeros((2, 6)))
@@ -107,9 +103,7 @@ def test_minimize_on_a_named_potential_returns():
     atoms.is_frozen = np.zeros((1, 2), dtype=np.uint8)
     pot = potential_from_name("lj", "")
     try:
-        _x, energy, _g, _converged, calls = minimize_potential(
-            pot, z, box, x, atoms, 1
-        )
+        _x, energy, _g, _converged, calls = minimize_potential(pot, z, box, x, atoms, 1)
     except gpridge.NotConvergedError:
         return
     assert np.isfinite(energy)

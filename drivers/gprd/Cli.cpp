@@ -317,17 +317,17 @@ CliArgs parseCli(int argc, char** argv)
                        args.gp_environment_residuals =
                            parseCliBool("--gp-environment-residuals", value);
                    }));
-    parser.add(
-        Option("--gp-environment-residual-descriptor")
-            .argName("DESC")
-            .help("atomic environment descriptor used when "
-                  "--gp-environment-residuals is enabled (soap or ace; "
-                  "ACE requires rgdesc; default soap)")
-            .handler([&](std::string_view value) {
-                (void)gpr::GaussianProcessRegression::
-                    environmentResidualDescriptorFromName(value);
-                args.gp_environment_residual_descriptor = std::string(value);
-            }));
+    parser.add(Option("--gp-environment-residual-descriptor")
+                   .argName("DESC")
+                   .help("atomic environment descriptor used when "
+                         "--gp-environment-residuals is enabled (soap or ace; "
+                         "ACE requires rgdesc; default soap)")
+                   .handler([&](std::string_view value) {
+                       (void)gpr::GaussianProcessRegression::
+                           environmentResidualDescriptorFromName(value);
+                       args.gp_environment_residual_descriptor =
+                           std::string(value);
+                   }));
     parser.add(
         Option("--gp-metric-kernel")
             .argName("CHART")

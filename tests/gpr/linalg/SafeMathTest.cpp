@@ -1330,10 +1330,10 @@ TEST(SafeMathTest, PackedCholeskyBorderAndCertifiedGreedyDpp)
     Eigen::MatrixXd bad_diag(1, 1);
     bad_diag << -1.0;
     Eigen::MatrixXd bad_cross = Eigen::MatrixXd::Zero(1, 5);
-    EXPECT_THROW(bordered.border(bad_cross.data(),
-                                 packLowerRowMajor(bad_diag).data(), 1,
-                                 SpdFactor::col_major),
-                 std::runtime_error);
+    EXPECT_THROW(
+        bordered.border(bad_cross.data(), packLowerRowMajor(bad_diag).data(), 1,
+                        SpdFactor::col_major),
+        std::runtime_error);
     EXPECT_EQ(bordered.dimension(), 5u);
     EXPECT_EQ(bordered.lower(SpdFactor::col_major),
               full_dense.lower(SpdFactor::col_major));
@@ -1440,11 +1440,13 @@ TEST(SafeMathTest, AdaptiveSpdQueriesNoiseFloorAndDualGate)
     //    solution x = b - u (u^T b) / (1 + u^T u) is known in closed form.
     const int n = 8;
     Eigen::VectorXd u(n);
-    for (int i = 0; i < n; ++i) u(i) = 1.0e4 * static_cast<double>(i + 1);
+    for (int i = 0; i < n; ++i)
+        u(i) = 1.0e4 * static_cast<double>(i + 1);
     const Eigen::MatrixXd a_sm =
         Eigen::MatrixXd::Identity(n, n) + u * u.transpose();
     Eigen::VectorXd b_sm(n);
-    for (int i = 0; i < n; ++i) b_sm(i) = static_cast<double>((i + 1) * (i + 1));
+    for (int i = 0; i < n; ++i)
+        b_sm(i) = static_cast<double>((i + 1) * (i + 1));
     Eigen::MatrixXd q_sm(n, 3);
     for (int i = 0; i < n; ++i) {
         q_sm(i, 0) = static_cast<double>(i + 1);

@@ -402,19 +402,20 @@ void populateBand(const toml::table& root, WireBindings& bindings,
             neb.setIrcSaddleHessian(
                 wireEnum<gpr::schema::IrcSaddleHessian>(name));
         });
-    setIfPresent<std::string>(*band, "vibrational_stencil", [&](const std::string& raw) {
-        if (lowerCase(raw) == "lanczos") {
-            neb.setVibrationalStencil(
-                gpr::schema::VibrationalStencil::LANCZOS);
-            return;
-        }
-        bindings.bind<std::string>(
-            "gpridge.bandExtensions.vibrationalStencil",
-            [neb](const auto& name) mutable {
+    setIfPresent<std::string>(
+        *band, "vibrational_stencil", [&](const std::string& raw) {
+            if (lowerCase(raw) == "lanczos") {
                 neb.setVibrationalStencil(
-                    wireEnum<gpr::schema::VibrationalStencil>(name));
-            });
-    });
+                    gpr::schema::VibrationalStencil::LANCZOS);
+                return;
+            }
+            bindings.bind<std::string>(
+                "gpridge.bandExtensions.vibrationalStencil",
+                [neb](const auto& name) mutable {
+                    neb.setVibrationalStencil(
+                        wireEnum<gpr::schema::VibrationalStencil>(name));
+                });
+        });
     bindings.setIfPresent<double>(
         *band, "converged_force",
         "band.convergence.forceToleranceEvPerAngstrom",

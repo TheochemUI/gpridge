@@ -181,7 +181,8 @@ bool subtractStableBasisProjectedCrossCovariance(
     const auto [Z, R] = project(Kstar, left_queries);
     const auto [right_Z, right_R] = project(Kright, right_queries);
     K_post = prior;
-    K_post.noalias() -= Z.transpose() * inv_projected.matrix().asDiagonal() * right_Z;
+    K_post.noalias() -=
+        Z.transpose() * inv_projected.matrix().asDiagonal() * right_Z;
     const double w_c = basis.covarianceComplementWeight(sigma2_eff);
     if (w_c > 0.0) K_post.noalias() -= w_c * (R.transpose() * right_R);
     return K_post.allFinite();
@@ -322,8 +323,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     V = observationKernelDiagonal(image1.R, !translate);
 #ifndef GPR_LINALG_SCALAPACK
     if (translate) {
-        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind,
-                                      KK, false);
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                                      false);
         KK = permuteTrainingRows(KK);
         for (Eigen::Index j = 0; j < image1.R.rows(); ++j) {
             V(j) = difference(V(j), KK(0, j));
@@ -678,9 +679,9 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             return false;
         const double total_sigma2 = totalPosteriorNoiseVariance();
         const Eigen::VectorXd diagonal =
-            hssvd_basis_.stableRangePosteriorDiagonal(
-                Kstar, prior_diag, prior_diag, total_sigma2,
-                /*check_variance=*/false);
+            hssvd_basis_.stableRangePosteriorDiagonal(Kstar, prior_diag,
+                                                      prior_diag, total_sigma2,
+                                                      /*check_variance=*/false);
         if (diagonal.size() != n || !diagonal.allFinite()) return false;
         Eigen::VectorXd var_full = Eigen::VectorXd::Zero(n * (D + 1));
         var_full.head(n) = diagonal;
@@ -1065,9 +1066,9 @@ void GaussianProcessRegression::
         variance_subset_factor_, left_cross);
     const Eigen::VectorXd prior = observationKernelDiagonal(left);
     diagonal = linalg::borderedCholeskyDiagonalWith(prior, whitened, [&] {
-        return varianceSubsetSchurRelativeError(
-            *variance_subset_backend_, variance_subset_factor_,
-            variance_subset_rows_.rows());
+        return varianceSubsetSchurRelativeError(*variance_subset_backend_,
+                                                variance_subset_factor_,
+                                                variance_subset_rows_.rows());
     });
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
                              cross, /*serial_per_rank=*/true);
@@ -1158,7 +1159,8 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
     evaluateCovarianceMatrix(rows, rows, indices, indices, prior,
                              /*serial_per_rank=*/true);
     if (spectral) {
-        const double signal = linalg::exactCovarianceAction(prior, weights).value();
+        const double signal =
+            linalg::exactCovarianceAction(prior, weights).value();
         const Eigen::VectorXi training_channels =
             hssvdTrainingChannelsForQueries(positions);
         if (training_channels.size() == weights.size() &&
@@ -1168,8 +1170,10 @@ GaussianProcessRegression::calculateBackgroundObservationFunctionalVariance(
             EigenMatrix covariance;
             calculateBackgroundObservationPosteriorCovariance(
                 positions, covariance, false);
-            double variance = linalg::exactCovarianceAction(covariance, weights).value();
-            linalg::requireStablePosteriorVariance(variance, signal * variance_scale2);
+            double variance =
+                linalg::exactCovarianceAction(covariance, weights).value();
+            linalg::requireStablePosteriorVariance(variance,
+                                                   signal * variance_scale2);
             return variance;
         }
         if (!assembleHssvdDualFullCrossCovariance(positions, cross, nullptr))
@@ -1352,8 +1356,8 @@ void GaussianProcessRegression::
                 K_post = hssvd_basis_.posteriorVarianceDiagonal(
                     cross_covariance, prior.col(0), total_sigma2);
             } else if (!subtractStableBasisProjectedCovariance(
-                           hssvd_basis_, cross_covariance, prior,
-                           total_sigma2, K_post, n_query)) {
+                           hssvd_basis_, cross_covariance, prior, total_sigma2,
+                           K_post, n_query)) {
                 throw linalg::StableVarianceError(
                     "HS-SVD covariance reduction failed");
             }
@@ -1362,15 +1366,14 @@ void GaussianProcessRegression::
             if (diagonal_only) {
                 Eigen::VectorXd diagonal = K_post.col(0);
                 if (!applyHssvdTrainingRowLatentVariance(
-                        positions, diagonal, total_sigma2, nullptr,
-                        &replaced))
+                        positions, diagonal, total_sigma2, nullptr, &replaced))
                     throw linalg::StableVarianceError(
                         "stable posterior variance: the training-row "
                         "identity failed");
                 K_post = diagonal;
             } else {
-                applyHssvdTrainingRowLatentCovariance(
-                    positions, K_post, total_sigma2, &replaced);
+                applyHssvdTrainingRowLatentCovariance(positions, K_post,
+                                                      total_sigma2, &replaced);
             }
         }
     } else if (!hasTrainingCholeskyFactor(R_matrix.rows())) {
@@ -1400,8 +1403,8 @@ void GaussianProcessRegression::
                 ? rigid_deflation_.projectRows(cross_covariance)
                 : cross_covariance;
         if (diagonal_only) {
-            K_post = trainingSolver().posteriorVarianceDiagonal(
-                cross_proj, prior.col(0));
+            K_post = trainingSolver().posteriorVarianceDiagonal(cross_proj,
+                                                                prior.col(0));
         } else {
             const EigenMatrix solved =
                 trainingSolver().whitenColumns(cross_proj);

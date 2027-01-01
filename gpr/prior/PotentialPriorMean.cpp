@@ -48,7 +48,8 @@ pot::PotentialSelection parseSpec(const std::string& spec)
     const std::string body = text.substr(colon + 1);
     parsed.parameters = pot::parsePotentialParameters(body);
     if (parsed.parameters.empty())
-        throw std::invalid_argument("prior-mean potential parameters are empty");
+        throw std::invalid_argument(
+            "prior-mean potential parameters are empty");
     return parsed;
 }
 
@@ -58,8 +59,7 @@ struct PotentialPriorMean::Impl {
     std::string spec;
     std::string canonical;
     std::map<std::string, std::string> parameters;
-    explicit Impl(pot::PotentialWrapper wrapped)
-        : potential(std::move(wrapped))
+    explicit Impl(pot::PotentialWrapper wrapped) : potential(std::move(wrapped))
     {
     }
 
@@ -121,7 +121,8 @@ PotentialPriorMean::PotentialPriorMean(const AtomsConfiguration& config,
     pot::RgpotRequest request;
     request.potential = parsed.name;
     request.parameters = std::move(parsed.parameters);
-    std::shared_ptr<rgpot::PotentialBase> owned = pot::makeRgpotPotential(request);
+    std::shared_ptr<rgpot::PotentialBase> owned =
+        pot::makeRgpotPotential(request);
     impl_ = std::make_unique<Impl>(
         pot::PotentialWrapper::from_rgpot(std::move(owned)));
     impl_->spec = trim(spec);
@@ -274,7 +275,8 @@ void PotentialPriorMean::subtractFromTargets(const Coord& positions,
     if (targets.size() < required) return;
     for (Eigen::Index row = 0; row < positions.rows(); ++row) {
         const Evaluation evaluation = evaluate(positions.row(row));
-        if (!std::isfinite(evaluation.energy) || !evaluation.gradient.allFinite())
+        if (!std::isfinite(evaluation.energy) ||
+            !evaluation.gradient.allFinite())
             throw std::runtime_error(
                 "potential prior mean produced a non-finite target");
         targets(row) -= evaluation.energy;
@@ -360,7 +362,8 @@ bool PotentialPriorMean::matchesOracle(pot::PotentialWrapper& oracle,
     Evaluation actual;
     actual.gradient.resize(geometry.size());
     impl_->scatter(forces, actual);
-    return evaluation.energy == energy && evaluation.gradient == actual.gradient;
+    return evaluation.energy == energy &&
+           evaluation.gradient == actual.gradient;
 }
 
 }  // namespace priors

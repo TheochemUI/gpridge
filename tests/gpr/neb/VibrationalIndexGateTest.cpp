@@ -375,8 +375,8 @@ TEST(VibrationalIndexGate, LanczosRequiresAResolvedPositiveSecondMode)
         SCOPED_TRACE(second);
         const auto gradient = [&](const Eigen::VectorXd& x) -> Eigen::VectorXd {
             const Eigen::Vector3d q = surface.coordinates(x);
-            return surface.vibrational * Eigen::Vector3d(-q(0), second * q(1),
-                                                         q(2));
+            return surface.vibrational *
+                   Eigen::Vector3d(-q(0), second * q(1), q(2));
         };
         const auto measured = gpr::neb::measureVibrationalIndex(
             surface.reference, surface.masses, 1.0e-3, 0.05, gradient, &zero,
@@ -432,8 +432,8 @@ TEST(VibrationalIndexGate, LanczosReportsStiffDiatomicStretchAbovePadding)
     const Eigen::VectorXd center = Eigen::VectorXd::Zero(6);
     int calls = 0;
     const gpr::neb::NEBHvpOracle action =
-        [&](const Eigen::VectorXd&, const Eigen::VectorXd& direction)
-        -> Eigen::VectorXd {
+        [&](const Eigen::VectorXd&,
+            const Eigen::VectorXd& direction) -> Eigen::VectorXd {
         ++calls;
         return 24000.0 * direction;
     };

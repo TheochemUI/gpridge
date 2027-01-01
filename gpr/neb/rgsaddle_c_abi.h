@@ -9,7 +9,8 @@
 
 #define GPR_RGSADDLE_MIN_ABI_MINOR 88
 #if RGSADDLE_ABI_MAJOR != 2 || RGSADDLE_ABI_MINOR < GPR_RGSADDLE_MIN_ABI_MINOR
-#error "gpridge requires rgsaddle ABI 2.88 with frozen auto-internal Sella, batched block-Lanczos HVP/surface certification, and DLPack stepping"
+#error \
+    "gpridge requires rgsaddle ABI 2.88 with frozen auto-internal Sella, batched block-Lanczos HVP/surface certification, and DLPack stepping"
 #endif
 
 // Compatibility names share the runtime's public types and declarations.

@@ -498,11 +498,11 @@ private:
         kernel(i, i) = 1.0;
         for (int j = 0; j < i; ++j) {
             if (!valid[static_cast<std::size_t>(j)]) continue;
-            const double d2 = squaredDistance(rows[static_cast<std::size_t>(i)],
-                                              rows[static_cast<std::size_t>(j)]);
-            const double k = std::isfinite(d2)
-                                 ? safemath::expScalar(-0.5 * d2 * inv2)
-                                 : 0.0;
+            const double d2 =
+                squaredDistance(rows[static_cast<std::size_t>(i)],
+                                rows[static_cast<std::size_t>(j)]);
+            const double k =
+                std::isfinite(d2) ? safemath::expScalar(-0.5 * d2 * inv2) : 0.0;
             kernel(i, j) = k;
             kernel(j, i) = k;
         }
