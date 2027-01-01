@@ -33,7 +33,10 @@ Minor 68 adds =noise_eps_f= to =rgmin_control_t=, the rounding level of the valu
 Minor 43 declares =rgmin_lbfgs_pairs_push_rho=, which =gpr/optimization/LBFGS.cpp= calls to preserve the caller-computed reciprocal curvature.
 Minor 84 adds =rgmin_ccd_layout= and =rgmin_ccd_point=.
 The Laplace and Stein grids map these points into the independent hyperparameter directions.
-GPRidge requires ABI 1.84 or newer within major 1. The C++ header
+Minor 86 adds =rgmin_legendre_rule=. Bayesian quadrature and the spectral
+and quantum element solvers use the same nodes and weights on [-1, 1].
+
+GPRidge requires ABI 1.86 or newer within major 1. The C++ header
 =rgmin/optimize.hpp= must provide =rgmin::TensorHandle=. This handle
 releases the descriptor while GPRidge retains the coordinate buffer.
 A curvature-floor refusal returns =RGMIN_HESSIAN_CURVATURE_REFUSED= (9).
@@ -187,7 +190,7 @@ An installed dependency can report a different compatible version.
 
 #+DOC_OUTPUT:
 #+begin_example
-[startup] abi library=rgmin header=1.84/8 loaded=1.84/8 status=verified
+[startup] abi library=rgmin header=1.87/8 loaded=1.87/8 status=verified
 [startup] abi library=readcon-core header=2.0/0 loaded=2.0/0 status=verified
 [startup] abi library=readcon-db header=1.4/1 loaded=1.4/1 status=verified
 [startup] abi library=rgpot-core header=no_rgpot.h_(rgpot_built_without_the_Rust_core) loaded=no_stamp status=UNVERIFIED

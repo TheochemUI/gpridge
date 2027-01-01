@@ -23,6 +23,7 @@
 #include "gpr/linalg/CholeskyReductions.h"
 #include "gpr/linalg/CovarianceEquilibration.h"
 #include "gpr/linalg/ExactSum.h"
+#include "gpr/linalg/LegendreRule.h"
 #include "gpr/linalg/TeamFactor.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -401,32 +402,6 @@ Factorization factorCovariance(EigenMatrix covariance, double kappa_max)
             "covariance condition number is not finite");
     }
     return {std::move(factor), shifted_max / shifted_min, nugget};
-}
-
-std::pair<Eigen::VectorXd, Eigen::VectorXd> gaussLegendre(int count)
-{
-    if (count <= 0) {
-        throw std::invalid_argument("quadrature node count must be positive");
-    }
-    EigenMatrix jacobi = EigenMatrix::Zero(count, count);
-    for (int row = 1; row < count; ++row) {
-        const double row_f = static_cast<double>(row);
-        const double value = row_f / std::sqrt(4.0 * row_f * row_f - 1.0);
-        jacobi(row - 1, row) = value;
-        jacobi(row, row - 1) = value;
-    }
-    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(jacobi);
-    if (solver.info() != Eigen::Success) {
-        throw std::runtime_error("Gauss-Legendre node construction failed");
-    }
-    Eigen::VectorXd weights =
-        2.0 * solver.eigenvectors().row(0).array().square().transpose();
-    if (solver.eigenvalues().size() != count || weights.size() != count ||
-        !solver.eigenvalues().allFinite() || !weights.allFinite() ||
-        (weights.array() <= 0.0).any()) {
-        throw std::runtime_error("Gauss-Legendre node construction failed");
-    }
-    return {solver.eigenvalues(), weights};
 }
 
 double unitMatern32(double squared_distance)
@@ -953,12 +928,7 @@ public:
                 ? (config_.quad_nodes > 0 ? config_.quad_nodes
                                           : kDefaultQuadratureNodes)
                 : kDefaultQuadratureNodes;
-        const auto [nodes, weights] = gaussLegendre(count);
-        if (nodes.size() != count || weights.size() != count ||
-            !nodes.allFinite() || !weights.allFinite() ||
-            (weights.array() <= 0.0).any()) {
-            throw std::runtime_error("Gauss-Legendre node construction failed");
-        }
+        const auto [nodes, weights] = quadrature::gaussLegendre(count);
         Eigen::VectorXd minimums(config_.dimension);
         Eigen::VectorXd maximums(config_.dimension);
         for (int dim = 0; dim < config_.dimension; ++dim) {
@@ -1955,14 +1925,7 @@ public:
             const double radius =
                 std::sqrt(static_cast<double>(parameter_count) + 2.0);
             const auto [line_nodes, line_weights] =
-                gaussLegendre(kDefaultQuadratureNodes);
-            if (line_nodes.size() != line_weights.size() ||
-                line_nodes.size() <= 0 || !line_nodes.allFinite() ||
-                !line_weights.allFinite() ||
-                (line_weights.array() <= 0.0).any()) {
-                throw std::runtime_error(
-                    "Gauss-Legendre node construction failed");
-            }
+                quadrature::gaussLegendre(kDefaultQuadratureNodes);
             std::vector<Posterior> line;
             for (Eigen::Index node = 0; node < line_nodes.size(); ++node) {
                 const Eigen::VectorXd line_theta =

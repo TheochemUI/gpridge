@@ -1481,6 +1481,7 @@ gpridge_sources = files(
     'gpr/linalg/MpiCommunicator.cpp',
     'gpr/linalg/BackendContext.cpp',
     'gpr/linalg/LocalExecutor.cpp',
+    'gpr/linalg/LegendreRule.cpp',
     'gpr/linalg/LinalgThreads.cpp',
     'gpr/linalg/linop/CostModel.cpp',
     'gpr/linalg/linop/CovarianceSolver.cpp',
@@ -1987,6 +1988,7 @@ int main() {
     (void)&rgmin_sr1_hessian_update;
     (void)&rgmin_ccd_layout;
     (void)&rgmin_ccd_point;
+    (void)&rgmin_legendre_rule;
     static_assert(RGMIN_HESSIAN_CURVATURE_REFUSED != RGMIN_HESSIAN_UPDATE_SKIPPED);
     return tensor ? 1 : 0;
 }
@@ -1998,7 +2000,7 @@ int main() {
         name: 'rgmin tensor ownership, secant updates and quadrature points',
     )
         error(
-            'GPRidge requires the rgmin C ABI checked by gpr/ml/RgminAbi.h, central composite points, distinct curvature refusals and rgmin::TensorHandle. Update rgmin or use --force-fallback-for=rgmin.',
+            'GPRidge requires the rgmin C ABI checked by gpr/ml/RgminAbi.h, central composite points, Legendre quadrature, distinct curvature refusals and rgmin::TensorHandle. Update rgmin or use --force-fallback-for=rgmin.',
         )
     endif
     if rgmin_dep.type_name() == 'internal'
@@ -4783,6 +4785,7 @@ if get_option('do_install')
             'KokkosBackend.h',
             'KokkosFactor.h',
             'KokkosWorkspace.h',
+            'LegendreRule.h',
             'LinalgThreads.h',
             'LocalExecutor.h',
             'Lp64Limits.h',

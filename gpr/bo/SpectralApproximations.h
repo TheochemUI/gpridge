@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "gpr/bo/ComposableKernel.h"
+#include "gpr/linalg/LegendreRule.h"
 #include "gpr/linalg/SafeMath.h"
 
 namespace gpr {
@@ -641,134 +642,6 @@ inline double bsplineDeriv(int i, int p, double x, const std::vector<double>& t)
     return a - b;
 }
 
-/// @brief Compute q-point Gauss-Legendre rule on [-1, 1] via Golub-Welsch.
-inline void gaussLegendreRule(int q, Eigen::VectorXd& nodes,
-                              Eigen::VectorXd& weights)
-{
-    nodes.resize(q);
-    weights.resize(q);
-    if (q == 1) {
-        nodes[0] = 0.0;
-        weights[0] = 2.0;
-        return;
-    }
-    Eigen::MatrixXd J = Eigen::MatrixXd::Zero(q, q);
-    for (int i = 0; i < q - 1; ++i) {
-        const double k = static_cast<double>(i + 1);
-        const double beta = k / std::sqrt(4.0 * k * k - 1.0);
-        J(i, i + 1) = beta;
-        J(i + 1, i) = beta;
-    }
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(J);
-    nodes = es.eigenvalues();
-    weights = 2.0 * es.eigenvectors().row(0).array().square().matrix();
-}
-
-/// @brief P_n, P'_n, and P''_n by the Bonnet recurrences.
-///
-/// P'_n = n (x P_n - P_{n-1}) / (x^2 - 1) is undefined at x = +/- 1.
-/// The same recurrence gives P''_n without forming p*(p+1) in int.
-inline void legendreValueDerivs(int n, double x, double& p, double& dp,
-                                double& d2p)
-{
-    if (n <= 0) {
-        p = 1.0;
-        dp = 0.0;
-        d2p = 0.0;
-        return;
-    }
-    if (n == 1) {
-        p = x;
-        dp = 1.0;
-        d2p = 0.0;
-        return;
-    }
-    double p0 = 1.0, p1 = x;
-    double d0 = 0.0, d1 = 1.0;
-    double s0 = 0.0, s1 = 0.0;
-    for (int k = 2; k <= n; ++k) {
-        const double pk = ((2.0 * k - 1.0) * x * p1 - (k - 1.0) * p0) /
-                          static_cast<double>(k);
-        const double dk = (2.0 * k - 1.0) * p1 + d0;
-        const double sk = (2.0 * k - 1.0) * d1 + s0;
-        p0 = p1;
-        p1 = pk;
-        d0 = d1;
-        d1 = dk;
-        s0 = s1;
-        s1 = sk;
-    }
-    p = p1;
-    dp = d1;
-    d2p = s1;
-}
-
-/// @brief Evaluate Legendre polynomial P_n(x) and its derivative P'_n(x).
-inline std::pair<double, double> legendreAndDeriv(int n, double x)
-{
-    double p = 0.0, dp = 0.0, d2p = 0.0;
-    legendreValueDerivs(n, x, p, dp, d2p);
-    return {p, dp};
-}
-
-/// @brief (p+1)-point Gauss-Lobatto-Legendre (GLL) nodes and weights on [-1,
-/// 1].
-inline void gaussLobattoRule(int p, Eigen::VectorXd& nodes,
-                             Eigen::VectorXd& weights)
-{
-    if (p < 1 || p >= std::numeric_limits<int>::max()) {
-        throw std::invalid_argument("GLL order must be positive and in range");
-    }
-    const int n = p + 1;
-    nodes.resize(n);
-    weights.resize(n);
-    nodes[0] = -1.0;
-    nodes[n - 1] = 1.0;
-    for (int i = 1; i < n - 1; ++i) {
-        double x = -gpr::safemath::cospi(static_cast<double>(i) /
-                                         static_cast<double>(p));
-        for (int it = 0; it < 30; ++it) {
-            double pn = 0.0, dpn = 0.0, d2pn = 0.0;
-            legendreValueDerivs(p, x, pn, dpn, d2pn);
-            if (!(d2pn != 0.0) || !std::isfinite(d2pn) || !std::isfinite(dpn)) {
-                break;
-            }
-            const double dx = dpn / d2pn;
-            if (!std::isfinite(dx)) break;
-            x -= dx;
-            if (x > 1.0) x = 1.0;
-            if (x < -1.0) x = -1.0;
-            if (std::abs(dx) < 1e-15) break;
-        }
-        nodes[i] = x;
-    }
-    for (int i = 1; i < n; ++i) {
-        if (!std::isfinite(nodes[i]) || !(nodes[i] > nodes[i - 1])) {
-            throw std::runtime_error("GLL nodes are not strictly increasing");
-        }
-    }
-    // p*(p+1) overflows signed int at p >= 46341 and makes weights negative.
-    const double denom =
-        static_cast<double>(p) * (static_cast<double>(p) + 1.0);
-    if (!(denom > 0.0) || !std::isfinite(denom)) {
-        throw std::runtime_error("GLL weight denominator is not positive");
-    }
-    for (int i = 0; i < n; ++i) {
-        if (i == 0 || i == n - 1) {
-            weights[i] = 2.0 / denom;
-        } else {
-            double pn = 0.0, dpn = 0.0, d2pn = 0.0;
-            legendreValueDerivs(p, nodes[i], pn, dpn, d2pn);
-            const double pn2 = pn * pn;
-            if (!(pn2 > 0.0) || !std::isfinite(pn2)) {
-                throw std::runtime_error(
-                    "GLL interior Legendre value vanished");
-            }
-            weights[i] = 2.0 / (denom * pn2);
-        }
-    }
-}
-
 }  // namespace detail
 
 /// @brief Build 1D cell-centered Finite Volume (FVM) TPFA operators.
@@ -857,35 +730,8 @@ inline AxisOperators1D buildLobattoSpectralElement1D(
                 "GLL spectral element grid dimensions overflow");
         }
     }
-    Eigen::VectorXd xi, w;
-    detail::gaussLobattoRule(order, xi, w);
+    const auto [xi, w, D] = quadrature::lobatto(order);
     const int nloc = order + 1;
-
-    // Barycentric weights lambda_j = (-1)^j * sqrt(w_j). The running product
-    // overflows to infinity near order 800. Any global scale cancels in D.
-    Eigen::VectorXd bary(nloc);
-    for (int i = 0; i < nloc; ++i) {
-        if (!(w[i] > 0.0) || !std::isfinite(w[i])) {
-            throw std::runtime_error("GLL quadrature weight is not positive");
-        }
-        const double sign = (i % 2 == 0) ? 1.0 : -1.0;
-        bary[i] = sign * std::sqrt(w[i]);
-    }
-    Eigen::MatrixXd D = Eigen::MatrixXd::Zero(nloc, nloc);
-    for (int i = 0; i < nloc; ++i) {
-        double row_sum = 0.0;
-        for (int j = 0; j < nloc; ++j) {
-            if (i == j) continue;
-            const double dx = xi[i] - xi[j];
-            if (!(dx != 0.0) || !std::isfinite(dx)) {
-                throw std::runtime_error(
-                    "GLL differentiation nodes are not distinct");
-            }
-            D(i, j) = (bary[j] / bary[i]) / dx;
-            row_sum += D(i, j);
-        }
-        D(i, i) = -row_sum;
-    }
     const Eigen::MatrixXd Kref = D.transpose() * w.asDiagonal() * D;
 
     Eigen::MatrixXd M = Eigen::MatrixXd::Zero(ntotal, ntotal);
@@ -956,8 +802,7 @@ inline AxisOperators1D buildBSpline1D(
         throw std::invalid_argument("B-spline knot count overflows int");
     }
     const int n = static_cast<int>(knots.size()) - degree - 1;
-    Eigen::VectorXd gnodes, gweights;
-    detail::gaussLegendreRule(degree + 1, gnodes, gweights);
+    const auto [gnodes, gweights] = quadrature::gaussLegendre(degree + 1);
 
     Eigen::MatrixXd M = Eigen::MatrixXd::Zero(n, n);
     Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
