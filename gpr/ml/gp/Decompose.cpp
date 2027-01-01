@@ -64,6 +64,23 @@ using HessianAccumMatrix =
     Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
 using HessianAccumRow = Eigen::Matrix<long double, 1, Eigen::Dynamic>;
 
+// Express each appended energy as a difference from the first energy.
+// The common prior cancels before it can round away the covariance.
+// A derivative already has zero constant component.
+double centeredEntry(double entry, const Eigen::VectorXd& reference,
+                     Eigen::Index i, Eigen::Index j, bool energy_i,
+                     bool energy_j)
+{
+    if (energy_i && energy_j) {
+        const double terms[] = {entry, -reference(j), -reference(i),
+                                reference(0)};
+        return safemath::sum2(terms, 4);
+    }
+    if (energy_i) return entry - reference(j);
+    if (energy_j) return entry - reference(i);
+    return entry;
+}
+
 void fillConservativeVariance(Observation& image)
 {
     const Eigen::Index n = image.R.rows();
@@ -3514,13 +3531,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     if ((!energy_i && !energy_j) || !st.owns_global_entry(i, j))
                         continue;
                     double& entry = factor[local_offset(i, j)];
-                    if (energy_i && energy_j) {
-                        const double terms[] = {entry, -column(j), -column(i),
-                                                column(0)};
-                        entry = safemath::sum2(terms, 4);
-                    } else {
-                        entry -= energy_i ? column(j) : column(i);
-                    }
+                    entry = centeredEntry(entry, column, i, j, energy_i,
+                                          energy_j);
                 }
             }
             linalg::prepareDistributedTiles(st);
@@ -3965,6 +3977,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (signature.rows.cols() != x_ordered.cols() ||
             signature.indices.size() != n_old ||
             signature.constant.size() != n_old ||
+            signature.reference_column.size() != m_old ||
+            (constant_update(0) == 0.0 && !constant_update.isZero(0.0)) ||
             signature.noise.size() != n_old || signature.theta.size() == 0)
             return false;
         if (!(x_ordered.topRows(n_old).array() == signature.rows.array())
@@ -4012,10 +4026,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                 kernel(new_groups.perm[row], all_groups.perm[col]) =
                     grouped_kernel(row, col);
         grouped_kernel.resize(0, 0);
-        kernel += constant_update.tail(k) * constant_update.transpose();
-        // applyKernelNugget: eta times the kernel diagonal, before the noise.
-        if (nugget > 0.0) kernel.rightCols(k).diagonal() *= 1.0 + nugget;
-
+        if (nugget > 0.0) {
+            auto diagonal = kernel.rightCols(k).diagonal();
+            diagonal.array() += nugget * diagonal.array();
+            if (const_cov_fun != nullptr) {
+                const double offset = nugget * const_cov_fun->getConstSigma2();
+                for (Eigen::Index i = 0; i < k; ++i)
+                    if (ind_new(i) == 0.0) diagonal(i) += offset;
+            }
+        }
         EigenMatrix left_block;
         EigenMatrix right_block;
         detail::RigidDeflationState tail_state;
@@ -4064,7 +4083,33 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
 
         const Eigen::Index k_eff = right_block.rows();
+        const Eigen::Index m_new = m_old + k_eff;
+        Eigen::VectorXd reference(m_new);
+        reference.head(m_old) = signature.reference_column;
+        reference.tail(k_eff) = left_block.col(0);
+        Eigen::VectorXd update(m_new);
+        if (rigid_deflation_.active) {
+            update.head(m_old) =
+                rigid_deflation_.projectVector(constant_update.head(n_old));
+            update.tail(k_eff) =
+                tail_state.projectVector(constant_update.tail(k));
+        } else {
+            update = constant_update;
+        }
         Eigen::MatrixXd border_old = left_block.transpose();
+        Eigen::MatrixXd sym_right =
+            0.5 * (right_block + right_block.transpose());
+        for (Eigen::Index i = 0; i < k_eff; ++i) {
+            const Eigen::Index row = m_old + i;
+            const bool energy = update(row) != 0.0;
+            if (energy) border_old.col(i) -= reference.head(m_old);
+            for (Eigen::Index j = 0; j <= i; ++j) {
+                const Eigen::Index col = m_old + j;
+                sym_right(i, j) = sym_right(j, i) =
+                    centeredEntry(sym_right(i, j), reference, row, col, energy,
+                                  update(col) != 0.0);
+            }
+        }
         Eigen::MatrixXd schur_lower(k_eff, k_eff);
         try {
             // Certified compensated triangular solve L * border_old =
@@ -4078,8 +4123,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
                                  /*transpose=*/false, /*sub_free=*/false, L,
                                  border_old);
             if (!border_old.allFinite()) return false;
-            const Eigen::MatrixXd sym_right =
-                0.5 * (right_block + right_block.transpose());
             const Eigen::MatrixXd border_old_t = border_old.transpose();
             Eigen::MatrixXd schur = safemath::gemmExactResidual(
                 border_old_t, border_old, sym_right);
@@ -4096,7 +4139,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             return false;
         }
 
-        const Eigen::Index m_new = m_old + k_eff;
+        // Restore absolute energies after the Schur complement. Row zero
+        // of L contains just the pivot, so only the first column changes.
+        for (Eigen::Index i = 0; i < k_eff; ++i)
+            if (update(m_old + i) != 0.0) border_old(0, i) += L(0, 0);
+        left_block.noalias() += update.tail(k_eff) * update.head(m_old).transpose();
+        right_block.noalias() += update.tail(k_eff) * update.tail(k_eff).transpose();
         EigenMatrix factor = EigenMatrix::Zero(m_new, m_new);
         factor.topLeftCorner(m_old, m_old) = L;
         factor.bottomLeftCorner(k_eff, m_old) = border_old.transpose();
@@ -4147,6 +4195,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
         is_training_cov_matrix_evaluated = true;
         ++incremental_cholesky_updates_for_testing_;
+        signature.reference_column = std::move(reference);
         record_serial_signature();
         return signature.valid;
     };
@@ -4231,6 +4280,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         return timedFactor(matrix);
     };
     if (detail::factorCovarianceOrSymmetricPart(C, factor_covariance)) {
+        if (C.cols() > 0) serial_factor_signature_.reference_column = C.col(0);
         C.noalias() += factor_constant * factor_constant.transpose();
         record_serial_signature();
         return true;

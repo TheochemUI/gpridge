@@ -5558,6 +5558,8 @@ private:
     /// reassembling and refactorizing the whole covariance. The same design
     /// at the same theta reuses L.
     struct SerialFactorSignature {
+        // First column before the constant prior, in factor order.
+        Eigen::VectorXd reference_column;
         EigenMatrix rows;
         Eigen::VectorXd indices;
         Eigen::VectorXd constant;
