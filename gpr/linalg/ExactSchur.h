@@ -34,7 +34,8 @@ namespace gpr::linalg {
 /// of training rows.
 inline constexpr int kStablePosteriorVarianceRoundoffUlps = 4;
 inline constexpr double kCompensatedVarianceAllowance =
-    kStablePosteriorVarianceRoundoffUlps * std::numeric_limits<double>::epsilon();
+    kStablePosteriorVarianceRoundoffUlps *
+    std::numeric_limits<double>::epsilon();
 
 /// @brief Raised when a stable posterior variance is not finite, is
 /// materially negative, or its operands do not match.
