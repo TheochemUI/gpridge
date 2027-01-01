@@ -4,7 +4,7 @@ url = https://github.com/HaoZeke/anneal.git
 # The box ensemble is callable from C over rgmin-shaped callbacks.
 # The pin generates the C header and a deterministic localized archive,
 # and uses rgsafemath's certified exponential for cross-libc Morse parity.
-revision = 789b49ab003d38039b87e2c3351a0d10b62f7c42
+revision = 729157e40b7ad6e038c515bd88f4f1b0ada8fa69
 
 [provide]
 dependency_names = anneal-core

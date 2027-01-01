@@ -1,1 +1,0 @@
-Rank tests compare the local GP observation windows, measured calls, energies, gradients and coordinates on one, two, four and eight ranks. A separate check refits the initial kernel and rebuilds the final window from the retained rows.
