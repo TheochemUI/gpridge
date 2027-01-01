@@ -1391,7 +1391,8 @@ void GaussianProcessRegression::
 #endif
     }
 
-    if (!diagonal_only) K_post = 0.5 * (K_post + K_post.transpose()).eval();
+    if (!diagonal_only && !used_local)
+        K_post = 0.5 * (K_post + K_post.transpose()).eval();
     // A Cholesky-backed diagonal was checked against its factor's
     // allowance and clamped where it was formed. The remaining paths
     // (stable basis, the prior alone) have no solve behind them and keep
@@ -1402,12 +1403,12 @@ void GaussianProcessRegression::
             linalg::requireStablePosteriorVariance(K_post(i, column),
                                                    prior(i, column));
         }
-    // The global and local HS-SVD covariances are formed by a
-    // projection, not a Cholesky factor. A correctly rounded reduction
+    // A local projection is certified while its cross block is available.
+    // For the global basis, a correctly rounded reduction
     // can still leave a tiny negative eigenvalue while the marginal
     // variances stay nonnegative. Project that matrix onto the PSD cone
     // without touching those variances.
-    if ((used_global_hssvd || used_local) && !diagonal_only &&
+    if (used_global_hssvd && !diagonal_only &&
         !stabilizePosteriorCovariance(K_post))
         throw linalg::StableVarianceError(
             "stable posterior covariance is not positive semidefinite");
@@ -1645,6 +1646,36 @@ bool GaussianProcessRegression::
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
         EigenMatrix& K_post)
 {
+    HssvdDualLocalModel model;
+    EigenMatrix cross;
+    if (!projectLocalHssvdCovariance(positions, query_rows, query_indices,
+                                     prior, model, cross, K_post))
+        return false;
+
+    K_post = 0.5 * (K_post + K_post.transpose()).eval();
+    if (stabilizePosteriorCovariance(K_post)) return true;
+
+    // A query close to a measured derivative can lose its conditional
+    // variance or leave a finite but inconsistent mixed entry. Recover
+    // the block from the joint features and check it at the same tolerance.
+    const double noise = totalPosteriorNoiseVariance();
+    if (!model.basis.tryPosteriorErrorGram(cross, prior, noise, K_post))
+        throw linalg::StableVarianceError(
+            "local posterior covariance failed the joint kernel check");
+    if (noise == 0.0)
+        applyHssvdLocalTrainingRows(model, positions, cross, K_post);
+    if (!stabilizePosteriorCovariance(K_post))
+        throw linalg::StableVarianceError(
+            "local posterior error Gram is not positive semidefinite");
+    return true;
+}
+
+bool GaussianProcessRegression::projectLocalHssvdCovariance(
+    const EigenMatrix& positions, const EigenMatrix& query_rows,
+    const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+    HssvdDualLocalModel& local_model, EigenMatrix& cross_covariance,
+    EigenMatrix& K_post)
+{
     const Eigen::Index n_query = positions.rows();
     const Eigen::Index dimensions = positions.cols();
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
@@ -1658,14 +1689,12 @@ bool GaussianProcessRegression::
         positions, hssvd_local_posterior_active_set_size_);
     if (selected.empty()) return false;
 
-    HssvdDualLocalModel local_model;
     if (!buildHssvdDualLocalModelFromSelection(selected, local_model) ||
         local_model.basis.rank() <= 0 ||
         local_model.basis.numObs() != local_model.train_x.rows()) {
         return false;
     }
 
-    EigenMatrix cross_covariance;
     evaluateCovarianceMatrix(local_model.train_x, query_rows,
                              local_model.train_indices, query_indices,
                              cross_covariance,
@@ -1681,18 +1710,6 @@ bool GaussianProcessRegression::
     // measured channel and its mixed covariances must use that same inverse.
     applyHssvdLocalTrainingRows(local_model, positions, cross_covariance,
                                 K_post);
-    // A noncoincident query can lie within one rounding error of a
-    // measured derivative. Recover the whole block together so its mixed
-    // terms still describe the same conditional distribution. If the
-    // joint input is invalid the refusal marker survives.
-    if (!K_post.allFinite()) {
-        const double noise = totalPosteriorNoiseVariance();
-        if (local_model.basis.tryPosteriorErrorGram(cross_covariance, prior,
-                                                    noise, K_post) &&
-            noise == 0.0)
-            applyHssvdLocalTrainingRows(local_model, positions,
-                                        cross_covariance, K_post);
-    }
     hssvd_last_local_posterior_config_count_for_testing_ =
         local_model.config_count;
     hssvd_last_local_posterior_observation_count_for_testing_ =
@@ -1709,8 +1726,10 @@ bool GaussianProcessRegression::hssvdLocalPosteriorCovarianceForTesting(
     Eigen::VectorXd query_indices;
     aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
         positions, query_rows, query_indices);
-    return calculateObservationPosteriorCovarianceHssvdLocal(
-        positions, query_rows, query_indices, prior, K_post);
+    HssvdDualLocalModel model;
+    EigenMatrix cross;
+    return projectLocalHssvdCovariance(positions, query_rows, query_indices,
+                                       prior, model, cross, K_post);
 }
 
 void GaussianProcessRegression::calculatePotentialLocal(

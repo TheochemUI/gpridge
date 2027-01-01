@@ -3175,9 +3175,8 @@ public:
     {
         return totalPosteriorNoiseVariance();
     }
-    /// The local HS-SVD posterior covariance of `positions` against a
-    /// caller-supplied prior block, as calculateObservationPosteriorCovariance
-    /// reaches it, so a test can pose a prior the model never forms.
+    /// The local projection before the PSD check, with a caller-supplied
+    /// prior so the test can also exercise an inconsistent joint kernel.
     [[nodiscard]] bool hssvdLocalPosteriorCovarianceForTesting(
         const EigenMatrix& positions, const EigenMatrix& prior,
         EigenMatrix& K_post);
@@ -5502,6 +5501,11 @@ private:
         const std::vector<int>& selected, HssvdDualLocalModel& model) const;
     [[nodiscard]] bool buildHssvdDualLocalModel(
         const Coord& R, HssvdDualLocalModel& model) const;
+    [[nodiscard]] bool projectLocalHssvdCovariance(
+        const EigenMatrix& positions, const EigenMatrix& query_rows,
+        const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
+        HssvdDualLocalModel& local_model, EigenMatrix& cross_covariance,
+        EigenMatrix& K_post);
     [[nodiscard]] bool calculateObservationPosteriorCovarianceHssvdLocal(
         const EigenMatrix& positions, const EigenMatrix& query_rows,
         const Eigen::VectorXd& query_indices, const EigenMatrix& prior,
