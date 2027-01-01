@@ -399,12 +399,13 @@ TEST(LocalCartesianGP, CertifiedBorderingMatchesFullFactorAndSurvivesCopy)
     const double before = grown.energyVariance(probe);
     ASSERT_GT(before, 0.0);
     EXPECT_EQ(copied.energyVariance(probe), before);
-    for (int n = 5; n < 10; ++n) {
+    for (int n = 5; n < 10; ++n)
         grown.add(xs[n], es[n], gs[n]);
-        copied.add(xs[n], es[n], gs[n]);
-    }
     grown.condition();
+    ASSERT_TRUE(copied.ready());
     EXPECT_EQ(copied.energyVariance(probe), before);
+    for (int n = 5; n < 10; ++n)
+        copied.add(xs[n], es[n], gs[n]);
     copied.condition();
     for (int n = 0; n < 10; ++n)
         fresh.add(xs[n], es[n], gs[n]);
