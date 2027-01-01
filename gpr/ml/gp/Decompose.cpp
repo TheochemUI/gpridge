@@ -3332,13 +3332,36 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         return cov_dist;
     };
 
+    const auto local_offset = [&](int i, int j) {
+        const int row = st.local_index_for_global(
+            i, st.block_size(), st.myrow(), st.nprow());
+        const int col = st.local_index_for_global(
+            j, st.block_size(), st.mycol(), st.npcol());
+        return static_cast<std::size_t>(row) +
+               static_cast<std::size_t>(col) * leading;
+    };
+    const auto reference_column = [&](const std::vector<double>& matrix,
+                                      int keep) {
+        Eigen::VectorXd result = Eigen::VectorXd::Zero(n);
+        if (keep > 0)
+            result.head(keep) = scalapack_state_->distributed_factor_signature
+                                    .reference_column.head(keep);
+        for (int i = keep; i < n; ++i)
+            if (st.owns_global_entry(i, 0))
+                result(i) = matrix[local_offset(i, 0)];
+        return result;
+    };
+    const auto factor_with_prior = [&](std::vector<double> matrix) {
+        return backend().cholesky_distributed(std::move(matrix), desc, n, L) &&
+               backend().cholesky_rank_update(L, constant_update);
+    };
+
     // Rows appended to a design the cached factor already represents
     // extend that factor: with K' = [K B^T; B C] and K = L L^T,
     // L' = [L 0; L21 L22] with L21 = B L^-T (one triangular solve,
     // O(n^2 k)), L22 L22^T = C - L21 L21^T (O(n k^2 + k^3)). The new
-    // blocks carry the constant-kernel update the cached factor holds as
-    // a rank-one update, and the jitter the cached factor was built with;
-    // a count-dependent nugget requires a full rebuild.
+    // rows use the fixed jitter of the prefix. A count-dependent nugget
+    // requires a full rebuild.
     auto attempt_append = [&]() -> bool {
         auto& signature = scalapack_state_->distributed_factor_signature;
         int n_old = 0;
@@ -3358,6 +3381,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 return false;
             n_old = static_cast<int>(signature.rows.rows());
             if (n_old <= 0 || n <= n_old || (n - n_old) % obs_tile_size != 0)
+                return false;
+            if (signature.reference_column.size() != n_old ||
+                n == std::numeric_limits<int>::max() ||
+                (constant_update(0) == 0.0 && !constant_update.isZero(0.0)))
                 return false;
             if (!st.cached_L_owned_by(this) || st.cached_n() != n_old)
                 return false;
@@ -3440,25 +3467,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         std::vector<double> factor = build_distributed_covariance(first_obs);
         if (factor.empty()) factor.resize(1, 0.0);
         ++distributed_training_covariance_assemblies_for_testing_;
-        const auto local_offset = [&](int i, int j) {
-            const int local_i = st.local_index_for_global(
-                i, st.block_size(), st.myrow(), st.nprow());
-            const int local_j = st.local_index_for_global(
-                j, st.block_size(), st.mycol(), st.npcol());
-            return static_cast<size_t>(local_i) +
-                   static_cast<size_t>(local_j) * leading;
-        };
-        const bool constant_active = !constant_update.isZero(0.0);
         const double shift = jitter_sigma2 + signature.jitter;
-        for (int i = n_keep; i < n; ++i) {
-            for (int j = 0; j <= i; ++j) {
-                if (!st.owns_global_entry(i, j)) continue;
-                double& entry = factor[local_offset(i, j)];
-                if (constant_active)
-                    entry += constant_update(i) * constant_update(j);
-                if (i == j) entry += shift;
-            }
-        }
+        add_diagonal_shift(factor, shift);
+        auto reference = reference_column(factor, n_keep);
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
         const int* old_desc = snapshot.descriptor.data();
         if (old_desc[1] == desc[1] && old_desc[4] == desc[4] &&
@@ -3482,15 +3493,53 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             Cpdgemr2d(n_keep, n_keep, snapshot.values.data(), 1, 1, old_desc,
                       factor.data(), 1, 1, desc, st.context());
         }
-        linalg::prepareDistributedTiles(st);
-        if (!linalg::canonical::potrfLower(st, factor.data(), desc, n, n_keep))
-            return false;
-        st.cache_L(std::move(factor), desc, n);
+        if (n_keep == 0) {
+            // The only old tile is still growing. Factor it at the scale
+            // of the signal and apply the constant by the same rotations
+            // as a fresh fit.
+            if (!factor_with_prior(std::move(factor))) return false;
+        } else {
+            // Replace each new energy E_i by E_i - E_0. The constant
+            // cancels algebraically in this border, before a large prior
+            // can round away the signal or the likelihood noise. Each
+            // reference entry and the first pivot have a single owner.
+            Eigen::VectorXd column(n + 1);
+            column.head(n) = reference;
+            column(n) = st.owns_global_entry(0, 0) ? factor[0] : 0.0;
+            backend().ordered_sum_bcast(column.data(), n + 1);
+            for (int i = n_keep; i < n; ++i) {
+                const bool energy_i = constant_update(i) != 0.0;
+                for (int j = 0; j <= i; ++j) {
+                    const bool energy_j = j >= n_keep && constant_update(j) != 0.0;
+                    if ((!energy_i && !energy_j) || !st.owns_global_entry(i, j))
+                        continue;
+                    double& entry = factor[local_offset(i, j)];
+                    if (energy_i && energy_j) {
+                        const double terms[] = {entry, -column(j), -column(i),
+                                                column(0)};
+                        entry = safemath::sum2(terms, 4);
+                    } else {
+                        entry -= energy_i ? column(j) : column(i);
+                    }
+                }
+            }
+            linalg::prepareDistributedTiles(st);
+            if (!linalg::canonical::potrfLower(st, factor.data(), desc, n,
+                                               n_keep))
+                return false;
+            // Undo the change of variables on the factor. Row zero of
+            // the lower triangle has only its diagonal entry.
+            for (int i = n_keep; i < n; ++i)
+                if (constant_update(i) != 0.0 && st.owns_global_entry(i, 0))
+                    factor[local_offset(i, 0)] += column(n);
+            st.cache_L(std::move(factor), desc, n);
+        }
         st.claim_cached_L(this);
         clearTrainingCholeskyFactor();
         extendTrainingInverseDiagonal(n_old, n);
         ++distributed_factor_appends_for_testing_;
         ++incremental_cholesky_updates_for_testing_;
+        signature.reference_column = std::move(reference);
         signature.rows = x_tiled;
         signature.indices = x_ind_tiled;
         signature.constant = constant_update;
@@ -3541,12 +3590,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         }
         ++full_cholesky_factorizations_for_testing_;
         ScopedPhaseTimer cholesky_timer(PhaseTimers::cholesky_seconds);
-        return backend().cholesky_distributed(std::move(trial), desc, n, L) &&
-               backend().cholesky_rank_update(L, constant_update);
+        return factor_with_prior(std::move(trial));
     };
 
     const auto record_signature = [&](double extra_jitter) {
         auto& signature = scalapack_state_->distributed_factor_signature;
+        signature.reference_column = reference_column(base_covariance, 0);
+        if (st.owns_global_entry(0, 0))
+            signature.reference_column(0) += jitter_sigma2 + extra_jitter;
         signature.rows = x_tiled;
         signature.indices = x_ind_tiled;
         signature.constant = constant_update;
