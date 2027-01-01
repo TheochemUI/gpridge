@@ -152,33 +152,31 @@ by default in =gprn= (=--principled-nugget=, =--kappa-max=). An earlier
 env-gated cap validated one Baker cell but "over-regularizes systems whose
 WIDE spectrum is legitimate (vinyl-alcohol 14 regresses)" (=25b007554=).
 
-** Stable posterior variance and the variance interval
+** Posterior variance at a measured geometry
 
-*Status.* Branch only. None of these is on develop.
+Each geometry supplies an energy and a gradient. For \(N\) mobile atoms,
+the Cartesian gradient has \(3N\) entries. Let \(k_*\) be the covariance
+of one query channel with these observed channels. If \(LL^\mathsf{T}\)
+is the noisy training covariance and \(Lw=k_*\), the last pivot of the
+bordered system is
 
-| Branch                                   | PR                | What it adds                                                                  |
-|------------------------------------------+-------------------+-------------------------------------------------------------------------------|
-| =fix/stable-posterior-variance-r3=       | 275, open         | Bordered Cholesky pivots and nonnegative eigenmode sums, flag =--stable-posterior-variance=, off by default |
-| =fix/schur-variance-4=                   | 249, open         | =gpr_model_predict_energy_variance_interval= at ABI 1.13, which now collides  |
-| =feat/interval-floor-v2=                 | none found        | Interval at ABI 1.14 and =gpr_model_get_noise_floor_report=                   |
-| =improve/stable-posterior-variance=      | 251, closed       | Earlier series, replaced                                                      |
+\[
+    v_* = k_{**} - \sum_i w_i^2 .
+\]
 
-*Why the series is off by default.* "The default retains the historical
-reductions because the stable variance changes search decisions in the
-44-cell determinism gate." The study that would promote it is not recorded.
-The file it cites, =bench/variance-floor-spec.md=, does not exist in the
-tree or on any of the five branches. The diff of the r3 branch against
-develop is 29 files, 1797 insertions and 426 deletions.
+Near a training geometry, the sum can agree with \(k_{**}\) to the last
+few bits. The host reduction accumulates the prior and the signed products
+with =rgsafemath= before rounding. The resident device kernel retains the
+product residuals during the subtraction. The solve still has a rounding
+error. GPRidge uses a bound from the factor to decide whether a small
+negative pivot is consistent with zero. A larger error stops the prediction.
 
-On develop the floor can be inferred only from =gpr_model_get_sigma2= and
-=gpr_model_get_jitter=. A clamp sets a negative diagonal to zero when its size
-is within \(\varepsilon\) times the prior value (=d21542965=).
-
-** Descriptor-blind variance floor
-
-Not in the tree. The ledger records "blind-direction variance floor (prior +
-mean^2) gives z 1.29/1.01" and later "descriptor-blind = develop (no gain)"
-(2026-11-13 19:59). Do not document it as a feature.
+The HS-SVD path adds the unresolved part of the prior to a sum over the
+retained modes. A query that coincides with a training channel uses the
+latent training-row identity. =gpr_model_predict_energy_variance_interval=
+encloses the energy variance for the exact-kernel HS-SVD MAP model.
+=gpr_model_get_noise_floor_report= gives the conditioning floor used to
+construct that interval.
 
 * Appends, warm refits and the factor cache
 

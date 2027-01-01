@@ -400,9 +400,9 @@ struct Uncertainty {
   # Relative per-image variance halt during inner relaxation
   # (--inner-unc-relative; 0 = off, the validated default).
   innerUncRelative @5 :Float64 = 0.0;      # --inner-unc-relative
-  # Schema version 6: cancellation-free posterior variance reductions for
-  # the whole process.
-  stablePosteriorVariance @7 :Bool = false; # --stable-posterior-variance
+  # Reserved since all predictions use the bordered pivot. Readers ignore
+  # this field. Its ordinal stays assigned to the version 6 declaration.
+  stablePosteriorVariance @7 :Bool = false;
 }
 
 # ---------------------------------------------------------------------

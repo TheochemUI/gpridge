@@ -364,18 +364,14 @@ TEST(KokkosFactor, PosteriorVarianceDiagonalReadsTheResidentFactor)
     const Eigen::VectorXd expected =
         prior - whitened.colwise().squaredNorm().transpose();
 
-    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
-    for (const bool stable: {false, true}) {
-        SCOPED_TRACE(stable);
-        gpr::linalg::configureStablePosteriorVariance(stable);
-        const Eigen::VectorXd variance =
-            solver.posteriorVarianceDiagonal(cross, prior);
-        ASSERT_EQ(variance.size(), prior.size());
-        EXPECT_LT((variance - expected).cwiseAbs().maxCoeff(), 1e-12);
-        const Eigen::VectorXd norms = solver.quadraticDiagonal(cross);
-        EXPECT_LT((prior - norms - variance).cwiseAbs().maxCoeff(), 1e-12);
-    }
-    gpr::linalg::configureStablePosteriorVariance(previous);
+    const Eigen::VectorXd variance =
+        solver.posteriorVarianceDiagonal(cross, prior);
+    ASSERT_EQ(variance.size(), prior.size());
+    EXPECT_LT((variance - expected).cwiseAbs().maxCoeff(), 1e-12);
+    const Eigen::VectorXd norms = solver.quadraticDiagonal(cross);
+    EXPECT_LT((prior - norms - variance).cwiseAbs().maxCoeff(), 1e-12);
+    const Eigen::VectorXd again = solver.posteriorVarianceDiagonal(cross, prior);
+    EXPECT_EQ(variance, again);
 }
 
 TEST(KokkosFactor, SchurRelativeErrorCountsTheFactorDownload)

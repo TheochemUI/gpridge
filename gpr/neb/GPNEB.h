@@ -825,9 +825,6 @@ struct GPNEBConfig {
     int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
-    // Cancellation-free posterior variance reductions; applied process-wide
-    // (see gpr::linalg::configureStablePosteriorVariance).
-    bool stable_posterior_variance = false;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.

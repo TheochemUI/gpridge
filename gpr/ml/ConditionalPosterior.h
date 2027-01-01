@@ -271,11 +271,9 @@ public:
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
         Eigen::MatrixXd posterior = query_prior - solved.transpose() * solved;
-        if (linalg::stablePosteriorVarianceEnabled()) {
-            posterior.diagonal() = linalg::borderedCholeskyDiagonalWith(
-                query_prior.diagonal(), solved,
-                [&] { return schurRelativeError(); });
-        }
+        posterior.diagonal() = linalg::borderedCholeskyDiagonalWith(
+            query_prior.diagonal(), solved,
+            [&] { return schurRelativeError(); });
         return 0.5 * (posterior + posterior.transpose()).eval();
     }
 
@@ -307,8 +305,6 @@ public:
                 .cwiseProduct(noise_variance_);
         const Eigen::MatrixXd solved =
             whitenPredictionCrossCovariance(cross_covariance);
-        if (!linalg::stablePosteriorVarianceEnabled())
-            return query_prior - solved.colwise().squaredNorm().transpose();
         return linalg::borderedCholeskyDiagonalWith(
             query_prior, solved, [&] { return schurRelativeError(); });
     }

@@ -1,10 +1,8 @@
 # Stable posterior variance
 
-The cancellation-free implementation is opt-in with
-`--stable-posterior-variance`. The default retains the historical reductions
-because the stable variance changes search decisions in the 44-cell
-determinism gate. Making the option the default waits on an acceptance study
-of that gate. No study document is kept in this repository.
+Each model uses the same posterior variance calculation for the energy gate
+and the joint energy and gradient query. A model's factor, observations and
+query coordinates determine the pivot.
 
 Posterior variances must not be evaluated as a binary64 subtraction of two
 independently rounded quantities at the prior scale. Near an observed point,
@@ -73,14 +71,6 @@ ScaLAPACK backends, the distributed joint covariance and the resident device
 posterior all go through it. Sums with no solve behind them (an `ExactSum`
 of a closed-form identity) keep the compensated-sum allowance of four
 \(\varepsilon\).
-
-### Process scope
-
-The switch is process-global (`configureStablePosteriorVariance`, an atomic
-flag read by every model in the process), not a property of one model. Two
-models in one process therefore share the setting, and a test that changes it
-must restore it. The per-model value is the one cached with each variance
-solve, so a change invalidates cached results rather than reusing them.
 
 ## Stable-basis path
 

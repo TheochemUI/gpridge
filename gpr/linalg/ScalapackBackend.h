@@ -1361,8 +1361,7 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
                 throw std::invalid_argument(
                     "bordered Cholesky prior and cross covariance disagree");
             *posterior_diagonal = *prior;
-            if (stablePosteriorVarianceEnabled())
-                requireStablePosteriorVariance(*posterior_diagonal, *prior);
+            requireStablePosteriorVariance(*posterior_diagonal, *prior);
         }
         return EigenMatrix::Zero(ncols, ncols);
     }
@@ -1382,9 +1381,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     if (prior != nullptr && posterior_diagonal != nullptr) {
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
-        if (stablePosteriorVarianceEnabled())
-            requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m,
-                                             st);
+        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m,
+                                         st);
     }
 
     const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);

@@ -112,8 +112,6 @@ int runGprn(int argc, char** argv)
 
     gpr::cli::DriverRecord record("gprn", argc, argv);
     auto cli = parseCli(argc, argv);
-    gpr::linalg::configureStablePosteriorVariance(
-        cli.stable_posterior_variance);
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (cli.kernel_threads > 1 && cli.linalg_threads > 1)
         throw std::invalid_argument(
