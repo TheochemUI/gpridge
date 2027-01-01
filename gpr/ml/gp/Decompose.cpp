@@ -2256,16 +2256,20 @@ bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
 Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
     const EigenMatrix& query_positions) const
 {
-    if (query_positions.rows() <= 0 || query_positions.cols() <= 0 ||
-        !hssvd_basis_valid_ || hssvd_basis_.numObs() <= 0) {
-        return Eigen::VectorXi();
-    }
+    if (!hssvd_basis_valid_ || hssvd_basis_.numObs() != R_matrix.rows())
+        return {};
+    return hssvdTrainingChannelsForQueries(query_positions, R_matrix, R_indices);
+}
 
+Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
+    const EigenMatrix& query_positions, const EigenMatrix& training_rows,
+    const Eigen::VectorXd& indices) const
+{
     const Eigen::Index N_im = query_positions.rows();
     const Eigen::Index D = query_positions.cols();
-    if (R_matrix.cols() < D || R_indices.size() != R_matrix.rows() ||
-        hssvd_basis_.numObs() != R_matrix.rows())
-        return Eigen::VectorXi();
+    if (N_im <= 0 || D <= 0 || training_rows.cols() < D ||
+        training_rows.rows() <= 0 || indices.size() != training_rows.rows())
+        return {};
     const geometry::PairBox box(atoms_config.cell);
     const auto same_position = [&](const Eigen::RowVectorXd& position,
                                    const Eigen::RowVectorXd& query) {
@@ -2284,11 +2288,11 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
             1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
         return delta.cwiseAbs().maxCoeff() <= tolerance;
     };
-    if (full_cartesian_training_dimension_ != D || R_matrix.cols() != D + 1) {
+    if (full_cartesian_training_dimension_ != D || training_rows.cols() != D + 1) {
         Eigen::VectorXi training_channels =
             Eigen::VectorXi::Constant(N_im * (D + 1), -1);
-        for (Eigen::Index row = 0; row < R_matrix.rows(); ++row) {
-            const double raw_channel = R_indices(row);
+        for (Eigen::Index row = 0; row < training_rows.rows(); ++row) {
+            const double raw_channel = indices(row);
             if (!detail::validObservationChannel(raw_channel) ||
                 raw_channel > D)
                 continue;
@@ -2296,21 +2300,15 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
             for (Eigen::Index image = 0; image < N_im; ++image) {
                 const Eigen::Index query_channel = channel * N_im + image;
                 if (training_channels(query_channel) >= 0) continue;
-                if (same_position(R_matrix.row(row).head(D),
+                if (same_position(training_rows.row(row).head(D),
                                   query_positions.row(image)))
                     training_channels(query_channel) = row;
             }
         }
         return training_channels;
     }
-    if (full_cartesian_training_dimension_ != D || R_matrix.cols() != D + 1 ||
-        R_matrix.rows() <= 0 || R_matrix.rows() % (D + 1) != 0) {
-        return Eigen::VectorXi();
-    }
-    const Eigen::Index ntrain = R_matrix.rows() / (D + 1);
-    if (ntrain <= 0 || hssvd_basis_.numObs() != ntrain * (D + 1)) {
-        return Eigen::VectorXi();
-    }
+    if (training_rows.rows() % (D + 1) != 0) return {};
+    const Eigen::Index ntrain = training_rows.rows() / (D + 1);
 
     Eigen::VectorXi training_channels =
         Eigen::VectorXi::Constant(N_im * (D + 1), -1);
@@ -2318,7 +2316,7 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
         const Eigen::RowVectorXd query = query_positions.row(m);
         Eigen::Index train_config = -1;
         for (Eigen::Index t = 0; t < ntrain; ++t) {
-            if (same_position(R_matrix.row(t).head(D), query)) {
+            if (same_position(training_rows.row(t).head(D), query)) {
                 train_config = t;
                 break;
             }
@@ -2333,6 +2331,33 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
     }
     return training_channels;
 }
+
+namespace {
+
+// The same channel can occur on both sides of a cross covariance. Use
+// the identical reduction for that entry and for a marginal prediction.
+double trainingLatentVariance(const Eigen::MatrixXd& psi, Eigen::Index channel,
+                              const Eigen::ArrayXd& inverse_correction,
+                              double complement_weight, double noise)
+{
+    linalg::ExactSum inverse;
+    inverse.add(complement_weight);
+    for (Eigen::Index mode = 0; mode < inverse_correction.size(); ++mode)
+        inverse.addTripleProduct(psi(channel, mode), psi(channel, mode),
+                                 inverse_correction(mode));
+    const double diagonal = inverse.value();
+    if (!(diagonal > 0.0) || !std::isfinite(diagonal))
+        return std::numeric_limits<double>::quiet_NaN();
+    linalg::ExactSum latent;
+    latent.add(noise);
+    latent.addTripleProduct(-noise, noise, diagonal);
+    double value = latent.value();
+    if (!linalg::acceptStablePosteriorVariance(value, noise))
+        return std::numeric_limits<double>::quiet_NaN();
+    return value;
+}
+
+}  // namespace
 
 bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     const EigenMatrix& query_positions, Eigen::VectorXd& VarEG_R,
@@ -2382,30 +2407,9 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
         if (train_channel < 0 || train_channel >= psi.rows()) continue;
-        double q = 0.0;
-        {
-            linalg::ExactSum accumulated;
-            accumulated.add(complement_weight);
-            const auto row = psi.row(train_channel);
-            for (Eigen::Index mode = 0; mode < inverse_correction.size();
-                 ++mode)
-                accumulated.addTripleProduct(row(mode), row(mode),
-                                             inverse_correction(mode));
-            q = accumulated.value();
-        }
-        if (!std::isfinite(q)) return false;
-        if (!(q > 0.0)) continue;
-        double latent = 0.0;
-        {
-            linalg::ExactSum accumulated;
-            accumulated.add(statistical_sigma2);
-            accumulated.addTripleProduct(-statistical_sigma2,
-                                         statistical_sigma2, q);
-            latent = accumulated.value();
-            if (!linalg::acceptStablePosteriorVariance(latent,
-                                                       statistical_sigma2))
-                return false;
-        }
+        const double latent = trainingLatentVariance(
+            psi, train_channel, inverse_correction, complement_weight, statistical_sigma2);
+        if (!std::isfinite(latent)) return false;
         const double noise =
             observation_noise ? (*observation_noise)(query_channel) : 0.0;
         double written = latent + noise;
@@ -2426,9 +2430,14 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
         query_positions, query_positions, covariance, total_sigma2, replaced);
 }
 
-void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
-    const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance,
-    double total_sigma2, std::vector<char>* replaced_diagonal) const
+namespace {
+
+template <typename CrossCovariance>
+void applyLatentTrainingBlock(
+    const StableBasisND& basis, const Eigen::VectorXi& training_channels,
+    const Eigen::VectorXi& right_channels, const EigenMatrix& left,
+    const EigenMatrix& right, EigenMatrix& covariance, double total_sigma2,
+    std::vector<char>* replaced_diagonal, CrossCovariance&& cross_for)
 {
     if (replaced_diagonal)
         replaced_diagonal->assign(static_cast<std::size_t>(std::min(
@@ -2437,10 +2446,6 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     if (!(total_sigma2 > 0.0) || !std::isfinite(total_sigma2)) {
         return;
     }
-    const Eigen::VectorXi training_channels =
-        hssvdTrainingChannelsForQueries(left);
-    const Eigen::VectorXi right_channels =
-        hssvdTrainingChannelsForQueries(right);
     if (training_channels.size() == 0 ||
         covariance.rows() != training_channels.size() ||
         covariance.cols() != right_channels.size()) {
@@ -2448,11 +2453,11 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     }
 
     const double factored_sigma2 =
-        hssvd_basis_.conditionFlooredNoise(total_sigma2);
-    const Eigen::MatrixXd& psi = hssvd_basis_.leftSingularVectors();
-    const Eigen::VectorXd& singular_values = hssvd_basis_.singularValues();
+        basis.conditionFlooredNoise(total_sigma2);
+    const Eigen::MatrixXd& psi = basis.leftSingularVectors();
+    const Eigen::VectorXd& singular_values = basis.singularValues();
     if (!(factored_sigma2 > 0.0) || !std::isfinite(factored_sigma2) ||
-        psi.rows() != hssvd_basis_.numObs() ||
+        psi.rows() != basis.numObs() ||
         psi.cols() != singular_values.size()) {
         return;
     }
@@ -2467,7 +2472,7 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
         return;
     }
     const double complement_weight =
-        hssvd_basis_.covarianceComplementWeight(factored_sigma2);
+        basis.covarianceComplementWeight(factored_sigma2);
     const Eigen::ArrayXd inverse_correction =
         noisy_eigenvalues.inverse() - complement_weight;
 
@@ -2495,15 +2500,12 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
     // exceed the Cauchy-Schwarz bound once a rank-deficient basis raises f.
     const double statistical_sigma2 = factored_sigma2;
     const auto inverse_cross = [&](const EigenMatrix& positions) {
-        EigenMatrix cross;
-        if (!assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
-            EigenMatrix rows;
-            Eigen::VectorXd indices;
-            aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
-                positions, rows, indices);
-            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
-                                     true);
-        }
+        const auto& cross = cross_for(positions);
+        if (cross.rows() != psi.rows() ||
+            cross.cols() != positions.rows() * (positions.cols() + 1) ||
+            !cross.allFinite())
+            throw linalg::StableVarianceError(
+                "training covariance and basis disagree");
         using WideMatrix =
             Eigen::Matrix<long double, Eigen::Dynamic, Eigen::Dynamic>;
         const WideMatrix basis = psi.cast<long double>();
@@ -2532,7 +2534,12 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
                         static_cast<long double>(statistical_sigma2) *
                         action(training_channels(row), col));
     }
-    if (!matched_right.empty() &&
+    if (&left == &right) {
+        for (const auto col: matched_right)
+            for (Eigen::Index row = 0; row < training_channels.size(); ++row)
+                if (training_channels(row) < 0)
+                    covariance(row, col) = covariance(col, row);
+    } else if (!matched_right.empty() &&
         matched_left.size() <
             static_cast<std::size_t>(training_channels.size())) {
         const auto action = inverse_cross(left);
@@ -2565,52 +2572,63 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
              ++local_row) {
             const Eigen::Index row = matched_left[local_row];
             const Eigen::Index train_row = training_channels(row);
-            double latent = 0.0;
+            double latent;
             if (train_row == train_col) {
-                // The same exact accumulation as the diagonal identity, so a
-                // marginal read from this block equals the one read from
-                // applyHssvdTrainingRowLatentVariance. A value that is not
-                // finite and nonnegative within roundoff is refused; there is
-                // no binary64 subtraction and no floor behind it.
-                linalg::ExactSum inverse_entry;
-                inverse_entry.add(complement_weight);
-                const auto basis_row = psi.row(train_row);
-                for (Eigen::Index mode = 0; mode < inverse_correction.size();
-                     ++mode)
-                    inverse_entry.addTripleProduct(basis_row(mode),
-                                                   basis_row(mode),
-                                                   inverse_correction(mode));
-                const double q = inverse_entry.value();
-                linalg::ExactSum accumulated;
-                accumulated.add(statistical_sigma2);
-                accumulated.addTripleProduct(-statistical_sigma2,
-                                             statistical_sigma2, q);
-                latent = accumulated.value();
-                if (!linalg::acceptStablePosteriorVariance(latent,
-                                                           statistical_sigma2))
-                    throw linalg::StableVarianceError(
-                        "stable posterior covariance: the training-row "
-                        "identity failed");
+                latent = trainingLatentVariance(psi, train_row, inverse_correction,
+                                                complement_weight, statistical_sigma2);
             } else {
-                double inverse_entry =
-                    train_row == train_col ? complement_weight : 0.0;
-                inverse_entry += correction(local_row, local_col);
-                latent =
-                    (train_row == train_col ? statistical_sigma2 : 0.0) -
-                    statistical_sigma2 * statistical_sigma2 * inverse_entry;
-                if (!std::isfinite(latent)) continue;
-                if (train_row == train_col && latent < 0.0)
-                    latent = StableBasisND::floorLatentVariance(
-                        latent,
-                        hssvd_basis_.trainingRowLatentErrorBound(
-                            train_row, statistical_sigma2),
-                        nullptr);
+                linalg::ExactSum entry;
+                entry.addTripleProduct(-statistical_sigma2, statistical_sigma2,
+                                       correction(local_row, local_col));
+                latent = entry.value();
             }
+            if (!std::isfinite(latent))
+                throw linalg::StableVarianceError(
+                    "posterior covariance: the training-row identity failed");
             covariance(row, col) = latent;
             if (replaced_diagonal && row == col)
                 (*replaced_diagonal)[static_cast<std::size_t>(row)] = 1;
         }
     }
+}
+
+}  // namespace
+
+void GaussianProcessRegression::applyHssvdTrainingRowLatentCrossCovariance(
+    const EigenMatrix& left, const EigenMatrix& right, EigenMatrix& covariance,
+    double total_sigma2, std::vector<char>* replaced_diagonal) const
+{
+    const auto training_channels = hssvdTrainingChannelsForQueries(left);
+    const auto right_channels = &left == &right
+                                    ? training_channels
+                                    : hssvdTrainingChannelsForQueries(right);
+    const auto cross_for = [&](const EigenMatrix& positions) {
+        EigenMatrix cross;
+        if (!assembleHssvdDualFullCrossCovariance(positions, cross, nullptr)) {
+            EigenMatrix rows;
+            Eigen::VectorXd indices;
+            aux::AuxiliaryFunctionality{}.assembleMatrixOfRepetitiveCoordinates(
+                positions, rows, indices);
+            evaluateCovarianceMatrix(R_matrix, rows, R_indices, indices, cross,
+                                     true);
+        }
+        return cross;
+    };
+    applyLatentTrainingBlock(hssvd_basis_, training_channels, right_channels,
+                             left, right, covariance, total_sigma2,
+                             replaced_diagonal, cross_for);
+}
+
+void GaussianProcessRegression::applyHssvdLocalTrainingRows(
+    const HssvdDualLocalModel& model, const EigenMatrix& positions,
+    const EigenMatrix& cross, EigenMatrix& covariance) const
+{
+    const auto channels = hssvdTrainingChannelsForQueries(
+        positions, model.train_x, model.train_indices);
+    applyLatentTrainingBlock(
+        model.basis, channels, channels, positions, positions, covariance,
+        totalPosteriorNoiseVariance(), nullptr,
+        [&](const EigenMatrix&) -> const EigenMatrix& { return cross; });
 }
 
 void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)

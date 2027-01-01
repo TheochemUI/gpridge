@@ -1701,6 +1701,9 @@ bool GaussianProcessRegression::
             totalPosteriorNoiseVariance(), K_post, positions.rows())) {
         return false;
     }
+    // The submatrix has its own channel numbering and noise floor. A
+    // measured channel and its mixed covariances must use that same inverse.
+    applyHssvdLocalTrainingRows(local_model, positions, cross_covariance, K_post);
     hssvd_last_local_posterior_config_count_for_testing_ =
         local_model.config_count;
     hssvd_last_local_posterior_observation_count_for_testing_ =
