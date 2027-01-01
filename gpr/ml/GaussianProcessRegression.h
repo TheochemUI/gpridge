@@ -600,12 +600,33 @@ public:
     {
         return active_posterior_refits_;
     }
-    /// Compare pair, SOAP and pair+SOAP corrections on the same conditional
-    /// observations. SOAP is selected only if NLML and geometry LOO improve.
+    /// @brief Atomic environment descriptor used by `--gp-environment-residuals`.
+    enum class EnvironmentResidualDescriptor { Soap, Ace };
+    /// Compare pair, environment (SOAP or ACE) and pair+environment
+    /// corrections on the same conditional observations. Selected only if NLML
+    /// and geometry LOO improve.
     void setEnvironmentResiduals(bool enabled);
     [[nodiscard]] bool environmentResidualsEnabled() const noexcept
     {
         return environment_residuals_;
+    }
+    /// @brief Select the descriptor (SOAP or ACE) used when
+    /// `setEnvironmentResiduals(true)` fits atomic environment corrections.
+    void setEnvironmentResidualDescriptor(
+        EnvironmentResidualDescriptor descriptor);
+    [[nodiscard]] EnvironmentResidualDescriptor environmentResidualDescriptor()
+        const noexcept
+    {
+        return environment_residual_descriptor_;
+    }
+    /// @brief Parse the environment residual descriptor name (`soap` or `ace`).
+    [[nodiscard]] static EnvironmentResidualDescriptor
+    environmentResidualDescriptorFromName(std::string_view name)
+    {
+        if (name == "soap") return EnvironmentResidualDescriptor::Soap;
+        if (name == "ace") return EnvironmentResidualDescriptor::Ace;
+        throw std::invalid_argument(
+            "the environment residual descriptor must be soap or ace");
     }
     /// Compare an additive two-body correction, one squared-exponential per
     /// chemical pair type on the inverse distance summed over the pairs,
@@ -1245,6 +1266,21 @@ public:
     /// subset, applied to the observations themselves.
     [[nodiscard]] std::vector<int> farthestPointObservationRows(
         const Observation& observation, int count) const;
+
+    /// @brief Certified greedy MAP-DPP observation selection on the fitted
+    /// stationary energy kernel Gram matrix, conditioned on @p protected_rows.
+    ///
+    /// Computes the symmetric positive-semidefinite energy kernel matrix
+    /// `K_ij = magn * exp(-0.5 * d_ij^2)` from the fitted covariance metric
+    /// and selects up to @p count rows maximizing `log det(K_SS)` via
+    /// `rgsafemath` certified rank-1 Schur updates, stopping early when the
+    /// largest remaining Schur residual is `<= min_gain`. Returned row indices
+    /// are sorted in ascending order. Returns an empty vector when the
+    /// covariance parameters are unavailable or @p count <= 0.
+    [[nodiscard]] std::vector<int> selectDppObservationRows(
+        const Observation& observation, int count,
+        const std::vector<char>& protected_rows = {}, double min_gain = 0.0,
+        double* log_det_out = nullptr) const;
 
     /**
      * @brief Per-observation influence on the band posterior.
@@ -2662,6 +2698,11 @@ public:
     [[nodiscard]] int getOptimizationSubsetHistory() const noexcept
     {
         return fps_options.history;
+    }
+    /// @brief Number of latest configurations protected by FPS/DPP subset selection.
+    [[nodiscard]] int getOptimizationLatestPoints() const noexcept
+    {
+        return fps_options.latest_points;
     }
     /// Policy for a subset fit that does not converge. True (default) refits
     /// on every retained row with every length scale active, which swaps the
@@ -4527,6 +4568,8 @@ private:
     Observation full_fit_observations_;
     bool active_posterior_refits_ = false;
     bool environment_residuals_ = false;
+    EnvironmentResidualDescriptor environment_residual_descriptor_ =
+        EnvironmentResidualDescriptor::Soap;
     bool additive_pair_residuals_ = false;
     MetricKernelChart metric_kernel_chart_ = MetricKernelChart::Off;
     bool metric_kernel_only_ = false;

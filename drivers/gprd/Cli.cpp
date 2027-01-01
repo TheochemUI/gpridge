@@ -195,8 +195,10 @@ CliArgs parseCli(int argc, char** argv)
                    }));
     parser.add(Option("--gp-environment-types")
                    .argName("FILE")
-                   .help("fixed environment types: atom index, atomic number, "
-                         "and type per row")
+                   .help("fixed environment types from a file (atom index, "
+                         "atomic number, and type per row) or an in-process "
+                         "C++ descriptor (knn, soap, ace, knn+soap, knn+ace, "
+                         "or rgdesc:<spec>)")
                    .handler([&](std::string_view value) {
                        args.gp_environment_types = value;
                    }));
@@ -296,12 +298,24 @@ CliArgs parseCli(int argc, char** argv)
             }));
     parser.add(Option("--gp-environment-residuals")
                    .argName("BOOL")
-                   .help("compare pair, SOAP and pair+SOAP active corrections "
-                         "using conditional NLML and whole-geometry LOO")
+                   .help("compare pair, environment (SOAP or ACE) and "
+                         "pair+environment active corrections using "
+                         "conditional NLML and whole-geometry LOO")
                    .handler([&](std::string_view value) {
                        args.gp_environment_residuals =
                            parseCliBool("--gp-environment-residuals", value);
                    }));
+    parser.add(
+        Option("--gp-environment-residual-descriptor")
+            .argName("DESC")
+            .help("atomic environment descriptor used when "
+                  "--gp-environment-residuals is enabled (soap or ace; "
+                  "ACE requires rgdesc; default soap)")
+            .handler([&](std::string_view value) {
+                (void)gpr::GaussianProcessRegression::
+                    environmentResidualDescriptorFromName(value);
+                args.gp_environment_residual_descriptor = std::string(value);
+            }));
     parser.add(
         Option("--gp-metric-kernel")
             .argName("CHART")
@@ -435,18 +449,19 @@ CliArgs parseCli(int argc, char** argv)
                 args.oracle_stencil_output = value;
             }));
     parser.add(Option("--vibrational-stencil")
-                   .argName("full|vibrational")
+                   .argName("full|vibrational|lanczos")
                    .help("full (default) displaces every Cartesian coordinate "
                          "of a true-oracle Hessian stencil; vibrational "
                          "displaces only the vibrational directions and can "
                          "call a borderline mode resolved where full calls it "
-                         "unresolved")
+                         "unresolved; lanczos runs rgsaddle block-Lanczos "
+                         "index certification")
                    .handler([&](std::string_view value) {
                        gpr::optim::VibrationalStencil mode;
                        if (!gpr::optim::parseVibrationalStencil(value, mode))
                            throw std::invalid_argument(
-                               "--vibrational-stencil requires full or "
-                               "vibrational, got " +
+                               "--vibrational-stencil requires full, "
+                               "vibrational, or lanczos, got " +
                                std::string(value));
                        args.vibrational_stencil =
                            gpr::optim::vibrationalStencilName(mode);
@@ -810,6 +825,17 @@ CliArgs parseCli(int argc, char** argv)
                            !v ||
                            parseCliBool("--dimer-hssvd-analytic-curvature", *v);
                    }));
+    parser.add(
+        Option("--use-sella-internal")
+            .argName("[BOOL]")
+            .help("use automatic redundant-internal Sella partitioned-RFO with "
+                  "analytic GP HVP for surrogate relaxation [true|false] "
+                  "(bare=true, default false)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_sella_internal =
+                    !v || parseCliBool("--use-sella-internal", *v);
+                args.use_sella_internal_set = true;
+            }));
 
     parser.add(Option("--eval-image1-each-phase")
                    .argName("BOOL")
@@ -1254,10 +1280,18 @@ CliArgs parseCli(int argc, char** argv)
                                       .getMethod()
                                       .getDimer()
                                       .getVibrationalStencil();
-                args.vibrational_stencil =
-                    mode == gpr::schema::VibrationalStencil::VIBRATIONAL
-                        ? "vibrational"
-                        : "full";
+                switch (mode) {
+                    case gpr::schema::VibrationalStencil::VIBRATIONAL:
+                        args.vibrational_stencil = "vibrational";
+                        break;
+                    case gpr::schema::VibrationalStencil::LANCZOS:
+                        args.vibrational_stencil = "lanczos";
+                        break;
+                    case gpr::schema::VibrationalStencil::FULL:
+                    default:
+                        args.vibrational_stencil = "full";
+                        break;
+                }
             }
             // [run].gp_init is the same seed gprn copies. A --gp-init flag
             // was already stored and wins over the file.

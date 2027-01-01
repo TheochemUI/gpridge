@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include <cstdlib>
+#include <optional>
 
 #include "drivers/gprn/Gprn.h"
 #include "managers/io/ConLatticeVectors.inl"
@@ -368,13 +369,17 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         }
         readcon::RKRConFrame* product_frame = nullptr;
         readcon::CFrame* product_cf = nullptr;
-        if (reactive_types && product_path) {
+        const bool inprocess_env_types =
+            environment_types_path != nullptr &&
+            gpr::geometry::isInProcessEnvironmentTypesSpec(
+                environment_types_path);
+        if ((reactive_types || inprocess_env_types) && product_path) {
             product_frame = readcon::rkr_read_first_frame(product_path);
             if (product_frame)
                 product_cf = readcon::rkr_frame_to_c_frame(product_frame);
             if (!product_cf) {
                 std::cerr << "gp_setup: could not read product .con for "
-                             "reactive atom types: "
+                             "endpoint atom types: "
                           << product_path << "\n";
                 if (product_frame) readcon::free_rkr_frame(product_frame);
                 readcon::free_c_frame(cf);
@@ -392,14 +397,64 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         params.nn_auto.value = nn_auto;
         params.evict_frozen.value = evict_frozen;
         const FrameMetadata metadata(params, frame);
-        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params,
-                                                 product_cf, &reactive_atoms);
-        if (product_cf) {
+        gpr::io::loadAtomsConfigurationFromFrame(
+            *cf, atoms, R_init, params, reactive_types ? product_cf : nullptr,
+            &reactive_atoms);
+        if (reactive_types && product_cf) {
             std::cout << "GP atom types: " << reactive_atoms.size()
                       << " reactive atom(s)";
             for (int a: reactive_atoms)
                 std::cout << " " << a;
             std::cout << "; pair types=" << atoms.n_pt << "\n";
+        }
+        std::optional<gpr::geometry::EnvironmentFrame> product_env_frame;
+        if (inprocess_env_types && product_cf) {
+            const Eigen::Index n_atoms = atoms.atomicNrs.size();
+            if (static_cast<Eigen::Index>(product_cf->num_atoms) != n_atoms) {
+                if (product_cf) readcon::free_c_frame(product_cf);
+                if (product_frame) readcon::free_rkr_frame(product_frame);
+                readcon::free_c_frame(cf);
+                readcon::free_rkr_frame(frame);
+                throw std::invalid_argument(
+                    "gp_setup: product atom count differs from reactant for "
+                    "in-process environment types");
+            }
+            gpr::geometry::EnvironmentFrame pf;
+            pf.positions.resize(3 * n_atoms);
+            pf.atomic_numbers.resize(static_cast<std::size_t>(n_atoms));
+            for (Eigen::Index i = 0; i < n_atoms; ++i) {
+                const auto& a = product_cf->atoms[static_cast<std::size_t>(i)];
+                pf.positions(3 * i) = a.x;
+                pf.positions(3 * i + 1) = a.y;
+                pf.positions(3 * i + 2) = a.z;
+                pf.atomic_numbers[static_cast<std::size_t>(i)] =
+                    static_cast<int>(a.atomic_number);
+            }
+            if (!params.gp_nonperiodic.value) {
+                gpr::InputParameters prod_params = params;
+                const FrameMetadata prod_meta(prod_params, product_frame);
+                std::array<double, 9> prod_cell{};
+                if (!gpr::io::readConLatticeVectors(prod_meta.get(),
+                                                    prod_cell)) {
+                    prod_cell = gpr::io::cellMatrixFromLengthsAndAngles(
+                        {product_cf->cell[0], product_cf->cell[1],
+                         product_cf->cell[2]},
+                        {product_cf->angles[0], product_cf->angles[1],
+                         product_cf->angles[2]});
+                }
+                if (gpr::geometry::cellIsMicLattice(prod_cell)) {
+                    pf.cell = prod_cell;
+                    for (int axis = 0; axis < 3; ++axis) {
+                        const Eigen::Vector3d row(pf.cell[3 * axis],
+                                                  pf.cell[3 * axis + 1],
+                                                  pf.cell[3 * axis + 2]);
+                        pf.periodic[static_cast<std::size_t>(axis)] =
+                            params.cell_periodic.value[axis] != 0 &&
+                            row.squaredNorm() > 0.0;
+                    }
+                }
+            }
+            product_env_frame = std::move(pf);
         }
         bool finite_reactant = true;
         for (Eigen::Index c = 0; c < R_init.cols(); ++c) {
@@ -416,8 +471,9 @@ makeGpSetup(const char* reactant_path, const char* environment_types_path,
         }
 
         if (environment_types_path) {
-            gpr::io::loadEnvironmentAtomTypes(environment_types_path, atoms,
-                                              params);
+            gpr::io::loadEnvironmentAtomTypesOrDescriptor(
+                environment_types_path, atoms, params,
+                product_env_frame ? &*product_env_frame : nullptr);
             std::cout << "GP environment pair types: " << atoms.n_pt
                       << " tied to " << atoms.n_base_pt << " base pair types\n";
         }

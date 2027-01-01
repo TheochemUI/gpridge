@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -224,6 +225,41 @@ inline VibrationalIndexMeasurement measurementFromIndex(
     return out;
 }
 
+/// Result of a block-Lanczos saddle-index certification via rgsaddle.
+struct LanczosIndexResult {
+    VibrationalIndexMeasurement measurement;
+    /// Lowest unit Cartesian Ritz eigenvectors, ordered by ascending curvature.
+    Eigen::MatrixXd modes;
+};
+
+/// @brief Batched force callback for block-Lanczos certification: maps a
+/// `dof x k` matrix of Cartesian geometries (one geometry per column) to a
+/// `k x dof` matrix of Cartesian gradients (one gradient per row).
+using LanczosForceBatchFn =
+    std::function<Eigen::MatrixXd(const Eigen::MatrixXd& points)>;
+
+/// @brief Certify one geometry with rgsaddle's batched block-Lanczos solver
+/// on the mass-weighted vibrational complement.
+///
+/// `force` maps a Cartesian geometry to its Cartesian gradient; when
+/// `force_batch` is non-null and callable, every multi-vector finite-difference
+/// probe block goes through `force_batch` in one batched call. When `hvp_gp`
+/// is non-null, evaluates analytic GP mean-Hessian vector products with zero
+/// true surface calls. When `hvp_gp` is null and `hvp_batch_oracle` (or
+/// `hvp_oracle`) is non-null and callable, evaluates analytic oracle
+/// Hessian-vector products instead of finite-difference force pairs.
+LanczosIndexResult measureLanczosIndex(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& masses,
+    double step, double move,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& force,
+    const Eigen::VectorXd* center_gradient = nullptr,
+    const Eigen::VectorXi* frozen = nullptr,
+    const Eigen::VectorXd* mode_hint = nullptr,
+    gpr::GaussianProcessRegression* hvp_gp = nullptr, bool periodic = false,
+    bool anchored = false, const NEBHvpOracle* hvp_oracle = nullptr,
+    const LanczosForceBatchFn* force_batch = nullptr,
+    const NEBHvpBatchOracle* hvp_batch_oracle = nullptr);
+
 }  // namespace detail
 
 /// Classify a float64 Cartesian central-difference Hessian.
@@ -302,6 +338,16 @@ VibrationalIndexMeasurement measureVibrationalIndex(
     if (frozen != nullptr && frozen->size() != masses.size()) {
         out.reason = "frozen flags do not match the atoms";
         return out;
+    }
+    if (stencil == gpr::optim::VibrationalStencil::Lanczos) {
+        return detail::measureLanczosIndex(
+                   positions, masses, step, move,
+                   [&force](const Eigen::VectorXd& point) {
+                       return force(point);
+                   },
+                   center_gradient, frozen, nullptr, nullptr, periodic,
+                   /*anchored=*/false)
+            .measurement;
     }
     const Eigen::MatrixXd directions = gpr::optim::stencilDirectionsForMode(
         stencil, positions, masses, periodic, /*anchored=*/false, frozen);
@@ -414,7 +460,9 @@ inline constexpr double indexGateNoiseFloor() noexcept
     double stencil_step, const NEBOracle* oracle,
     const NEBBatchOracle* batch = nullptr, Eigen::Index batch_chunk = 0,
     gpr::optim::VibrationalStencil stencil =
-        gpr::optim::VibrationalStencil::Full);
+        gpr::optim::VibrationalStencil::Full,
+    const NEBHvpOracle* hvp_oracle = nullptr,
+    const NEBHvpBatchOracle* hvp_batch_oracle = nullptr);
 
 /// Directions of a true-oracle Hessian stencil of a band geometry in the
 /// frame of `atoms` (masses, frozen atoms, cell), the same frame
@@ -437,14 +485,19 @@ void applyVibrationalIndexDecision(GPNEBResult& result,
 [[nodiscard]] int vibrationalIndexOuterBudget(const GPNEBConfig& config,
                                               int n_images);
 
-/// The force loop has already stopped. Measure one Cartesian stencil and
-/// certify a first-order saddle. With more than one negative mode the image
-/// leaves along the extra one. With none it rests in a minimum and moves to
-/// the barrier beside it (detail::leaveMinimum). ~index_continue~ then asks
-/// the caller to resume the band.
+/// @brief Certify a force-stopped climbing image with an oracle Hessian stencil.
+///
+/// The force loop has already stopped. Measure one Cartesian stencil (or
+/// matrix-free block-Lanczos when configured) and certify a first-order
+/// saddle. With more than one negative mode the image leaves along the extra
+/// one. With none it rests in a minimum and moves to the barrier beside it
+/// (detail::leaveMinimum). ~index_continue~ then asks the caller to resume
+/// the band. When `gp` is non-null, its surrogate Hessian mode may refine
+/// the Lanczos starting direction alongside the climbing-image band tangent.
 void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                             const GPNEBConfig& config,
-                            const gpr::AtomsConfiguration* atoms);
+                            const gpr::AtomsConfiguration* atoms,
+                            gpr::GaussianProcessRegression* gp = nullptr);
 
 /// Retained so existing tests still call it. The stencil cache now
 /// belongs to the search, so there is no process-wide map to clear.

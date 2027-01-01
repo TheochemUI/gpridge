@@ -568,6 +568,8 @@ struct CliArgs {
     bool evict_frozen = false;
     bool gp_active_posterior = false;
     bool gp_environment_residuals = false;
+    std::string gp_environment_residual_descriptor =
+        "soap";  // --gp-environment-residual-descriptor
     std::string gp_metric_kernel = "off";  // --gp-metric-kernel
     bool gp_metric_kernel_only = false;    // --gp-metric-kernel-only
     bool gp_atomic_environments = false;

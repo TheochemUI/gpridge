@@ -211,6 +211,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
                                       objective_requires_hssvd);
     gp->setActivePosteriorRefits(cli.gp_active_posterior);
+    gp->setEnvironmentResidualDescriptor(
+        gpr::GaussianProcessRegression::environmentResidualDescriptorFromName(
+            cli.gp_environment_residual_descriptor));
     gp->setEnvironmentResiduals(cli.gp_environment_residuals);
     gp->setMetricKernel(
         gpr::GaussianProcessRegression::metricKernelChartFromName(
@@ -357,6 +360,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
             cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
+    if (cli.use_sella_internal_set)
+        dimer.setUseSellaInternal(cli.use_sella_internal);
     // A requested Cartesian stencil owns terminal index recovery. Its full
     // Hessian and weak-mode refinements decide acceptance in execute_search;
     // measuring a projected Hessian first duplicates oracle evaluations.
@@ -368,8 +373,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             gpr::optim::VibrationalStencil::Full;
         if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
                                                  mode)) {
-            std::cerr << "Error: --vibrational-stencil requires full or "
-                         "vibrational\n";
+            std::cerr << "Error: --vibrational-stencil requires full, "
+                         "vibrational, or lanczos\n";
             std::exit(2);
         }
         dimer.setVibrationalStencil(mode);

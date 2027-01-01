@@ -1150,25 +1150,49 @@ TEST(GprdCliTest, MetricKernelIsSelectable)
 
 TEST(GprdCliTest, EnvironmentResidualOptionReachesTheGp)
 {
-    std::array<char*, 5> argv = {
+    std::array<char*, 7> argv = {
         const_cast<char*>("gprd"),
         const_cast<char*>("--pos"),
         const_cast<char*>("pos.con"),
         const_cast<char*>("--gp-environment-residuals"),
         const_cast<char*>("true"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
     };
+    const auto defaults = parseCli(3, argv.data());
+    EXPECT_FALSE(defaults.gp_environment_residuals);
+    EXPECT_EQ(defaults.gp_environment_residual_descriptor, "soap");
     const auto selected = parseCli(argv.size(), argv.data());
     EXPECT_TRUE(selected.gp_environment_residuals);
-    EXPECT_FALSE(parseCli(3, argv.data()).gp_environment_residuals);
+    EXPECT_EQ(selected.gp_environment_residual_descriptor, "ace");
     atmd::AtomicDimer dimer;
     configureSeedKernelDimer(dimer);
+    auto soap_selected = selected;
+    soap_selected.gp_environment_residual_descriptor = "soap";
 #if defined(GPR_USE_FEATOMIC) || defined(GPR_HAS_RGDESC)
+    applyGpCliOptions(soap_selected, dimer);
+    EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
+    EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Soap);
+#else
+    EXPECT_THROW(applyGpCliOptions(soap_selected, dimer),
+                 std::invalid_argument);
+#endif
+#if defined(GPR_HAS_RGDESC)
     applyGpCliOptions(selected, dimer);
     EXPECT_TRUE(dimer.getGPRModel()->environmentResidualsEnabled());
     EXPECT_TRUE(dimer.getGPRModel()->activePosteriorRefitsEnabled());
+    EXPECT_EQ(
+        dimer.getGPRModel()->environmentResidualDescriptor(),
+        gpr::GaussianProcessRegression::EnvironmentResidualDescriptor::Ace);
 #else
     EXPECT_THROW(applyGpCliOptions(selected, dimer), std::invalid_argument);
 #endif
+    auto invalid = selected;
+    invalid.gp_environment_residual_descriptor = "unknown";
+    EXPECT_THROW(applyGpCliOptions(invalid, dimer), std::invalid_argument);
 }
 
 TEST(GprdCliTest, AtomicEnvironmentOptionReachesTheGp)
@@ -1705,7 +1729,8 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
                            const gpr::Coord& orient,
                            const SearchSurface& surface,
                            const std::function<void(CliArgs&)>& configure,
-                           const char* trace)
+                           const char* trace,
+                           pot::PotentialWrapper::HvpFn hvp = nullptr)
 {
     pot::resetOracleEvaluations();
     long actual = 0;
@@ -1716,6 +1741,15 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
         const double energy = surface(n, R, F);
         if (U) *U = energy;
     });
+    if (hvp) {
+        potential.setHvp([&actual, hvp = std::move(hvp)](
+                             long n, const double* R, const int* Z,
+                             const double* dir, double* hv,
+                             const double* box) {
+            ++actual;
+            hvp(n, R, Z, dir, hv, box);
+        });
+    }
 
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -2028,7 +2062,7 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
     orient(0, 0) = 1.0;
     const auto surface = springsAtTheStart(
         atoms, {-1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 0.5, -20.0, 1.0}, 0.0);
-    for (const char* stencil: {"full", "vibrational"}) {
+    for (const char* stencil: {"full", "vibrational", "lanczos"}) {
         SCOPED_TRACE(stencil);
         const auto run = runSearch(
             atoms, orient, surface,
@@ -2046,6 +2080,172 @@ TEST(GprdCliTest, CertificateReadsTheMovingAtomsOfAFrozenGeometry)
     }
 }
 
+TEST(GprdCliTest, StandaloneForceStopLanczosWithoutOracleStencilFlag)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::AtomsConfiguration atoms;
+    atoms.positions = Eigen::MatrixXd::Zero(1, kDof);
+    atoms.id.resize(1, kAtoms);
+    atoms.atomicNrs.resize(1, kAtoms);
+    atoms.type.resize(1, kAtoms);
+    atoms.is_frozen.resize(1, kAtoms);
+    atoms.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+    for (int i = 0; i < kAtoms; ++i) {
+        atoms.positions(0, 3 * i) = 1.4 * i;
+        atoms.positions(0, 3 * i + 1) = 0.25 * (i % 3);
+        atoms.positions(0, 3 * i + 2) = 0.15 * (i % 2);
+        atoms.id(0, i) = i;
+        atoms.atomicNrs(0, i) = 6;
+        atoms.type(0, i) = 0;
+        atoms.is_frozen(0, i) = MOVING_ATOM;
+    }
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    const Eigen::VectorXd center = atoms.positions.row(0).transpose();
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(center, atoms.atomic_masses);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.2 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    gpr::Coord orient(1, kDof);
+    orient.row(0) = basis.col(0).normalized().transpose();
+
+    const SearchSurface surface = [&](long n, const double* R, double* F) {
+        const Eigen::Map<const Eigen::VectorXd> pos(R, 3 * n);
+        Eigen::Map<Eigen::VectorXd> force(F, 3 * n);
+        const Eigen::VectorXd dx = pos - center;
+        const Eigen::VectorXd g = H * dx;
+        force = -g;
+        return 0.5 * dx.dot(g);
+    };
+
+    const gpr_test::TemporaryDirectory tmp("gprd-lanczos");
+    const std::filesystem::path pos_path = tmp.path() / "pos.con";
+    const std::filesystem::path stencil_path =
+        tmp.path() / "oracle-stencil.json";
+
+    const auto run = runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.pos_file = pos_path.string();
+            cli.force_stop_certificate = true;
+            cli.vibrational_stencil = "lanczos";
+            cli.oracle_stencil_output.clear();
+        },
+        "gpridge_gprd_lanczos_standalone_test_out.h5");
+
+    EXPECT_TRUE(run.stencil_ok) << run.text;
+    EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                            "higher_order=0"),
+              std::string::npos)
+        << run.text;
+    const long cert_calls = printedOracleCalls(run.text, "certificate");
+    ASSERT_GT(cert_calls, 0) << run.text;
+    // Matrix-free Lanczos must use strictly fewer calls than the 2*(3N-6)
+    // vibrational finite-difference fallback.
+    EXPECT_LT(cert_calls, 2 * (kDof - 6)) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") + cert_calls,
+              run.actual)
+        << run.text;
+    ASSERT_TRUE(std::filesystem::exists(stencil_path));
+    std::ifstream in(stencil_path);
+    const std::string json((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    EXPECT_NE(json.find("\"complete\":true"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"first_order\":true"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"higher_order\":false"), std::string::npos) << json;
+    EXPECT_NE(json.find("\"index\":\"first_order\""), std::string::npos)
+        << json;
+    EXPECT_NE(json.find("\"oracle_calls\":" + std::to_string(cert_calls)),
+              std::string::npos)
+        << json;
+}
+
+TEST(GprdCliTest, StandaloneForceStopLanczosUsesAnalyticHvpWhenAvailable)
+{
+    constexpr int kAtoms = 10;
+    constexpr int kDof = 3 * kAtoms;
+    gpr::AtomsConfiguration atoms;
+    atoms.positions = Eigen::MatrixXd::Zero(1, kDof);
+    atoms.id.resize(1, kAtoms);
+    atoms.atomicNrs.resize(1, kAtoms);
+    atoms.type.resize(1, kAtoms);
+    atoms.is_frozen.resize(1, kAtoms);
+    atoms.atomic_masses = Eigen::VectorXd::Ones(kAtoms);
+    for (int i = 0; i < kAtoms; ++i) {
+        atoms.positions(0, 3 * i) = 1.4 * i;
+        atoms.positions(0, 3 * i + 1) = 0.25 * (i % 3);
+        atoms.positions(0, 3 * i + 2) = 0.15 * (i % 2);
+        atoms.id(0, i) = i;
+        atoms.atomicNrs(0, i) = 6;
+        atoms.type(0, i) = 0;
+        atoms.is_frozen(0, i) = MOVING_ATOM;
+    }
+    atoms.atoms_mov.positions = atoms.positions;
+    atoms.atoms_mov.type = atoms.type;
+
+    const Eigen::VectorXd center = atoms.positions.row(0).transpose();
+    const Eigen::MatrixXd basis =
+        gpr::optim::vibrationalComplement(center, atoms.atomic_masses);
+    ASSERT_EQ(basis.cols(), kDof - 6);
+    Eigen::VectorXd diag_vib(basis.cols());
+    diag_vib(0) = -1.5;
+    for (Eigen::Index i = 1; i < basis.cols(); ++i)
+        diag_vib(i) = 2.0 + 0.2 * static_cast<double>(i);
+    const Eigen::MatrixXd H = basis * diag_vib.asDiagonal() * basis.transpose();
+    gpr::Coord orient(1, kDof);
+    orient.row(0) = basis.col(0).normalized().transpose();
+
+    const SearchSurface surface = [&](long n, const double* R, double* F) {
+        const Eigen::Map<const Eigen::VectorXd> pos(R, 3 * n);
+        Eigen::Map<Eigen::VectorXd> force(F, 3 * n);
+        const Eigen::VectorXd dx = pos - center;
+        const Eigen::VectorXd g = H * dx;
+        force = -g;
+        return 0.5 * dx.dot(g);
+    };
+    long hvp_calls = 0;
+    const pot::PotentialWrapper::HvpFn hvp =
+        [&](long n, const double*, const int*, const double* dir,
+            double* hv_out, const double*) {
+            ++hvp_calls;
+            const Eigen::Map<const Eigen::VectorXd> v(dir, 3 * n);
+            Eigen::Map<Eigen::VectorXd>(hv_out, 3 * n) = H * v;
+        };
+
+    const gpr_test::TemporaryDirectory tmp("gprd-lanczos-hvp");
+    const std::filesystem::path pos_path = tmp.path() / "pos.con";
+
+    const auto run = runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.pos_file = pos_path.string();
+            cli.force_stop_certificate = true;
+            cli.vibrational_stencil = "lanczos";
+            cli.oracle_stencil_output.clear();
+        },
+        "gpridge_gprd_lanczos_hvp_test_out.h5", hvp);
+
+    EXPECT_TRUE(run.stencil_ok) << run.text;
+    EXPECT_NE(run.text.find("Cartesian saddle certificate: first_order=1 "
+                            "higher_order=0"),
+              std::string::npos)
+        << run.text;
+    const long cert_calls = printedOracleCalls(run.text, "certificate");
+    ASSERT_GT(cert_calls, 0) << run.text;
+    EXPECT_GE(hvp_calls, cert_calls);
+    EXPECT_LT(cert_calls, 2 * (kDof - 6)) << run.text;
+    EXPECT_EQ(printedOracleCalls(run.text, "dimer total") + cert_calls,
+              run.actual)
+        << run.text;
+    EXPECT_EQ(run.provider, static_cast<std::size_t>(run.actual)) << run.text;
+}
+
 // The two moving atoms of the row rest on a point with two negative modes.
 // The stencil measures the frame of every atom and the search moves two of
 // them: it leaves that point, as it does without a frozen atom, and ends on a
@@ -2057,7 +2257,7 @@ TEST(GprdCliTest, HigherOrderPointBesideAFrozenAtomIsLeft)
     orient(0, 0) = 1.0;
     const auto surface = springsAtTheStart(
         atoms, {-2.0, -1.0, 8.0, 8.0, 8.0, 8.0, 1.0, 1.0, 1.0}, 400.0);
-    for (const char* stencil: {"full", "vibrational"}) {
+    for (const char* stencil: {"full", "vibrational", "lanczos"}) {
         SCOPED_TRACE(stencil);
         const auto run = runSearch(
             atoms, orient, surface,
@@ -3618,4 +3818,51 @@ TEST(GprdCliTest, OtgpdPresetLeavesAnUnflaggedRunAlone)
         20.0);
     EXPECT_TRUE(gp->getPrincipledNugget());
     EXPECT_TRUE(gp->subsetFailureEscalation());
+}
+
+TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)
+{
+    std::array<char*, 3> default_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+    };
+    const auto default_cli = parseCli(default_argv.size(), default_argv.data());
+    EXPECT_FALSE(default_cli.use_sella_internal);
+    EXPECT_FALSE(default_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer preserved;
+    configureSeedKernelDimer(preserved);
+    preserved.setUseSellaInternal(true);
+    applyDimerCliOptions(default_cli, preserved);
+    EXPECT_TRUE(preserved.useSellaInternal());
+
+    std::array<char*, 4> bare_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto bare_cli = parseCli(bare_argv.size(), bare_argv.data());
+    EXPECT_TRUE(bare_cli.use_sella_internal);
+    EXPECT_TRUE(bare_cli.use_sella_internal_set);
+
+    atmd::AtomicDimer enabled;
+    configureSeedKernelDimer(enabled);
+    applyDimerCliOptions(bare_cli, enabled);
+    EXPECT_TRUE(enabled.useSellaInternal());
+
+    std::array<char*, 5> false_argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--use-sella-internal"),
+        const_cast<char*>("false"),
+    };
+    const auto false_cli = parseCli(false_argv.size(), false_argv.data());
+    EXPECT_FALSE(false_cli.use_sella_internal);
+    EXPECT_TRUE(false_cli.use_sella_internal_set);
+
+    applyDimerCliOptions(false_cli, enabled);
+    EXPECT_FALSE(enabled.useSellaInternal());
 }

@@ -381,13 +381,13 @@ CliArgs parseCli(int argc, char** argv)
                        a.irc_saddle_hessian = text;
                    }));
     parser.add(Option("--vibrational-stencil")
-                   .argName("full|vibrational")
+                   .argName("full|vibrational|lanczos")
                    .handler([&](std::string_view value) {
                        gpr::optim::VibrationalStencil mode;
                        if (!gpr::optim::parseVibrationalStencil(value, mode))
                            throw std::invalid_argument(
-                               "--vibrational-stencil requires full or "
-                               "vibrational, got " +
+                               "--vibrational-stencil requires full, "
+                               "vibrational, or lanczos, got " +
                                std::string(value));
                        a.vibrational_stencil =
                            gpr::optim::vibrationalStencilName(mode);
@@ -611,6 +611,8 @@ CliArgs parseCli(int argc, char** argv)
         Option("--evict-frozen").handler([&a]() { a.evict_frozen = true; }));
     boolOpt("--gp-active-posterior", a.gp_active_posterior);
     boolOpt("--gp-environment-residuals", a.gp_environment_residuals);
+    strOpt("--gp-environment-residual-descriptor",
+           a.gp_environment_residual_descriptor);
     strOpt("--gp-metric-kernel", a.gp_metric_kernel);
     boolOpt("--gp-metric-kernel-only", a.gp_metric_kernel_only);
     boolOpt("--gp-atomic-environments", a.gp_atomic_environments);
@@ -1109,6 +1111,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("model_profile", a.model_profile);
     add("gp_active_posterior", bstr(a.gp_active_posterior));
     add("gp_environment_residuals", bstr(a.gp_environment_residuals));
+    add("gp_environment_residual_descriptor",
+        a.gp_environment_residual_descriptor);
     add("gp_metric_kernel", a.gp_metric_kernel);
     add("gp_metric_kernel_only", bstr(a.gp_metric_kernel_only));
     add("gp_atomic_environments", bstr(a.gp_atomic_environments));

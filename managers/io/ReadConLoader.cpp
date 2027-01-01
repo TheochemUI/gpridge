@@ -26,9 +26,10 @@
 
 namespace gpr::io {
 
-void loadEnvironmentAtomTypes(std::istream& input,
-                              gpr::AtomsConfiguration& atoms_config,
-                              const gpr::InputParameters& parameters)
+void applyEnvironmentAtomTypes(const std::vector<long long>& labels,
+                               const std::vector<long long>& bases,
+                               gpr::AtomsConfiguration& atoms_config,
+                               const gpr::InputParameters& parameters)
 {
     const Eigen::Index n = atoms_config.atomicNrs.size();
     if (n <= 0 || atoms_config.positions.size() != 3 * n ||
@@ -36,60 +37,44 @@ void loadEnvironmentAtomTypes(std::istream& input,
         throw std::invalid_argument(
             "environment types require a complete atomic configuration");
     }
-    std::vector<long long> labels;
-    std::vector<long long> bases;
+    if (static_cast<Eigen::Index>(labels.size()) != n) {
+        throw std::invalid_argument(
+            "environment types do not cover every atom");
+    }
+    if (!bases.empty() && static_cast<Eigen::Index>(bases.size()) != n) {
+        throw std::invalid_argument(
+            "environment types either all carry a base type or none");
+    }
+    const bool has_bases = !bases.empty() && bases.front() >= 0;
     std::map<long long, int> elements;
     std::map<long long, long long> base_of_label;
-    std::string line;
-    while (std::getline(input, line)) {
-        line.erase(line.find('#') == std::string::npos ? line.size()
-                                                       : line.find('#'));
-        std::istringstream row(line);
-        row >> std::ws;
-        if (row.eof()) continue;
-        long long atom, atomic_number, label;
-        long long base = -1;
-        std::string extra;
-        if (!(row >> atom >> atomic_number >> label) ||
-            atom != static_cast<long long>(labels.size()) || atom >= n ||
-            label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
+    for (Eigen::Index atom = 0; atom < n; ++atom) {
+        const long long label = labels[static_cast<std::size_t>(atom)];
+        if (label < 0) {
             throw std::invalid_argument(
-                "environment types require one ordered index, atomic number, "
-                "and nonnegative type per atom");
+                "environment types require nonnegative labels");
         }
-        // An optional fourth column names the base type (element and
-        // reaction role) the environment type refines. Trailing text that
-        // is not that integer is rejected; a failed extraction must not
-        // look like an absent column.
-        row >> std::ws;
-        if (row.eof()) {
-            base = -1;
-        } else if (!(row >> base) || base < 0 || (row >> extra)) {
-            throw std::invalid_argument(
-                "environment types take one optional nonnegative base "
-                "type per atom");
-        }
-        if (!bases.empty() && (bases.back() < 0) != (base < 0))
-            throw std::invalid_argument(
-                "environment types either all carry a base type or none");
-        const auto [it, inserted] =
-            elements.emplace(label, static_cast<int>(atomic_number));
+        const int atomic_number =
+            static_cast<int>(atoms_config.atomicNrs(0, atom));
+        const auto [it, inserted] = elements.emplace(label, atomic_number);
         if (!inserted && it->second != atomic_number) {
             throw std::invalid_argument(
                 "an environment type cannot contain different elements");
         }
-        if (base >= 0) {
-            const auto [bit, binserted] = base_of_label.emplace(label, base);
-            if (!binserted && bit->second != base)
+        if (!bases.empty()) {
+            const long long base = bases[static_cast<std::size_t>(atom)];
+            if ((base >= 0) != has_bases) {
                 throw std::invalid_argument(
-                    "an environment type cannot refine two base types");
+                    "environment types either all carry a base type or none");
+            }
+            if (has_bases) {
+                const auto [bit, binserted] =
+                    base_of_label.emplace(label, base);
+                if (!binserted && bit->second != base)
+                    throw std::invalid_argument(
+                        "an environment type cannot refine two base types");
+            }
         }
-        labels.push_back(label);
-        bases.push_back(base);
-    }
-    if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
-        throw std::invalid_argument(
-            "environment types do not cover every atom");
     }
 
     std::map<long long, gpr::Index_t> compact;
@@ -111,7 +96,7 @@ void loadEnvironmentAtomTypes(std::istream& input,
     initializeAtomsConfiguration(typed.positions, parameters, names, typed);
     typed.pair_type_parent.clear();
     typed.n_base_pt = 0;
-    if (!bases.empty() && bases.front() >= 0) {
+    if (has_bases) {
         // Base pair types in order of first appearance over the pair types.
         std::map<std::pair<long long, long long>, gpr::Index_t> base_pairs;
         typed.pair_type_parent.assign(static_cast<std::size_t>(typed.n_pt),
@@ -151,6 +136,60 @@ void loadEnvironmentAtomTypes(std::istream& input,
     atoms_config.copy(typed);
 }
 
+void loadEnvironmentAtomTypes(std::istream& input,
+                              gpr::AtomsConfiguration& atoms_config,
+                              const gpr::InputParameters& parameters)
+{
+    const Eigen::Index n = atoms_config.atomicNrs.size();
+    if (n <= 0 || atoms_config.positions.size() != 3 * n ||
+        atoms_config.is_frozen.size() != n) {
+        throw std::invalid_argument(
+            "environment types require a complete atomic configuration");
+    }
+    std::vector<long long> labels;
+    std::vector<long long> bases;
+    std::string line;
+    while (std::getline(input, line)) {
+        line.erase(line.find('#') == std::string::npos ? line.size()
+                                                       : line.find('#'));
+        std::istringstream row(line);
+        row >> std::ws;
+        if (row.eof()) continue;
+        long long atom, atomic_number, label;
+        long long base = -1;
+        std::string extra;
+        if (!(row >> atom >> atomic_number >> label) ||
+            atom != static_cast<long long>(labels.size()) || atom >= n ||
+            label < 0 || atomic_number != atoms_config.atomicNrs(0, atom)) {
+            throw std::invalid_argument(
+                "environment types require one ordered index, atomic number, "
+                "and nonnegative type per atom");
+        }
+        // An optional fourth column names the base type (element and
+        // reaction role) the environment type refines. Trailing text that
+        // is not that integer is rejected; a failed extraction must not
+        // look like an absent column.
+        row >> std::ws;
+        if (row.eof()) {
+            base = -1;
+        } else if (!(row >> base) || base < 0 || (row >> extra)) {
+            throw std::invalid_argument(
+                "environment types take one optional nonnegative base "
+                "type per atom");
+        }
+        if (!bases.empty() && (bases.back() < 0) != (base < 0))
+            throw std::invalid_argument(
+                "environment types either all carry a base type or none");
+        labels.push_back(label);
+        bases.push_back(base);
+    }
+    if (input.bad() || static_cast<Eigen::Index>(labels.size()) != n) {
+        throw std::invalid_argument(
+            "environment types do not cover every atom");
+    }
+    applyEnvironmentAtomTypes(labels, bases, atoms_config, parameters);
+}
+
 void loadEnvironmentAtomTypes(const std::string& path,
                               gpr::AtomsConfiguration& atoms_config,
                               const gpr::InputParameters& parameters)
@@ -160,6 +199,58 @@ void loadEnvironmentAtomTypes(const std::string& path,
         throw std::invalid_argument("could not open environment types: " +
                                     path);
     loadEnvironmentAtomTypes(input, atoms_config, parameters);
+}
+
+void loadEnvironmentAtomTypesOrDescriptor(
+    const std::string& path_or_spec, gpr::AtomsConfiguration& atoms_config,
+    const gpr::InputParameters& parameters,
+    const gpr::geometry::EnvironmentFrame* product_frame)
+{
+    if (!gpr::geometry::isInProcessEnvironmentTypesSpec(path_or_spec)) {
+        loadEnvironmentAtomTypes(path_or_spec, atoms_config, parameters);
+        return;
+    }
+    gpr::geometry::EnvironmentDescriptorKind kind{};
+    if (!gpr::geometry::tryParseEnvironmentDescriptorSpec(path_or_spec, kind)) {
+        throw std::invalid_argument(
+            "unknown in-process environment descriptor '" + path_or_spec +
+            "'; expected knn, soap, ace, knn+soap, or knn+ace");
+    }
+    const Eigen::Index n = atoms_config.atomicNrs.size();
+    if (n <= 0 || atoms_config.positions.size() != 3 * n ||
+        atoms_config.is_frozen.size() != n) {
+        throw std::invalid_argument(
+            "environment types require a complete atomic configuration");
+    }
+    gpr::geometry::EnvironmentFrame reactant;
+    reactant.positions = Eigen::Map<const Eigen::VectorXd>(
+        atoms_config.positions.data(), atoms_config.positions.size());
+    reactant.atomic_numbers.resize(static_cast<std::size_t>(n));
+    for (Eigen::Index i = 0; i < n; ++i)
+        reactant.atomic_numbers[static_cast<std::size_t>(i)] =
+            static_cast<int>(atoms_config.atomicNrs(0, i));
+    if (!parameters.gp_nonperiodic.value &&
+        gpr::geometry::cellIsMicLattice(atoms_config.cell)) {
+        std::copy(std::begin(atoms_config.cell), std::end(atoms_config.cell),
+                  reactant.cell.begin());
+        for (int axis = 0; axis < 3; ++axis) {
+            const Eigen::Vector3d row(reactant.cell[3 * axis],
+                                      reactant.cell[3 * axis + 1],
+                                      reactant.cell[3 * axis + 2]);
+            reactant.periodic[static_cast<std::size_t>(axis)] =
+                parameters.cell_periodic.value[axis] != 0 &&
+                row.squaredNorm() > 0.0;
+        }
+    }
+    std::vector<gpr::geometry::EnvironmentFrame> frames;
+    frames.push_back(std::move(reactant));
+    if (product_frame != nullptr) frames.push_back(*product_frame);
+    gpr::geometry::EnvironmentAtomTypesOptions options;
+    options.descriptor = kind;
+    const auto assigned =
+        gpr::geometry::assignEnvironmentAtomTypes(frames, options);
+    applyEnvironmentAtomTypes(assigned.types, assigned.base_types, atoms_config,
+                              parameters);
 }
 
 void initializeAtomsConfiguration(

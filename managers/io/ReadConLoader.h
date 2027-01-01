@@ -16,11 +16,20 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../gpr/auxiliary/EnvironmentAtomTypes.h"
 #include "../../structures/Structures.h"
 #include "ReadconAbi.h"
 #include "readcon-core.h"
 
 namespace gpr::io {
+
+/// @brief Apply precomputed fixed environment classes and optional base role
+/// ties onto @p atoms_config, validating element and base consistency before
+/// rebuilding moving/frozen pairs.
+void applyEnvironmentAtomTypes(const std::vector<long long>& labels,
+                               const std::vector<long long>& bases,
+                               gpr::AtomsConfiguration& atoms_config,
+                               const gpr::InputParameters& parameters);
 
 /// Load fixed environment classes from rows: atom index, atomic number, type,
 /// and optionally the base type (element and reaction role) the class
@@ -32,6 +41,16 @@ void loadEnvironmentAtomTypes(std::istream& input,
 void loadEnvironmentAtomTypes(const std::string& path,
                               gpr::AtomsConfiguration& atoms_config,
                               const gpr::InputParameters& parameters);
+
+/// @brief Resolve fixed environment types either from an in-process descriptor
+/// spec (`knn`, `soap`, `ace`, `knn+soap`, `knn+ace`, or `rgdesc:<spec>`) or
+/// from a file path on disk. When @p product_frame is supplied for an
+/// in-process spec, both endpoints determine reactive atoms and environment
+/// distances.
+void loadEnvironmentAtomTypesOrDescriptor(
+    const std::string& path_or_spec, gpr::AtomsConfiguration& atoms_config,
+    const gpr::InputParameters& parameters,
+    const gpr::geometry::EnvironmentFrame* product_frame = nullptr);
 
 /// Split the atoms into moving and frozen sets, number the pair types and
 /// activate the frozen atoms near @p R_init. The values of @p atomtypes and

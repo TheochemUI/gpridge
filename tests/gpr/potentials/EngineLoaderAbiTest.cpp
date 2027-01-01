@@ -19,6 +19,7 @@
 #include <string>
 
 #include "gpr/potentials/EnginePotential.h"
+#include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/potentials/rgpot_engine_c_abi.h"
 #include "tests/support/ScopedEnv.h"
 
@@ -359,4 +360,40 @@ TEST(EngineLoaderAbi, MissingStampAndAvailableStillLoad)
               RGPOT_ENGINE_ERR_UNSUPPORTED);
     EXPECT_DOUBLE_EQ(jet[0], -1);
     EXPECT_EQ(engine->setCache("cache", err), RGPOT_ENGINE_ERR_UNSUPPORTED);
+}
+
+TEST(EngineLoaderAbi, WrapAttachesAnalyticHvpOnlyWhenAdvertised)
+{
+    ASSERT_FALSE(probePath().empty());
+    const double x[3] = {0.0, 0.0, 0.0};
+    const double direction[3] = {1.0, 0.0, 0.0};
+    const int atomic_nrs[1] = {6};
+    const double box[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+
+    {
+        ScopedEnv hvp("GPR_ENGINE_PROBE_HVP", "1");
+        std::string err;
+        auto engine = openAt(probePath(), err);
+        ASSERT_NE(engine, nullptr) << err;
+        pot::PotentialWrapper wrapped =
+            pot::EnginePotential::wrap(std::move(engine));
+        ASSERT_TRUE(wrapped.hasHvp());
+        double out[3] = {-1.0, -1.0, -1.0};
+        wrapped.hvp(1, x, atomic_nrs, direction, out, box);
+        EXPECT_DOUBLE_EQ(out[0], 7.0);
+    }
+
+    {
+        ScopedEnv hvp("GPR_ENGINE_PROBE_HVP", "0");
+        std::string err;
+        auto engine = openAt(probePath(), err);
+        ASSERT_NE(engine, nullptr) << err;
+        pot::PotentialWrapper wrapped =
+            pot::EnginePotential::wrap(std::move(engine));
+        EXPECT_FALSE(wrapped.hasHvp());
+        double out[3] = {-1.0, -1.0, -1.0};
+        EXPECT_THROW(wrapped.hvp(1, x, atomic_nrs, direction, out, box),
+                     std::logic_error);
+        EXPECT_DOUBLE_EQ(out[0], -1.0);
+    }
 }

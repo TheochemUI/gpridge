@@ -280,10 +280,10 @@ endif
 # file publishes the C header. The shared library is cargo-built below and
 # linked. A missing toolchain or a failed wrap stops configure here.
 # The native IRC clients use both accepted samples and the launch correction.
-rgsaddle_proj = subproject('rgsaddle', version: '>=3.6.0', required: false)
+rgsaddle_proj = subproject('rgsaddle', version: '>=3.9.0', required: false)
 if not rgsaddle_proj.found()
     error(
-        'rgsaddle >= 3.6.0 is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
+        'rgsaddle >= 3.9.0 is required and its wrap did not configure. Meson needs git and network access to fetch the revision in subprojects/rgsaddle.wrap.',
     )
 endif
 _rgsaddle_inc = rgsaddle_proj.get_variable('rgsaddle_inc')
@@ -562,7 +562,7 @@ endif
 
 rgdesc_dep = dependency(
     'rgdesc',
-    version: '>=0.4.1',
+    version: '>=0.5.3',
     fallback: ['rgdesc', 'rgdesc_dep'],
     required: get_option('use_rgdesc'),
 )
@@ -608,7 +608,7 @@ endif
 
 rgsafemath_dep = dependency(
     'rgsafemath',
-    version: '>=0.20.0',
+    version: '>=0.25.0',
     fallback: ['rgsafemath', 'rgsafemath_dep'],
     default_options: [
         'build_tests=false',
@@ -1463,6 +1463,7 @@ gpridge_sources = files(
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
     'gpr/auxiliary/InternalCoordinates.cpp',
+    'gpr/auxiliary/EnvironmentAtomTypes.cpp',
     'gpr/auxiliary/ReactiveAtomTypes.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
@@ -4733,6 +4734,7 @@ if get_option('do_install')
             'CutoffNeighbors.h',
             'Distance.h',
             'ElementPairContactFloor.h',
+            'EnvironmentAtomTypes.h',
             'ForceNorm.h',
             'Gradient.h',
             'InternalCoordinates.h',

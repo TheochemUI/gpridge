@@ -11,7 +11,7 @@ For a first run, follow the {doc}`gprn tutorial </tutorials/gprn_lj_pentamer>`.
 The TOML file that `--config` accepts is described in {doc}`/reference/configuration` and {doc}`/reference/config_keys`.
 
 `gprn` is the GP-accelerated nudged elastic band (NEB) driver, built from `main_neb.cpp` and `drivers/gprn`.
-The page lists 303 flags.
+The page lists 304 flags.
 
 ## Build and invoke
 
@@ -100,7 +100,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | --- | --- | --- | --- |
 | `--ci-index-certificate <bool>` | bool | `false` | Additional true-PES first-order-saddle certificate on the converged climbing image. Measure the lowest curvatures and leave a higher-index stationary point along its offending mode. |
 | `--force-stop-certificate <bool>` | bool | `false` | Certify the stopped climbing image: once its true force is under tolerance, measure one Cartesian stencil, accept a first-order saddle, leave a higher-order point along its extra negative mode and a minimum toward the barrier beside it. With false the search returns at the force stop and the index is a separate validation. Default false; `--oracle-stencil` implies true. |
-| `--vibrational-stencil <full\|vibrational>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. TOML: [band] vibrational_stencil. |
+| `--vibrational-stencil <full\|vibrational\|lanczos>` | choice | `full` | Coordinates a true-oracle Hessian stencil displaces, or the solver that certifies the index. full (default) measures every Cartesian coordinate, and the resolution includes the rigid columns. vibrational displaces only the vibrational directions and can call a borderline mode resolved where full calls it unresolved. lanczos runs rgsaddle block-Lanczos index certification. TOML: [band] vibrational_stencil. |
 | `--band-midpoint-certificate <bool>` | bool | `false` | Additional path-resolution certificate: relax segment midpoints and measure suspected ridges above the climbing image. |
 | `--band-leak-bound <bool>` | bool | `false` | Require the measured chord-discretization leak to meet the force tolerance. |
 | `--irc-certificate <bool>` | bool | `true` | Walk both ways from the converged saddle and compare the ends with the reactant and the product. Off prints ball=skipped graph=skipped and does not run the walk. |
@@ -310,9 +310,10 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--scalapack-block-size <N>` | int | `0` | ScaLAPACK block size; 0 uses the backend default. |
 | `--scalapack-nprow <N>` | int | `0` | ScaLAPACK process-grid row count; 0 uses the backend default. |
 | `--gp-manifold-chart <bool>` | bool | `false` | Attach a molecular internal-coordinate chart to the classic global covariance. Default false preserves the Cartesian pair kernel and its chemical length scales. |
-| `--gp-environment-types <file>` | path | unset | Fixed atom environment types: one index, atomic number, and type per row. Preserves atomic numbers and selects the Cartesian pair kernel. |
+| `--gp-environment-types <file>` | path | unset | Fixed atom environment types from a file (index, atomic number, type per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, knn+ace, or `rgdesc:<spec>`) computed from the endpoints. Preserves atomic numbers and selects the Cartesian pair kernel. |
 | `--gp-active-posterior <bool>` | bool | `false` | Fit active corrections to the retained full GP when minimum-mode predictions remain trusted. |
-| `--gp-environment-residuals <bool>` | bool | `false` | Enable active corrections and compare pair, SOAP and pair+SOAP using conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). |
+| `--gp-environment-residuals <bool>` | bool | `false` | Enable active corrections and compare pair, environment (SOAP or ACE) and pair+environment using conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic for SOAP). |
+| `--gp-environment-residual-descriptor <soap\|ace>` | choice | `soap` | Atomic environment descriptor used when `--gp-environment-residuals` is enabled (soap or ace). ACE requires rgdesc. |
 | `--gp-metric-kernel <off\|soap\|ace\|morse>` | choice | `off` | Enable active corrections and add the Matern pullback kernel of the named descriptor chart, whose gradient covariance is the ridge pullback metric, alone and on top of the selected correction. Selected by conditional NLML and whole-geometry LOO. Uses rgdesc. |
 | `--gp-metric-kernel-only <bool>` | bool | `false` | Use the pullback-metric kernel alone as the active correction whenever it conditions, without the evidence comparison. |
 | `--gp-atomic-environments <bool>` | bool | `false` | Fit a variational GP using representative atomic SOAP environments. Retains every measured energy and moving-atom force. |

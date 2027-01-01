@@ -91,6 +91,28 @@ using NEBBatchOracle =
         const std::vector<Eigen::VectorXd>& positions)>;
 
 /**
+ * @brief Analytic Hessian-vector product oracle: (positions, direction) ->
+ *        H(positions) * direction (d(grad E)/dR * direction).
+ *
+ * Returns an empty vector when analytic HVP is unavailable on the underlying
+ * potential so callers can fall back to finite differences.
+ */
+using NEBHvpOracle = std::function<Eigen::VectorXd(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& direction)>;
+
+/**
+ * @brief Batched analytic Hessian-vector product oracle:
+ *        (positions, directions) -> H(positions) * directions.
+ *
+ * `directions` is `dof x n_dirs` (one Cartesian direction per column) and the
+ * returned matrix has the same `dof x n_dirs` shape. Returns an empty matrix
+ * when batched analytic HVP is unavailable on the underlying potential so
+ * callers can fall back to single-vector HVP or finite differences.
+ */
+using NEBHvpBatchOracle = std::function<Eigen::MatrixXd(
+    const Eigen::VectorXd& positions, const Eigen::MatrixXd& directions)>;
+
+/**
  * @brief Posterior variance estimator for one joint oracle observation.
  *
  * The returned record contains the energy variance and every gradient
@@ -251,6 +273,18 @@ struct GPNEBConfig {
     /// point. Not used while ~oracle_evaluation_context~ is set, since
     /// that hook acts per point.
     NEBBatchOracle batch_oracle;
+    /// Optional analytic Hessian-vector product oracle: when set and
+    /// active, block-Lanczos certification evaluates exact H(x) * v instead
+    /// of finite-difference force pairs.
+    NEBHvpOracle hvp_oracle;
+    /// Optional batched analytic Cartesian Hessian-vector product oracle
+    /// (column-wise `dof x n_dirs` directions -> `dof x n_dirs` actions)
+    /// for multi-vector block-Lanczos saddle-index certification.
+    NEBHvpBatchOracle hvp_batch_oracle;
+    /// Optional capability predicate for lazy potentials behind `hvp_oracle`
+    /// and `hvp_batch_oracle`. When unset, a non-empty callback is treated
+    /// as available.
+    std::function<bool()> has_hvp_oracle;
     /// pot::OracleBatchLayout::chunk for every oracle step: 0 shares the
     /// points out one by one and evaluates a rank's points in one call;
     /// K cuts a step into contiguous chunks of K points, so an engine
@@ -695,6 +729,8 @@ struct GPNEBConfig {
     GPModelProfile model_profile = GPModelProfile::EXTENDED;
     bool active_posterior_refits = false;
     bool environment_residuals = false;
+    // Descriptor of the environment residual candidate: soap (default) or ace.
+    std::string environment_residual_descriptor = "soap";
     // Descriptor chart of the pullback-metric correction kernel: off, soap,
     // ace or morse. With metric_kernel_only it replaces the other candidates.
     std::string metric_kernel = "off";

@@ -161,12 +161,13 @@ constexpr FlagDoc kFlagDocs[] = {
      "toward the barrier beside it. With false the search returns at the "
      "force stop and the index is a separate validation. Default false; "
      "--oracle-stencil implies true."},
-    {"Trust / certificates", "--vibrational-stencil <full|vibrational>",
-     "Coordinates a true-oracle Hessian stencil displaces. full (default) "
-     "measures every Cartesian coordinate, and the resolution includes the "
-     "rigid columns. vibrational displaces only the vibrational directions "
-     "and can call a borderline mode resolved where full calls it unresolved. "
-     "TOML: [band] vibrational_stencil."},
+    {"Trust / certificates", "--vibrational-stencil <full|vibrational|lanczos>",
+     "Coordinates a true-oracle Hessian stencil displaces, or the solver that "
+     "certifies the index. full (default) measures every Cartesian coordinate, "
+     "and the resolution includes the rigid columns. vibrational displaces "
+     "only the vibrational directions and can call a borderline mode resolved "
+     "where full calls it unresolved. lanczos runs rgsaddle block-Lanczos "
+     "index certification. TOML: [band] vibrational_stencil."},
     {"Trust / certificates", "--band-midpoint-certificate <bool>",
      "Additional path-resolution certificate: relax segment midpoints and "
      "measure suspected ridges above the climbing image. Default false."},
@@ -903,16 +904,20 @@ constexpr FlagDoc kFlagDocs[] = {
      "Default false preserves the Cartesian pair kernel and its chemical "
      "length scales."},
     {"GP model", "--gp-environment-types <file>",
-     "Fixed atom environment types: one index, atomic number, and type per "
-     "row. "
+     "Fixed atom environment types from a file (index, atomic number, type "
+     "per row) or an in-process C++ descriptor (knn, soap, ace, knn+soap, "
+     "knn+ace, or rgdesc:<spec>) computed from the endpoints. "
      "Preserves atomic numbers and selects the Cartesian pair kernel."},
     {"GP model", "--gp-active-posterior <bool>",
      "Fit active corrections to the retained full GP when minimum-mode "
      "predictions remain trusted. Default false."},
     {"GP model", "--gp-environment-residuals <bool>",
-     "Enable active corrections and compare pair, SOAP and pair+SOAP using "
-     "conditional NLML and whole-geometry LOO. Uses rgdesc (or featomic). "
-     "Default false."},
+     "Enable active corrections and compare pair, environment (SOAP or ACE) "
+     "and pair+environment using conditional NLML and whole-geometry LOO. "
+     "Uses rgdesc (or featomic for SOAP). Default false."},
+    {"GP model", "--gp-environment-residual-descriptor <soap|ace>",
+     "Atomic environment descriptor used when --gp-environment-residuals is "
+     "enabled (soap or ace). ACE requires rgdesc. Default soap."},
     {"GP model", "--gp-metric-kernel <off|soap|ace|morse>",
      "Enable active corrections and add the Matern pullback kernel of the "
      "named descriptor chart, whose gradient covariance is the ridge "

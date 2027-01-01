@@ -514,3 +514,42 @@ TEST(IncrementalAppendProbe, MismatchedPrefixRefusesFixedAppend)
         EXPECT_EQ((gradient_model.getAlpha() - gradient_alpha).norm(), 0.0);
     }
 }
+
+TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
+{
+    // A large constant covariance offset (1e8) introduces severe cancellation
+    // in the Schur complement S = K_nn - B B^T during incremental bordering.
+    // The certified Dot2 TRSM + exact residual + SpdFactor border path must
+    // still agree tightly with a fresh full factorization.
+    const auto cfg = pairConfiguration();
+    const gpr::Observation all =
+        makeObservation(cfg, 5, 43, true, false, false);
+
+    gpr::GaussianProcessRegression grown;
+    gpr::GaussianProcessRegression fresh;
+    prepare(grown, cfg, false);
+    prepare(fresh, cfg, false);
+    grown.getConstantCovarianceFunction().setConstSigma2(1.0e8);
+    fresh.getConstantCovarianceFunction().setConstSigma2(1.0e8);
+
+    grown.updateModelWithFullData(head(all, 2));
+    ASSERT_TRUE(grown.isDecomposedSuccessfully());
+    growOneByOne(grown, all);
+
+    fresh.updateModelWithFullData(all);
+    ASSERT_TRUE(fresh.isDecomposedSuccessfully());
+
+    const gpr::Observation query = queryNear(cfg);
+    gpr::Observation mean_grown = query;
+    gpr::Observation mean_fresh = query;
+    grown.calculatePotential(mean_grown);
+    fresh.calculatePotential(mean_fresh);
+    expectMatrix("high-cancel energy", mean_grown.E, mean_fresh.E, 1e-6);
+    expectMatrix("high-cancel gradient", mean_grown.G, mean_fresh.G, 1e-6);
+
+    gpr::Observation var_grown = query;
+    gpr::Observation var_fresh = query;
+    grown.calculateVariance(var_grown);
+    fresh.calculateVariance(var_fresh);
+    expectMatrix("high-cancel energy variance", var_grown.E, var_fresh.E, 1e-6);
+}

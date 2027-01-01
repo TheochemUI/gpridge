@@ -1355,9 +1355,11 @@ int gpr_neb_request_sidpp(int enable)
 
 int gpr_neb_request_vibrational_stencil(int mode)
 {
-    if (mode != 0 && mode != 1)
-        return fail(GPR_ERR_INVALID_ARG,
-                    "vibrational_stencil must be 0 (full) or 1 (vibrational)");
+    if (mode != 0 && mode != 1 && mode != 2)
+        return fail(
+            GPR_ERR_INVALID_ARG,
+            "vibrational_stencil must be 0 (full), 1 (vibrational), or 2 "
+            "(lanczos)");
     g_neb_request.vibrational_stencil = mode;
     clear_error();
     return GPR_SUCCESS;

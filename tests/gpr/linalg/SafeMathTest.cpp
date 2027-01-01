@@ -1282,4 +1282,112 @@ TEST(SafeMathTest, ExpHeaderLnFastCsrAndGthPrimitives)
     EXPECT_GT(srhs[1], 0.0);
 }
 
+TEST(SafeMathTest, PackedCholeskyBorderAndCertifiedGreedyDpp)
+{
+    using namespace gpr::safemath;
+
+    // 5x5 SPD matrix split into 3x3 prefix + 2x2 border.
+    Eigen::MatrixXd a(5, 5);
+    a << 4.0, 1.0, 0.5, 0.25, -0.5,  //
+        1.0, 5.0, 0.75, 0.5, 0.25,   //
+        0.5, 0.75, 6.0, 1.0, 0.5,    //
+        0.25, 0.5, 1.0, 7.0, 1.25,   //
+        -0.5, 0.25, 0.5, 1.25, 8.0;
+
+    EXPECT_EQ(spdPackedLen(5), 15u);
+    const std::vector<double> full_packed = packLowerRowMajor(a);
+    ASSERT_EQ(full_packed.size(), 15u);
+
+    SpdFactor full_dense(a.data(), 5, SpdFactor::col_major);
+    SpdFactor full_from_packed = SpdFactor::from_packed(full_packed.data(), 5);
+    EXPECT_EQ(full_dense.lower(SpdFactor::col_major),
+              full_from_packed.lower(SpdFactor::col_major));
+
+    // Border via SpdFactor::border (col-major cross + packed diag) matches
+    // full factorization bit-for-bit.
+    const Eigen::MatrixXd a_prefix = a.topLeftCorner(3, 3);
+    const Eigen::MatrixXd cross = a.bottomLeftCorner(2, 3);
+    const Eigen::MatrixXd diag = a.bottomRightCorner(2, 2);
+    SpdFactor bordered(a_prefix.data(), 3, SpdFactor::col_major);
+    bordered.border(cross.data(), packLowerRowMajor(diag).data(), 2,
+                    SpdFactor::col_major);
+    EXPECT_EQ(bordered.dimension(), 5u);
+    EXPECT_EQ(bordered.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+    EXPECT_DOUBLE_EQ(bordered.log_det(), full_dense.log_det());
+
+    // Border via packed tail matches bit-for-bit as well.
+    const std::size_t old_len = spdPackedLen(3);
+    SpdFactor tailed = SpdFactor::from_packed(full_packed.data(), 3);
+    tailed.border_packed_tail(full_packed.data() + old_len, 2);
+    EXPECT_EQ(tailed.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+
+    // Rollback guarantee: failed pivot leaves factor unchanged.
+    Eigen::MatrixXd bad_diag(1, 1);
+    bad_diag << -1.0;
+    Eigen::MatrixXd bad_cross = Eigen::MatrixXd::Zero(1, 5);
+    EXPECT_THROW(bordered.border(bad_cross.data(),
+                                 packLowerRowMajor(bad_diag).data(), 1,
+                                 SpdFactor::col_major),
+                 std::runtime_error);
+    EXPECT_EQ(bordered.dimension(), 5u);
+    EXPECT_EQ(bordered.lower(SpdFactor::col_major),
+              full_dense.lower(SpdFactor::col_major));
+
+    // Compensated packed triangular solve matches dense solve.
+    const std::vector<double> l_packed = full_dense.lower_packed();
+    Eigen::MatrixXd x_true(5, 2);
+    x_true << 1.0, -0.5, 2.0, 0.25, -1.5, 3.0, 0.75, -2.0, 1.25, 0.5;
+    const std::vector<double> l_dense_vec =
+        full_dense.lower(SpdFactor::col_major);
+    const Eigen::Map<const Eigen::MatrixXd> l_dense(l_dense_vec.data(), 5, 5);
+    Eigen::MatrixXd rhs = l_dense * x_true;
+    packedTrsmDot2(false, l_packed.data(), 5, rhs);
+    EXPECT_LT((rhs - x_true).norm(), 1e-13);
+
+    // Certified rank-1 Schur residual stays non-negative under exact
+    // cancellation and matches dppGreedyMapCertified / conditioned MAP-DPP.
+    const double c_row[2] = {1.0, 0.0};
+    EXPECT_DOUBLE_EQ(schurRank1ResidualCertified(1.0, c_row, 2), 0.0);
+
+    // 4-point RBF kernel with rows 0 and 1 identical duplicates, rows 2 and 3
+    // well separated. Unconditioned and conditioned MAP-DPP must never pick
+    // the exact duplicate row 1 while rows 2 and 3 remain.
+    const double xs[4] = {0.0, 0.0, 2.0, 5.0};
+    Eigen::MatrixXd k_dpp(4, 4);
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const double d = xs[i] - xs[j];
+            k_dpp(i, j) = expScalar(-0.5 * d * d);
+        }
+    }
+    const DppMapResult greedy = dppGreedyMapCertified(k_dpp, 3, 1e-12);
+    ASSERT_EQ(greedy.selected.size(), 3u);
+    EXPECT_TRUE(std::find(greedy.selected.begin(), greedy.selected.end(), 1u) ==
+                greedy.selected.end());
+    EXPECT_TRUE(std::isfinite(greedy.log_det));
+
+    // Conditioned on required row {2}, still selects 3 unique distinct points
+    // and rejects duplicate row 1.
+    const DppMapResult cond =
+        dppConditionedGreedyMapCertified(k_dpp, {2u}, 3, 1e-12);
+    ASSERT_EQ(cond.selected.size(), 3u);
+    EXPECT_EQ(cond.selected[0], 2u);
+    EXPECT_TRUE(std::find(cond.selected.begin(), cond.selected.end(), 1u) ==
+                cond.selected.end());
+    // Both greedy and conditioned select the exact same 3-element set {0, 2, 3}
+    // so their log-determinants agree to floating-point precision.
+    EXPECT_NEAR(cond.log_det, greedy.log_det, 1e-12);
+
+    // Conditioned on duplicate anchors {0, 1} still keeps both required rows
+    // without throwing and picks distinct rows 2 and 3 next.
+    const DppMapResult dup_anchors =
+        dppConditionedGreedyMapCertified(k_dpp, {0u, 1u}, 4, 1e-12);
+    ASSERT_EQ(dup_anchors.selected.size(), 4u);
+    EXPECT_EQ(dup_anchors.selected[0], 0u);
+    EXPECT_EQ(dup_anchors.selected[1], 1u);
+    EXPECT_DOUBLE_EQ(dup_anchors.gains[1], 0.0);
+}
+
 }  // namespace

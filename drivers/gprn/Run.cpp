@@ -710,15 +710,63 @@ int runGprn(int argc, char** argv)
     // it has a batch surface (a UMA band package runs one graph call
     // per chunk); otherwise the batch oracle loops internally.
     config.batch_oracle = gpr::neb::makeLazyPotentialBatchOracle(oracle_state);
+    config.has_hvp_oracle = gpr::neb::makeLazyPotentialHasHvp(oracle_state);
+    config.hvp_oracle = gpr::neb::makeLazyPotentialHvpOracle(oracle_state);
     if (band_is_packed) {
+        const auto full_batch = config.batch_oracle;
         config.batch_oracle =
-            [oracle](const std::vector<Eigen::VectorXd>& positions) {
-                std::vector<std::pair<double, Eigen::VectorXd>> out;
-                out.reserve(positions.size());
-                for (const Eigen::VectorXd& row: positions)
-                    out.push_back(oracle(row));
-                return out;
-            };
+            [full_batch, full_reactant_positions, moving_file_index](
+                const std::vector<Eigen::VectorXd>& positions)
+            -> std::vector<std::pair<double, Eigen::VectorXd>> {
+            std::vector<Eigen::VectorXd> full_positions;
+            full_positions.reserve(positions.size());
+            for (const Eigen::VectorXd& moving: positions) {
+                Eigen::VectorXd full = full_reactant_positions;
+                for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                    full.segment<3>(3 * moving_file_index[k]) =
+                        moving.segment<3>(3 * static_cast<Eigen::Index>(k));
+                }
+                full_positions.push_back(std::move(full));
+            }
+            const auto evaluated = full_batch(full_positions);
+            std::vector<std::pair<double, Eigen::VectorXd>> out;
+            out.reserve(evaluated.size());
+            const Eigen::Index moving_dof =
+                static_cast<Eigen::Index>(3 * moving_file_index.size());
+            for (const auto& [energy, full_grad]: evaluated) {
+                Eigen::VectorXd gradient(moving_dof);
+                for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                    gradient.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                        full_grad.segment<3>(3 * moving_file_index[k]);
+                }
+                out.emplace_back(energy, std::move(gradient));
+            }
+            return out;
+        };
+        const auto full_hvp = config.hvp_oracle;
+        config.hvp_oracle = [full_hvp, full_reactant_positions,
+                             moving_file_index](
+                                const Eigen::VectorXd& moving_pos,
+                                const Eigen::VectorXd& moving_dir)
+            -> Eigen::VectorXd {
+            Eigen::VectorXd full_pos = full_reactant_positions;
+            Eigen::VectorXd full_dir =
+                Eigen::VectorXd::Zero(full_reactant_positions.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                full_pos.segment<3>(3 * moving_file_index[k]) =
+                    moving_pos.segment<3>(3 * static_cast<Eigen::Index>(k));
+                full_dir.segment<3>(3 * moving_file_index[k]) =
+                    moving_dir.segment<3>(3 * static_cast<Eigen::Index>(k));
+            }
+            const Eigen::VectorXd full_hv = full_hvp(full_pos, full_dir);
+            if (full_hv.size() != full_reactant_positions.size()) return {};
+            Eigen::VectorXd moving_hv(moving_pos.size());
+            for (std::size_t k = 0; k < moving_file_index.size(); ++k) {
+                moving_hv.segment<3>(3 * static_cast<Eigen::Index>(k)) =
+                    full_hv.segment<3>(3 * moving_file_index[k]);
+            }
+            return moving_hv;
+        };
     }
     config.verbose = cli.verbose && !cli.quiet;
     config.mode = neb_mode;
@@ -1320,6 +1368,24 @@ int runGprn(int argc, char** argv)
         const int image = oci.neb_result.max_energy_image;
         auto& path = *oci.neb_result.path;
         if (image > 0 && image < path.numImages() - 1 && session_owner) {
+            const gpr::neb::NEBHvpOracle* hvp_ptr = nullptr;
+            const gpr::neb::NEBHvpBatchOracle* hvp_batch_ptr = nullptr;
+            if (config.hvp_oracle || config.hvp_batch_oracle) {
+                bool hvp_ready = true;
+                if (config.has_hvp_oracle) {
+                    Eigen::VectorXd flag(1);
+                    flag(0) =
+                        (writer_rank == 0 && config.has_hvp_oracle()) ? 1.0
+                                                                      : 0.0;
+                    hvp_ready =
+                        gpr::neb::detail::broadcastRootVector(flag)(0) == 1.0;
+                }
+                if (hvp_ready) {
+                    if (config.hvp_oracle) hvp_ptr = &config.hvp_oracle;
+                    if (config.hvp_batch_oracle)
+                        hvp_batch_ptr = &config.hvp_batch_oracle;
+                }
+            }
             const auto decision = gpr::neb::decideVibrationalIndex(
                 path.image(image).positions, path.image(image).gradient,
                 &session_owner->atoms_config, &session_owner->gp,
@@ -1328,7 +1394,8 @@ int runGprn(int argc, char** argv)
                 cli.lbfgs_max_move > 0.0 ? cli.lbfgs_max_move
                                          : cli.oracle_stencil_step,
                 cli.oracle_stencil_step, &oracle, &config.batch_oracle,
-                config.oracle_batch_chunk, config.vibrational_stencil);
+                config.oracle_batch_chunk, config.vibrational_stencil, hvp_ptr,
+                hvp_batch_ptr);
             gpr::neb::applyVibrationalIndexDecision(oci.neb_result, decision,
                                                     /*outer_budget=*/0);
             oracle_call_ledger.recordCertificate(decision.true_calls);

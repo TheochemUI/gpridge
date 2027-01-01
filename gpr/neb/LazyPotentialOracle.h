@@ -279,6 +279,57 @@ struct LazyPotentialOracleState {
         }
         return out;
     }
+
+    /// True when the wrapped potential exposes an analytic HVP surface.
+    [[nodiscard]] bool hasHvp()
+    {
+        return wrapped().hasHvp();
+    }
+
+    /// Exact energy Hessian-vector product H(positions) * direction,
+    /// counted and timed identically to force evaluations. Returns an empty
+    /// vector when the wrapped potential has no analytic HVP surface.
+    Eigen::VectorXd evaluateHvp(const Eigen::VectorXd& positions,
+                                const Eigen::VectorXd& direction)
+    {
+        const long n_atoms = static_cast<long>(atomic_numbers.size());
+        if (positions.size() != 3 * n_atoms ||
+            direction.size() != 3 * n_atoms) {
+            throw std::runtime_error(
+                "oracle: HVP vector size mismatch with atom count");
+        }
+        gpr::requireWallClock(wall_clock_limit);
+        pot::PotentialWrapper& wrapper = wrapped();
+        if (!wrapper.hasHvp()) return {};
+        struct OracleTimer {
+            double* seconds;
+            std::chrono::steady_clock::time_point start =
+                std::chrono::steady_clock::now();
+            ~OracleTimer()
+            {
+                if (seconds) {
+                    *seconds += std::chrono::duration<double>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count();
+                }
+            }
+        } timer{oracle_seconds};
+        struct CountedCalls {
+            int& counter;
+            long before = pot::oracleEvaluations();
+            ~CountedCalls()
+            {
+                counter += static_cast<int>(pot::oracleEvaluations() - before);
+            }
+        };
+        Eigen::VectorXd hv = Eigen::VectorXd::Zero(positions.size());
+        {
+            const CountedCalls counted{oracle_call_counter};
+            wrapper.hvp(n_atoms, positions.data(), atomic_numbers.data(),
+                        direction.data(), hv.data(), box.data());
+        }
+        return hv;
+    }
 };
 
 }  // namespace detail
@@ -334,6 +385,27 @@ inline std::function<void()> makeLazyPotentialNoiseSync(
 {
     if (!state) return {};
     return [state = std::move(state)]() { state->synchronizeNoiseMedians(); };
+}
+
+/// Analytic Hessian-vector product companion to ~makeLazyPotentialOracle~
+/// over the same state and accounting.
+inline NEBHvpOracle makeLazyPotentialHvpOracle(
+    std::shared_ptr<detail::LazyPotentialOracleState> state)
+{
+    if (!state) return {};
+    return [state = std::move(state)](
+               const Eigen::VectorXd& positions,
+               const Eigen::VectorXd& direction) -> Eigen::VectorXd {
+        return state->evaluateHvp(positions, direction);
+    };
+}
+
+/// Capability query for ~GPNEBConfig::has_hvp_oracle~ over the same lazy state.
+inline std::function<bool()> makeLazyPotentialHasHvp(
+    std::shared_ptr<detail::LazyPotentialOracleState> state)
+{
+    if (!state) return {};
+    return [state = std::move(state)]() { return state->hasHvp(); };
 }
 
 }  // namespace neb

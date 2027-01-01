@@ -1,0 +1,1 @@
+Wired `rgdesc` v0.5.3 SOAP and ACE (`nu = 3`) descriptors into `RgdescEnvironmentDescriptor`, in-process C++ environment-label assignment (`--gp-environment-types knn|soap|ace|knn+soap|knn+ace|rgdesc:<spec>` in `gprn` and `gprd`), and selectable SOAP/ACE active environment residuals (`--gp-environment-residual-descriptor soap|ace`).

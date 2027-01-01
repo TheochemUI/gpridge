@@ -1,7 +1,24 @@
 # Environment types of the pair kernel
 
-`--gp-environment-types <file>` gives every atom a fixed type for the Cartesian pair kernel of `gprn` and `gprd`.
-The inverse-distance kernel fits one length scale per pair of atom types, so the type file sets the number of length-scale hyperparameters.
+`--gp-environment-types <file|spec>` gives every atom a fixed type for the Cartesian pair kernel of `gprn` and `gprd`.
+The inverse-distance kernel fits one length scale per pair of atom types, so the type assignment sets the number of length-scale hyperparameters.
+
+## In-process C++ descriptors (via rgdesc)
+
+`gprn` and `gprd` compute deterministic environment types and base role ties directly in C++ without invoking Python when `--gp-environment-types` is given a descriptor spec (`knn`, `soap`, `ace`, `knn+soap`, `knn+ace`, or explicit `rgdesc:<spec>`):
+
+```bash :eval no :why needs the reactant.con and product.con of a search, which the page does not provide
+gprn --reactant reactant.con --product product.con \
+  --gp-environment-types knn+soap --potential lj
+```
+
+In `gprn`, both endpoints (`--reactant` and `--product`) enter reactive-atom detection and per-atom descriptor distances; in `gprd`, the input structure (`--pos`) is classified directly.
+SOAP and ACE (`nu = 3`) expansions run through `rgdesc` with fixed element vocabularies, shifted-cosine cutoff smoothing, and unit L2 normalization; `knn+soap` and `knn+ace` combine the radial nearest-neighbor block and the `rgdesc` block with equal weight and split each `(element, reactive)` role at the largest separating distance gap via complete-linkage clustering.
+
+When `--gp-environment-residuals true` is enabled, `--gp-environment-residual-descriptor <soap|ace>` selects whether the active environment residual kernel evaluates `rgdesc` SOAP (default) or ACE environments.
+
+## Offline type files
+
 `scripts/gp_environment_types.py` writes the file from the endpoint structures of a search:
 
 ```bash :eval no :why needs the reactant.con and product.con of a search, which the page does not provide

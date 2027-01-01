@@ -103,8 +103,8 @@ resolves =rgpot_engine_abi_version=, =rgpot_engine_create=,
 =rgpot_engine_abi_stamp()= and accepts the plugin when the major and the layout
 revision equal the header and the plugin minor is at most the header minor. A
 library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.13
-(layout 1) cannot serve host stamp 1.12 (layout 1)", or a different major or
+later optional symbols. A newer minor, for example "engine ABI stamp 1.15
+(layout 1) cannot serve host stamp 1.14 (layout 1)", or a different major or
 layout, is refused. The engine loader of the pinned rgpot-core
 (=EnginePotential::load=) applies that same rule. When the library exports
 =rgpot_engine_available=, the loader calls it before =rgpot_engine_create= and
@@ -207,7 +207,7 @@ stopped. The Python function =gpridge.check_abi()= raises =ABIError=, a
 | =libgpridge result layout mismatch=             | =gprn= or =gprd= was built against another =GPNEBResult= or =OCINEBResult= than the loaded =libgpridge= | Rebuild the drivers and the library together                              |
 | =gpridge C ABI mismatch: caller compiled against= | =gpr_abi_check= returned =GPR_ERR_ABI=: the major differs, or the caller's minor is above the library's | Rebuild the caller against the installed header, or load a newer library  |
 | =<library>: engine C ABI version N does not match the host's M= | A plugin reports another =rgpot_engine_abi_version()=                 | Rebuild the plugin with the same tree                                     |
-| =rgsaddle requires ABI major 2 and minor 85 or later= | The linked rgsaddle stamp is not major 2, or is older than minor 85      | Rebuild against the pinned rgsaddle wrap                                  |
+| =rgsaddle requires ABI major 2 and minor 88 or later= | The linked rgsaddle stamp is not major 2, or is older than minor 88      | Rebuild against the pinned rgsaddle wrap                                  |
 
 The first, second and fourth messages come from =gpr/ml/RgminAbi.h=,
 =gpr/OptimAbi.h= and =gpr/potentials/EnginePotential.cpp=. The third comes from

@@ -109,10 +109,11 @@ class NEBMode(IntEnum):
     GP_LOCAL = 5
 
 class VibrationalStencil(IntEnum):
-    """Coordinates a true-oracle Hessian stencil displaces."""
+    """Coordinates a true-oracle Hessian stencil displaces, or block-Lanczos."""
 
     Full = 0
     Vibrational = 1
+    Lanczos = 2
 
 class ConvergenceNorm(IntEnum):
     """Norm of the band force that the convergence test reads."""
@@ -2429,7 +2430,8 @@ def neb_request_vibrational_stencil(mode: int) -> None:
     """Stencil of the next non-local NEB search on this thread.
 
     ``0`` measures every coordinate. ``1`` measures the vibrational directions
-    and can resolve a borderline mode that ``0`` leaves unresolved. A local or
+    and can resolve a borderline mode that ``0`` leaves unresolved. ``2`` runs
+    rgsaddle block-Lanczos index certification. A local or
     periodic band takes ``LocalBandConfig.vibrational_stencil`` instead.
     ``gp_neb`` and ``run_ocineb`` take ``GPNEBConfig.vibrational_stencil`` and
     discard a pending request."""
@@ -2720,6 +2722,14 @@ class AtomicDimer:
         ...
     def get_profile_dimer_times(self) -> bool:
         """Return whether dimer phase timing output is enabled."""
+        ...
+    def set_use_sella_internal(self, enabled: bool) -> None:
+        """Use automatic redundant-internal Sella partitioned-RFO with analytic
+        GP HVP for surrogate relaxation."""
+        ...
+    def get_use_sella_internal(self) -> bool:
+        """Return whether automatic internal Sella surrogate relaxation is
+        enabled."""
         ...
     def get_active_set_change_count(self) -> int:
         """Number of times activateFrozenAtoms grew the active frozen set (the
