@@ -10,8 +10,11 @@
 An instanton rate needs an imaginary-time path and the Gaussian fluctuations around it, and the path calculation should not depend on which potential supplies the energies.
 This page defines the interface and the mathematics that keep the two apart.
 
-*Status:* implemented as library code in =gpr/quantum/= and exercised by the benchmark project in =bench/quantum/=.
-No =gprn= or =gprd= flag runs it.
+*Status:* the Gaussian-process models and the path algebra they call stay in =gpr/quantum/=.
+The line-integral band, the open arc, the family rate and the spectral factors moved to the Rust crate rginstanton.
+Their manual pages are [[https://rginstanton.rgoswami.me/line-neb.html][Host-stepped LI-NEB]] and [[https://rginstanton.rgoswami.me/thermal.html][Instantons at a fixed temperature]].
+The name map is [[file:../howto/instanton_owners.org][Where the instanton units went]].
+No =gprn= or =gprd= flag runs the part that stays.
 
 The C++ namespace =gpr::quantum= separates a potential from the imaginary-time path calculation.
 A potential supplies Cartesian energy and gradient callbacks and, optionally, a Cartesian Hessian.
@@ -232,7 +235,7 @@ K=C(I-QQ^T)C^T.
 The two positive factors establish both inequalities.
 The projector removes C^TW, establishing KW=0.
 Every negative saddle eigenvector v satisfies C^Tv=0, hence Kv=0.
-The C++ function =boundedStationaryBathReference= constructs this matrix by eigendecomposition and a singular-value decomposition.
+=bounded_stationary_bath_reference= in rginstanton constructs this matrix by eigendecomposition and a singular-value decomposition.
 Multiple independent reaction directions share the same construction.
 
 For a uniform mesh with N nodes and link duration h, the unstable fundamental Fourier curvature is therefore
@@ -419,15 +422,14 @@ Action mesh comparisons, matching radius checks and physical fluctuations remain
 The time-domain optimizer has its own test status.
 
 * Native-band acceptance during GP line-integral searches
-=GPLineIntegralNEBOptions::proposalAcceptance= controls intermediate native bands.
-Its default, =LineIntegralProposalAcceptance::ForceDescent=, retains a proposal only when its actual native maximum force decreases.
-=LineIntegralProposalAcceptance::AdmissibleBand= retains a band whose native energies and gradients satisfy the forbidden-region and endpoint-normal requirements, then fits the measured observations for the following search.
-Its native force can rise while the model learns the sampled region.
+=LearnedBandOptions::require_descent= of =optimize_learned_line_neb= in rginstanton controls intermediate native bands.
+By default a band replaces the last one only when its largest native force is smaller.
+Set to =false=, it also admits a band with a larger force, as long as the energy rises from both of its ends into the barrier, and the search goes on from there with the measured observations.
+The native force can then rise while the model learns the sampled region.
 
-Both policies apply the same final native force and turning-energy thresholds.
+Both settings apply the same final native force and turning-energy thresholds.
 Every returned observation, including rejected proposals and contour corrections, belongs to the training data.
 An intermediate band with a lower action or a stationary surrogate supplies no converged orbit or rate.
-=GPLineIntegralAcceptanceTest= checks both policies against a biased surrogate, requires a genuine intermediate native force increase in the admissible-band case, and compares the final action and period.
 
 * Native restoration of crossed interior turning surfaces
 
@@ -439,34 +441,21 @@ For its measured mass-coordinate gradient g, the native correction is
 \]
 The displacement is limited by the proposal radius.
 Its first-order energy change is positive, but the nonlinear energy requires a new native measurement.
-=restoreLineIntegralInterior= evaluates only the affected images and preserves all other coordinate/value pairs.
+=InteriorRestoration::restore= in rginstanton evaluates only the affected images and preserves all other coordinate/value pairs.
+A search without a model uses it when =LineNebConfig::interior_below_energy= is =InteriorBelowEnergy::Restore=; by default it refuses the step.
 
-=GPLineIntegralNEBOptions::nativeInteriorCorrections= bounds the number of correction batches, with default four.
+=LearnedBandOptions::max_interior_corrections= bounds the number of correction batches for a band that the model proposes, with default four.
 Zero disables those extra probes.
 The original native forbidden-region, force and endpoint-energy checks still decide acceptance and convergence.
 This positive search margin changes neither E nor the Hamiltonian and supplies no rate.
 All returned correction forces remain training data.
-The result reports =interiorCorrectionBatches= and =interiorCorrectionPoints= separately.
-=LineIntegralFeasibilityTest= checks owned gradients, bounded probes, unchanged endpoints and failed-return isolation on a two-coordinate native callback.
+=RestoredInterior= reports the batches and the points as =calls= and =rows=.
 
-* Loading authenticated GP observations
-=LineIntegralGPModel::addObservations= appends native energies and gradients and returns the number of distinct geometries added.
-Its periodic membership rule is the same as =refit=.
-Loading observations performs no hyperparameter optimization.
-=refit({}, {})= fits the stored data; the ordinary =refit(points, values)= call both loads and fits.
-
-Adding a distinct geometry invalidates the fitted posterior.
-=evaluate= rejects predictions until fitting succeeds, and =prepareHessian= returns no action for an unfitted data set.
-Duplicate periodic observations retain the fitted posterior.
-=GPObservationPreloadTest= compares this loading and fitting sequence with direct fits, checks stale-posterior refusal and verifies that observation loading performs no directional kernel work.
+* Native observations that the model keeps
+A path search hands every native batch to its model, also the batch of a rejected path.
+In rginstanton the interface is the trait =LearnedSurface=: =learn= takes points with their energies and gradients, keeps what it was given before and accepts a point twice.
+With the Cargo feature =gpridge= the model behind it is the one of this library.
 Native path stationarity remains independent of GP fit diagnostics.
-
-=observeNativeBatch(points, native)= calls the supplied native batch, loads its returned values and returns those same values to the path optimizer.
-Path rejection does not discard a closed force calculation.
-An exception from the native callback adds no observations.
-A malformed batch with a different value count is refused.
-A distinct closed return invalidates the posterior until a fit includes it; repeated periodic geometries preserve the fitted posterior.
-=GPReturnedBatchTest= checks these rules and compares predictions with explicit observation loading.
 
 * Graded spatial meshes near the harmonic cut
 =ZeroEnergyGeodesicOptions::meshWeights= prescribes positive link weights when the harmonic cut needs finer spatial resolution than the barrier interior.
@@ -506,17 +495,15 @@ At fixed E the conditioned normal force is independent of the arbitrary action s
 Endpoints retain their turning-surface correction.
 The raw native force, endpoint error, action and period determine convergence and reporting.
 
-=LineIntegralNEBOptions::geometricPreconditioning= selects this metric for the direct FIRE search.
-=GPLineIntegralNEBOptions::geometricSurrogateForces= selects it for surrogate geometry proposals; its default is false.
+=LineNebConfig::geometric_scaling= in rginstanton selects this metric, for steps on the native potential and for steps on a model; its default is =false=.
 Native acceptance and all final tolerances remain unchanged.
-=LineIntegralMetricTest= checks positivity, raw-force identity when disabled, rotational covariance, fixed points, invalid inputs and hbar rescaling.
 The metric controls optimization only.
 It is not a physical fluctuation operator and must not enter a rate prefactor or determinant.
 
 * Consistent linear-potential link action
 
-=LineIntegralAction::LinearPotential= selects the analytic link integral from =JacobiAction.h= for both the action and its normal LI-NEB force.
-Set =LineIntegralNEBOptions::action= to that value for direct or GP-assisted optimization.
+=LineNebAction::LinearPotential= in rginstanton selects the analytic link integral, the one of =JacobiAction.h=, for both the action and its normal LI-NEB force.
+=LineNebConfig::with_action= sets it for direct or GP-assisted optimization.
 The default =MomentumTrapezoid= retains the Hannes momentum quadrature.
 Both modes keep the same tangent, springs, native turning corrections, forbidden-region check and final force criteria.
 
@@ -534,8 +521,7 @@ The coordinate derivatives include both link length and native potential changes
 The normal force is the projected negative action gradient divided by hbar.
 The contour endpoint energies are set to E for this spatial quadrature; their measured native errors retain their separate convergence condition.
 
-This mode uses the same action quadrature as =lineIntegralOrbit=, whose link period is -partial_E J at fixed endpoint geometry and potential.
-=LineIntegralActionTest= checks coordinate finite differences, finite single-turn derivatives, unchanged contour forces, and the action-period identity with moving contours on a triangular barrier.
+This mode uses the same action quadrature as =LineNebConfig::orbit=, whose link period is -partial_E J at fixed endpoint geometry and potential.
 Interior V<=E is still refused.
 Spatial mesh refinement and native path stationarity remain necessary; link consistency alone establishes no material rate.
 
