@@ -7,9 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <optional>
-#include <rgsafemath_log.hpp>
-#include <rgsafemath_scalar.hpp>
 
 #include "../linalg/ExactSchur.h"
 #include "../ml/PhaseTimers.h"
@@ -172,7 +171,7 @@ double LocalCartesianGP::sameInputDistance(double duplicate_distance) const
         ell_lower_ > 0.0) {
         const double ratio = noise2 / sf2_;
         if (ratio > 0.0 && ratio < 1.0) {
-            const double q = -2.0 * rgsafemath::log1p_table(-ratio);
+            const double q = -2.0 * safemath::ln1pCertified(-ratio);
             const double r = ell_lower_ * std::sqrt(q);
             if (std::isfinite(r)) reach = std::max(reach, r);
         }
@@ -232,7 +231,7 @@ void LocalCartesianGP::Kernel::fill(const Eigen::VectorXd& x,
     // A one-bit change in the covariance can change which observation the
     // moving window keeps. Use the same range reduction and fused scale
     // step on every host, including during length-scale optimization.
-    const double k = sf2 * rgsafemath::exp_table(-0.5 * q);
+    const double k = sf2 * safemath::expScalar(-0.5 * q);
     r = local - b.local;
     out(0, 0) = k;
     out.row(0).segment(1, dim) = (k * inv2) * r.transpose();
@@ -306,23 +305,31 @@ void LocalCartesianGP::applyNoise(Eigen::MatrixXd& K) const
 double LocalCartesianGP::objective(const Eigen::Vector2d& theta,
                                    Eigen::Vector2d& gradient) const
 {
-    return evaluateObjective(theta, &gradient);
+    return evaluateObjective(safemath::expScalar(theta(0)),
+                             safemath::expScalar(theta(1)), &gradient);
 }
 
-// The likelihood and prediction use the same covariance only when the
-// logarithm and exponential round trip both parameters exactly.
+// A fitted covariance, its centered solve and its likelihood belong to
+// the same physical parameters. A logarithm can lose their last bits.
 struct LocalCartesianGP::ObjectiveFactor {
     double signal = 0.0;
     double length = 0.0;
+    double mean = 0.0;
+    double value = std::numeric_limits<double>::infinity();
+    Eigen::VectorXd weights;
     std::optional<safemath::SpdFactor> factor;
+
+    bool matches(double sf2, double ell) const noexcept
+    {
+        return factor && signal == sf2 && length == ell;
+    }
 };
 
-double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
+double LocalCartesianGP::evaluateObjective(double sf2, double ell,
                                            Eigen::Vector2d* gradient,
                                            ObjectiveFactor* factor) const
 {
-    const double sf2 = rgsafemath::exp_table(theta(0));
-    const double ell = rgsafemath::exp_table(theta(1));
+    if (factor) factor->factor.reset();
     const Eigen::Index n = rows();
     Eigen::MatrixXd K, dK;
     assemble(sf2, ell, K, gradient ? &dK : nullptr);
@@ -334,7 +341,8 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
         if (gradient) gradient->setZero();
         return std::numeric_limits<double>::infinity();
     }
-    const Eigen::VectorXd y = targets(meanStatistic());
+    const double mean = meanStatistic();
+    const Eigen::VectorXd y = targets(mean);
     Eigen::VectorXd alpha(n);
     try {
         spd->solve(y.data(), alpha.data(), 1, safemath::SpdFactor::col_major);
@@ -343,9 +351,11 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
         return std::numeric_limits<double>::infinity();
     }
     const double logdet = spd->log_det();
+    static const double log_two_pi =
+        safemath::lnCertified(2.0 * std::numbers::pi);
     const double nlml =
         0.5 * safemath::dot2(y, alpha) + 0.5 * logdet +
-        0.5 * static_cast<double>(n) * rgsafemath::log_table(2.0 * M_PI);
+        0.5 * static_cast<double>(n) * log_two_pi;
     // The inverse and both derivatives are needed only by the optimizer.
     if (gradient) {
         std::vector<double> inv_vec;
@@ -381,6 +391,9 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
     if (factor) {
         factor->signal = sf2;
         factor->length = ell;
+        factor->mean = mean;
+        factor->weights = std::move(alpha);
+        factor->value = nlml;
         factor->factor = std::move(spd);
     }
     return nlml;
@@ -388,12 +401,12 @@ double LocalCartesianGP::evaluateObjective(const Eigen::Vector2d& theta,
 
 Eigen::Vector2d LocalCartesianGP::logParameters() const
 {
-    return {rgsafemath::log_table(sf2_), rgsafemath::log_table(ell_)};
+    return {safemath::lnCertified(sf2_), safemath::lnCertified(ell_)};
 }
 
 double LocalCartesianGP::negativeLogMarginalLikelihood() const
 {
-    return evaluateObjective(logParameters(), nullptr);
+    return evaluateObjective(sf2_, ell_, nullptr);
 }
 
 double LocalCartesianGP::fit(int max_iterations,
@@ -407,18 +420,20 @@ double LocalCartesianGP::fit(int max_iterations,
         condition();
         return std::numeric_limits<double>::quiet_NaN();
     }
-    const double lo = rgsafemath::log_table(ell_lower_);
-    const double hi = rgsafemath::log_table(ell_upper_);
-    const double sf_lo = rgsafemath::log_table(1e-8);
-    const double sf_hi = rgsafemath::log_table(1e6);
+    const double lo = safemath::lnCertified(ell_lower_);
+    const double hi = safemath::lnCertified(ell_upper_);
+    const double sf_lo = safemath::lnCertified(1e-8);
+    const double sf_hi = safemath::lnCertified(1e6);
     // A quadratic wall outside the admissible box keeps the unconstrained
     // quasi-Newton iterates inside it without a second solver.
+    ObjectiveFactor candidate;
     const auto penalised = [&](const Eigen::VectorXd& w, double& value,
                                Eigen::VectorXd& grad) {
         require_budget();
         Eigen::Vector2d theta(w(0), w(1));
         Eigen::Vector2d g;
-        value = objective(theta, g);
+        value = evaluateObjective(safemath::expScalar(theta(0)),
+                                  safemath::expScalar(theta(1)), &g, &candidate);
         grad.resize(2);
         grad << g(0), g(1);
         constexpr double wall = 1e3;
@@ -440,9 +455,8 @@ double LocalCartesianGP::fit(int max_iterations,
     };
     const Eigen::Vector2d initial = logParameters();
     Eigen::VectorXd w = initial;
-    ObjectiveFactor candidate;
     const double start = evaluateObjective(
-        initial, nullptr, max_iterations > 0 ? nullptr : &candidate);
+        sf2_, ell_, nullptr, max_iterations > 0 ? nullptr : &candidate);
     if (max_iterations > 0) {
         funcmin::RgminLbfgs solver;
         solver.maxiter = static_cast<std::size_t>(max_iterations);
@@ -452,32 +466,29 @@ double LocalCartesianGP::fit(int max_iterations,
         require_budget();
     }
     require_budget();
-    const double sf2 = rgsafemath::exp_table(std::clamp(w(0), sf_lo, sf_hi));
-    const double ell = rgsafemath::exp_table(std::clamp(w(1), lo, hi));
-    const double before_sf2 = sf2_, before_ell = ell_;
-    sf2_ = sf2;
-    ell_ = ell;
-    const double after =
-        sf2_ == before_sf2 && ell_ == before_ell
-            ? start
-            : evaluateObjective(logParameters(), nullptr, &candidate);
-    // The fit never leaves the model worse than its warm start. A
-    // non-finite warm start does not reject a finite improvement.
+    // A fit with no step keeps the input parameters exactly, even for
+    // an initial signal outside the optimizer's search interval.
+    double sf2 = sf2_, ell = ell_;
+    if (max_iterations > 0 && w != initial) {
+        sf2 = safemath::expScalar(std::clamp(w(0), sf_lo, sf_hi));
+        ell = safemath::expScalar(std::clamp(w(1), lo, hi));
+    }
+    double after = start;
+    if (sf2 != sf2_ || ell != ell_) {
+        after = candidate.matches(sf2, ell)
+                    ? candidate.value
+                    : evaluateObjective(sf2, ell, nullptr, &candidate);
+    }
+    require_budget();
     const bool rollback =
         !std::isfinite(after) || (std::isfinite(start) && after > start);
-    if (rollback) {
-        sf2_ = before_sf2;
-        ell_ = before_ell;
-    }
-    structure_changed_ = true;
-    conditioned_ = false;
-    require_budget();
-    if (!rollback && candidate.signal == sf2_ && candidate.length == ell_ &&
-        candidate.factor.has_value() &&
-        candidate.factor->dimension() == static_cast<std::size_t>(rows())) {
-        spd_factor_ =
+    if (!rollback && candidate.matches(sf2, ell)) {
+        auto factor =
             std::make_shared<safemath::SpdFactor>(std::move(*candidate.factor));
-        acceptFactor();
+        sf2_ = sf2;
+        ell_ = ell;
+        spd_factor_ = std::move(factor);
+        acceptFactor(&candidate);
     } else {
         condition();
     }
@@ -503,11 +514,17 @@ void LocalCartesianGP::fullCondition()
     acceptFactor();
 }
 
-void LocalCartesianGP::acceptFactor()
+void LocalCartesianGP::acceptFactor(ObjectiveFactor* fitted)
 {
     factored_obs_ = static_cast<Eigen::Index>(obs_.size());
     structure_changed_ = false;
-    conditionTargets();
+    if (!fitted) {
+        conditionTargets();
+        return;
+    }
+    mean_ = fitted->mean;
+    alpha_ = std::move(fitted->weights);
+    conditioned_ = alpha_.size() == rows() && alpha_.allFinite();
 }
 
 void LocalCartesianGP::conditionTargets()

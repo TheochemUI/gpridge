@@ -126,7 +126,8 @@ public:
 
     /// Maximise the marginal likelihood over (signal variance, length
     /// scale) with at most `max_iterations` quasi-Newton iterations, then
-    /// condition. Returns the negative log marginal likelihood.
+    /// condition. A zero iteration budget preserves the supplied kernel.
+    /// Returns the negative log marginal likelihood of the retained model.
     double fit(int max_iterations,
                const std::function<bool()>& stop_requested = {});
 
@@ -192,13 +193,13 @@ private:
     void applyNoise(Eigen::MatrixXd& K) const;
     struct ObjectiveFactor;
     Eigen::Vector2d logParameters() const;
-    double evaluateObjective(const Eigen::Vector2d& theta,
+    double evaluateObjective(double sf2, double ell,
                              Eigen::Vector2d* gradient,
                              ObjectiveFactor* factor = nullptr) const;
     Eigen::VectorXd targets(double mean) const;
     void conditionTargets();
     double meanStatistic() const;
-    void acceptFactor();
+    void acceptFactor(ObjectiveFactor* fitted = nullptr);
     void fullCondition();
     bool appendCondition();
 
