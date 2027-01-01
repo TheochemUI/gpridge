@@ -68,8 +68,9 @@ struct PairSurface {
         double e = 0.0;
         for (std::size_t p = 0; p < pairs.size(); ++p) {
             const auto [i, j] = pairs[p];
-            const double stretch =
-                (x.segment<3>(3 * j) - x.segment<3>(3 * i)).norm() - rest[p];
+            const Eigen::Vector3d bond =
+                x.segment<3>(3 * j) - x.segment<3>(3 * i);
+            const double stretch = bond.norm() - rest[p];
             e += 0.5 * stiffness[p] * stretch * stretch;
             e += 0.5 * lattice * offset(i, j, bond).squaredNorm();
         }
