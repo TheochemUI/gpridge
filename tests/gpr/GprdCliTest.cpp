@@ -26,6 +26,7 @@
 #endif
 
 #include "../../drivers/gprd/Gprd.h"
+#include "../../drivers/gprd/ResolvedRun.h"
 
 using namespace gprd::driver;
 
@@ -3838,6 +3839,25 @@ TEST(GprdCliTest, OtgpdPresetLeavesAnUnflaggedRunAlone)
         20.0);
     EXPECT_TRUE(gp->getPrincipledNugget());
     EXPECT_TRUE(gp->subsetFailureEscalation());
+}
+
+TEST(GprdCliTest, RecordsInternalCoordinatesAndTheResidualDescriptor)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    const auto lines = cliArgLines(cli);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(), "use_sella_internal=true"),
+              1);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(),
+                         "gp_environment_residual_descriptor=ace"),
+              1);
 }
 
 TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)

@@ -1689,6 +1689,39 @@ TEST(GprnCliTest, NoCiteFlagIsParsedReportedAndSuppressesCitations)
     }
 }
 
+TEST(GprnCliTest, RecordsLocalFitScheduleAndSmallOracleThresholds)
+{
+    std::array<char*, 9> argv = {
+        const_cast<char*>("gprn"),
+        const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"),
+        const_cast<char*>("--product"),
+        const_cast<char*>("p.con"),
+        const_cast<char*>("--gp-local-window"),
+        const_cast<char*>("12"),
+        const_cast<char*>("--gp-local-refit-every"),
+        const_cast<char*>("6"),
+    };
+    auto cli = parseCli(argv.size(), argv.data());
+    cli.cp2k_eps_scf = 2.75e-11;
+    const auto fields = resolvedCliFields(cli, false);
+    const auto field = [&](const char* name) {
+        return std::find_if(fields.begin(), fields.end(),
+                            [&](const auto& item) { return item.key == name; });
+    };
+    const auto window = field("gp_local_window");
+    const auto cadence = field("gp_local_refit_every");
+    const auto threshold = field("cp2k_eps_scf");
+    ASSERT_NE(window, fields.end());
+    ASSERT_NE(cadence, fields.end());
+    ASSERT_NE(threshold, fields.end());
+    EXPECT_EQ(window->value, "12");
+    EXPECT_EQ(window->origin, "cli");
+    EXPECT_EQ(cadence->value, "6");
+    EXPECT_EQ(cadence->origin, "cli");
+    EXPECT_EQ(std::stod(threshold->value), cli.cp2k_eps_scf);
+}
+
 TEST(GprnCliTest, ResolvedFieldsNameTheStageThatSetEachValue)
 {
     std::array<char*, 12> argv = {
