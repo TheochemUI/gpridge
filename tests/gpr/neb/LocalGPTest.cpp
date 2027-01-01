@@ -442,11 +442,12 @@ TEST(LocalCartesianGP, CertifiedBorderingMatchesFullFactorAndSurvivesCopy)
     grown.predict(q, eg, gg);
     copied.predict(q, ec, gc);
     fresh.predict(q, ef, gf);
-    EXPECT_NEAR(eg, ef, 1e-8);
-    EXPECT_LT((gg - gf).lpNorm<Eigen::Infinity>(), 1e-7);
-    EXPECT_NEAR(grown.energyVariance(q), fresh.energyVariance(q), 1e-7);
-    EXPECT_DOUBLE_EQ(ec, ef);
+    EXPECT_EQ(eg, ef);
+    EXPECT_EQ(gg, gf);
+    EXPECT_EQ(grown.energyVariance(q), fresh.energyVariance(q));
+    EXPECT_EQ(ec, ef);
     EXPECT_EQ(gc, gf);
+    EXPECT_EQ(copied.energyVariance(q), fresh.energyVariance(q));
 }
 
 TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)

@@ -185,7 +185,8 @@ private:
     bool localPosition(const Eigen::VectorXd& x, Eigen::VectorXd& local) const;
     struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
-                  Eigen::MatrixXd* dK_dlogell) const;
+                  Eigen::MatrixXd* dK_dlogell,
+                  Eigen::MatrixXd* cross = nullptr) const;
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
                     bool energy_only) const;
     void applyNoise(Eigen::MatrixXd& K) const;
