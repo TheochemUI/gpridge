@@ -404,6 +404,26 @@ TEST(CholeskySchurTolerance, ABoundOfOneOrMoreCertifiesNoDigit)
                  StableVarianceError);
 }
 
+TEST(CholeskySchurTolerance, AnUnobservedSoftDirectionLeavesAResolvedPivot)
+{
+    gpr::linalg::BackendContext backend;
+    Eigen::MatrixXd factor = Eigen::MatrixXd::Identity(3, 3);
+    factor(2, 2) = 1.0e-14;
+    ASSERT_TRUE(std::isinf(gpr::linalg::denseCholeskySchurRelativeError(factor)));
+    Eigen::MatrixXd cross = Eigen::MatrixXd::Zero(3, 2);
+    cross(0, 0) = 1.0;
+    cross(1, 0) = 1.0e-14;
+    cross(1, 1) = 0.5;
+    Eigen::VectorXd prior = Eigen::VectorXd::Ones(2);
+    const auto diagonal = backend.bordered_cholesky_diagonal(factor, cross, prior);
+    ASSERT_EQ(diagonal.size(), 2);
+    EXPECT_EQ(diagonal(0), 0.0);
+    EXPECT_EQ(diagonal(1), 0.75);
+    prior(0) -= 1.0e-10;
+    EXPECT_THROW((void)backend.bordered_cholesky_diagonal(factor, cross, prior),
+                 StableVarianceError);
+}
+
 TEST(CholeskySchurTolerance, AnAllowanceOfOneOrMoreClampsNothing)
 {
     for (const double allowance: {1.0, 2.0, 1.0e6}) {

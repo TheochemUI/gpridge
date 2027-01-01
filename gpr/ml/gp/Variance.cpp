@@ -1062,11 +1062,9 @@ void GaussianProcessRegression::
     const EigenMatrix whitened = variance_subset_backend_->forward_solve_mat(
         variance_subset_factor_, left_cross);
     const Eigen::VectorXd prior = observationKernelDiagonal(left);
-    diagonal = linalg::borderedCholeskyDiagonalWith(prior, whitened, [&] {
-        return varianceSubsetSchurRelativeError(*variance_subset_backend_,
-                                                variance_subset_factor_,
-                                                variance_subset_rows_.rows());
-    });
+    diagonal = linalg::linop::DenseCholeskySolver(
+                   *variance_subset_backend_, variance_subset_factor_)
+                   .diagonalFromWhitened(whitened, prior);
     evaluateCovarianceMatrix(left_rows, right_rows, left_indices, right_indices,
                              cross, /*serial_per_rank=*/true);
     const EigenMatrix action = variance_subset_backend_->back_solve_mat(
@@ -1408,9 +1406,8 @@ void GaussianProcessRegression::
             const EigenMatrix solved =
                 trainingSolver().whitenColumns(cross_proj);
             K_post = prior - solved.transpose() * solved;
-            K_post.diagonal() = linalg::borderedCholeskyDiagonalWith(
-                prior.diagonal(), solved,
-                [&] { return trainingSolver().schurRelativeError(); });
+            K_post.diagonal() =
+                trainingSolver().diagonalFromWhitened(solved, prior.diagonal());
         }
 #endif
     }
@@ -1654,12 +1651,9 @@ bool GaussianProcessRegression::calculateObservationPosteriorCovarianceSubset(
         cross = variance_subset_backend_->forward_solve_mat(
             variance_subset_factor_, cross);
         K_post = prior - cross.transpose() * cross;
-        K_post.diagonal() =
-            linalg::borderedCholeskyDiagonalWith(prior.diagonal(), cross, [&] {
-                return varianceSubsetSchurRelativeError(
-                    *variance_subset_backend_, variance_subset_factor_,
-                    variance_subset_rows_.rows());
-            });
+        K_post.diagonal() = linalg::linop::DenseCholeskySolver(
+                                *variance_subset_backend_, variance_subset_factor_)
+                                .diagonalFromWhitened(cross, prior.diagonal());
     }
     ++variance_subset_queries_;
     return true;

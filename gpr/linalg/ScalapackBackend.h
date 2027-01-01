@@ -1285,14 +1285,74 @@ inline double cachedFactorSchurRelativeError(
     return choleskySchurRelativeError(m, frobenius, inverse_norm);
 }
 
-/// requireStablePosteriorVariance over a Schur diagonal formed from the
-/// cached distributed factor. The diagonal is replicated, so every rank
-/// asks for the conditioning together or none does, and every rank throws
-/// together.
+/// @brief Certify a negative column using the same distributed factor as
+///        the forward substitution. The replicated pivot selects the same
+///        right-hand side on every rank.
+inline bool cachedSchurQueryBound(const Eigen::Ref<const Eigen::VectorXd>& w,
+                                  double pivot, double signal,
+                                  DistributedState& st)
+{
+    const int m = static_cast<int>(w.size());
+    const EigenMatrix z = back_solve_mat(EigenMatrix{}, w, st);
+    const int* desc = st.cached_L_desc();
+    const int myrow = st.myrow(), mycol = st.mycol();
+    const int nprow = st.nprow(), npcol = st.npcol();
+    const int row_coord = (myrow - desc[6] + nprow) % nprow;
+    const int col_coord = (mycol - desc[7] + npcol) % npcol;
+    const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
+    const int cols = numroc_(&m, &desc[5], &mycol, &desc[7], &npcol);
+    SchurQueryBound bound(m);
+    for (int j = 0; j < cols; ++j) {
+        const int col = st.global_index_for_local(j, desc[5], col_coord, npcol);
+        for (int i = 0; i < rows; ++i) {
+            const int row = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            if (row < col) continue;
+            const double l = st.cached_L()[i + static_cast<std::size_t>(j) * desc[8]];
+            bound.add(col, l, z(row, 0));
+        }
+    }
+    auto& sums = bound.sums();
+    exact_sum_bcast(sums.data(), sums.size(), st);
+    return bound.encloses(w, pivot, signal);
+}
+
+/// @brief Replicate only a cancelling column. Entries have disjoint owners.
+inline Eigen::VectorXd gatherSchurColumn(const std::vector<double>& data,
+                                         const int* desc, int m, int col,
+                                         DistributedState& st)
+{
+    const int myrow = st.myrow(), nprow = st.nprow(), npcol = st.npcol();
+    const int row_coord = (myrow - desc[6] + nprow) % nprow;
+    const int col_coord = (st.mycol() - desc[7] + npcol) % npcol;
+    std::vector<ExactAccumulator<1>> values(static_cast<std::size_t>(m));
+    if ((col / desc[5]) % npcol == col_coord) {
+        const int j = st.local_index_for_global(col, desc[5], col_coord, npcol);
+        const int rows = numroc_(&m, &desc[4], &myrow, &desc[6], &nprow);
+        for (int i = 0; i < rows; ++i) {
+            const int row = st.global_index_for_local(i, desc[4], row_coord, nprow);
+            values[static_cast<std::size_t>(row)].add(
+                data[i + static_cast<std::size_t>(j) * desc[8]]);
+        }
+    }
+    exact_sum_bcast(values.data(), m, st);
+    Eigen::VectorXd w(m);
+    for (int i = 0; i < m; ++i)
+        w(i) = values[static_cast<std::size_t>(i)].value();
+    return w;
+}
+
+/// @brief Only unresolved columns need the full inverse norm estimate.
+template <typename Column>
 inline void requireCachedFactorSchurDiagonal(Eigen::VectorXd& diagonal,
                                              const Eigen::VectorXd& prior,
-                                             int m, DistributedState& st)
+                                             int m, DistributedState& st,
+                                             Column&& column)
 {
+    for (Eigen::Index j = 0; j < diagonal.size(); ++j) {
+        if (diagonal(j) < 0.0 &&
+            cachedSchurQueryBound(column(static_cast<int>(j)), diagonal(j), prior(j), st))
+            diagonal(j) = 0.0;
+    }
     requireStableSchurDiagonal(
         diagonal, prior, [&] { return cachedFactorSchurRelativeError(m, st); });
 }
@@ -1326,7 +1386,9 @@ inline Eigen::VectorXd bordered_cholesky_diagonal(
                            st);
     Eigen::VectorXd diagonal =
         columnSchurComplementsExact(cross, descriptor, m, ncols, prior, st);
-    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st, [&](int col) {
+        return gatherSchurColumn(cross, descriptor, m, col, st);
+    });
     return diagonal;
 }
 
@@ -1378,13 +1440,13 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
                            /*transpose=*/false,
                            "forward_solve_mat_bilinear_distributed", st);
+    const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);
     if (prior != nullptr && posterior_diagonal != nullptr) {
         *posterior_diagonal = columnSchurComplementsExact(b_buf, local_desc_b,
                                                           m, ncols, *prior, st);
-        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m, st);
+        requireCachedFactorSchurDiagonal(*posterior_diagonal, *prior, m, st,
+                                         [&](int col) { return solved.col(col); });
     }
-
-    const EigenMatrix solved = st.gather(b_buf.data(), local_desc_b, m, ncols);
     return canonical::gramTiles(solved, local_desc_b[4]);
 }
 
@@ -1438,7 +1500,9 @@ inline Eigen::VectorXd bordered_cholesky_diagonal_distributed(
                            "bordered_cholesky_diagonal_distributed", st);
     Eigen::VectorXd diagonal =
         columnSchurComplementsExact(b_buf, descriptor, m, ncols, prior, st);
-    requireCachedFactorSchurDiagonal(diagonal, prior, m, st);
+    requireCachedFactorSchurDiagonal(diagonal, prior, m, st, [&](int col) {
+        return gatherSchurColumn(b_buf, descriptor, m, col, st);
+    });
     return diagonal;
 }
 

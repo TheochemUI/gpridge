@@ -14,9 +14,12 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "ExactSum.h"
@@ -241,7 +244,7 @@ template <typename Solve, typename SolveTranspose>
  * (a (2 + a) + b_f) / (1 - a - b_f)^2 of the prior, plus one rounding of
  * the result, eps. The value is infinite when a + b_f >= 1 or when the
  * bound itself is 1 or more: an error as large as the signal leaves no
- * certified digit, and no negative result can be called roundoff.
+ * certified digit. A particular column can still pass SchurQueryBound.
  */
 [[nodiscard]] inline double choleskySchurRelativeError(
     Eigen::Index order, double factor_frobenius_norm,
@@ -356,13 +359,8 @@ template <typename Derived>
                                       upperInverseNorm1(lower));
 }
 
-/// Schur relative error of a variance-subset factor.
-///
-/// A dense host factor is read with denseCholeskySchurRelativeError. An
-/// empty host factor is what a distributed factorization leaves behind: the
-/// factor is cached on the backend, and the empty matrix reads as +inf,
-/// which makes borderedCholeskyDiagonal fall back to four ulps. The
-/// backend's cached_factor_schur_relative_error is that factor's
+/// Schur relative error of a variance-subset factor. An empty host matrix
+/// means the factor resides on the distributed backend.
 /// conditioning. `order` is the cached factor's dimension.
 template <typename Backend, typename Derived>
 [[nodiscard]] double subsetFactorSchurRelativeError(
@@ -398,6 +396,74 @@ template <typename Derived>
 }
 
 /**
+ * @brief A bound for one negative Schur pivot, using one trial predictor.
+ *
+ * For K = L L^T + E, cross column b and w from L w = b, the posterior
+ * variance is at most p - 2 z^T b + z^T K z for any z. Subtracting the
+ * computed pivot p - w^T w leaves
+ *
+ *     ||L^T z - w||^2 + 2 z^T (L w - b) + z^T E z.
+ *
+ * Write u = |L|^T |z|. The triangular and Cholesky backward error bounds
+ * (Higham, Theorems 8.5 and 10.3) bound the last two terms above by
+ * 2 gamma_m |w|^T u + gamma_{m+1} u^T u. Using z from the transpose solve
+ * makes the first term small. The certificate measures that residual
+ * explicitly, so even an inaccurate z gives a valid bound. No norm of
+ * the inverse enters. A direction orthogonal to this query can be close
+ * to singular without obscuring the sign of its pivot.
+ */
+class SchurQueryBound {
+public:
+    explicit SchurQueryBound(Eigen::Index m)
+        : rows_(static_cast<std::size_t>(m) * 2)
+    {
+    }
+
+    /// @brief Include one lower triangular entry and its predictor weight.
+    void add(Eigen::Index col, double entry, double weight)
+    {
+        auto* pair = rows_.data() + 2 * col;
+        pair[0].addProduct(entry, weight);
+        pair[1].addProduct(std::abs(entry), std::abs(weight));
+    }
+
+    /// @brief Exact sums that distributed owners combine before rounding.
+    [[nodiscard]] auto& sums() { return rows_; }
+
+    /// @brief Test a finite negative pivot against the absolute error bound.
+    [[nodiscard]] bool encloses(const Eigen::Ref<const Eigen::VectorXd>& w,
+                                double pivot, double prior) const
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        if (!(pivot < 0.0 && prior > 0.0) || !std::isfinite(pivot) ||
+            !std::isfinite(prior) ||
+            rows_.size() != 2 * static_cast<std::size_t>(w.size()))
+            return false;
+        // (m+1) eps bounds both gammas for (m+1) eps < 1.
+        const double gamma = (static_cast<double>(w.size()) + 1.0) *
+                             std::numeric_limits<double>::epsilon();
+        if (!(gamma < 1.0)) return false;
+        ExactTripleSum bound;
+        for (Eigen::Index i = 0; i < w.size(); ++i) {
+            const auto* pair = rows_.data() + 2 * i;
+            auto residual = pair[0];
+            residual.add(-w(i));
+            const double r = std::nextafter(std::abs(residual.value()), inf);
+            const double u = std::nextafter(pair[1].value(), inf);
+            if (!std::isfinite(r) || !std::isfinite(u)) return false;
+            bound.addProduct(r, r);
+            bound.addTripleProduct(2.0 * gamma, std::abs(w(i)), u);
+            bound.addTripleProduct(gamma, u, u);
+        }
+        const double upper = std::nextafter(bound.value(), inf);
+        return upper < prior && -pivot <= upper;
+    }
+
+private:
+    std::vector<ExactAccumulator<2>> rows_;
+};
+
+/**
  * @brief Squared final pivots of bordered Cholesky factorizations.
  *
  * If @p whitened is @f$W=L^{-1}K_{tq}@f$, entry @f$j@f$ is
@@ -414,10 +480,10 @@ template <typename Derived>
  * @f$\gamma_n K_{qq,jj}@f$ from a length-@f$n@f$ dot product followed by a
  * cancellation.
  */
-template <typename Derived, typename RelativeError>
+template <typename Derived, typename RelativeError, typename ColumnBound = std::nullptr_t>
 [[nodiscard]] Eigen::VectorXd borderedCholeskyDiagonalWith(
     const Eigen::VectorXd& prior, const Eigen::MatrixBase<Derived>& whitened,
-    RelativeError&& relative_error)
+    RelativeError&& relative_error, ColumnBound column_bound = nullptr)
 {
     if (prior.size() != whitened.cols())
         throw std::invalid_argument(
@@ -430,9 +496,14 @@ template <typename Derived, typename RelativeError>
         pivot.add(prior(column));
         addColumnSquares(pivot, whitened.col(column), true);
         diagonal(column) = pivot.value();
-        // The conditioning of the factor matters only for a negative value,
-        // and estimating it costs a few triangular solves, so it is asked for
-        // once and only then.
+        // A column certificate can avoid forming the entire inverse.
+        if constexpr (!std::is_null_pointer_v<ColumnBound>) {
+            if (diagonal(column) < 0.0 &&
+                column_bound(column, diagonal(column), prior(column))) {
+                diagonal(column) = 0.0;
+                continue;
+            }
+        }
         if (diagonal(column) < 0.0 && !have_error) {
             error = relative_error();
             have_error = true;
@@ -457,8 +528,8 @@ template <typename Derived>
 }
 
 /// @brief borderedCholeskyDiagonal for W = L^-1 K_tq solved with the dense
-///        lower factor @p factor; the allowance is
-///        choleskySchurRelativeError of that factor.
+///        lower factor @p factor. A negative pivot first uses a trial
+///        predictor, then the normwise allowance if the query is unresolved.
 ///
 /// An empty factor means the factor is not held on the host (it is resident
 /// on a device), so its conditioning cannot be read; the allowance is then
@@ -469,9 +540,23 @@ template <typename Derived, typename FactorDerived>
     const Eigen::MatrixBase<FactorDerived>& factor)
 {
     if (factor.size() == 0) return borderedCholeskyDiagonal(prior, whitened);
-    return borderedCholeskyDiagonalWith(prior, whitened, [&] {
-        return denseCholeskySchurRelativeError(factor);
-    });
+    if (factor.rows() != factor.cols() || factor.rows() != whitened.rows())
+        throw std::invalid_argument("Schur factor and whitened row counts disagree");
+    return borderedCholeskyDiagonalWith(
+        prior, whitened, [&] { return denseCholeskySchurRelativeError(factor); },
+        [&](Eigen::Index column, double pivot, double signal) {
+            if (!(factor.diagonal().array() > 0.0).all()) return false;
+            const Eigen::VectorXd w = whitened.col(column);
+            const Eigen::VectorXd z = factor.transpose()
+                                          .template triangularView<Eigen::Upper>()
+                                          .solve(w);
+            if (!z.allFinite()) return false;
+            SchurQueryBound bound(w.size());
+            for (Eigen::Index col = 0; col < w.size(); ++col)
+                for (Eigen::Index row = col; row < w.size(); ++row)
+                    bound.add(col, factor(row, col), z(row));
+            return bound.encloses(w, pivot, signal);
+        });
 }
 
 /// @brief Accumulate w^T K w without rounding any of the weighted entries.
