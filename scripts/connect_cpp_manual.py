@@ -33,6 +33,9 @@ def install(root: Path, source: Path | None = None) -> int:
     api = root / "api-cpp"
     if source is not None:
         shutil.copytree(source, api, dirs_exist_ok=True)
+        fonts = root.parent / "doxyYoda" / "fonts"
+        if fonts.is_dir():
+            shutil.copytree(fonts, api / "fonts", dirs_exist_ok=True)
 
     count = 0
     for page in api.rglob("*.html"):
