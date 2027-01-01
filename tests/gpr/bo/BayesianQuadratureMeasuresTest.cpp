@@ -325,8 +325,8 @@ TEST(BayesianQuadratureMeasures, OneObservationSeparatesTheModelFromCalibration)
         // mean. One fused subtraction gives an independent rounded answer.
         model.train(x, Eigen::VectorXd::Ones(1), noise);
         const auto unit = model.integrateReport(measure);
-        const double expected = std::fma(-unit.mean, unit.mean,
-                                         unit.prior_integral_variance);
+        const double expected =
+            std::fma(-unit.mean, unit.mean, unit.prior_integral_variance);
         ASSERT_GT(expected, 0.0);
         EXPECT_EQ(unit.gp_variance, expected);
         EXPECT_EQ(unit.variance_model, expected);
