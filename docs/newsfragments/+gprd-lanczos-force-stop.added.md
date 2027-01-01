@@ -1,1 +1,0 @@
-Route `gprd --force-stop-certificate true --vibrational-stencil lanczos` directly through `measureLanczosIndex` (seeded with the dimer orientation and frozen-atom aware) instead of falling back to 3N-6 vibrational finite differences, constructing a symmetric Ritz Hessian for higher-order escape and emitting a consistent `oracle-stencil.json` report.

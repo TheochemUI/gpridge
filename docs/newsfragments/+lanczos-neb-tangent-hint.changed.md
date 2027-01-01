@@ -1,1 +1,0 @@
-Seed `certifyForceStoppedNeb` block-Lanczos certification with the climbing-image band tangent (and lowest negative GP surrogate Hessian mode when available) instead of starting from an unseeded Krylov direction.

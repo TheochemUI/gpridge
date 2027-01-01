@@ -1,1 +1,0 @@
-Build only the oracle groups owned by the calling rank. Small batches share one MPI transfer. Large batches exchange the energy and gradient arrays in place, without allocating another copy of the gradient.

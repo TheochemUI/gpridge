@@ -12,18 +12,43 @@ changelog management.
 
 ### Added
 
+- Add automatic redundant-internal Sella P-RFO stepping with analytic Gaussian Process Hessian-vector products (`--use-sella-internal` on `gprd`, `DimerParams.useSellaInternal`, and `GPDimer(..., use_sella_internal=True)`) and add block-Lanczos saddle-index certification (`--vibrational-stencil lanczos` across `gprn`, `gprd`, TOML, Cap'n Proto, C API, and Python bindings).
+- Wire `rgsaddle` ABI 2.88 batched block-Lanczos saddle-index certification (`rgsaddle_saddle_index_with_modes_batched` and `rgsaddle_minmode_hvp_batch_fn`) across `gprn` and `gprd`. Multi-vector finite-difference probes (`x +/- h v_k`) and batched analytic HVP actions dispatch in single batched calls through `NEBBatchOracle`, `NEBHvpBatchOracle`, and `PotentialWrapper::forceBatch`, including packed frozen-atom bands in `gprn`. Expose `rgsaddle_sella_saddle_create_auto_internal_frozen` on `RgsaddleClient` and `RgSellaSaddle`.
+- Wire analytic `rgpot_engine_hvp` callbacks through `PotentialWrapper` and `EnginePotential::wrap` into `gprn` and `gprd` Lanczos vibrational certification and dimer mode curvature refinement.
+- Route `gprd --force-stop-certificate true --vibrational-stencil lanczos` directly through `measureLanczosIndex` (seeded with the dimer orientation and frozen-atom aware) instead of falling back to 3N-6 vibrational finite differences, constructing a symmetric Ritz Hessian for higher-order escape and emitting a consistent `oracle-stencil.json` report.
+- Wire `rgdesc` SOAP and ACE (`nu = 3`) descriptors into `RgdescEnvironmentDescriptor`, in-process C++ environment-label assignment (`--gp-environment-types knn|soap|ace|knn+soap|knn+ace|rgdesc:<spec>` in `gprn` and `gprd`), and selectable SOAP/ACE active environment residuals (`--gp-environment-residual-descriptor soap|ace`).
+- Wire `rgsafemath` certified incremental Cholesky bordering (`SpdFactor::border`, compensated `Dot2` triangular solves, and exact Schur residuals) into GP incremental conditioning and `LocalCartesianGP`, and add certified greedy MAP-DPP observation diversity selection (`GaussianProcessRegression::selectDppObservationRows`, `ActiveLearningSession::boundActiveSetToBandDpp`, `AtomicDimer::boundObservationsToTrajectory`, and `gpr::policy::DppDiversityPolicy`).
 - `gpr::safemath` wraps `rgsafemath`'s noise-floor proof (`provesNoiseFloor`), compensated SPD residuals (`compensatedSpdResidual`), adaptive correctly-rounded SPD query ledger (`roundedSpdQueries`, `roundedSpdQueriesDiag`), and sharp signed dual-residual query certification (`certifySpdQueriesDual`). `GaussianProcessRegression::tryPredictCertifiedPotential` and `canCertifyPosteriorMeanPrediction` expose certified nearest-even binary64 energy and gradient mean predictions on dense MAP Cholesky models with verified scalar or heteroscedastic noise floors.
+- Pass the last measured row of each IRC branch to `assess_traced_irc` as an `Observation`. Relaxation reuses the energy and gradient only at identical coordinates; minimum checks still run on both ends.
 - `gprd --preset otgpd` follows the published OTGPD method, with rotation, translation and the SCG fit on rgmin, so trajectories and force-call counts can differ from the original code.
+
+### Developer
+
+- The Anneal test summary names every failed harness, including individual slow library tests, so the last lines of a Meson log identify the failing command.
+- Measure certified host Gram products against serial exact sums and check every output bit across worker budgets.
+- The metadata and installed library checks share the same wheel. The installation test checks that the embedded inventory covers the SciMap libraries used by the extension.
 
 ### Changed
 
-- Bundled `rgsafemath` pins signed `v0.26.0` (`4ee8b428a2093fc6cd0a9b144cd3639c387da37c`) and bumps the Meson dependency floor to `>=0.26.0`.
-- In `gprd`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
-- In `gprn`, `--hyperparameter-mode rgmin:<method>` now accepts the rgmin aliases of the methods it already accepted, such as `sd` and `pr`, ignores case, and treats hyphens, spaces and `_` alike.
+- Pin signed upstream releases: `rgsafemath` `v0.27.1` (`1d4d452aec3c7cf7df5d8132d879a32223a6d256`, Meson floor `>=0.26.0`), `rgmin` `v2.5.0` (`f8472350ad7d7835dfc3a0ed70974f9b4d23f2a4`), `rgpot` `v4.3.0` (`46dc0112061cfe9ac0b6767f6897f58b38c86557`), `rgsaddle` `v4.2.0` (`373462547d41b55bdd25fa1864f1e9756482f9bf`), and `rgdesc` `v0.5.4` (`b7f7cee27ee14899e91d6f1b2cbbc59f86f9792a`), matching `rgconf`, `linkcell`, and `minimage` headers across the stack.
+- Seed `certifyForceStoppedNeb` block-Lanczos certification with the climbing-image band tangent (and lowest negative GP surrogate Hessian mode when available) instead of starting from an unseeded Krylov direction.
+- GPRidge and the training product libraries use the installed `rgsafemath` ABI. Host Gram products reuse packed rows across tile workers, write the same correctly rounded result to both triangles, and avoid a second worker dispatch when a small Gram matrix fits in a short row copy.
+- GPRidge and `rgmin` use `readcon-core` 0.27.4 so CON checkpoints can retain distinct isotope masses for atoms of the same element.
+- Build only the oracle groups owned by the calling MPI rank; small batches share one MPI transfer and large batches exchange energy and gradient arrays in place.
+- The UMA package command uses `rgpot`'s archive reader, streaming weights to a temporary file and replacing the working copy only when the wrapper requests an executable stack.
+- In `gprd` and `gprn`, `--hyperparameter-mode rgmin:<method>` accepts the rgmin aliases of the methods it already accepted (such as `sd` and `pr`), ignores case, and treats hyphens, spaces and `_` alike.
 - Release workflows verify uploaded PyPI digests, publish signed GitHub Releases with CycloneDX bills of materials and provenance attestations, add crates.io Trusted Publishing for `gpridge-sys` (`.github/workflows/publish.yml`), and scope CI push triggers to integration and release refs.
 
 ### Fixed
 
+- UMA and metatomic builds keep static OpenBLAS symbols local while ScaLAPACK and IRA use private aliases for their imports, so loading GPRidge before a model runtime no longer changes which BLAS computes model forces.
+- The build SBOM records the `rgconf` shared library used by the parameter reader, and a native test checks its bytes and `rgdesc` against their lockfiles and the build manifest.
+- Keep the sign of zero in distributed covariance tiles, curvature samples, rank-local probes, and owned Cholesky entries / particle gradients across MPI ranks; share values in bounded panels and stop the fit on every rank when a particle gradient is malformed.
+- Bayesian quadrature uses the shared `rgsafemath` error functions for Gaussian integrals, preserving subnormal tails and removing the local polynomial evaluator.
+- Laplace integration and Stein particles map each hyperparameter point directly from one scratch coordinate and reject overflowing corner counts.
+- Limit stack space for certified `rgsafemath` products on worker threads and use portable rounding checks in GP kernels.
+- The ASE calculator reports why `rgpot` refused a geometry, counts the attempt, and clears the preceding energy and forces.
+- Include the same `readcon` reader, Chemfiles support, and endpoint database in the CPU and GPU MPI environments as in the Python tests.
 - Updated the documented `rgpot_engine_abi_stamp` minor version to `1.14` (layout `1`) to match the pinned `rgpot` wrap, fixing the ASE/eOn documentation example test and restoring documentation deployment.
 - Pinned the TLA+ formal workflow to `v1.7.4` and scoped conda library paths in `test_cpmd_rgpot_host_loader` to the test executable only.
 
