@@ -479,7 +479,8 @@ template <typename Covariance, typename Weights>
     ExactTripleSum sum;
     for (Eigen::Index column = 0; column < matrix.cols(); ++column)
         for (Eigen::Index row = 0; row < matrix.rows(); ++row)
-            sum.addTripleProduct(weights(row), matrix(row, column), weights(column));
+            sum.addTripleProduct(weights(row), matrix(row, column),
+                                 weights(column));
     return sum;
 }
 

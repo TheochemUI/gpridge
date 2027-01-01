@@ -2410,7 +2410,8 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
             observation_noise ? (*observation_noise)(query_channel) : 0.0;
         double written = latent + noise;
         const double scale = statistical_sigma2 + std::max(0.0, noise);
-        if (!linalg::acceptStablePosteriorVariance(written, scale)) return false;
+        if (!linalg::acceptStablePosteriorVariance(written, scale))
+            return false;
         VarEG_R(query_channel) = written;
         if (replaced) (*replaced)[static_cast<std::size_t>(query_channel)] = 1;
     }
@@ -2650,8 +2651,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Eigen::VectorXd VarEG_R;
             std::vector<char> replaced;
             stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag,
-                                         signal, N_im, total_sigma2,
-                                         VarEG_R);
+                                         signal, N_im, total_sigma2, VarEG_R);
             // Apply the latent identity before checking the remaining pivots.
             if (!applyHssvdTrainingRowLatentVariance(
                     image1.R, VarEG_R, total_sigma2, &observation_noise,
@@ -2659,11 +2659,10 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 throw linalg::StableVarianceError(
                     "stable posterior variance is not finite and "
                     "nonnegative");
-            for (Eigen::Index channel = 0; channel < VarEG_R.size();
-                 ++channel)
+            for (Eigen::Index channel = 0; channel < VarEG_R.size(); ++channel)
                 if (!replaced[static_cast<std::size_t>(channel)])
-                    linalg::requireStablePosteriorVariance(
-                        VarEG_R(channel), signal(channel));
+                    linalg::requireStablePosteriorVariance(VarEG_R(channel),
+                                                           signal(channel));
 
             // LOO calibration factor rescales the REPORTED variance only
             // (see hssvd_variance_calibration_factor_); the threshold
@@ -2713,8 +2712,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     // includes observation noise.
     const Eigen::VectorXd& signal = prior_diag;
     Eigen::VectorXd VarEG_R;
-    stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag, signal,
-                                 N_im, total_sigma2, VarEG_R);
+    stableRangePosteriorDiagonal(hssvd_basis_, Kstar, prior_diag, signal, N_im,
+                                 total_sigma2, VarEG_R);
     std::vector<char> replaced;
     if (!applyHssvdTrainingRowLatentVariance(image1.R, VarEG_R, total_sigma2,
                                              &observation_noise, &replaced))

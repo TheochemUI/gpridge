@@ -907,9 +907,8 @@ void KokkosMolecularPosterior::predict(const EigenMatrix& rows,
         detail::to_eigen(s.prior, signal);
         s.stats.output_bytes +=
             static_cast<std::size_t>(signal.size()) * sizeof(double);
-        requireStableSchurDiagonal(*variance, signal, [&] {
-            return s.factor->schurRelativeError();
-        });
+        requireStableSchurDiagonal(
+            *variance, signal, [&] { return s.factor->schurRelativeError(); });
     }
 }
 void KokkosMolecularPosterior::setTargets(const Eigen::VectorXd& targets)

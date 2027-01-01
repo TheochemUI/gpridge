@@ -163,15 +163,13 @@ TEST(KokkosMolecularPosterior, StableVarianceIsCheckedAgainstTheFactorAllowance)
     ASSERT_TRUE(model.valid());
 
     Eigen::VectorXd stable, again;
-    EXPECT_NO_THROW(
-        model.predict(data.rows, data.channels, nullptr, &stable));
+    EXPECT_NO_THROW(model.predict(data.rows, data.channels, nullptr, &stable));
     EXPECT_TRUE(stable.allFinite());
     EXPECT_GE(stable.minCoeff(), 0.0);
     const double relative = model.factorHandle()->schurRelativeError();
     EXPECT_GT(relative, 0.0);
     EXPECT_LT(relative, 1e-6);
-    EXPECT_NO_THROW(
-        model.predict(data.rows, data.channels, nullptr, &again));
+    EXPECT_NO_THROW(model.predict(data.rows, data.channels, nullptr, &again));
     EXPECT_EQ(stable, again);
 }
 

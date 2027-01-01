@@ -44,8 +44,8 @@
 #include "MpmathPosteriorVariance.h"
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
-#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
@@ -3072,7 +3072,8 @@ TEST_CASE(
     gpr::StableBasisND::projectToAffineSpan(Xq, basis, Uq, Rq);
 
     const double sigma2 = 1e-6;
-    const Eigen::VectorXd actual = sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+    const Eigen::VectorXd actual =
+        sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
 
     // Assemble the one-dimensional Hermite basis independently. The affine
     // part retains only the constant and linear terms of the normal kernel.
@@ -3214,8 +3215,9 @@ TEST_CASE(
     const Eigen::VectorXd repeated =
         sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
     REQUIRE(repeated.size() == actual.size());
-    CHECK(std::memcmp(actual.data(), repeated.data(),
-                      static_cast<std::size_t>(actual.size()) * sizeof(double)) == 0);
+    CHECK(std::memcmp(
+              actual.data(), repeated.data(),
+              static_cast<std::size_t>(actual.size()) * sizeof(double)) == 0);
 }
 
 TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",

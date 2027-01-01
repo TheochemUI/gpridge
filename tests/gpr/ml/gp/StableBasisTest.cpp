@@ -174,7 +174,8 @@ int main()
                     std::abs(posterior(0, 0) - expected) <= cancellation_bound;
         const double ratio =
             cancellation_bound > 0.0
-                ? std::abs((ran ? posterior(0, 0) : 0.0) - expected) / cancellation_bound
+                ? std::abs((ran ? posterior(0, 0) : 0.0) - expected) /
+                      cancellation_bound
                 : -1.0;
         std::printf(
             "[cancel] posterior=%.3e prior=%.3e bound=%.3e ratio=%.3f "
@@ -200,7 +201,8 @@ int main()
                            std::isnan(basis.posteriorVarianceDiagonal(
                                column, biased_prior.diagonal(), sigma2)(0));
         std::printf("[cancel-biased] rejected=%d prior=%.3e bound=%.3e\n",
-                    biased_cancel_ok ? 1 : 0, biased_prior(0, 0), nominal_bound);
+                    biased_cancel_ok ? 1 : 0, biased_prior(0, 0),
+                    nominal_bound);
 
         // Cross-covariances (&Kstar != &Kright) and contracted conditional
         // means are not variance diagonals and must remain unclamped.

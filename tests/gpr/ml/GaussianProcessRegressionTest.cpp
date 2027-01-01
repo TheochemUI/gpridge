@@ -23923,7 +23923,8 @@ TEST_F(GaussianProcessRegressionTest,
 // At training geometries the whitened columns can have a squared norm
 // larger than the prior by a few ulps. Check the witness independently of
 // the functional API and require a nonnegative pivot or an explicit refusal.
-TEST_F(GaussianProcessRegressionTest, FunctionalVarianceNeverReturnsANegativePivot)
+TEST_F(GaussianProcessRegressionTest,
+       FunctionalVarianceNeverReturnsANegativePivot)
 {
     const Observation training = makeLikelihoodNoiseFloorObservation(x1);
     const Eigen::Index dof = training.R.cols();
@@ -23960,15 +23961,16 @@ TEST_F(GaussianProcessRegressionTest, FunctionalVarianceNeverReturnsANegativePiv
             queries, rows, channels);
         this->evaluateCovarianceMatrix(rows, rows, channels, channels, prior,
                                        /*serial_per_rank=*/true);
-        this->evaluateCovarianceMatrix(
-            this->getRMatrix(), rows, this->getRIndices(), channels, cross,
-            /*serial_per_rank=*/true);
+        this->evaluateCovarianceMatrix(this->getRMatrix(), rows,
+                                       this->getRIndices(), channels, cross,
+                                       /*serial_per_rank=*/true);
         for (std::size_t f = 0; f < functionals.size(); ++f) {
             SCOPED_TRACE(testing::Message()
                          << "sigma2=" << sigma2 << " functional " << f);
             const Eigen::VectorXd& weights = functionals[f];
             const Eigen::VectorXd rhs =
-                (cross.cast<long double>() * weights.cast<long double>()).cast<double>();
+                (cross.cast<long double>() * weights.cast<long double>())
+                    .cast<double>();
             const Eigen::VectorXd solved =
                 this->trainingSolver().whiten(this->permuteTrainingVector(rhs));
             const long double raw =
@@ -23988,7 +23990,8 @@ TEST_F(GaussianProcessRegressionTest, FunctionalVarianceNeverReturnsANegativePiv
             }
         }
     }
-    EXPECT_GT(uncorrected_negative, 0) << "no query reached the cancelling regime";
+    EXPECT_GT(uncorrected_negative, 0)
+        << "no query reached the cancelling regime";
     EXPECT_EQ(stable_checked + stable_refused,
               3 * static_cast<int>(functionals.size()));
 }
@@ -24578,9 +24581,9 @@ TEST_F(GaussianProcessRegressionTest,
 
     EXPECT_GT(uncorrected_negatives, 0);
     EXPECT_EQ(actual_negatives, 0);
-    EXPECT_EQ(mismatches, 0)
-        << "joint prediction differed on " << mismatches << "/" << total_entries
-        << " channels\n" << diff_report.str();
+    EXPECT_EQ(mismatches, 0) << "joint prediction differed on " << mismatches
+                             << "/" << total_entries << " channels\n"
+                             << diff_report.str();
 }
 
 }  // namespace

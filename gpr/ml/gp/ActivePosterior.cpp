@@ -4314,7 +4314,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
             target_signal.add(residual_self(channel, channel));
             for (Eigen::Index row = 0; row < whitened.rows(); ++row)
                 target_pivot.addProduct(-whitened(row, source),
-                                                  whitened(row, source));
+                                        whitened(row, source));
             target_candidate.row(first + channel - 1).noalias() -=
                 whitened.col(source).transpose() * candidate_whitened;
             for (Eigen::Index column = 0; column < channels; ++column)
@@ -4329,8 +4329,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
     // negative.
     if (!linalg::acceptStablePosteriorVariance(
             target_variance, target_signal.value(),
-            target_variance < 0.0 ? state.posterior.schurRelativeError()
-                                  : 0.0))
+            target_variance < 0.0 ? state.posterior.schurRelativeError() : 0.0))
         return std::nullopt;
     return jointObservationVarianceReduction(std::move(candidate),
                                              target_candidate, target_variance,
