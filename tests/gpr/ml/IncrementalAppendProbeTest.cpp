@@ -546,6 +546,38 @@ TEST(IncrementalAppendProbe, MismatchedPrefixRefusesFixedAppend)
     }
 }
 
+TEST(IncrementalAppendProbe, CoincidentEnergyRetainsKnownNoiseWithLargeOffset)
+{
+    // At equal geometries this kernel has zero energy-gradient covariance.
+    // The scalar conditional variance is s * noise / (s + noise). The
+    // reported energy variance also includes the fit's LOO calibration.
+    const auto cfg = pairConfiguration();
+    const auto train = makeObservation(cfg, 1, 43, true, false, false);
+    gpr::GaussianProcessRegression model;
+    prepare(model, cfg, false);
+    constexpr double offset = 1.0e8;
+    constexpr double noise = 1.0e-4;
+    model.getConstantCovarianceFunction().setConstSigma2(offset);
+    const double signal =
+        offset + model.getSexpAtCovarianceFunction().getMagnSigma2();
+    model.updateModelWithFullData(train);
+    ASSERT_TRUE(model.isDecomposedSuccessfully());
+    auto query = train;
+    model.calculatePotential(query);
+    const double gain = signal / (signal + noise);
+    EXPECT_NEAR(query.E(0), gain * train.E(0), 1.0e-12);
+    using Convention = gpr::GaussianProcessRegression::VarianceConvention;
+    const double calibration = model.reportedVarianceCalibrationFactor();
+    ASSERT_TRUE(std::isfinite(calibration));
+    ASSERT_GT(calibration, 0.0);
+    model.setVarianceConvention(Convention::Latent);
+    model.calculateVariance(query);
+    EXPECT_NEAR(query.E(0), calibration * gain * noise, 1.0e-12);
+    model.setVarianceConvention(Convention::Predictive);
+    model.calculateVariance(query);
+    EXPECT_NEAR(query.E(0), calibration * (gain * noise + noise), 1.0e-12);
+}
+
 static void compareLargeConstant(int block_size)
 {
     // A large constant covariance offset (1e8) introduces severe cancellation
