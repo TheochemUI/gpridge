@@ -136,8 +136,10 @@ inline MaternMixture maternMixture(double nu)
         const double panel_lower = kLogLower + panel * panel_width;
         const double midpoint = panel_lower + 0.5 * panel_width;
         for (int index = 0; index < kLegendreOrder; ++index) {
-            const double u = midpoint + 0.5 * panel_width * panel_rule.nodes[index];
-            const double jacobian = 0.5 * panel_width * panel_rule.weights[index];
+            const double u =
+                midpoint + 0.5 * panel_width * panel_rule.nodes[index];
+            const double jacobian =
+                0.5 * panel_width * panel_rule.weights[index];
             const double t = std::exp(u);
             const double log_weight = nu * u - t;
             rule.nodes[slot] = t;
