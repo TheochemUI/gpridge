@@ -270,10 +270,18 @@ pub(crate) fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     assert_eq!(rff.automatic, 0);
 
     assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
-    model
-        .set_rigid_null_deflation(true)
-        .expect("set_rigid_null_deflation(true)");
-    assert!(model.rigid_null_deflation().expect("rigid_null_deflation"));
+    if matches!(safe::backend_name().as_str(), "scalapack" | "slate") {
+        let err = model
+            .set_rigid_null_deflation(true)
+            .expect_err("ScaLAPACK/SLATE builds reject rigid_null_deflation(true)");
+        assert_eq!(err.status, gpr::GPR_ERR_UNSUPPORTED);
+        assert!(!model.rigid_null_deflation().expect("rigid_null_deflation"));
+    } else {
+        model
+            .set_rigid_null_deflation(true)
+            .expect("set_rigid_null_deflation(true)");
+        assert!(model.rigid_null_deflation().expect("rigid_null_deflation"));
+    }
     model
         .set_rigid_null_deflation(false)
         .expect("set_rigid_null_deflation(false)");
