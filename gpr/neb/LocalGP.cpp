@@ -423,19 +423,31 @@ double LocalCartesianGP::fit(int max_iterations,
     const double hi = safemath::lnCertified(ell_upper_);
     const double sf_lo = safemath::lnCertified(1e-8);
     const double sf_hi = safemath::lnCertified(1e6);
+    // The first line-search sample and the rollback comparison refer
+    // to the same physical kernel. exp(log(p)) can differ from p, so
+    // keep each untouched coordinate and factor the seed only once.
+    const Eigen::Vector2d initial = logParameters();
+    const auto physical = [&](int i, double theta) {
+        if (theta == initial(i)) return i == 0 ? sf2_ : ell_;
+        return safemath::expScalar(theta);
+    };
+    ObjectiveFactor seed, candidate;
+    Eigen::Vector2d seed_gradient = Eigen::Vector2d::Zero();
+    const double start = evaluateObjective(
+        sf2_, ell_, max_iterations > 0 ? &seed_gradient : nullptr, &seed);
+
     // A quadratic wall outside the admissible box keeps the unconstrained
     // quasi-Newton iterates inside it without a second solver.
-    ObjectiveFactor candidate;
     const auto penalised = [&](const Eigen::VectorXd& w, double& value,
                                Eigen::VectorXd& grad) {
         require_budget();
         Eigen::Vector2d theta(w(0), w(1));
-        Eigen::Vector2d g;
-        value =
-            evaluateObjective(safemath::expScalar(theta(0)),
-                              safemath::expScalar(theta(1)), &g, &candidate);
-        grad.resize(2);
-        grad << g(0), g(1);
+        Eigen::Vector2d g = seed_gradient;
+        value = theta == initial
+                    ? start
+                    : evaluateObjective(physical(0, theta(0)),
+                                        physical(1, theta(1)), &g, &candidate);
+        grad = g;
         constexpr double wall = 1e3;
         const auto box = [&](int i, double a, double b) {
             if (theta(i) < a) {
@@ -453,10 +465,7 @@ double LocalCartesianGP::fit(int max_iterations,
         box(0, sf_lo, sf_hi);
         box(1, lo, hi);
     };
-    const Eigen::Vector2d initial = logParameters();
     Eigen::VectorXd w = initial;
-    const double start = evaluateObjective(
-        sf2_, ell_, nullptr, max_iterations > 0 ? nullptr : &candidate);
     if (max_iterations > 0) {
         funcmin::RgminLbfgs solver;
         solver.maxiter = static_cast<std::size_t>(max_iterations);
@@ -470,8 +479,8 @@ double LocalCartesianGP::fit(int max_iterations,
     // an initial signal outside the optimizer's search interval.
     double sf2 = sf2_, ell = ell_;
     if (max_iterations > 0 && w != initial) {
-        sf2 = safemath::expScalar(std::clamp(w(0), sf_lo, sf_hi));
-        ell = safemath::expScalar(std::clamp(w(1), lo, hi));
+        sf2 = physical(0, std::clamp(w(0), sf_lo, sf_hi));
+        ell = physical(1, std::clamp(w(1), lo, hi));
     }
     double after = start;
     if (sf2 != sf2_ || ell != ell_) {
@@ -482,13 +491,14 @@ double LocalCartesianGP::fit(int max_iterations,
     require_budget();
     const bool rollback =
         !std::isfinite(after) || (std::isfinite(start) && after > start);
-    if (!rollback && candidate.matches(sf2, ell)) {
-        auto factor =
-            std::make_shared<safemath::SpdFactor>(std::move(*candidate.factor));
-        sf2_ = sf2;
-        ell_ = ell;
-        spd_factor_ = std::move(factor);
-        acceptFactor(&candidate);
+    ObjectiveFactor& accepted =
+        rollback || (sf2 == sf2_ && ell == ell_) ? seed : candidate;
+    if (accepted.factor) {
+        spd_factor_ = std::make_shared<safemath::SpdFactor>(
+            std::move(*accepted.factor));
+        sf2_ = accepted.signal;
+        ell_ = accepted.length;
+        acceptFactor(&accepted);
     } else {
         condition();
     }
