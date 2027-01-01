@@ -11,8 +11,8 @@
 #include "drivers/gprn/FlagDocs.h"
 #include "drivers/gprn/Gprn.h"
 #include "gpr/capi/gpridge_c.h"
-#include "managers/io/TomlConfigLoader.h"
 #include "gpr/cli/ResolvedParams.h"
+#include "managers/io/TomlConfigLoader.h"
 
 namespace gprn::driver {
 
@@ -1096,8 +1096,8 @@ std::vector<std::string> cliArgLines(const CliArgs& a)
     add("reparam_period", a.reparam_period);
     add("reparam_tol", a.reparam_tol);
     add("restricted_variance_acquisition", a.restricted_variance_acquisition);
-    add("rff_features",
-        a.rff_features == -1 ? std::string("auto") : std::to_string(a.rff_features));
+    add("rff_features", a.rff_features == -1 ? std::string("auto")
+                                             : std::to_string(a.rff_features));
     add("rg_minmode_dimer", a.rg_minmode_dimer);
     add("rgsaddle_library", a.rgsaddle_library);
     add("rgsaddle_refine", a.rgsaddle_refine);

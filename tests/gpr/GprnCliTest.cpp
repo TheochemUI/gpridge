@@ -1692,14 +1692,10 @@ TEST(GprnCliTest, NoCiteFlagIsParsedReportedAndSuppressesCitations)
 TEST(GprnCliTest, RecordsLocalFitScheduleAndSmallOracleThresholds)
 {
     std::array<char*, 9> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--gp-local-window"),
-        const_cast<char*>("12"),
-        const_cast<char*>("--gp-local-refit-every"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--gp-local-window"),
+        const_cast<char*>("12"),    const_cast<char*>("--gp-local-refit-every"),
         const_cast<char*>("6"),
     };
     auto cli = parseCli(argv.size(), argv.data());
