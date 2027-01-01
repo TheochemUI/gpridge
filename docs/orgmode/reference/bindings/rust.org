@@ -83,7 +83,7 @@ cargo test --locked --manifest-path rust/gpridge-sys/Cargo.toml
 With =GPRIDGE_LIBDIR= set to a Meson build directory and =GPRIDGE_INCLUDE= set to the checkout, Cargo built the crate and reported =version_matches_the_loaded_library ... ok= (1 passed).
 The =rust-sys= job of =.github/workflows/native-registries.yml= runs =cargo test --locked= against an installed prefix.
 The workflow =.github/workflows/publish.yml= stages =libgpridge=, runs =cargo test --locked=, and publishes a tagged release to crates.io through Trusted Publishing (or runs =cargo package --locked= when dispatched without a tag).
-The workflow =.github/workflows/rust-advisories.yml= compares =Cargo.lock= with the published RustSec advisories every week, by the policy in =rust/gpridge-sys/deny.toml=.
+The workflow =.github/workflows/policy.yml= compares =Cargo.lock= with the published RustSec advisories every week, by the policy in =rust/gpridge-sys/deny.toml=.
 
 * Example
 
