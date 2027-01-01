@@ -2033,6 +2033,7 @@ endif
 if anneal_opt.enabled() and rgmin_found
     anneal_dep = dependency(
         'anneal-core',
+        version: '>=0.18.0',
         required: true,
         allow_fallback: true,
         default_options: [
@@ -2043,24 +2044,24 @@ if anneal_opt.enabled() and rgmin_found
     )
     if anneal_dep.found()
         gpridge_args += ['-DUSE_ANNEAL']
-        anneal_project = subproject('anneal')
-        anneal_header = anneal_project.get_variable('anneal_header_build')
-        anneal_archive = anneal_project.get_variable('anneal_cargo')
-        cinstall_targets += anneal_header
-        openblas_uma_link_depends += anneal_archive
-        # Keep the DLPack include path. The header and the deterministic
-        # archive enter the link separately below.
-        gpridge_deps += anneal_dep.partial_dependency(
-            compile_args: true,
-            includes: true,
-            link_args: false,
-            links: false,
-            sources: false,
-        )
-        # The partial above drops the archive path and, with it, the nested
-        # Rust system libraries. Restore the ones the pin's dependency adds.
         if anneal_dep.type_name() == 'internal'
             anneal_built_here = true
+            anneal_project = subproject('anneal')
+            anneal_header = anneal_project.get_variable('anneal_header_build')
+            anneal_archive = anneal_project.get_variable('anneal_cargo')
+            cinstall_targets += anneal_header
+            openblas_uma_link_depends += anneal_archive
+            # Keep the DLPack include path. The header and the deterministic
+            # archive enter the link separately below.
+            gpridge_deps += anneal_dep.partial_dependency(
+                compile_args: true,
+                includes: true,
+                link_args: false,
+                links: false,
+                sources: false,
+            )
+            # The partial above drops the archive path and, with it, the nested
+            # Rust system libraries. Restore the ones the pin's dependency adds.
             gpridge_deps += dependency('threads')
             if host_machine.system() == 'linux'
                 gpridge_deps += [
@@ -2075,76 +2076,92 @@ if anneal_opt.enabled() and rgmin_found
                     cpp_compiler.find_library('ntdll', required: true),
                 ]
             endif
-        endif
-        if macos_wheel
-            # Anneal's archive embeds its own Rust dependencies. Expose only
-            # the Anneal C ABI so consumers bind to their selected libraries.
-            anneal_exports = [
-                '_anneal_box_config_default',
-                '_anneal_box_minimize',
-                '_anneal_last_error',
-            ]
-            anneal_link_args = []
-            foreach symbol : anneal_exports
-                anneal_link_args += '-Wl,-u,' + symbol + ',-exported_symbol,' + symbol
-            endforeach
-            anneal_wheel_library = shared_library(
-                'gpr_anneal',
-                dependencies: [dependency('threads'), dependency('libzstd')],
-                link_with: anneal_archive,
-                link_args: anneal_link_args,
-                link_language: 'cpp',
-                install: true,
-                install_dir: gpr_wheel_libdir,
-            )
-            gpridge_deps += declare_dependency(
-                sources: anneal_header,
-                link_with: anneal_wheel_library,
-            )
-        elif get_option('default_library') == 'static' and anneal_dep.type_name() == 'internal'
-            # A static libgpridge is a thin archive, and ar refuses to
-            # absorb the cargo-built archive handed over as a source. The
-            # archive stays a link argument; link_depends orders it.
-            gpridge_deps += declare_dependency(
-                sources: anneal_header,
-                link_args: [anneal_archive.full_path()],
-            )
-        else
-            gpridge_deps += declare_dependency(
-                sources: [anneal_header, anneal_archive],
-                link_args: [anneal_archive.full_path()],
-            )
-        endif
-        if get_option('with_tests')
-            anneal_test_cargo = find_program('cargo', required: true)
-            anneal_test_manifest = (
-                fs.is_dir(wrap_source_root / 'anneal') ? wrap_source_root : meson.project_source_root() / 'subprojects'
-            ) / 'anneal' / 'Cargo.toml'
-            # One target directory for the harness build and the run. The
-            # test profile keeps debug assertions and overflow checks, so it
-            # is a separate graph from the release archive above. It leaves
-            # the debug information out, which a panic does not need to name
-            # its file and line: the compilers of the harnesses run beside the
-            # C++ ones and share the memory with them.
-            anneal_test_target_dir = meson.current_build_dir() / 'anneal-cargo-target'
-            anneal_test_env = [
-                'CARGO_PROFILE_TEST_DEBUG=0',
-                'CARGO_PROFILE_TEST_OPT_LEVEL=3',
-                'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
-                'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
-            ]
-            anneal_cargo_tests_py = files('scripts/anneal_cargo_tests.py')
-            # Harnesses are built with the library. The timed test runs the
-            # short binaries. Packaging, compile-fail probes, the replica
-            # ladder, and the longer Lennard-Jones searches run in the
-            # separate anneal-slow suite.
-            anneal_test_build = custom_target(
-                'anneal-cargo-test-build',
-                output: 'anneal-cargo-tests.json',
-                command: [
-                    find_program('python3'),
+            if macos_wheel
+                # Anneal's archive embeds its own Rust dependencies. Expose only
+                # the Anneal C ABI so consumers bind to their selected libraries.
+                anneal_exports = [
+                    '_anneal_box_config_default',
+                    '_anneal_box_minimize',
+                    '_anneal_last_error',
+                ]
+                anneal_link_args = []
+                foreach symbol : anneal_exports
+                    anneal_link_args += '-Wl,-u,' + symbol + ',-exported_symbol,' + symbol
+                endforeach
+                anneal_wheel_library = shared_library(
+                    'gpr_anneal',
+                    dependencies: [dependency('threads'), dependency('libzstd')],
+                    link_with: anneal_archive,
+                    link_args: anneal_link_args,
+                    link_language: 'cpp',
+                    install: true,
+                    install_dir: gpr_wheel_libdir,
+                )
+                gpridge_deps += declare_dependency(
+                    sources: anneal_header,
+                    link_with: anneal_wheel_library,
+                )
+            elif get_option('default_library') == 'static'
+                # A static libgpridge is a thin archive, and ar refuses to
+                # absorb the cargo-built archive handed over as a source. The
+                # archive stays a link argument; link_depends orders it.
+                gpridge_deps += declare_dependency(
+                    sources: anneal_header,
+                    link_args: [anneal_archive.full_path()],
+                )
+            else
+                gpridge_deps += declare_dependency(
+                    sources: [anneal_header, anneal_archive],
+                    link_args: [anneal_archive.full_path()],
+                )
+            endif
+            if get_option('with_tests')
+                anneal_test_cargo = find_program('cargo', required: true)
+                anneal_test_manifest = (
+                    fs.is_dir(wrap_source_root / 'anneal') ? wrap_source_root : meson.project_source_root() / 'subprojects'
+                ) / 'anneal' / 'Cargo.toml'
+                # One target directory for the harness build and the run. The
+                # test profile keeps debug assertions and overflow checks, so it
+                # is a separate graph from the release archive above. It leaves
+                # the debug information out, which a panic does not need to name
+                # its file and line: the compilers of the harnesses run beside the
+                # C++ ones and share the memory with them.
+                anneal_test_target_dir = meson.current_build_dir() / 'anneal-cargo-target'
+                anneal_test_env = [
+                    'CARGO_PROFILE_TEST_DEBUG=0',
+                    'CARGO_PROFILE_TEST_OPT_LEVEL=3',
+                    'CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true',
+                    'CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true',
+                ]
+                anneal_cargo_tests_py = files('scripts/anneal_cargo_tests.py')
+                # Harnesses are built with the library. The timed test runs the
+                # short binaries. Packaging, compile-fail probes, the replica
+                # ladder, and the longer Lennard-Jones searches run in the
+                # separate anneal-slow suite.
+                anneal_test_build = custom_target(
+                    'anneal-cargo-test-build',
+                    output: 'anneal-cargo-tests.json',
+                    command: [
+                        find_program('python3'),
+                        anneal_cargo_tests_py,
+                        'build',
+                        '--cargo',
+                        anneal_test_cargo.full_path(),
+                        '--manifest',
+                        anneal_test_manifest,
+                        '--target-dir',
+                        anneal_test_target_dir,
+                        '--list',
+                        '@OUTPUT@',
+                    ],
+                    env: anneal_test_env,
+                    build_always_stale: true,
+                    build_by_default: true,
+                    console: true,
+                )
+                anneal_test_run = [
                     anneal_cargo_tests_py,
-                    'build',
+                    'run',
                     '--cargo',
                     anneal_test_cargo.full_path(),
                     '--manifest',
@@ -2152,44 +2169,30 @@ if anneal_opt.enabled() and rgmin_found
                     '--target-dir',
                     anneal_test_target_dir,
                     '--list',
-                    '@OUTPUT@',
-                ],
-                env: anneal_test_env,
-                build_always_stale: true,
-                build_by_default: true,
-                console: true,
-            )
-            anneal_test_run = [
-                anneal_cargo_tests_py,
-                'run',
-                '--cargo',
-                anneal_test_cargo.full_path(),
-                '--manifest',
-                anneal_test_manifest,
-                '--target-dir',
-                anneal_test_target_dir,
-                '--list',
-                anneal_test_build,
-            ]
-            test(
-                'anneal-cargo-tests',
-                find_program('python3'),
-                args: anneal_test_run + ['--select', 'fast'],
-                env: anneal_test_env,
-                depends: [anneal_test_build],
-                is_parallel: false,
-                timeout: 60,
-            )
-            test(
-                'anneal-cargo-slow',
-                find_program('python3'),
-                args: anneal_test_run + ['--select', 'slow'],
-                env: anneal_test_env,
-                depends: [anneal_test_build],
-                is_parallel: false,
-                suite: 'anneal-slow',
-                timeout: 3600,
-            )
+                    anneal_test_build,
+                ]
+                test(
+                    'anneal-cargo-tests',
+                    find_program('python3'),
+                    args: anneal_test_run + ['--select', 'fast'],
+                    env: anneal_test_env,
+                    depends: [anneal_test_build],
+                    is_parallel: false,
+                    timeout: 60,
+                )
+                test(
+                    'anneal-cargo-slow',
+                    find_program('python3'),
+                    args: anneal_test_run + ['--select', 'slow'],
+                    env: anneal_test_env,
+                    depends: [anneal_test_build],
+                    is_parallel: false,
+                    suite: 'anneal-slow',
+                    timeout: 3600,
+                )
+            endif
+        else
+            gpridge_deps += anneal_dep
         endif
     endif
 elif anneal_opt.enabled()
