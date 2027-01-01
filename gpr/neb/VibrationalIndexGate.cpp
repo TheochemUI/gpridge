@@ -26,59 +26,13 @@ namespace {
 struct Frame {
     Eigen::VectorXd masses;
     Eigen::VectorXi frozen;
-    const Eigen::VectorXi* frozen_ptr = nullptr;
     bool anchored = false;
     bool periodic = false;
     bool usable = false;
 
-    // frozen_ptr aliases this object's frozen vector. Copy and move rebind
-    // it so a returned Frame does not keep the callee's address.
-    Frame() = default;
-
-    Frame(const Frame& other)
-        : masses(other.masses),
-          frozen(other.frozen),
-          anchored(other.anchored),
-          periodic(other.periodic),
-          usable(other.usable)
+    const Eigen::VectorXi* frozenMask() const
     {
-        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
-    }
-
-    Frame& operator=(const Frame& other)
-    {
-        if (this == &other) return *this;
-        masses = other.masses;
-        frozen = other.frozen;
-        anchored = other.anchored;
-        periodic = other.periodic;
-        usable = other.usable;
-        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
-        return *this;
-    }
-
-    Frame(Frame&& other)
-        : masses(std::move(other.masses)),
-          frozen(std::move(other.frozen)),
-          anchored(other.anchored),
-          periodic(other.periodic),
-          usable(other.usable)
-    {
-        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
-        other.frozen_ptr = nullptr;
-    }
-
-    Frame& operator=(Frame&& other)
-    {
-        if (this == &other) return *this;
-        masses = std::move(other.masses);
-        frozen = std::move(other.frozen);
-        anchored = other.anchored;
-        periodic = other.periodic;
-        usable = other.usable;
-        frozen_ptr = other.frozen_ptr == nullptr ? nullptr : &frozen;
-        other.frozen_ptr = nullptr;
-        return *this;
+        return frozen.size() == 0 ? nullptr : &frozen;
     }
 };
 
@@ -91,7 +45,7 @@ Eigen::MatrixXd stencilDirections(const Frame& frame,
 {
     return gpr::optim::stencilDirectionsForMode(mode, positions, frame.masses,
                                                 frame.periodic, frame.anchored,
-                                                frame.frozen_ptr);
+                                                frame.frozenMask());
 }
 
 /// The spectrum of a measured Hessian in the frame. Frozen atoms hold the
@@ -102,7 +56,7 @@ gpr::optim::StencilIndex stencilIndex(const Frame& frame,
                                       const Eigen::MatrixXd& directions)
 {
     return detail::frameIndex(columns, positions, frame.masses,
-                              frame.frozen_ptr, frame.anchored, &directions);
+                              frame.frozenMask(), frame.anchored, &directions);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,
@@ -131,9 +85,6 @@ Frame frameFor(const Eigen::VectorXd& positions,
             frame.anchored = true;
         } else if (atoms->atomic_masses.size() == n_here) {
             frame.masses = atoms->atomic_masses;
-        } else if (n_total == n_here &&
-                   atoms->atomic_masses.size() == n_total) {
-            frame.masses = atoms->atomic_masses;
         }
     } catch (const std::invalid_argument&) {
         frame.masses = Eigen::VectorXd::Ones(n_here);
@@ -148,7 +99,6 @@ Frame frameFor(const Eigen::VectorXd& positions,
             frame.frozen(atom) =
                 *(atoms->is_frozen.data() + atom) == MOVING_ATOM ? 0 : 1;
         }
-        frame.frozen_ptr = &frame.frozen;
     }
     frame.periodic = gpr::geometry::cellIsMicLattice(atoms->cell);
     frame.usable = true;
@@ -808,7 +758,7 @@ VibrationalIndexDecision decideVibrationalIndex(
                         const Eigen::MatrixXd* measured = nullptr) {
         return fromMeasurement(
             indexFromCartesianColumns(columns, positions, frame.masses, move,
-                                      gradient_ptr, frame.frozen_ptr,
+                                      gradient_ptr, frame.frozenMask(),
                                       frame.anchored, measured),
             source, true_calls, variance, variance_threshold);
     };
@@ -840,7 +790,7 @@ VibrationalIndexDecision decideVibrationalIndex(
                 positions, frame.masses,
                 stencil_step > 0.0 && std::isfinite(stencil_step) ? stencil_step
                                                                   : 1.0e-3,
-                move, {}, gradient_ptr, frame.frozen_ptr, nullptr, gp,
+                move, {}, gradient_ptr, frame.frozenMask(), nullptr, gp,
                 frame.periodic, frame.anchored);
             if (hvp_result.measurement.measured) {
                 surrogate_decision =
@@ -936,7 +886,7 @@ VibrationalIndexDecision decideVibrationalIndex(
         }
         const auto lanczos = detail::measureLanczosIndex(
             x, frame.masses, stencil_step, move, force_fn, gradient_ptr,
-            frame.frozen_ptr, hint_ptr, nullptr, frame.periodic, frame.anchored,
+            frame.frozenMask(), hint_ptr, nullptr, frame.periodic, frame.anchored,
             root_hvp ? &root_hvp : nullptr, &force_batch_fn,
             root_hvp_batch ? &root_hvp_batch : nullptr);
         const auto& measured = lanczos.measurement;
@@ -963,7 +913,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     // A periodic cell keeps rotations, so an empty free complement is not
     // an empty stencil.
     if (stencil == gpr::optim::VibrationalStencil::Vibrational &&
-        !frame.periodic && !frame.anchored && frame.frozen_ptr == nullptr &&
+        !frame.periodic && !frame.anchored && frame.frozenMask() == nullptr &&
         gpr::optim::vibrationalComplement(positions, frame.masses).cols() ==
             0) {
         decision.checked = false;
@@ -994,7 +944,7 @@ VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::MatrixXd columns = stencilHessianColumns(oracle_stencil);
     if (columns.rows() != positions.size()) return decision;
     const auto measured = indexFromCartesianColumns(
-        columns, positions, frame.masses, move, gradient_ptr, frame.frozen_ptr,
+        columns, positions, frame.masses, move, gradient_ptr, frame.frozenMask(),
         frame.anchored, &oracle_stencil.directions);
     auto truth = fromMeasurement(measured, "true", true_calls, variance,
                                  variance_threshold);
@@ -1392,7 +1342,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 const Eigen::VectorXd* seed =
                     mode_hint.size() == x.size() ? &mode_hint : nullptr;
                 const auto surrogate = detail::measureLanczosIndex(
-                    x, frame.masses, step, step, {}, gradient, frame.frozen_ptr,
+                    x, frame.masses, step, step, {}, gradient, frame.frozenMask(),
                     seed, gp, frame.periodic, frame.anchored);
                 if (surrogate.measurement.measured &&
                     surrogate.measurement.negative >= 1 &&
@@ -1450,7 +1400,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             }
             const auto lanczos = detail::measureLanczosIndex(
                 x, frame.masses, step, step, force_fn, gradient,
-                frame.frozen_ptr, hint_ptr, nullptr, frame.periodic,
+                frame.frozenMask(), hint_ptr, nullptr, frame.periodic,
                 frame.anchored, root_hvp ? &root_hvp : nullptr, &force_batch_fn,
                 root_hvp_batch ? &root_hvp_batch : nullptr);
             latest = lanczos.measurement;
@@ -1511,7 +1461,7 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                     reuse ? &climbing.gradient : nullptr;
                 latest = indexFromCartesianColumns(
                     columns, center, frame.masses, step, gradient,
-                    frame.frozen_ptr, frame.anchored, &stencil.directions);
+                    frame.frozenMask(), frame.anchored, &stencil.directions);
                 measured.measured = latest.measured;
                 measured.first_order = latest.pass;
                 measured.higher_order = latest.negative > 1;
