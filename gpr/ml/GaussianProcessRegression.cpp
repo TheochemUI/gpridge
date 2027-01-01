@@ -1856,6 +1856,25 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     laplace_posterior_.reset();
 }
 
+void GaussianProcessRegression::setSearchProfile(
+    GPModelProfile profile, int curvature_rows, int posterior_rows,
+    int features, double force_tol_fraction)
+{
+    if (features < -1)
+        throw std::invalid_argument(
+            "rff_features must be -1 (auto), 0, or positive");
+
+    setModelProfile(profile);
+    setHssvdLocalActiveSetSize(curvature_rows);
+    setHssvdLocalPosteriorActiveSetSize(posterior_rows);
+    // Classic profiles use the exact model unless automatic selection passes
+    // its force test. A fixed count belongs to the extended profile.
+    if (features == -1)
+        enableRFFFeatureSelection(force_tol_fraction);
+    else if (!usesClassicJointEnergyForcePrior(profile))
+        setRFFFeaturesRequested(features);
+}
+
 void GaussianProcessRegression::setOtgpdFit(bool enabled)
 {
     otgpd_fit_ = enabled;

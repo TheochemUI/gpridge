@@ -439,6 +439,12 @@ public:
     /// GPRD_ZBL matches the published gpridge dimer path vendored in
     /// gprd_zbl; EXTENDED leaves independent knobs alone.
     void setModelProfile(GPModelProfile profile);
+
+    /// @brief Apply profile defaults before the requested local GP windows.
+    /// Both drivers use this order for the band and for a fresh dimer.
+    void setSearchProfile(GPModelProfile profile, int curvature_rows,
+                          int posterior_rows, int features,
+                          double force_tol_fraction);
     [[nodiscard]] GPModelProfile getModelProfile() const noexcept
     {
         return model_profile_;

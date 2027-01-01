@@ -1617,6 +1617,26 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
     }
 }
 
+TEST(GprdCliTest, ClassicProfileKeepsExplicitLocalWindows)
+{
+    std::vector<const char*> flags = {
+        "gprd", "--pos", "pos.con", "--gp-model-profile", "gprd_zbl",
+        "--gp-hssvd-local-active-set-size", "7",
+        "--gp-hssvd-local-posterior-active-set-size", "128"};
+    std::vector<char*> argv;
+    for (auto flag: flags)
+        argv.push_back(const_cast<char*>(flag));
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyGpCliOptions(parseCli(static_cast<int>(argv.size()), argv.data()),
+                      dimer);
+    const auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(gp->getHssvdLocalActiveSetSize(), 7);
+    EXPECT_EQ(gp->getHssvdLocalPosteriorActiveSetSize(), 128);
+}
+
 // The published default arm is MAP, which is what an omitted
 // --uncertainty-mode leaves in place. A positive --rff-features count is
 // part of that request. Classic profiles still clear a fixed count; they

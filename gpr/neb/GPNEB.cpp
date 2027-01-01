@@ -8621,9 +8621,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
-    gp.setHssvdLocalActiveSetSize(config.hssvd_local_active_set_size);
-    gp.setHssvdLocalPosteriorActiveSetSize(
-        config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setPhysicalPriorMeans(config.use_zbl_prior_mean, config.use_ff_prior_mean,
@@ -8676,26 +8673,10 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
         gp.setUseDeltaMethod(config.use_delta_method);
     }
-    // RFF request is uncertainty-mode-agnostic: the cutoff-gated
-    // RFF-replace path (updateModelWithFullData) serves mean AND variance
-    // from the RFF posterior for every mode (MAP included), so enable it
-    // unconditionally. Above the design cutoff it replaces the exact
-    // dual-kernel eigensolve; below it, it leaves the exact path active.
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    } else if (config.rff_features < -1) {
-        throw std::invalid_argument(
-            "rff_features must be -1 (auto), 0, or positive");
-    } else {
-        gp.setRFFFeaturesRequested(config.rff_features);
-    }
-
-    // Classic profiles select the joint prior, objective and normalization.
-    // The configured solver optimizes that objective independently.
-    gp.setModelProfile(config.model_profile);
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    }
+    gp.setSearchProfile(config.model_profile,
+                        config.hssvd_local_active_set_size,
+                        config.hssvd_local_posterior_active_set_size,
+                        config.rff_features, config.rff_force_tol_fraction);
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResidualDescriptor(
         GaussianProcessRegression::environmentResidualDescriptorFromName(
