@@ -583,10 +583,7 @@ rgdesc_dep = dependency(
     'rgdesc',
     version: '>=0.6.0',
     fallback: ['rgdesc', 'rgdesc_dep'],
-    required: get_option('use_rgdesc').enable_if(
-        build_drivers,
-        error_message: 'gprn matches endpoints with rgdesc. Disable the drivers for a library-only build.',
-    ),
+    required: true,
 )
 _cargo_deps = {'rgdesc': rgdesc_dep}
 if get_option('use_capnp')
@@ -631,8 +628,9 @@ foreach _name, _dep : _cargo_deps
     )
     _cargo_links += {_name: _link}
 endforeach
-if rgdesc_dep.found()
-    gpridge_deps += _cargo_links['rgdesc']
+# Rigid alignment also serves library callers without a descriptor model.
+gpridge_deps += _cargo_links['rgdesc']
+if not get_option('use_rgdesc').disabled()
     gpridge_args += ['-DGPR_HAS_RGDESC']
 endif
 
@@ -1386,20 +1384,13 @@ gpridge_sources = files(
     'gpr/bo/BayesianQuadrature.cpp',
     'gpr/bo/ScalarHyperparameterFit.cpp',
     'gpr/quantum/GaussianSegments.cpp',
-    'gpr/quantum/ArcTailNewton.cpp',
-    'gpr/quantum/ArcTailOptimizer.cpp',
     'gpr/quantum/ZeroEnergyGeodesic.cpp',
     'gpr/quantum/GaussianTwistedTrace.cpp',
     'gpr/quantum/GaussianTwistedRestriction.cpp',
     'gpr/quantum/TwistedConstraintNewton.cpp',
-    'gpr/quantum/MidpointTaylorAction.cpp',
     'gpr/quantum/PotentialPath.cpp',
     'gpr/quantum/HarmonicReference.cpp',
-    'gpr/quantum/AmplitudeContinuation.cpp',
-    'gpr/quantum/SaddleFamilyRate.cpp',
-    'gpr/quantum/ConstrainedFamilyRate.cpp',
     'gpr/quantum/CyclicSoftMode.cpp',
-    'gpr/quantum/BoundedStationaryBath.cpp',
     'gpr/quantum/CentralHessianColumns.cpp',
     'gpr/quantum/FrequencyFittedKinetic.cpp',
     'gpr/quantum/GaussianPolynomial.cpp',
@@ -4598,39 +4589,19 @@ if get_option('do_install')
     _impl_headers = {
         'gpr/quantum': [
             'GaussianSegments.h',
-            'ArcTailAction.h',
             'JacobiAction.h',
-            'LineIntegralNEB.h',
-            'LineIntegralString.h',
-            'GPLineIntegralNEB.h',
             'WellJetCorrection.h',
-            'ReferenceForceGradient.h',
             'ReducedGaussianGLE.h',
             'JacobiTurningPoint.h',
             'ZeroEnergyGeodesic.h',
-            'ArcTailNewton.h',
-            'ArcTailOptimizer.h',
             'GaussianTwistedTrace.h',
             'GaussianTwistedRestriction.h',
             'TwistedConstraintNewton.h',
-            'MidpointTaylorAction.h',
             'PotentialPath.h',
             'ConstrainedImaginaryTimePath.h',
             'HarmonicReference.h',
-            'HarmonicPathCorrection.h',
-            'FixedTimeArc.h',
-            'IndexTargetedArc.h',
-            'ReflectionEvenBand.h',
-            'ArcTailForceGradient.h',
-            'GPArcTailOptimizer.h',
-            'GPBandNodeAcquisition.h',
-            'PositiveArcAction.h',
             'AffineGaussianJet.h',
             'AffineGaussianArcModel.h',
-            'AmplitudeContinuation.h',
-            'SaddleFamilyRate.h',
-            'ConstrainedFamilyRate.h',
-            'ConstrainedQuantumProfile.h',
             'GaussianInfluenceFunctional.h',
             'GaussianFunctionalDesign.h',
             'QuantumBridgeQuadrature.h',

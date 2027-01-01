@@ -1,0 +1,1 @@
+The band-force parity test compares `NEBPath` with `rgsaddle_band_project`. The classical spring, the energy-weighted spring at an interior peak and a fixed-atom mask agree when the mean force is kept. A periodic chord slide and an endpoint energy maximum do not, so those paths stay local.

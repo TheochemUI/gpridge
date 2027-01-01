@@ -72,9 +72,8 @@ EndpointAlignResult alignProductToReactant(
     const std::vector<int>& product_types, double kmax_factor = 1.8);
 
 //! Rigid (rotation + translation) alignment of the product endpoint onto
-//! the reactant frame using the identity atom correspondence (rgmin's
-//! rgmin_rigid_align, the Horn quaternion solution of the Wahba problem,
-//! over flat 3N xyzxyz coordinates).
+//! the reactant frame. rgdesc fits the paired atoms in input order with
+//! unit weights. Both arrays contain 3N interleaved xyz coordinates.
 //!
 //! Unlike alignProductToReactant this never permutes atoms. A reaction
 //! whose endpoints are written in a rotated or translated frame (e.g. a
@@ -117,7 +116,7 @@ double rigidAlignedRmsd(const Eigen::VectorXd& reference,
 //! Endpoints that do not list the same elements in the same order have no
 //! supplied correspondence and take the assignment.
 //!
-//! rgmin fits the rigid frame and rgdesc pairs atoms within each species.
+//! rgdesc fits the rigid frame, then pairs atoms within each species.
 //! Returns identity=true for a bit-equal pass-through.
 EndpointAlignResult alignProductToReactantMinDist(
     const Eigen::VectorXd& reactant_positions,

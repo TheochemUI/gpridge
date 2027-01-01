@@ -2,7 +2,6 @@
 #include <iostream>
 #include <limits>
 
-#include "gpr/quantum/NativeGPPath.h"
 #include "gpr/quantum/QuadraticMeanGPModel.h"
 
 using namespace gpr::quantum;
@@ -300,42 +299,6 @@ int main()
               "Archived-band fitting must preserve targets, owners and budget");
         check(!model.ownsNativeObservation(query),
               "Unevaluated archived-band targets cannot gain native labels");
-
-        PolynomialModel ownedResidual;
-        QuadraticMeanGPModel owned(ownedResidual, reference(), 3.5,
-                                   meanGradient(), meanHessian());
-        const MassMetric metric((V(2) << 4., 9.).finished(),
-                                (V(2) << 1., -2.).finished());
-        std::size_t nativeCalls = 0;
-        PathPotential native;
-        native.evaluate = [&](const V& x) {
-            ++nativeCalls;
-            auto value = nativeValue(metric.weighted(x));
-            value.gradient = metric.roots().cwiseProduct(value.gradient);
-            return value;
-        };
-        NativeGPPath owner(owned, metric, native, 4);
-        const std::vector<V> physical{metric.physical(a), metric.physical(b)};
-        const auto nativeValues = owner.potential().evaluateBatch(physical);
-        const auto before = nativeCalls;
-        const auto surrogate = owner.surrogatePotential();
-        const auto restored = surrogate.evaluateBatch(physical);
-        check(nativeCalls == before && owned.observations() == 2,
-              "NativeGPPath must use restored GP predictions without native "
-              "calls");
-        for (std::size_t j = 0; j < physical.size(); ++j)
-            check(
-                std::abs(restored[j].energy - nativeValues[j].energy) < 1e-12 &&
-                    (restored[j].gradient - nativeValues[j].gradient).norm() <
-                        1e-12,
-                "Physical prediction units must compose with NativeGPPath");
-        const M expectedPhysical = metric.roots().asDiagonal() *
-                                   nativeHessian(metric.weighted(physical[0])) *
-                                   metric.roots().asDiagonal();
-        check(
-            (surrogate.searchHessian(physical[0]) - expectedPhysical).norm() <
-                1e-12,
-            "Physical search curvature must contain the restored mean Hessian");
 
         PolynomialModel empty;
         rejects(

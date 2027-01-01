@@ -140,56 +140,8 @@ inline bool permutationIsIdentity(const std::vector<int>& permutation, int nat)
     return true;
 }
 
-inline OracleOrientation kabschOrientation(const Eigen::VectorXd& reference,
-                                           const Eigen::VectorXd& positions)
-{
-    OracleOrientation out;
-    out.positions = positions;
-    const Eigen::Index n = positions.size();
-    if (n == 0 || n != reference.size() || n % 3 != 0) return out;
-    const int nat = static_cast<int>(n / 3);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> react(
-        reference.data(), 3, nat);
-    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod(
-        positions.data(), 3, nat);
-    const Eigen::Vector3d react_centroid = react.rowwise().mean();
-    const Eigen::Vector3d prod_centroid = prod.rowwise().mean();
-    const Eigen::Matrix<double, 3, Eigen::Dynamic> react_c =
-        react.colwise() - react_centroid;
-    const Eigen::Matrix<double, 3, Eigen::Dynamic> prod_c =
-        prod.colwise() - prod_centroid;
-    const Eigen::Matrix3d covariance = prod_c * react_c.transpose();
-    Eigen::JacobiSVD<Eigen::Matrix3d> svd(
-        covariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
-    Eigen::Matrix3d d = Eigen::Matrix3d::Identity();
-    d(2, 2) = (svd.matrixV() * svd.matrixU().transpose()).determinant() < 0.0
-                  ? -1.0
-                  : 1.0;
-    const Eigen::Matrix3d rotation =
-        svd.matrixV() * d * svd.matrixU().transpose();
-    const Eigen::Vector3d translation =
-        react_centroid - rotation * prod_centroid;
-    Eigen::VectorXd aligned(n);
-    Eigen::Map<Eigen::Matrix<double, 3, Eigen::Dynamic>> mapped(aligned.data(),
-                                                                3, nat);
-    mapped = (rotation * prod_c).colwise() + react_centroid;
-    double dev = 0.0;
-    for (Eigen::Index i = 0; i < n; ++i)
-        dev = std::max(dev, std::fabs(aligned[i] - positions[i]));
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            const double ident = (i == j) ? 1.0 : 0.0;
-            dev = std::max(dev, std::fabs(rotation(i, j) - ident));
-        }
-        dev = std::max(dev, std::fabs(translation[i]));
-    }
-    if (dev < 1.0e-9) return out;
-    out.positions = std::move(aligned);
-    out.rotation = rotation;
-    out.translation = translation;
-    out.passthrough = false;
-    return out;
-}
+OracleOrientation kabschOrientation(const Eigen::VectorXd& reference,
+                                    const Eigen::VectorXd& positions);
 
 }  // namespace detail
 

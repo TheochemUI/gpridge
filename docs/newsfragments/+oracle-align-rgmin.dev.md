@@ -1,0 +1,1 @@
+GPRidge uses the rotation and translation from one `rgdesc` fit for the oracle coordinates and the force transformation. All builds require `rgdesc` 0.6 or newer. The `use_rgdesc` option selects its descriptor kernels.
