@@ -4323,7 +4323,7 @@ GaussianProcessRegression::calculateObservationForceVarianceReduction(
         }
         first += dimensions;
     }
-    const double target_variance = target_pivot.value();
+    double target_variance = target_pivot.value();
     // The reduction subtracts squares of the active posterior's solve, so
     // the allowance is that factor's, asked for only if the value is
     // negative.
