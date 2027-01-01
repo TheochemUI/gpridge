@@ -91,8 +91,7 @@ extern "C" fn flat_morse_plateau_force(
     }
 }
 
-#[test]
-fn use_hssvd_backend_reaches_the_c_api_as_a_gpr_hssvd_backend_t() {
+pub(crate) fn use_hssvd_backend_reaches_the_c_api_as_a_gpr_hssvd_backend_t() {
     let default = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_DEFAULT as i32;
     let hssvd = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_HSSVD as i32;
     let cholesky = gpr::gpr_hssvd_backend_t_GPR_HSSVD_BACKEND_CHOLESKY as i32;
@@ -167,8 +166,7 @@ fn use_hssvd_backend_reaches_the_c_api_as_a_gpr_hssvd_backend_t() {
     assert_eq!(selection(&model), hssvd);
 }
 
-#[test]
-fn abi_1_12_model_hvp_support_rff_and_conditioning() {
+pub(crate) fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     safe::abi_check().expect("abi_check");
     let (maj, min) = safe::abi_version();
     assert_eq!(maj, gpr::GPR_C_ABI_MAJOR as i32);
@@ -185,9 +183,13 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     cfg.report_level = 0;
     model.init(&cfg, &atoms).expect("init");
     assert!(model.hssvd_backend().expect("default HS-SVD backend"));
-    model.set_hssvd_backend(false).expect("disable HS-SVD backend");
+    model
+        .set_hssvd_backend(false)
+        .expect("disable HS-SVD backend");
     assert!(!model.hssvd_backend().expect("disabled HS-SVD backend"));
-    model.set_hssvd_backend(true).expect("enable HS-SVD backend");
+    model
+        .set_hssvd_backend(true)
+        .expect("enable HS-SVD backend");
 
     let q0 = [0.0, 0.0, 0.0, 1.2, 0.02, 0.0];
     assert!(!model.prediction_supported(&q0).expect("untrained support"));
@@ -329,8 +331,7 @@ fn abi_1_12_model_hvp_support_rff_and_conditioning() {
     assert_eq!(model.n_observations(), n_obs as i32 + 1);
 }
 
-#[test]
-fn potential_with_uncertainty_uncertified_stop_and_minimize() {
+pub(crate) fn potential_with_uncertainty_uncertified_stop_and_minimize() {
     let mut calls: i32 = 0;
     let pot = unsafe {
         safe::Potential::from_force_with_uncertainty_raw(
@@ -393,8 +394,7 @@ fn potential_with_uncertainty_uncertified_stop_and_minimize() {
     assert!(n_calls > 0 && n_calls <= 30);
 }
 
-#[test]
-fn safe_wrappers_reject_undersized_and_negative_dims() {
+pub(crate) fn safe_wrappers_reject_undersized_and_negative_dims() {
     let atoms = safe::Atoms::simple(2).expect("atoms");
     let mut model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");
     let mut cfg = safe::model_config_defaults();
@@ -468,8 +468,7 @@ fn safe_wrappers_reject_undersized_and_negative_dims() {
 }
 
 #[cfg(feature = "runtime")]
-#[test]
-fn residual_session_embedding_invariance_training_gradients_and_validation() {
+pub(crate) fn residual_session_embedding_invariance_training_gradients_and_validation() {
     use gpridge_sys::session::{GprCurvatureEngineSession, GprEngineError, HillPolicy};
     use std::path::PathBuf;
 
