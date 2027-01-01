@@ -1,7 +1,6 @@
 use std::ffi::CStr;
 
-#[test]
-fn version_matches_the_loaded_library() {
+pub(crate) fn version_matches_the_loaded_library() {
     unsafe {
         let version = CStr::from_ptr(gpridge_sys::gpr_version());
         let text = version.to_str().expect("version is utf-8");
@@ -15,13 +14,13 @@ fn version_matches_the_loaded_library() {
 }
 
 #[cfg(feature = "runtime")]
-#[test]
-fn curvature_session_matches_dense_hessian_and_reports_counts() {
+pub(crate) fn curvature_session_matches_dense_hessian_and_reports_counts() {
     use gpridge_sys::session::{GprCurvatureEngineSession, GprEngineError, GprPhase, HillPolicy};
     use std::path::Path;
 
-    let libdir = std::env::var("GPRIDGE_LIBDIR")
-        .expect("GPRIDGE_LIBDIR must point to the directory containing built libgpridge and libgpr_engine");
+    let libdir = std::env::var("GPRIDGE_LIBDIR").expect(
+        "GPRIDGE_LIBDIR must point to the directory containing built libgpridge and libgpr_engine",
+    );
     let suffix = if cfg!(target_os = "macos") {
         "dylib"
     } else {
@@ -238,7 +237,9 @@ fn curvature_session_matches_dense_hessian_and_reports_counts() {
         "unexpected outlier hessian at x=0.2: {}",
         h_out[0]
     );
-    outlier_session.fit().expect("explicit fit on settled session");
+    outlier_session
+        .fit()
+        .expect("explicit fit on settled session");
     let (var_e, var_g) = outlier_session
         .predict_variance(&[0.0, 0.2], 2)
         .expect("predict_variance on 1D session");
@@ -278,7 +279,9 @@ fn curvature_session_matches_dense_hessian_and_reports_counts() {
         .learn_points(&pts_out, pts_out.len(), &es_out_s, &gs_out_s)
         .expect("learn scaled outlier points");
     assert_eq!(outlier_scaled.model_state(), 0);
-    outlier_scaled.fit().expect("explicit fit on pending session");
+    outlier_scaled
+        .fit()
+        .expect("explicit fit on pending session");
     assert_eq!(outlier_scaled.model_state(), 1);
     let (var_e_s, var_g_s) = outlier_scaled
         .predict_variance(&[0.0, 0.2], 2)
@@ -346,13 +349,13 @@ fn curvature_session_matches_dense_hessian_and_reports_counts() {
 }
 
 #[cfg(feature = "runtime")]
-#[test]
-fn training_window_and_fixed_refits_shape_the_session_fits() {
+pub(crate) fn training_window_and_fixed_refits_shape_the_session_fits() {
     use gpridge_sys::session::{GprCurvatureEngineSession, GprPhase, HillPolicy};
     use std::path::Path;
 
-    let libdir = std::env::var("GPRIDGE_LIBDIR")
-        .expect("GPRIDGE_LIBDIR must point to the directory containing built libgpridge and libgpr_engine");
+    let libdir = std::env::var("GPRIDGE_LIBDIR").expect(
+        "GPRIDGE_LIBDIR must point to the directory containing built libgpridge and libgpr_engine",
+    );
     let suffix = if cfg!(target_os = "macos") {
         "dylib"
     } else {
@@ -382,7 +385,14 @@ fn training_window_and_fixed_refits_shape_the_session_fits() {
     let rows = |range: std::ops::Range<i32>| {
         let (mut xs, mut energy, mut gradient) = (Vec::new(), Vec::new(), Vec::new());
         for i in range {
-            let x = vec![0.0, 0.0, 0.0, 1.0 + 0.1 * f64::from(i), 0.04 * f64::from(i), 0.0];
+            let x = vec![
+                0.0,
+                0.0,
+                0.0,
+                1.0 + 0.1 * f64::from(i),
+                0.04 * f64::from(i),
+                0.0,
+            ];
             let (e, g) = lj(&x);
             xs.extend_from_slice(&x);
             energy.push(e);

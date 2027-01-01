@@ -1,1 +1,0 @@
-Posterior variances use the residual of a trial predictor to check a cancelling Cholesky pivot. A well-resolved query can pass even when another direction makes the full inverse bound unusable. Distributed factors reduce the same exact products across their owners.

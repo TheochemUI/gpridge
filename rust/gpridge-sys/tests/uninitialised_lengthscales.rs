@@ -1,8 +1,7 @@
 use gpridge_sys as gpr;
 use gpridge_sys::safe;
 
-#[test]
-fn uninitialised_model_lengthscales_are_invalid() {
+pub(crate) fn uninitialised_model_lengthscales_are_invalid() {
     // gpr_model_n_lengthscales is 0 before model_init, and
     // gpr_model_get_lengthscales returns GPR_ERR_INVALID_ARG for that model.
     let model = safe::Model::create(gpr::gpr_model_type_t_GPR_MODEL_GP).expect("model");

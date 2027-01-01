@@ -1,1 +1,0 @@
-Use energy differences in the posterior mean and variance when the constant covariance obscures the signal. The first measured energy supplies the origin. Its noise enters the conditional variance once.

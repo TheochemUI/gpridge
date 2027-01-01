@@ -8,9 +8,9 @@
 // force: that is the nudged elastic band, and the library drops the mean
 // unless the caller sets the keep-translation flag.
 //
-// EnergyWeightedEndpointMaximumDiffers and PeriodicChordSlideDiffers record
-// the inputs on which the two disagree. Each one fails as soon as the library
-// returns the force of NEBPath, and NEBPath can then call the library there.
+// PeriodicChordSlideDiffers records the input on which the two disagree.
+// It fails as soon as the library returns the force of NEBPath, and
+// NEBPath can then call the library there.
 
 #include <gtest/gtest.h>
 #include <rgsaddle.h>
@@ -319,11 +319,10 @@ TEST(BandForceParity, EnergyWeightedInteriorPeakMatches)
     EXPECT_GE(bands, 200);
 }
 
-TEST(BandForceParity, EnergyWeightedEndpointMaximumDiffers)
+TEST(BandForceParity, EnergyWeightedEndpointMaximumMatches)
 {
-    // The copy's E_max runs over the whole path. The library's E_max
-    // is the highest interior image, so a band whose maximum sits on
-    // an endpoint gets k_min on every spring.
+    // Both NEBPath and rgsaddle take E_max over every image of the band,
+    // including the endpoints.
     const int n_atoms = 4;
     const int n_images = 4;
     const int dof = 3 * n_atoms;
@@ -361,7 +360,7 @@ TEST(BandForceParity, EnergyWeightedEndpointMaximumDiffers)
     const double difference = compareInterior(path, forces);
     std::cout << "energy-weighted endpoint maximum difference " << difference
               << '\n';
-    EXPECT_GT(difference, roundingBound(dof, spring_k));
+    EXPECT_LE(difference, roundingBound(dof, spring_k));
 }
 
 TEST(BandForceParity, FixedAtomsMatch)

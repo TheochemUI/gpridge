@@ -1,1 +1,0 @@
-Both drivers record the same GP settings with enough digits to reproduce small thresholds. The run records include the local fit schedule, pruning controls, residual descriptor and internal-coordinate selection.

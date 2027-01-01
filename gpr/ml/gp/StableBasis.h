@@ -722,9 +722,9 @@ public:
     /// linalg::requireStablePosteriorVariance after any training-row
     /// identity is applied. A shape mismatch or a non-positive noise floor
     /// throws linalg::StableVarianceError.
-    Eigen::VectorXd posteriorVarianceDiagonal(const Eigen::MatrixXd& cross,
-                                              const Eigen::VectorXd& prior,
-                                              double sigma2) const;
+    Eigen::VectorXd posteriorVarianceDiagonal(
+        const Eigen::MatrixXd& cross, const Eigen::VectorXd& prior,
+        double sigma2, bool allow_full_rank_noiseless = false) const;
     /// @brief Joint posterior covariance from the same exact eigenmode sums.
     ///
     /// Off-diagonal entries share the diagonal's unresolved-tail and
@@ -733,9 +733,9 @@ public:
     /// and is not projected; stabilizePosteriorCovariance makes the matrix
     /// positive semidefinite once the caller has validated it. Throws
     /// linalg::StableVarianceError like posteriorVarianceDiagonal.
-    Eigen::MatrixXd posteriorCovariance(const Eigen::MatrixXd& cross,
-                                        const Eigen::MatrixXd& prior,
-                                        double sigma2) const;
+    Eigen::MatrixXd posteriorCovariance(
+        const Eigen::MatrixXd& cross, const Eigen::MatrixXd& prior,
+        double sigma2, bool allow_full_rank_noiseless = false) const;
     /// @brief Apply the spectral inverse with the covariance complement.
     Eigen::VectorXd applyStatisticalInverse(const Eigen::VectorXd& rhs,
                                             double noise) const;

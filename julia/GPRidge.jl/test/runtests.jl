@@ -991,8 +991,13 @@ end
     @test length(model_alpha(model, n_obs * (1 + n_coords))) == n_obs * (1 + n_coords)
 
     @test !model_rigid_null_deflation(model)
-    model_set_rigid_null_deflation(model, true)
-    @test model_rigid_null_deflation(model)
+    if backend_name() in ("scalapack", "slate")
+        @test_throws GPRidgeError model_set_rigid_null_deflation(model, true)
+        @test !model_rigid_null_deflation(model)
+    else
+        model_set_rigid_null_deflation(model, true)
+        @test model_rigid_null_deflation(model)
+    end
     model_set_rigid_null_deflation(model, false)
     @test !model_rigid_null_deflation(model)
 

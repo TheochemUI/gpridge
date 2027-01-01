@@ -3,7 +3,11 @@ use gpridge_sys::safe::{HessianNoise, HessianSurrogate};
 /// Morse energy, slope and curvature of a bond of length `r`.
 fn morse(r: f64) -> (f64, f64, f64) {
     let u = (-(r - 1.4)).exp();
-    (0.17 * (u * u - 2.0 * u), 0.17 * 2.0 * (u - u * u), 0.17 * 2.0 * (2.0 * u * u - u))
+    (
+        0.17 * (u * u - 2.0 * u),
+        0.17 * 2.0 * (u - u * u),
+        0.17 * 2.0 * (2.0 * u * u - u),
+    )
 }
 
 /// A diatomic along z with its gradient and Hessian.
@@ -15,21 +19,29 @@ fn bond(r: f64) -> ([f64; 6], f64, [f64; 6], [f64; 36]) {
             h[6 * (a + axis) + b + axis] = sign * k;
         }
     }
-    ([0.0, 0.0, 0.0, 0.0, 0.0, r], e, [0.0, 0.0, -slope, 0.0, 0.0, slope], h)
+    (
+        [0.0, 0.0, 0.0, 0.0, 0.0, r],
+        e,
+        [0.0, 0.0, -slope, 0.0, 0.0, slope],
+        h,
+    )
 }
 
-#[test]
-fn surrogate_learns_a_hessian() {
+pub(crate) fn surrogate_learns_a_hessian() {
     let mut model = HessianSurrogate::new(&[1, 1]).expect("create");
     assert_eq!(model.n_coords(), 6);
     assert!(model.fit(true).is_err());
     let noise = HessianNoise::default();
     for r in [1.2, 1.7] {
         let (x, e, g, h) = bond(r);
-        model.observe(&x, &[e], &g, Some(&h), noise).expect("observe");
+        model
+            .observe(&x, &[e], &g, Some(&h), noise)
+            .expect("observe");
     }
     let (x, e, g, _) = bond(1.45);
-    model.observe(&x, &[e], &g, None, noise).expect("observe without Hessian");
+    model
+        .observe(&x, &[e], &g, None, noise)
+        .expect("observe without Hessian");
     assert_eq!(model.n_observations(), 3);
     assert!(model.fit(true).expect("fit").is_finite());
     let (scales, signal) = model.hyperparameters().expect("hyperparameters");

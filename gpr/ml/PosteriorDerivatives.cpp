@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "../auxiliary/AdditionalFunctionality.h"
+#include "../linalg/ExactSchur.h"
 #include "../optimization/PhysicalCurvatureBasis.h"
 #include "../optimization/StencilIndex.h"
 
@@ -104,7 +105,11 @@ DerivativeReport admit(GaussianProcessRegression& gp,
     for (Eigen::Index b = 0; b < points.rows(); ++b) {
         Observation query;
         query.R = points.row(b);
-        gp.calculateVarianceDispatched(query);
+        try {
+            gp.calculateVarianceDispatched(query);
+        } catch (const linalg::StableVarianceError& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
+        }
         if (query.E.size() < 1 || !std::isfinite(query.E(0, 0)))
             return refuse(DerivativeStatus::Unsupported,
                           "posterior energy variance is not finite");
@@ -500,6 +505,8 @@ DerivativeReport hessianBilinearCovariance(
                 covariance(r, r) = *variance;
             }
             out[b] = std::move(covariance);
+        } catch (const linalg::StableVarianceError& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
         } catch (const std::range_error& e) {
@@ -550,6 +557,8 @@ DerivativeReport hessianBilinearVariances(
                                   negativeMessage("Hessian bilinear variance",
                                                   raw, static_cast<int>(b)));
                 out[b](k) = *variance;
+            } catch (const linalg::StableVarianceError& e) {
+                return refuse(DerivativeStatus::Unsupported, e.what());
             } catch (const std::length_error& e) {
                 return refuse(DerivativeStatus::Unsupported, e.what());
             } catch (const std::range_error& e) {
@@ -646,6 +655,8 @@ DerivativeReport hessianTraceVariance(
                               negativeMessage("Hessian trace variance", raw,
                                               static_cast<int>(b)));
             out(static_cast<Eigen::Index>(b)) = *variance;
+        } catch (const linalg::StableVarianceError& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
         } catch (const std::length_error& e) {
             return refuse(DerivativeStatus::Unsupported, e.what());
         } catch (const std::range_error& e) {
@@ -669,7 +680,11 @@ DerivativeReport posteriorVariances(GaussianProcessRegression& gp,
     for (Eigen::Index b = 0; b < points.rows(); ++b) {
         Observation query;
         query.R = points.row(b);
-        gp.calculateVarianceDispatched(query);
+        try {
+            gp.calculateVarianceDispatched(query);
+        } catch (const linalg::StableVarianceError& e) {
+            return refuse(DerivativeStatus::Unsupported, e.what());
+        }
         if (query.E.size() < 1 || query.G.size() != points.cols() ||
             !query.G.allFinite() || !std::isfinite(query.E(0, 0)))
             return refuse(DerivativeStatus::Unsupported,
@@ -691,7 +706,11 @@ DerivativeReport posteriorJointCovariance(GaussianProcessRegression& gp,
     if (!report.ok()) return report;
     const Eigen::Index order = points.rows() * (points.cols() + 1);
     EigenMatrix joint;
-    gp.calculateObservationPosteriorCovariance(points, joint);
+    try {
+        gp.calculateObservationPosteriorCovariance(points, joint);
+    } catch (const linalg::StableVarianceError& e) {
+        return refuse(DerivativeStatus::Unsupported, e.what());
+    }
     if (joint.rows() != order || joint.cols() != order)
         return refuse(DerivativeStatus::Unsupported,
                       "posterior covariance has the wrong shape");
