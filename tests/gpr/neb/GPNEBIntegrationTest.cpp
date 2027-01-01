@@ -35,17 +35,13 @@
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/GpState.h"
 #include "../../../managers/io/ReadConLoader.h"
+#include "MullerBrownBand.h"
 #include "readcon-core.h"
 
 namespace {
 
-// Muller-Brown oracle
-auto mb_oracle =
-    [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
-    std::vector<double> xy = {x(0), x(1)};
-    auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
-    return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
-};
+using gpr::test_helpers::mb_oracle;
+using gpr::test_helpers::mullerBrownBand;
 
 gpr::Observation makeRows(int n_rows, int dim)
 {
@@ -281,31 +277,6 @@ bool liveIsNewestHistory(const std::vector<Eigen::VectorXd>& history,
             return false;
     }
     return true;
-}
-
-gpr::neb::GPNEBResult mullerBrownBand(
-    gpr::neb::NEBMode mode, bool sweep, bool verbose = false,
-    const std::function<void(const std::vector<Eigen::VectorXd>&,
-                             const std::vector<Eigen::VectorXd>&)>& probe = {})
-{
-    Eigen::VectorXd min1(2), min2(2);
-    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
-        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
-    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
-        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
-    gpr::neb::GPNEBConfig config;
-    config.gp_local_row_probe = probe;
-    config.mode = mode;
-    config.max_outer_iter = 400;
-    config.conv_tol = 0.5;
-    config.spring_constant = 1.0;
-    config.lbfgs_max_move = 0.1;
-    config.climbing_image = true;
-    config.climbing_image_converged_only = false;
-    config.gp_local_sweep = sweep;
-    config.gp_local_trust = 0.1;
-    config.verbose = verbose;
-    return gpr::neb::gpNEB(mb_oracle, min1, min2, 7, config);
 }
 
 }  // namespace
@@ -2012,6 +1983,7 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
         int calls = 0;
         int probes = 0;
         std::string mismatch;
+        std::vector<Eigen::VectorXd> rows;
     };
     const auto run = [](int refit_every) {
         Eigen::VectorXd min1(2), min2(2);
@@ -2054,6 +2026,7 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
             [&](const std::vector<Eigen::VectorXd>& history,
                 const std::vector<Eigen::VectorXd>& live) {
                 ++probes;
+                stopped.rows = live;
                 if (!mismatch.empty() || sameLocalRows(history, live)) return;
                 mismatch = "history " + std::to_string(history.size()) +
                            " live " + std::to_string(live.size());
@@ -2074,6 +2047,41 @@ TEST(GPNEBTest, RepeatedLocalHistoryRebuildUsesTheReplacedRow)
     EXPECT_GT(rebuilt.probes, 0);
     EXPECT_TRUE(rebuilt.mismatch.empty()) << rebuilt.mismatch;
     const auto& quiet = held.result.path->image(3);
+    ASSERT_FALSE(quiet.evaluated);
+    ASSERT_EQ(held.rows.size(), 4u);
+    ASSERT_EQ(held.result.hyperparameter_refits, 1);
+    // Recover the only fit from the initial design, then assemble the
+    // final covariance from scratch using the retained measurements.
+    const auto& path = *held.result.path;
+    NEBPath initial(path.image(0).positions,
+                    path.image(path.numImages() - 1).positions, 7, 1.0);
+    initial.interpolateFromEndpoints();
+    LocalCartesianGP kernel(2, {0, 1});
+    kernel.setWindow(4);
+    const double noise = GPNEBConfig{}.gp_local_noise;
+    kernel.setNoise(noise, noise);
+    for (int i = 0; i < initial.numImages(); ++i) {
+        const auto& x = initial.image(i).positions;
+        const auto [energy, gradient] = mb_oracle(x);
+        ASSERT_TRUE(kernel.add(x, energy, gradient, kernel.sameInputDistance()));
+    }
+    kernel.setHyperparametersFromData(3.0);
+    ASSERT_TRUE(std::isfinite(kernel.fit(20)));
+    LocalCartesianGP replay(2, {0, 1});
+    replay.setNoise(noise, noise);
+    replay.setHyperparameters(kernel.signalVariance(), kernel.lengthScale());
+    for (const auto& x: held.rows) {
+        const auto [energy, gradient] = mb_oracle(x);
+        ASSERT_TRUE(replay.add(x, energy, gradient, 0.0));
+    }
+    ASSERT_EQ(replay.size(), 4);
+    replay.condition();
+    ASSERT_TRUE(replay.ready());
+    double prediction = 0.0;
+    Eigen::VectorXd gradient;
+    replay.predict(quiet.positions, prediction, gradient);
+    EXPECT_EQ(quiet.energy, prediction);
+    EXPECT_EQ(quiet.gradient, gradient);
     EXPECT_NEAR(quiet.positions(0), -0.11507788208949017, 1e-12);
     EXPECT_NEAR(quiet.positions(1), 0.91159299294740259, 1e-12);
     // Image coordinates stay inside 1e-12 of the recorded geometry. The
