@@ -515,7 +515,7 @@ TEST(IncrementalAppendProbe, MismatchedPrefixRefusesFixedAppend)
     }
 }
 
-TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
+static void compareLargeConstant(int block_size)
 {
     // A large constant covariance offset (1e8) introduces severe cancellation
     // in the Schur complement S = K_nn - B B^T during incremental bordering.
@@ -529,6 +529,8 @@ TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
     gpr::GaussianProcessRegression fresh;
     prepare(grown, cfg, false);
     prepare(fresh, cfg, false);
+    grown.setScalapackBlockSize(block_size);
+    fresh.setScalapackBlockSize(block_size);
     grown.getConstantCovarianceFunction().setConstSigma2(1.0e8);
     fresh.getConstantCovarianceFunction().setConstSigma2(1.0e8);
 
@@ -552,4 +554,16 @@ TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
     grown.calculateVariance(var_grown);
     fresh.calculateVariance(var_fresh);
     expectMatrix("high-cancel energy variance", var_grown.E, var_fresh.E, 1e-6);
+}
+
+TEST(IncrementalAppendProbe, HighCancellationConstantPriorMatchesFreshFactor)
+{
+    compareLargeConstant(0);
+}
+
+TEST(IncrementalAppendProbe, ConstantPriorWithRetainedTilesMatchesFreshFactor)
+{
+    // Each observation has ten rows. A tile of 16 retains the leading
+    // factor and splits a geometry between the kept and new rows.
+    compareLargeConstant(16);
 }
