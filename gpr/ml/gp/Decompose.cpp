@@ -2503,7 +2503,7 @@ void applyLatentTrainingBlock(const StableBasisND& basis,
     // exceed the Cauchy-Schwarz bound once a rank-deficient basis raises f.
     const double statistical_sigma2 = factored_sigma2;
     const auto inverse_cross = [&](const EigenMatrix& positions) {
-        const auto& cross = cross_for(positions);
+        const EigenMatrix& cross = cross_for(positions);
         if (cross.rows() != psi.rows() ||
             cross.cols() != positions.rows() * (positions.cols() + 1) ||
             !cross.allFinite())
