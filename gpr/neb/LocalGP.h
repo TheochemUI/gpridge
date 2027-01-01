@@ -10,7 +10,7 @@
 #include <cmath>
 #include <deque>
 #include <functional>
-#include <optional>
+#include <memory>
 #include <vector>
 
 #include "../linalg/SafeMath.h"
@@ -34,8 +34,8 @@ class LocalCartesianGP {
 public:
     LocalCartesianGP(Eigen::Index input_dim,
                      std::vector<Eigen::Index> gradient_dofs);
-    LocalCartesianGP(const LocalCartesianGP& other);
-    LocalCartesianGP& operator=(const LocalCartesianGP& other);
+    LocalCartesianGP(const LocalCartesianGP&) = default;
+    LocalCartesianGP& operator=(const LocalCartesianGP&) = default;
     LocalCartesianGP(LocalCartesianGP&&) noexcept = default;
     LocalCartesianGP& operator=(LocalCartesianGP&&) noexcept = default;
     ~LocalCartesianGP() = default;
@@ -195,8 +195,8 @@ private:
     // Rows of the current factor and the observations they cover.
     Eigen::Index factored_obs_ = 0;
     bool structure_changed_ = true;
-    std::optional<safemath::SpdFactor> spd_factor_;
-    Eigen::MatrixXd L_;
+    // Copies share the factor for solves. Only a sole owner can border it.
+    std::shared_ptr<safemath::SpdFactor> spd_factor_;
     Eigen::VectorXd alpha_;
 };
 

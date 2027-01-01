@@ -394,11 +394,17 @@ TEST(LocalCartesianGP, CertifiedBorderingMatchesFullFactorAndSurvivesCopy)
 
     // Copy after conditioning, then append remaining points to both.
     gpr::neb::LocalCartesianGP copied = grown;
+    Eigen::VectorXd probe(3);
+    probe << 0.15, 0.02, -0.09;
+    const double before = grown.energyVariance(probe);
+    ASSERT_GT(before, 0.0);
+    EXPECT_EQ(copied.energyVariance(probe), before);
     for (int n = 5; n < 10; ++n) {
         grown.add(xs[n], es[n], gs[n]);
         copied.add(xs[n], es[n], gs[n]);
     }
     grown.condition();
+    EXPECT_EQ(copied.energyVariance(probe), before);
     copied.condition();
     for (int n = 0; n < 10; ++n)
         fresh.add(xs[n], es[n], gs[n]);
