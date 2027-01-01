@@ -41,6 +41,10 @@
 #include "../../managers/io/ReadConLoader.h"
 #include "../../structures/Structures.h"
 #include "../AtomicDimer.h"
+
+namespace gpr::capi {
+std::string& threadPriorMeanPotential();
+}
 #include "../ParameterDefaults.h"
 #include "../auxiliary/MinImage.h"
 #include "../auxiliary/ProblemSetUp.h"
@@ -1671,8 +1675,9 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     }
 
     replacement->initialize(params, atoms_config);
-    replacement->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
-    replacement->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+    replacement->setPhysicalPriorMeans(config->use_zbl_prior_mean != 0,
+                                       config->use_ff_prior_mean != 0,
+                                       gpr::capi::threadPriorMeanPotential());
     // DEFAULT and HSSVD both keep the stable basis. CHOLESKY is the only
     // value that turns it off. Re-init must apply DEFAULT too, or a
     // previous Cholesky selection would survive a zeroed config.
@@ -5748,8 +5753,9 @@ static int gpr_dimer_search_impl(
             default:
                 gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
-        gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
-        gpr->setUseFFPriorMean(config->use_ff_prior_mean != 0);
+        gpr->setPhysicalPriorMeans(config->use_zbl_prior_mean != 0,
+                                   config->use_ff_prior_mean != 0,
+                                   gpr::capi::threadPriorMeanPotential());
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -6060,6 +6066,8 @@ static void apply_c_neb_config(const gpr_neb_config_t* config,
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.use_ff_prior_mean = (config->use_ff_prior_mean != 0);
+    if (!gpr::capi::threadPriorMeanPotential().empty())
+        neb_cfg.prior_mean_potential = gpr::capi::threadPriorMeanPotential();
     if (config->rff_features < -1) {
         throw std::invalid_argument(
             "rff feature count must be -1 (auto), 0, or positive");
@@ -8379,6 +8387,25 @@ int gpr_psearch_best_checked(gpr_psearch_t search, double* x_out, size_t x_len,
     GPR_CATCH
 }
 
+int gpr_set_prior_mean_potential(const char* spec)
+{
+    GPR_TRY
+    gpr::capi::threadPriorMeanPotential() = spec ? spec : "";
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
+int gpr_model_set_prior_mean_potential(gpr_model_t model, const char* spec)
+{
+    GPR_TRY
+    if (const int live = guard_model(__func__, model)) return live;
+    if (!model->initialized || !model->model)
+        return GPR_FAIL(GPR_ERR_INVALID_ARG);
+    model->model->setPriorMeanPotential(spec ? spec : "");
+    return GPR_SUCCESS;
+    GPR_CATCH
+}
+
 /* -- Section 6g: Molecular surrogate trained on Hessians (ABI 1.30) ----- */
 
 static int guard_hgp(const char* function, gpr_hgp_t hgp)
@@ -8595,6 +8622,12 @@ int setHssvdBackend(gpr_model_t model, gpr_hssvd_backend_t selection)
 }  // namespace gpr::capi::testing
 
 namespace gpr::capi {
+
+std::string& threadPriorMeanPotential()
+{
+    thread_local std::string spec;
+    return spec;
+}
 
 NebPosteriorFactorizations neb_posterior_factorizations(gpr_neb_t result)
 {

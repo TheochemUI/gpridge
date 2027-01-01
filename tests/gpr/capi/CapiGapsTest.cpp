@@ -184,6 +184,36 @@ TEST(CapiFitKept, NonFiniteObservationIsRejectedBeforeTheFit)
     EXPECT_DOUBLE_EQ(scale, 4.0);
 }
 
+TEST(CapiPotentialName, RejectedMeanLeavesThePosteriorUsable)
+{
+    Model model(2);
+    auto config = tight_noise();
+    config.use_zbl_prior_mean = 0;
+    config.use_ff_prior_mean = 0;
+    init_all_rows(model, config);
+    ASSERT_EQ(gpr_model_set_prior_mean_potential(model.handle, "lj"),
+              GPR_SUCCESS) << gpr_last_error();
+    const double x[12] = {0, 0, 0, 1.2, 0, 0, 0, 0, 0, 1.4, 0, 0};
+    const double e[2] = {-0.4, -0.2};
+    const double g[12] = {};
+    ASSERT_EQ(gpr_model_train(model.handle, x, e, g, 2, 6), GPR_SUCCESS)
+        << gpr_last_error();
+    const double query[6] = {0, 0, 0, 1.3, 0, 0};
+    double before, after, gb[6], ga[6];
+    ASSERT_EQ(gpr_model_predict_checked(model.handle, query, 6, &before, gb,
+                                        6, 6),
+              GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(gpr_model_set_prior_mean_potential(model.handle, "lj:u0=bad"),
+              GPR_ERR_INVALID_ARG);
+    ASSERT_EQ(gpr_model_set_prior_mean_potential(model.handle, "lj"),
+              GPR_SUCCESS);
+    ASSERT_EQ(gpr_model_predict_checked(model.handle, query, 6, &after, ga,
+                                        6, 6),
+              GPR_SUCCESS) << gpr_last_error();
+    EXPECT_EQ(before, after);
+    for (int i = 0; i < 6; ++i) EXPECT_EQ(gb[i], ga[i]);
+}
+
 TEST(CapiPotentialName, RefuseDuplicateOrIgnoredParameters)
 {
     for (const char* fields: {"De=1 De=2", "De=1.0junk", "extra=1",

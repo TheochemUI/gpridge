@@ -97,6 +97,7 @@ using CuH2Pot = rgpot::fortranpots::CuH2Pot;
 
 #include "gpr/cli/CliNumber.h"
 #include "gpr/cli/PotentialOptions.h"
+#include "gpr/cli/ResolvedParams.h"
 #include "managers/io/ReadconAbi.h"
 #include "readcon-core.h"
 
@@ -218,7 +219,7 @@ MeasuredStencil& lastMeasuredStencil();
 
 long certificateCalls(const Eigen::VectorXd& reported_midpoint);
 
-void reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified);
+long reportDimerSearch(atmd::AtomicDimer& atomic_dimer, bool index_certified);
 
 WeakPairProbe probeWeakPair(const CliArgs& cli, atmd::AtomicDimer& dimer,
                             const std::array<double, 9>& cell,
@@ -250,7 +251,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                                const gpr::Observation* raw_candidate = nullptr,
                                bool publish = true);
 
-void executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
+long executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         pot::PotentialWrapper& potential, CliArgs& cli,
                         std::array<double, 9>& validation_cell,
                         bool& oracle_stencil_ok);
@@ -301,6 +302,7 @@ struct DimerSeedReport {
 // ---------------------------------------------------------------------------
 
 struct CliArgs {
+    std::set<std::string> supplied_fields;
     std::string pos_file;  // --pos pos.con
     std::string oracle_stencil_output;
     double oracle_stencil_step = gpr::optim::defaultStencilStep();
@@ -464,6 +466,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
+    std::string gp_prior_mean_potential;    // --gp-prior-mean-potential
     bool learn_noise = false;               // --gp-learn-noise (NLML only)
     double robust_nu = 0.0;                 // --gp-robust-nu (0 = Gaussian)
     // Two-sided log-Gaussian length-scale prior. The band path enables this

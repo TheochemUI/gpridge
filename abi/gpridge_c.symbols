@@ -234,3 +234,5 @@ gpr_hgp_get_hyperparameters_checked
 gpr_hgp_observe_checked
 gpr_hgp_fit_checked
 gpr_hgp_predict_checked
+gpr_set_prior_mean_potential
+gpr_model_set_prior_mean_potential

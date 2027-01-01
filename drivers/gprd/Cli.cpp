@@ -67,6 +67,7 @@ bool parseCliBool(std::string_view flag, std::string_view value)
 CliArgs parseCli(int argc, char** argv)
 {
     CliArgs args;
+    args.supplied_fields = gpr::cli::explicitFields(argc, argv);
     const char* progname = (argc ? argv[0] : "gprd");
 
     using namespace Argum;
@@ -105,6 +106,15 @@ CliArgs parseCli(int argc, char** argv)
             std::exit(0);
         }));
 
+    parser.add(
+        Option("--params")
+            .argName("FILE")
+            .help("Repeat the command stored in a resolved-parameter record. "
+                  "The file is the only argument.")
+            .handler([](std::string_view) {
+                std::cerr << "Error: --params FILE is the whole command\n";
+                std::exit(1);
+            }));
     parser.add(
         Option("--version").help("print version information").handler([&]() {
             std::cout << gpr_build_report();
@@ -1088,6 +1098,13 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::optional<std::string_view> v) {
                        args.use_ff_prior_mean =
                            !v || parseCliBool("--gp-ff-prior-mean", *v);
+                   }));
+    parser.add(Option("--gp-prior-mean-potential")
+                   .argName("NAME[:PARAMETERS]")
+                   .help("rgpot potential used as the residual prior mean; "
+                         "empty selects none")
+                   .handler([&](std::string_view value) {
+                       args.gp_prior_mean_potential = std::string(value);
                    }));
     parser.add(Option("--gp-pair-cutoff")
                    .argName("ANGSTROM")

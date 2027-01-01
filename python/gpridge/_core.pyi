@@ -1591,6 +1591,13 @@ class GaussianProcessRegression:
     def rigid_null_deflation_enabled(self) -> bool:
         """Return whether rigid-motion nullspace deflation is enabled."""
         ...
+    def set_prior_mean_potential(self, spec: str) -> None:
+        """Rgpot potential used as the residual prior mean.
+
+        Empty clears it. Combining it with the ZBL or Morse prior mean
+        raises ``InvalidArgumentError`` and leaves the previous mean.
+        """
+        ...
     def set_fit_rows(self, rows: int) -> None:
         """Set how many training observations the hyperparameter fit uses at
         most. 0 fits on every one, and the fit is then independent of their
@@ -2800,6 +2807,13 @@ def set_linalg_threads(threads: int) -> None:
     Call this before constructing models. Workers share tiles and panels.
     Each Eigen or OpenBLAS product uses one thread. This also sets the
     OpenMP team size. A value below 1 raises ``InvalidArgumentError``.
+    """
+    ...
+
+def set_prior_mean_potential(spec: str) -> None:
+    """Thread-local rgpot potential used as the residual prior mean.
+
+    Empty clears it. A search that builds its own model reads it.
     """
     ...
 

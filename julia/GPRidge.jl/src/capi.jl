@@ -453,6 +453,12 @@ function set_training_product(spec::AbstractString)
     return nothing
 end
 
+"""Thread-local rgpot potential used as the residual prior mean. Empty clears it."""
+function set_prior_mean_potential(spec::AbstractString)
+    check(ccall((:gpr_set_prior_mean_potential, lib[]), Cint, (Cstring,), spec))
+    return nothing
+end
+
 """True when a Scheme II engine or a product library is selected."""
 training_product_configured() = ccall((:gpr_training_product_configured, lib), Cint, ()) != 0
 
@@ -1676,6 +1682,13 @@ function model_fit_rows(model::Model)
     check(GC.@preserve model ccall((:gpr_model_get_fit_rows, lib), Cint,
                 (Ptr{Cvoid}, Ptr{Cint}), handle(model), out))
     return Int(out[])
+end
+
+"""Rgpot potential used as the residual prior mean of one model. Empty clears it."""
+function model_set_prior_mean_potential(model::Model, spec::AbstractString)
+    check(GC.@preserve model ccall((:gpr_model_set_prior_mean_potential, lib[]), Cint,
+                (Ptr{Cvoid}, Cstring), handle(model), spec))
+    return model
 end
 
 """Number of kernel lengthscale parameters."""

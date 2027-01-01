@@ -3557,7 +3557,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             ffPriorMeanActive(),
             secantQuadraticPriorActive(),
             ties_active,
-            ties_active ? length_scale_ties_.released : std::vector<bool>{}};
+            ties_active ? length_scale_ties_.released : std::vector<bool>{},
+            prior_mean_potential_};
         if constexpr (kUsesScg<Optimizer>) {
             if (scg_stalled_ && scg_stall_scope_ != current_scg_scope) {
                 scg_stalled_ = false;
@@ -5098,8 +5099,8 @@ void GaussianProcessRegression::updateConfiguration(
     // Geometry updates retain learned releases. A changed chemical typing
     // requires the hierarchy that belongs to those pair indices.
     if (changed_pair_hierarchy) configureLengthScaleTies(conf_info);
-    configureZBLPriorMean(conf_info);
-    configureFFPriorMean(conf_info);
+    configurePhysicalPriorMeans(conf_info, use_zbl_prior_mean_,
+                                use_ff_prior_mean_, prior_mean_potential_);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);

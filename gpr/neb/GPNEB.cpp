@@ -8626,13 +8626,13 @@ void applyConfigToGP(const GPNEBConfig& config,
         config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
-    gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setPhysicalPriorMeans(config.use_zbl_prior_mean, config.use_ff_prior_mean,
+                             config.prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         config.use_rigid_null_deflation, config.principled_nugget);
     if (!config.principled_nugget) gp.setPrincipledNugget(false);
     if (!config.use_rigid_null_deflation) gp.setRigidNullDeflation(false);
     gp.setRigidNullDeflation(config.use_rigid_null_deflation);
-    gp.setUseFFPriorMean(config.use_ff_prior_mean);
     gp.setUseLsPrior(config.use_ls_prior);
     gp.setUseLogNormalMagnPrior(config.use_lognormal_magn_prior);
     if (!config.gp_population_prior.empty()) {

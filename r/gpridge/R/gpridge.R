@@ -1583,6 +1583,19 @@ set_training_product <- function(spec) {
   invisible(NULL)
 }
 
+#' Thread-local rgpot potential used as the residual prior mean
+#'
+#' An empty string clears the choice. A search that builds its own model
+#' reads it. The default is empty.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `NULL`, invisibly.
+#' @export
+set_prior_mean_potential <- function(spec) {
+  .Call("gpridge_set_prior_mean_potential", as.character(spec),
+        PACKAGE = "gpridge")
+  invisible(NULL)
+}
+
 #' Whether a training product was selected
 #'
 #' @return `TRUE` when a Scheme II engine or a product library is selected.
@@ -1918,6 +1931,21 @@ model_rigid_null_deflation <- function(model) {
 #' @export
 model_set_fit_rows <- function(model, rows) {
   .Call("gpridge_model_set_fit_rows", model, as.integer(rows),
+        PACKAGE = "gpridge")
+  invisible(model)
+}
+
+#' Rgpot potential used as the residual prior mean of one model
+#'
+#' An empty string clears it. The model must already be initialised.
+#' Combining the spec with the ZBL or Morse prior mean is an error and
+#' leaves the previous mean in place.
+#' @param model A `gpr_model` handle.
+#' @param spec Potential name, or `NAME:key=value` parameters. `""` clears it.
+#' @return `model`, invisibly.
+#' @export
+model_set_prior_mean_potential <- function(model, spec) {
+  .Call("gpridge_model_set_prior_mean_potential", model, as.character(spec),
         PACKAGE = "gpridge")
   invisible(model)
 }

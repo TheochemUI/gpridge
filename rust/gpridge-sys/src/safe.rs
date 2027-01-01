@@ -2185,6 +2185,12 @@ impl Model {
         Ok(out)
     }
 
+    /// Rgpot potential used as the residual prior mean. Empty clears it.
+    pub fn set_prior_mean_potential(&mut self, spec: &str) -> Result<()> {
+        let c = to_cstring(spec)?;
+        check(unsafe { raw::gpr_model_set_prior_mean_potential(self.ptr, c.as_ptr()) })
+    }
+
     pub fn jitter(&self) -> Result<f64> {
         let mut out = 0.0f64;
         check(unsafe { raw::gpr_model_get_jitter(self.ptr, &mut out) })?;
@@ -2837,6 +2843,12 @@ pub fn set_linalg_threads(threads: i32) -> Result<()> {
 pub fn set_training_product(spec: &str) -> Result<()> {
     let c = to_cstring(spec)?;
     check(unsafe { raw::gpr_set_training_product(c.as_ptr()) })
+}
+
+/// Thread-local rgpot potential used as the residual prior mean.
+pub fn set_prior_mean_potential(spec: &str) -> Result<()> {
+    let c = to_cstring(spec)?;
+    check(unsafe { raw::gpr_set_prior_mean_potential(c.as_ptr()) })
 }
 
 pub fn training_product_configured() -> bool {

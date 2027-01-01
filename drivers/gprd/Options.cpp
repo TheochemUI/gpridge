@@ -134,13 +134,13 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
-    gp->setUseZBLPriorMean(cli.use_zbl_prior_mean);
+    gp->setPhysicalPriorMeans(cli.use_zbl_prior_mean, cli.use_ff_prior_mean,
+                             cli.gp_prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         cli.use_rigid_null_deflation, cli.principled_nugget);
     if (!cli.principled_nugget) gp->setPrincipledNugget(false);
     if (!cli.use_rigid_null_deflation) gp->setRigidNullDeflation(false);
     gp->setRigidNullDeflation(cli.use_rigid_null_deflation);
-    gp->setUseFFPriorMean(cli.use_ff_prior_mean);
     gp->setUseLsPrior(cli.ls_prior);
     gp->setUseLogNormalMagnPrior(cli.lognormal_magn_prior);
     if (!cli.gp_population_prior.empty()) {

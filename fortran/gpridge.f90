@@ -2399,6 +2399,19 @@ module gpridge
       integer(c_int) :: out
     end function
 
+    integer(c_int) function c_gpr_set_prior_mean_potential(spec) &
+        bind(C, name='gpr_set_prior_mean_potential')
+      import :: c_int, c_char
+      character(kind=c_char), intent(in) :: spec(*)
+    end function
+
+    integer(c_int) function c_gpr_model_set_prior_mean_potential(model, &
+        spec) bind(C, name='gpr_model_set_prior_mean_potential')
+      import :: c_ptr, c_int, c_char
+      type(c_ptr), value :: model
+      character(kind=c_char), intent(in) :: spec(*)
+    end function
+
     type(c_ptr) function c_gpr_potential_from_force_with_uncertainty(fn, &
         user_data) bind(C, name='gpr_potential_from_force_with_uncertainty')
       import :: c_ptr, c_funptr
@@ -2945,6 +2958,8 @@ module gpridge
     procedure :: get_rigid_null_deflation => gpmodel_get_rigid_null_deflation
     procedure :: set_fit_rows => gpmodel_set_fit_rows
     procedure :: get_fit_rows => gpmodel_get_fit_rows
+    procedure :: set_prior_mean_potential => &
+        gpmodel_set_prior_mean_potential
     procedure :: predict_energy_variance_interval => &
         gpmodel_predict_energy_variance_interval
     procedure :: noise_floor_report => gpmodel_noise_floor_report
@@ -3756,6 +3771,17 @@ contains
     rows = int(out_rows)
     call report_status(rc, ierr)
   end function
+
+  !> Rgpot potential used as the residual prior mean. An empty spec clears it.
+  subroutine gpmodel_set_prior_mean_potential(self, spec, ierr)
+    class(GPModel), intent(inout) :: self
+    character(len=*), intent(in) :: spec
+    integer, intent(out), optional :: ierr
+    integer(c_int) :: rc
+
+    rc = c_gpr_model_set_prior_mean_potential(self%handle, to_c_string(spec))
+    call report_status(rc, ierr)
+  end subroutine
 
   !> GPR_MODEL_GP or GPR_MODEL_TP
   function gpmodel_model_type(self) result(model_type)
@@ -4768,6 +4794,16 @@ contains
     integer, intent(out), optional :: stat
     character(len=*), intent(inout), optional :: errmsg
     call report_status(c_gpr_set_training_product(to_c_string(spec)), &
+        stat, errmsg)
+  end subroutine
+
+  !> Thread-local rgpot potential used as the residual prior mean.
+  !> An empty spec clears the choice.
+  subroutine gpr_set_prior_mean_potential(spec, stat, errmsg)
+    character(len=*), intent(in) :: spec
+    integer, intent(out), optional :: stat
+    character(len=*), intent(inout), optional :: errmsg
+    call report_status(c_gpr_set_prior_mean_potential(to_c_string(spec)), &
         stat, errmsg)
   end subroutine
 

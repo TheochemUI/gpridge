@@ -88,6 +88,8 @@ if mpmath_python.found()
 endif
 test_env.set('GPRIDGE_REQUIRE_MPMATH', '1')
 test_env.set('GPR_TEST_SOURCE_ROOT', meson.project_source_root())
+test_env.set('GPRN_BIN', meson.project_build_root() / 'gprn')
+test_env.set('GPRD_BIN', meson.project_build_root() / 'gprd')
 rgmin_abi_floor_pytest_probe = run_command(
     find_program('python3'),
     '-c',
@@ -1695,6 +1697,8 @@ test_array = [  #
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_zbl_mean', files('gpr/prior/ZBLPriorMeanTest.cpp')],
+    ['test_prior_potential_mean', files('gpr/prior/PotentialPriorMeanTest.cpp')],
+    ['test_resolved_params', files('gpr/cli/ResolvedParamsTest.cpp')],
     ['test_prior_morse_mean', files('gpr/prior/MorsePriorMeanTest.cpp')],
     ['test_prior_teng_baker', files('gpr/prior/TengPriorMeanBakerTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
@@ -2696,7 +2700,15 @@ foreach test : test_array
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) in ['test_rgpot_factory', 'test_capi_gaps', 'test_named_potential']
+    if test.get(0) == 'test_resolved_params'
+        runtime_dependencies += [gprn, gprd]
+    endif
+    if test.get(0) in [
+        'test_rgpot_factory',
+        'test_capi_gaps',
+        'test_named_potential',
+        'test_prior_potential_mean',
+    ]
         # Morse loads liblinkcell from the directory of librgpot.
         exe_depends += rgpot_neighbour_link_depends
     endif
@@ -2790,6 +2802,9 @@ foreach test : test_array
         # ASan and UBSan job, 409 to 883 s without optimization under gcov,
         # whose job multiplies this limit by 20.
         _case_timeout = unoptimized_build ? 150 : 60
+    elif test.get(0) == 'test_resolved_params'
+        # Two driver processes each build a band and write a record.
+        _case_timeout = 120
     elif test.get(0) in [
         'test_gpneb',
         'test_capi_hssvd_neb',

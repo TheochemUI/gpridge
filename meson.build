@@ -1564,6 +1564,8 @@ gpridge_sources = files(
     'gpr/optimization/LBFGS.cpp',
     'gpr/optimization/QuadraticFrame.cpp',
     'gpr/optimization/SketchedHessianH0.cpp',
+    'gpr/prior/PotentialPriorMean.cpp',
+    'gpr/cli/ResolvedParams.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
@@ -2461,6 +2463,7 @@ if get_option('with_tests') and _rgpot_builds_potserv
     )
 endif
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+_rgpot_version = rgpot_dep.version()
 # rgpot_dep carries -fopenmp from the cell-walk OpenMP dependency. The
 # umbrella library links that runtime itself. When this project is not using
 # OpenMP, drop the compile flags and take rgpot_dep_no_openmp, which keeps
@@ -3590,10 +3593,32 @@ if openblas_responses.length() > 0
     ]
 endif
 
+# Always the wrap's toml++, never an installed one: no release has the
+# parser fixes that the wrap pins.
+tomlplusplus_dep = subproject('tomlplusplus').get_variable(
+    'tomlplusplus_dep',
+)
+nlohmann_json_dep = dependency(
+    'nlohmann_json',
+    fallback: ['nlohmann_json', 'nlohmann_json_dep'],
+)
+
+configure_file(
+    input: 'gpr/cli/ResolvedSchema.h.in',
+    output: 'gpr_resolved_schema.h',
+    configuration: {
+        'RGPOT_VERSION': _rgpot_version,
+        'SCHEMA': fs.read('schema/resolved_params.schema.json'),
+    },
+)
+
 libgpridge = library(
     'gpridge',
     gpridge_sources,
-    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep,
+    dependencies: libgpridge_openblas_undefs + gpridge_deps + rgmin_link_dep + [
+        tomlplusplus_dep,
+        nlohmann_json_dep,
+    ],
     cpp_args: gpridge_args,
     cuda_args: gpridge_cuda_args,
     link_with: gpridge_link_with,
@@ -3739,15 +3764,6 @@ endif
 
 if get_option('use_capnp')
     subdir('schema')
-    # Always the wrap's toml++, never an installed one: no release has the
-    # parser fixes that the wrap pins.
-    tomlplusplus_dep = subproject('tomlplusplus').get_variable(
-        'tomlplusplus_dep',
-    )
-    nlohmann_json_dep = dependency(
-        'nlohmann_json',
-        fallback: ['nlohmann_json', 'nlohmann_json_dep'],
-    )
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
@@ -3822,6 +3838,7 @@ if build_drivers
     # compiling the driver a second time. (Not a static library, for the
     # reason given at ira_align_sources above.)
     gprd_driver_sources = files(
+        'drivers/gprd/ArgLines.cpp',
         'drivers/gprd/Cli.cpp',
         'drivers/gprd/Options.cpp',
         'drivers/gprd/Problem.cpp',
@@ -3829,6 +3846,7 @@ if build_drivers
         'drivers/gprd/Run.cpp',
         'drivers/gprd/Search.cpp',
         'drivers/gprd/Stencil.cpp',
+        'drivers/gprd/WriteResolved.cpp',
     )
     gprd = executable(
         'gprd',
@@ -3880,6 +3898,7 @@ if build_drivers
         'drivers/gprn/Output.cpp',
         'drivers/gprn/Run.cpp',
         'drivers/gprn/Setup.cpp',
+        'drivers/gprn/WriteResolved.cpp',
     ) + ira_align_sources
     gprn = executable(
         'gprn',

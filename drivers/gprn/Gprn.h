@@ -69,6 +69,7 @@
 #include "gpr/auxiliary/MinImage.h"
 #include "gpr/auxiliary/MlflowFileStore.h"
 #include "gpr/auxiliary/PairCutoff.h"
+#include "gpr/cli/ResolvedParams.h"
 #include "gpr/linalg/CompensatedSum.h"
 #include "gpr/linalg/LinalgThreads.h"
 #include "gpr/linalg/LocalExecutor.h"
@@ -181,6 +182,14 @@ void applyConfigFileToCliArgs(const gpr::io::UnifiedConfigMessage& msg,
 CliArgs parseCli(int argc, char** argv);
 
 std::vector<std::string> cliArgLines(const CliArgs& a);
+
+/// Every dumped field with the stage that set it.
+std::vector<gpr::cli::ResolvedField> resolvedCliFields(const CliArgs& cli,
+                                                       bool from_params);
+
+/// @brief Capture resolved band settings before the first evaluation.
+void prepareRecord(gpr::cli::DriverRecord& record, const CliArgs& cli,
+                   bool writer);
 
 void dumpCliArgs(const CliArgs& a);
 
@@ -318,6 +327,7 @@ private:
 };
 
 struct CliArgs {
+    std::set<std::string> supplied_fields;
     const char* gp_environment_types = nullptr;
     const char* gp_population_prior = nullptr;  // --gp-population-prior <file>
     const char* reactant_file = nullptr;        // --reactant r.con
@@ -651,6 +661,7 @@ struct CliArgs {
     bool use_zbl_prior_mean = false;        // --gp-zbl-prior-mean
     bool use_rigid_null_deflation = false;  // --gp-rigid-null-deflation
     bool use_ff_prior_mean = false;         // --gp-ff-prior-mean
+    std::string gp_prior_mean_potential;    // --gp-prior-mean-potential
     bool gp_learn_noise = false;            // --gp-learn-noise (NLML only)
     double gp_robust_nu = 0.0;              // --gp-robust-nu (0 = Gaussian)
     bool gp_fit_step_stop = true;           // --gp-fit-step-stop
