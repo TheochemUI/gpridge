@@ -104,14 +104,14 @@ TEST(ParameterText, NumbersAreReadWhole)
     for (const char* text: {"", "1.5", "0x10", "2147483648", "99999999999",
                             " 3", "3 ", "3a", "three"}) {
         SCOPED_TRACE(text);
-        expectNames(
-            refusal([&] { pot::parameterFromText<int>("n", text); }), "'n'");
+        expectNames(refusal([&] { pot::parameterFromText<int>("n", text); }),
+                    "'n'");
     }
-    for (const char* text: {"", " 2", "2 ", "2a", "1,5", "nan", "inf", "1e999",
-                            "e5"}) {
+    for (const char* text:
+         {"", " 2", "2 ", "2a", "1,5", "nan", "inf", "1e999", "e5"}) {
         SCOPED_TRACE(text);
-        expectNames(
-            refusal([&] { pot::parameterFromText<double>("x", text); }), "'x'");
+        expectNames(refusal([&] { pot::parameterFromText<double>("x", text); }),
+                    "'x'");
     }
 }
 
@@ -173,7 +173,8 @@ TEST(NamedPotential, ACompiledBackendTakesItsParameters)
     // Morse pair at its minimum r = re: the force vanishes and the energy is
     // -De (1 - exp(-a (cutoff - re)))^2 with the shift at the cutoff.
     auto potential = pot::makeNamedPotential(
-        {"morse", {{"De", "2"}, {"a", "1.5"}, {"re", "1.25"}, {"cutoff", "8"}}});
+        {"morse",
+         {{"De", "2"}, {"a", "1.5"}, {"re", "1.25"}, {"cutoff", "8"}}});
     const auto bottom = evaluatePair(potential, 1.25);
     const double wall = 1 - std::exp(-1.5 * (8 - 1.25));
     constexpr double eps = std::numeric_limits<double>::epsilon();
@@ -257,16 +258,17 @@ TEST(EngineSettings, ReachTheRequestOfTheirEngine)
     EXPECT_EQ(uma.spin, 2);
     EXPECT_EQ(uma.engine_dir, "/engines");
 
-    const auto cp2k = pot::engineRequestFromSettings(
-        "cp2k", {{"cp2k_eps_scf", "2e-7"},
-                 {"cp2k_max_scf", "31"},
-                 {"cp2k_outer_max_scf", "0"}});
+    const auto cp2k =
+        pot::engineRequestFromSettings("cp2k", {{"cp2k_eps_scf", "2e-7"},
+                                                {"cp2k_max_scf", "31"},
+                                                {"cp2k_outer_max_scf", "0"}});
     EXPECT_EQ(cp2k.cp2k_eps_scf, 2e-7);
     EXPECT_EQ(cp2k.cp2k_max_scf, 31);
     EXPECT_EQ(cp2k.cp2k_outer_max_scf, 0);
 
     const auto cpmd = pot::engineRequestFromSettings(
-        "cpmd", {{"cpmd_scf_max_iter", "77"}, {"cpmd_scf_convergence", "3e-6"}});
+        "cpmd",
+        {{"cpmd_scf_max_iter", "77"}, {"cpmd_scf_convergence", "3e-6"}});
     EXPECT_EQ(cpmd.cpmd_scf_max_iter, 77);
     EXPECT_EQ(cpmd.cpmd_scf_convergence, 3e-6);
 

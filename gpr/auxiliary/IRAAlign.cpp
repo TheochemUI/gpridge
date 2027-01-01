@@ -72,10 +72,12 @@ BondSet relabel(const BondSet& bonds, const std::vector<int>& permutation)
 
 // Map each reactant slot to a product atom of the same species. The rigid
 // frame is fixed before assignment. Only the distance sees periodicity.
-aux::EndpointAlignResult assignEndpoints(
-    const Eigen::VectorXd& reactant, const Eigen::VectorXd& product,
-    const Eigen::VectorXd& placed, const std::vector<int>& reactant_types,
-    const std::vector<int>& product_types, const double* cell = nullptr)
+aux::EndpointAlignResult assignEndpoints(const Eigen::VectorXd& reactant,
+                                         const Eigen::VectorXd& product,
+                                         const Eigen::VectorXd& placed,
+                                         const std::vector<int>& reactant_types,
+                                         const std::vector<int>& product_types,
+                                         const double* cell = nullptr)
 {
     aux::EndpointAlignResult res;
     res.available = true;
@@ -98,7 +100,8 @@ aux::EndpointAlignResult assignEndpoints(
     pairs.reference_index = rows.data();
     pairs.mobile_index = columns.data();
     pairs.distances = distances.data();
-    if (rgdesc_align_assign(&reference, &mobile, &config, &pairs) != RGDESC_OK) {
+    if (rgdesc_align_assign(&reference, &mobile, &config, &pairs) !=
+        RGDESC_OK) {
         res.error = -4;
         return res;
     }

@@ -15,8 +15,9 @@ void prepareRecord(gpr::cli::DriverRecord& record, const CliArgs& cli,
         gpr::cli::resolveFields(cliArgLines(cli), cliArgLines(CliArgs{}),
                                 cli.supplied_fields, record.replaying(),
                                 !cli.preset.empty()),
-        {cli.pos_file, cli.orient_file, cli.config_file, cli.gp_population_prior,
-         cli.model_path, cli.gp_init, cli.potential_params},
+        {cli.pos_file, cli.orient_file, cli.config_file,
+         cli.gp_population_prior, cli.model_path, cli.gp_init,
+         cli.potential_params},
         writer);
 }
 

@@ -327,15 +327,14 @@ private:
             std::vector<Eigen::Index> active_moving;
             active_moving.reserve(moving);
             for (std::size_t m = 0; m < moving; ++m) {
-                if (!full_jac
-                         .middleRows<3>(static_cast<Eigen::Index>(3 * m))
+                if (!full_jac.middleRows<3>(static_cast<Eigen::Index>(3 * m))
                          .isZero(0.0))
                     active_moving.push_back(static_cast<Eigen::Index>(m));
             }
             auto& jac = result.jacobians[c];
             auto& indices = result.support[c];
-            jac.resize(
-                static_cast<Eigen::Index>(3 * active_moving.size()), width);
+            jac.resize(static_cast<Eigen::Index>(3 * active_moving.size()),
+                       width);
             indices.reserve(3 * active_moving.size());
             Eigen::Index row = 0;
             for (const Eigen::Index m: active_moving) {

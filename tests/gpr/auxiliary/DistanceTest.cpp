@@ -898,7 +898,8 @@ TEST_F(DistanceTest, AssignmentMapsEachRowToItsColumn)
 {
     Eigen::MatrixXd costs(3, 3);
     costs << 5, 1, 7, 8, 9, 2, 3, 7, 6;
-    EXPECT_EQ(aux::solve_assignment_indices(costs), (std::vector<int>{1, 2, 0}));
+    EXPECT_EQ(aux::solve_assignment_indices(costs),
+              (std::vector<int>{1, 2, 0}));
     EXPECT_EQ(aux::solve_assignment_problem(costs), 6.0);
 
     const Eigen::MatrixXd rectangle = costs.leftCols(2);

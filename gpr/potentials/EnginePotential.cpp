@@ -1315,8 +1315,7 @@ PotentialWrapper EnginePotential::wrap(std::shared_ptr<EnginePotential> engine)
                     firstNonFinite(scratch_hv.data(), n_coord);
                 if (bad != static_cast<std::size_t>(-1)) {
                     throw std::domain_error(
-                        engine->library() +
-                        ": engine HVP output at element " +
+                        engine->library() + ": engine HVP output at element " +
                         std::to_string(bad) + " is not finite");
                 }
                 std::copy_n(scratch_hv.data(), n_coord, hv_out);

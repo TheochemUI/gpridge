@@ -665,24 +665,27 @@ int runGprn(int argc, char** argv)
             });
     };
 
-    gpr::cli::checkResidualMean(cli.gp_prior_mean_potential, cli.potential, [&] {
-        gpr::AtomsConfiguration frame;
-        const auto n = static_cast<Eigen::Index>(full_atomic_numbers.size());
-        frame.atomicNrs.resize(1, n);
-        for (Eigen::Index i = 0; i < n; ++i)
-            frame.atomicNrs(0, i) = full_atomic_numbers[static_cast<std::size_t>(i)];
-        frame.positions = full_reactant_positions.transpose();
-        if (reactant.has_cell)
-            std::copy(reactant.box.begin(), reactant.box.end(), frame.cell);
-        if (!moving_file_index.empty()) {
-            frame.is_frozen.setConstant(1, n, FROZEN_ATOM);
-            for (const auto i: moving_file_index)
-                frame.is_frozen(0, i) = MOVING_ATOM;
-        }
-        auto evaluator = potential_factory();
-        return gpr::priors::priorMeanRepeatsOracle(
-            frame, cli.gp_prior_mean_potential, cli.potential, evaluator);
-    });
+    gpr::cli::checkResidualMean(
+        cli.gp_prior_mean_potential, cli.potential, [&] {
+            gpr::AtomsConfiguration frame;
+            const auto n =
+                static_cast<Eigen::Index>(full_atomic_numbers.size());
+            frame.atomicNrs.resize(1, n);
+            for (Eigen::Index i = 0; i < n; ++i)
+                frame.atomicNrs(0, i) =
+                    full_atomic_numbers[static_cast<std::size_t>(i)];
+            frame.positions = full_reactant_positions.transpose();
+            if (reactant.has_cell)
+                std::copy(reactant.box.begin(), reactant.box.end(), frame.cell);
+            if (!moving_file_index.empty()) {
+                frame.is_frozen.setConstant(1, n, FROZEN_ATOM);
+                for (const auto i: moving_file_index)
+                    frame.is_frozen(0, i) = MOVING_ATOM;
+            }
+            auto evaluator = potential_factory();
+            return gpr::priors::priorMeanRepeatsOracle(
+                frame, cli.gp_prior_mean_potential, cli.potential, evaluator);
+        });
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
@@ -735,8 +738,8 @@ int runGprn(int argc, char** argv)
     if (band_is_packed) {
         const auto full_batch = config.batch_oracle;
         config.batch_oracle =
-            [full_batch, full_reactant_positions, moving_file_index](
-                const std::vector<Eigen::VectorXd>& positions)
+            [full_batch, full_reactant_positions,
+             moving_file_index](const std::vector<Eigen::VectorXd>& positions)
             -> std::vector<std::pair<double, Eigen::VectorXd>> {
             std::vector<Eigen::VectorXd> full_positions;
             full_positions.reserve(positions.size());
@@ -764,11 +767,10 @@ int runGprn(int argc, char** argv)
             return out;
         };
         const auto full_hvp = config.hvp_oracle;
-        config.hvp_oracle = [full_hvp, full_reactant_positions,
-                             moving_file_index](
-                                const Eigen::VectorXd& moving_pos,
-                                const Eigen::VectorXd& moving_dir)
-            -> Eigen::VectorXd {
+        config.hvp_oracle =
+            [full_hvp, full_reactant_positions, moving_file_index](
+                const Eigen::VectorXd& moving_pos,
+                const Eigen::VectorXd& moving_dir) -> Eigen::VectorXd {
             Eigen::VectorXd full_pos = full_reactant_positions;
             Eigen::VectorXd full_dir =
                 Eigen::VectorXd::Zero(full_reactant_positions.size());
@@ -1394,9 +1396,9 @@ int runGprn(int argc, char** argv)
                 bool hvp_ready = true;
                 if (config.has_hvp_oracle) {
                     Eigen::VectorXd flag(1);
-                    flag(0) =
-                        (writer_rank == 0 && config.has_hvp_oracle()) ? 1.0
-                                                                      : 0.0;
+                    flag(0) = (writer_rank == 0 && config.has_hvp_oracle())
+                                  ? 1.0
+                                  : 0.0;
                     hvp_ready =
                         gpr::neb::detail::broadcastRootVector(flag)(0) == 1.0;
                 }

@@ -2344,7 +2344,8 @@ endif
 # leaves no OpenMP flag or runtime on librgpot or its consumers.
 _rgpot_opts += [
     'use_openmp=' + (
-        (get_option('use_openmp') or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
+        (get_option('use_openmp')
+        or get_option('use_openmp_local_oracle')) ? 'true' : 'false'
     ),
 ]
 rgpot_engine_abi_stamp_source = files(
@@ -3120,7 +3121,9 @@ if sbom_enabled
     _cargo_crates = {'rgdesc': 'rgdesc-capi', 'rgconf': 'rgconf-c-abi'}
     foreach _name, _lib : _cargo_shared
         sbom_library_targets += _lib
-        sbom_library_specs += '@@'.join([_name, _name, _cargo_crates[_name], _lib.full_path()])
+        sbom_library_specs += '@@'.join(
+            [_name, _name, _cargo_crates[_name], _lib.full_path()],
+        )
     endforeach
     if rgsafemath_dep.type_name() == 'internal'
         _rgsafemath_lib = subproject('rgsafemath').get_variable('rgsafemath_lib')

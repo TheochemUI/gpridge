@@ -3261,10 +3261,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     const auto local_offset = [&](int i, int j) {
-        const int row = st.local_index_for_global(
-            i, st.block_size(), st.myrow(), st.nprow());
-        const int col = st.local_index_for_global(
-            j, st.block_size(), st.mycol(), st.npcol());
+        const int row = st.local_index_for_global(i, st.block_size(),
+                                                  st.myrow(), st.nprow());
+        const int col = st.local_index_for_global(j, st.block_size(),
+                                                  st.mycol(), st.npcol());
         return static_cast<std::size_t>(row) +
                static_cast<std::size_t>(col) * leading;
     };
@@ -3438,12 +3438,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             for (int i = n_keep; i < n; ++i) {
                 const bool energy_i = constant_update(i) != 0.0;
                 for (int j = 0; j <= i; ++j) {
-                    const bool energy_j = j >= n_keep && constant_update(j) != 0.0;
+                    const bool energy_j =
+                        j >= n_keep && constant_update(j) != 0.0;
                     if ((!energy_i && !energy_j) || !st.owns_global_entry(i, j))
                         continue;
                     double& entry = factor[local_offset(i, j)];
-                    entry = centeredEntry(entry, column, i, j, energy_i,
-                                          energy_j);
+                    entry =
+                        centeredEntry(entry, column, i, j, energy_i, energy_j);
                 }
             }
             linalg::prepareDistributedTiles(st);
@@ -4055,8 +4056,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         // of L contains just the pivot, so only the first column changes.
         for (Eigen::Index i = 0; i < k_eff; ++i)
             if (update(m_old + i) != 0.0) border_old(0, i) += L(0, 0);
-        left_block.noalias() += update.tail(k_eff) * update.head(m_old).transpose();
-        right_block.noalias() += update.tail(k_eff) * update.tail(k_eff).transpose();
+        left_block.noalias() +=
+            update.tail(k_eff) * update.head(m_old).transpose();
+        right_block.noalias() +=
+            update.tail(k_eff) * update.tail(k_eff).transpose();
         EigenMatrix factor = EigenMatrix::Zero(m_new, m_new);
         factor.topLeftCorner(m_old, m_old) = L;
         factor.bottomLeftCorner(k_eff, m_old) = border_old.transpose();

@@ -2661,8 +2661,8 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         applyCrossCovarianceFunction(
             grouped_x1, grouped_x2, grouped_ind1, derivatives1, grouped_ind2,
             derivatives2, *sexpat_cov_func, covariance, /*do_reduce=*/false);
-        addConstantCovarianceBlock(constant, grouped_ind1,
-                                   grouped_ind2, covariance);
+        addConstantCovarianceBlock(constant, grouped_ind1, grouped_ind2,
+                                   covariance);
         st.make_desc(m, n, desc);
         const int leading = desc[8];
         cov_dist.assign(static_cast<std::size_t>(leading) * st.local_cols(n),
@@ -2789,8 +2789,8 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                 const auto [obs_i, obs_j] = owned_tiles[k];
                 tiles.tileWith(obs_i, obs_j, evaluator, scratch, local_temp);
                 local_cov = (local_temp.array() + 0.0).matrix();
-                addConstantCovarianceBlock(constant, tile_ind1,
-                                           tile_ind2, local_cov);
+                addConstantCovarianceBlock(constant, tile_ind1, tile_ind2,
+                                           local_cov);
                 scatter_cross_tile(obs_i, obs_j, local_cov);
             }
         };
@@ -2829,8 +2829,8 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             // The serial assembly adds the kernel to a block of zeros and
             // constants. The same sum turns a negative zero into +0.
             tile_cov = (tile_temp.array() + 0.0).matrix();
-            addConstantCovarianceBlock(constant, tile_ind1,
-                                       tile_ind2, tile_cov);
+            addConstantCovarianceBlock(constant, tile_ind1, tile_ind2,
+                                       tile_cov);
             scatter_cross_tile(obs_i, obs_j, tile_cov);
         }
     }

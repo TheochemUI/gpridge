@@ -20,14 +20,15 @@
 #include "DistanceHwy.h"
 #endif
 
+#include <rgsafemath.h>
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
-#include <cstddef>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <map>
-#include <rgsafemath.h>
 #include <stdexcept>
 #include <vector>
 
@@ -267,7 +268,8 @@ namespace {
 
 // Eigen stores columns contiguously. Preserve the original row order even
 // for tied optima, where solving the transpose can select a different pair.
-double minimumAssignment(const Eigen::MatrixXd& costs, std::vector<int>* indices)
+double minimumAssignment(const Eigen::MatrixXd& costs,
+                         std::vector<int>* indices)
 {
     constexpr double failure = std::numeric_limits<double>::infinity();
     if (costs.rows() != costs.cols() ||

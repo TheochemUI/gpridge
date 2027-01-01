@@ -475,8 +475,8 @@ double LocalCartesianGP::fit(int max_iterations,
     if (!rollback && candidate.signal == sf2_ && candidate.length == ell_ &&
         candidate.factor.has_value() &&
         candidate.factor->dimension() == static_cast<std::size_t>(rows())) {
-        spd_factor_ = std::make_shared<safemath::SpdFactor>(
-            std::move(*candidate.factor));
+        spd_factor_ =
+            std::make_shared<safemath::SpdFactor>(std::move(*candidate.factor));
         acceptFactor();
     } else {
         condition();
@@ -623,10 +623,9 @@ double LocalCartesianGP::energyVariance(const Eigen::VectorXd& x) const
     double variance = pivot.value();
     double error = 0.0;
     if (variance < 0.0) {
-        const auto lower =
-            spd_factor_->lower(safemath::SpdFactor::col_major);
+        const auto lower = spd_factor_->lower(safemath::SpdFactor::col_major);
         const Eigen::Map<const Eigen::MatrixXd> L(lower.data(), v.size(),
-                                                   v.size());
+                                                  v.size());
         error = linalg::denseCholeskySchurRelativeError(L);
     }
     linalg::requireStablePosteriorVariance(variance, sf2_, error);

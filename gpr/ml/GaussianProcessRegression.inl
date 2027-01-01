@@ -198,7 +198,8 @@ GaussianProcessRegression::applyCovarianceFunction(
         // One rank owns each block together with its transpose.
         if (!serial_per_rank && _mpi_np > 1) {
             if (!do_reduce) return CovarianceAssemblyOwnership::Disjoint;
-            linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(), backend().mpi());
+            linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                           backend().mpi());
         }
 #else
         (void)do_reduce;
@@ -337,7 +338,8 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (do_reduce && _mpi_np > 1)
-        linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(), backend().mpi());
+        linalg::replicate_owned_values(Ktemp.data(), Ktemp.size(),
+                                       backend().mpi());
 #endif
 }
 

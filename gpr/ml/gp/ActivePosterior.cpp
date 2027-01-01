@@ -1991,8 +1991,8 @@ void GaussianProcessRegression::selectEnvironmentResidual(
     const double baseline_loo =
         state.posterior.negativeLogLeaveOneGeometryOut(count);
 #if defined(GPR_HAS_RGDESC)
-    const bool use_ace = environment_residual_descriptor_ ==
-                         EnvironmentResidualDescriptor::Ace;
+    const bool use_ace =
+        environment_residual_descriptor_ == EnvironmentResidualDescriptor::Ace;
     const auto descriptor = ActiveEnvironmentDescriptor::forConfiguration(
         atoms_config, 4.0, true,
         use_ace ? RgdescEnvironmentDescriptor::Kind::Ace

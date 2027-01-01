@@ -8623,7 +8623,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
-    gp.setPhysicalPriorMeans(config.use_zbl_prior_mean, config.use_ff_prior_mean,
+    gp.setPhysicalPriorMeans(config.use_zbl_prior_mean,
+                             config.use_ff_prior_mean,
                              config.prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         config.use_rigid_null_deflation, config.principled_nugget);

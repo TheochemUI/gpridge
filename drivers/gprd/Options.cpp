@@ -130,7 +130,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setPhysicalPriorMeans(cli.use_zbl_prior_mean, cli.use_ff_prior_mean,
-                             cli.gp_prior_mean_potential);
+                              cli.gp_prior_mean_potential);
     gpr::detail::validateRigidNullDeflationConfiguration(
         cli.use_rigid_null_deflation, cli.principled_nugget);
     if (!cli.principled_nugget) gp->setPrincipledNugget(false);

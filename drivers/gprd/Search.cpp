@@ -18,11 +18,12 @@ long executeDimerSearch(atmd::AtomicDimer& atomic_dimer,
                         std::array<double, 9>& validation_cell,
                         bool& oracle_stencil_ok)
 try {
-    gpr::cli::checkResidualMean(cli.gp_prior_mean_potential, cli.potential, [&] {
-        return gpr::priors::priorMeanRepeatsOracle(
-            atomic_dimer.atoms_config, cli.gp_prior_mean_potential,
-            cli.potential, potential);
-    });
+    gpr::cli::checkResidualMean(
+        cli.gp_prior_mean_potential, cli.potential, [&] {
+            return gpr::priors::priorMeanRepeatsOracle(
+                atomic_dimer.atoms_config, cli.gp_prior_mean_potential,
+                cli.potential, potential);
+        });
     // A stencil of an earlier search in this process certifies nothing here.
     lastMeasuredStencil() = MeasuredStencil{};
     atomic_dimer.setSecantHessianConfig(secantConfigFromCli(cli));

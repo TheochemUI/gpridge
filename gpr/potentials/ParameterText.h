@@ -57,9 +57,9 @@ inline std::invalid_argument unknownParameter(
     const std::string& owner, const std::string& key,
     const std::set<std::string>& known)
 {
-    std::string message = owner + " has no parameter '" + key + "'; it " +
-                          (known.empty() ? "takes no key=value parameters"
-                                         : "reads");
+    std::string message =
+        owner + " has no parameter '" + key + "'; it " +
+        (known.empty() ? "takes no key=value parameters" : "reads");
     const char* separator = " ";
     for (const auto& name: known) {
         message += separator + name;

@@ -323,8 +323,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     V = observationKernelDiagonal(image1.R, !translate);
 #ifndef GPR_LINALG_SCALAPACK
     if (translate) {
-        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind,
-                                      KK, false);
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                                      false);
         KK = permuteTrainingRows(KK);
         for (Eigen::Index j = 0; j < image1.R.rows(); ++j) {
             V(j) = difference(V(j), KK(0, j));

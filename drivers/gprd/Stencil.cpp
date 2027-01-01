@@ -416,9 +416,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                                  numbers.data(), F.data(), U.data(),
                                  cell.data());
             for (std::size_t k = 0; k < B; ++k) {
-                out[missing[k]] = {
-                    U[k], -Eigen::Map<const Eigen::VectorXd>(
-                              F.data() + k * stride, dof_size)};
+                out[missing[k]] = {U[k], -Eigen::Map<const Eigen::VectorXd>(
+                                             F.data() + k * stride, dof_size)};
             }
             return out;
         };
@@ -427,7 +426,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         batch_oracle ? &batch_oracle : nullptr;
     // full measures every coordinate. vibrational keeps the complement of
     // rigid motion, and a lone atom is measured in every coordinate either way.
-    // lanczos certifies the saddle index matrix-free with rgsaddle block-Lanczos.
+    // lanczos certifies the saddle index matrix-free with rgsaddle
+    // block-Lanczos.
     gpr::optim::VibrationalStencil stencil_mode =
         gpr::optim::VibrationalStencil::Full;
     if (!gpr::optim::parseVibrationalStencil(cli.vibrational_stencil,
@@ -444,16 +444,14 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const Eigen::Index dof = x.size();
         const Eigen::Index n_atoms = dof / 3;
         Eigen::VectorXd masses = Eigen::VectorXd::Ones(n_atoms);
-        if (atoms.atomic_masses.size() == n_atoms)
-            masses = atoms.atomic_masses;
+        if (atoms.atomic_masses.size() == n_atoms) masses = atoms.atomic_masses;
         const bool any_frozen = atoms.is_frozen.size() == n_atoms &&
                                 (atoms.is_frozen.array() != MOVING_ATOM).any();
         Eigen::VectorXi frozen_flags;
         if (any_frozen) {
             frozen_flags.resize(n_atoms);
             for (Eigen::Index i = 0; i < n_atoms; ++i)
-                frozen_flags(i) =
-                    atoms.is_frozen(0, i) != MOVING_ATOM ? 1 : 0;
+                frozen_flags(i) = atoms.is_frozen(0, i) != MOVING_ATOM ? 1 : 0;
         }
         const bool anchored = any_frozen || n_atoms == 1;
         const bool periodic = gpr::geometry::cellIsMicLattice(atoms.cell);
@@ -464,7 +462,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         if (raw_candidate != nullptr && raw_candidate->R.rows() >= 1 &&
             raw_candidate->R.cols() == dof && raw_candidate->G.rows() >= 1 &&
             raw_candidate->G.cols() == dof && raw_candidate->E.rows() >= 1 &&
-            raw_candidate->E.cols() >= 1 && raw_candidate->R.row(0).allFinite() &&
+            raw_candidate->E.cols() >= 1 &&
+            raw_candidate->R.row(0).allFinite() &&
             raw_candidate->G.row(0).allFinite() &&
             std::isfinite(raw_candidate->E(0, 0)) &&
             (raw_candidate->R.row(0).transpose().array() == x.array()).all()) {
@@ -490,7 +489,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             flag(0) = reuse ? 1.0 : 0.0;
             reuse = gpr::neb::detail::broadcastRootVector(flag)(0) == 1.0;
             if (reuse) {
-                center_grad = gpr::neb::detail::broadcastRootVector(center_grad);
+                center_grad =
+                    gpr::neb::detail::broadcastRootVector(center_grad);
                 Eigen::VectorXd evec(1);
                 evec(0) = center_energy;
                 center_energy = gpr::neb::detail::broadcastRootVector(evec)(0);
@@ -521,11 +521,11 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         }
         if (mode_hint.size() == dof)
             mode_hint = gpr::neb::detail::broadcastRootVector(mode_hint);
-        const Eigen::VectorXd* hint_ptr =
-            mode_hint.size() == dof && mode_hint.allFinite() &&
-                    mode_hint.norm() > 0.0
-                ? &mode_hint
-                : nullptr;
+        const Eigen::VectorXd* hint_ptr = mode_hint.size() == dof &&
+                                                  mode_hint.allFinite() &&
+                                                  mode_hint.norm() > 0.0
+                                              ? &mode_hint
+                                              : nullptr;
 
         std::vector<Eigen::VectorXd> rec_pos;
         std::vector<Eigen::VectorXd> rec_grad;
@@ -538,8 +538,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
         const auto force_fn = [&](const Eigen::VectorXd& point) {
             const Eigen::VectorXd p =
                 gpr::neb::detail::broadcastRootVector(point);
-            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
-                p, oracle, batch_ptr, cli.oracle_batch_chunk);
+            const auto observed =
+                gpr::neb::detail::evaluateOwnedOraclePositions(
+                    p, oracle, batch_ptr, cli.oracle_batch_chunk);
             if (!observed.complete(1)) return Eigen::VectorXd{};
             Eigen::VectorXd g = observed.gradient.row(0).transpose();
             rec_pos.push_back(p);
@@ -551,8 +552,9 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             [&](const Eigen::MatrixXd& points) -> Eigen::MatrixXd {
             const Eigen::MatrixXd P =
                 gpr::neb::detail::broadcastRootArray(points);
-            const auto observed = gpr::neb::detail::evaluateOwnedOraclePositions(
-                P, oracle, batch_ptr, cli.oracle_batch_chunk);
+            const auto observed =
+                gpr::neb::detail::evaluateOwnedOraclePositions(
+                    P, oracle, batch_ptr, cli.oracle_batch_chunk);
             if (!observed.complete(P.cols())) return {};
             for (Eigen::Index k = 0; k < P.cols(); ++k) {
                 rec_pos.push_back(P.col(k));
@@ -585,8 +587,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                     try {
                         ++local_calls;
                         local_hv = Eigen::VectorXd::Constant(
-                            p.size(),
-                            std::numeric_limits<double>::quiet_NaN());
+                            p.size(), std::numeric_limits<double>::quiet_NaN());
                         potential.hvp(static_cast<long>(numbers.size()),
                                       p.data(), numbers.data(), d.data(),
                                       local_hv.data(), cell.data());
@@ -619,8 +620,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 static_cast<std::size_t>(npts),
                 lanczos.measurement.measured ? char{1} : char{0});
             for (Eigen::Index k = 0; k < npts; ++k) {
-                stencil.positions.col(k) =
-                    rec_pos[static_cast<std::size_t>(k)];
+                stencil.positions.col(k) = rec_pos[static_cast<std::size_t>(k)];
                 stencil.observations.gradient.row(k) =
                     rec_grad[static_cast<std::size_t>(k)].transpose();
             }
@@ -637,8 +637,7 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 verdict->negative_pair_upper = m.curvatures(1) + m.resolution;
                 verdict->weak_lower_bound = m.curvatures(1) - m.resolution;
             }
-            const Eigen::VectorXd root =
-                gpr::optim::cartesianMassRoots(masses);
+            const Eigen::VectorXd root = gpr::optim::cartesianMassRoots(masses);
             const Eigen::Index k_modes = std::min<Eigen::Index>(
                 m.curvatures.size(), lanczos.modes.cols());
             if (k_modes > 0 && lanczos.modes.rows() == dof) {
@@ -692,7 +691,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
                 }
                 const Eigen::MatrixXd H_cart =
                     root.asDiagonal() * H_mw * root.asDiagonal();
-                verdict->cartesian_hessian = 0.5 * (H_cart + H_cart.transpose());
+                verdict->cartesian_hessian =
+                    0.5 * (H_cart + H_cart.transpose());
             }
             if (verdict->higher_order) {
                 if (m.step.size() == dof && m.step.allFinite() &&
@@ -756,7 +756,8 @@ bool measureDimerOracleStencil(const CliArgs& cli,
             const Eigen::VectorXd& masses = atoms.atomic_masses;
             // Frozen atoms hold the geometry and have no mode of their own,
             // whatever the stencil displaced.
-            const bool anchored = (atoms.is_frozen.array() != MOVING_ATOM).any();
+            const bool anchored =
+                (atoms.is_frozen.array() != MOVING_ATOM).any();
             const Eigen::MatrixXd moving =
                 anchored ? gpr::neb::oracleStencilDirections(
                                center, &atoms,

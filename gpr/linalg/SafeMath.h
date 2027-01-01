@@ -3036,8 +3036,8 @@ struct DppMapResult {
 
     Eigen::VectorXd diag_orig(static_cast<Eigen::Index>(n));
     for (std::size_t i = 0; i < n; ++i) {
-        const double v = kernel(static_cast<Eigen::Index>(i),
-                                static_cast<Eigen::Index>(i));
+        const double v =
+            kernel(static_cast<Eigen::Index>(i), static_cast<Eigen::Index>(i));
         if (!std::isfinite(v) || v < 0.0) {
             throw PivotBreakdown(i);
         }
@@ -3105,9 +3105,8 @@ struct DppMapResult {
         log_gains.push_back(lg);
     }
 
-    out.log_det = log_gains.empty()
-                      ? 0.0
-                      : sum2(log_gains.data(), log_gains.size());
+    out.log_det =
+        log_gains.empty() ? 0.0 : sum2(log_gains.data(), log_gains.size());
     return out;
 }
 

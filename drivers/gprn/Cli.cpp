@@ -321,21 +321,17 @@ CliArgs parseCli(int argc, char** argv)
     };
     auto strOpt = [&](const char* name, std::string& field) {
         parser.add(Option(name).argName("VALUE").handler(
-            [&field, toStr](std::string_view v) {
-                field = toStr(v);
-            }));
+            [&field, toStr](std::string_view v) { field = toStr(v); }));
     };
     auto cstrOpt = [&](const char* name, const char*& field) {
-        parser.add(Option(name).argName("VALUE").handler(
-            [&field](std::string_view v) {
+        parser.add(
+            Option(name).argName("VALUE").handler([&field](std::string_view v) {
                 str_storage.emplace_back(v);
                 field = str_storage.back().c_str();
             }));
     };
     auto flagFalse = [&](const char* name, bool& field) {
-        parser.add(Option(name).handler([&field] {
-            field = false;
-        }));
+        parser.add(Option(name).handler([&field] { field = false; }));
     };
 
     parser.add(Option("--help", "-h").handler([&] {
@@ -364,18 +360,15 @@ CliArgs parseCli(int argc, char** argv)
         a.verbose = true;
         a.quiet = false;
     }));
-    parser.add(Option("--dump-cli-args").handler([&] {
-        a.dump_cli_args = true;
-    }));
+    parser.add(
+        Option("--dump-cli-args").handler([&] { a.dump_cli_args = true; }));
     // The run reads the record before parseCli. Reaching this handler means
     // the file was not the whole command.
     parser.add(Option("--params").argName("FILE").handler([](std::string_view) {
         std::cerr << "Error: --params FILE is the whole command\n";
         std::exit(1);
     }));
-    parser.add(Option("--no-cite").handler([&] {
-        a.no_cite = true;
-    }));
+    parser.add(Option("--no-cite").handler([&] { a.no_cite = true; }));
 
     // -- NEB core --
     cstrOpt("--gp-environment-types", a.gp_environment_types);

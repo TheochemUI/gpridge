@@ -1637,7 +1637,8 @@ TEST(TomlConfigLoader, RgconfResolvesCanonicalDefaultsAndAliases)
 
 TEST(TomlConfigLoader, BandVibrationalStencilLanczosRoundTrips)
 {
-    const auto path = writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
+    const auto path =
+        writeTempToml("[band]\nvibrational_stencil = \"lanczos\"\n");
     capnp::MallocMessageBuilder message;
     ASSERT_NO_THROW(gpr::io::loadInputParametersFromToml(path, message));
     std::remove(path.c_str());

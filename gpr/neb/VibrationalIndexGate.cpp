@@ -219,12 +219,10 @@ rgsaddle_status_t projectedLanczosSurfaceCallback(
     void* user, rgsaddle_surface_request_t* req) noexcept
 {
     auto* ctx = static_cast<ProjectedLanczosCtx*>(user);
-    const bool has_force =
-        ctx != nullptr && ctx->force != nullptr &&
-        static_cast<bool>(*ctx->force);
-    const bool has_batch =
-        ctx != nullptr && ctx->force_batch != nullptr &&
-        static_cast<bool>(*ctx->force_batch);
+    const bool has_force = ctx != nullptr && ctx->force != nullptr &&
+                           static_cast<bool>(*ctx->force);
+    const bool has_batch = ctx != nullptr && ctx->force_batch != nullptr &&
+                           static_cast<bool>(*ctx->force_batch);
     if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis || !ctx->g0_vib ||
         (!has_force && !has_batch) || !req || !req->positions ||
         !req->energies || !req->gradients || req->n_images <= 0 ||
@@ -322,12 +320,11 @@ int projectedLanczosHvpBatchCallback(void* user, int64_t n_dirs, int64_t n_dof,
                                      double* actions) noexcept
 {
     auto* ctx = static_cast<ProjectedLanczosCtx*>(user);
-    const bool has_oracle_hvp =
-        ctx != nullptr && ctx->hvp_oracle != nullptr &&
-        static_cast<bool>(*ctx->hvp_oracle);
-    const bool has_batch_hvp =
-        ctx != nullptr && ctx->hvp_batch_oracle != nullptr &&
-        static_cast<bool>(*ctx->hvp_batch_oracle);
+    const bool has_oracle_hvp = ctx != nullptr && ctx->hvp_oracle != nullptr &&
+                                static_cast<bool>(*ctx->hvp_oracle);
+    const bool has_batch_hvp = ctx != nullptr &&
+                               ctx->hvp_batch_oracle != nullptr &&
+                               static_cast<bool>(*ctx->hvp_batch_oracle);
     if (!ctx || !ctx->center || !ctx->inv_root || !ctx->basis ||
         (ctx->hvp_gp == nullptr && !has_oracle_hvp && !has_batch_hvp) ||
         n_dirs < 0 || n_dof < 1 || position == nullptr)
@@ -500,12 +497,11 @@ LanczosIndexResult measureLanczosIndex(
         out.reason = "no vibrational coordinates";
         return result;
     }
-    const bool use_oracle_hvp_batch =
-        hvp_gp == nullptr && hvp_batch_oracle != nullptr &&
-        static_cast<bool>(*hvp_batch_oracle);
-    const bool use_oracle_hvp =
-        hvp_gp == nullptr && hvp_oracle != nullptr &&
-        static_cast<bool>(*hvp_oracle);
+    const bool use_oracle_hvp_batch = hvp_gp == nullptr &&
+                                      hvp_batch_oracle != nullptr &&
+                                      static_cast<bool>(*hvp_batch_oracle);
+    const bool use_oracle_hvp = hvp_gp == nullptr && hvp_oracle != nullptr &&
+                                static_cast<bool>(*hvp_oracle);
     const bool use_hvp =
         hvp_gp != nullptr || use_oracle_hvp_batch || use_oracle_hvp;
     const bool has_force = static_cast<bool>(force);
@@ -709,7 +705,8 @@ LanczosIndexResult measureLanczosIndex(
         (out.pass && n_vib > 1 && out.positive == 0)) {
         out.pass = false;
         out.unresolved = std::max(1, out.unresolved);
-        out.reason = "block-Lanczos returned an incomplete vibrational spectrum";
+        out.reason =
+            "block-Lanczos returned an incomplete vibrational spectrum";
         return result;
     }
     if (!report.converged) {
@@ -887,8 +884,8 @@ VibrationalIndexDecision decideVibrationalIndex(
         }
         const auto lanczos = detail::measureLanczosIndex(
             x, frame.masses, stencil_step, move, force_fn, gradient_ptr,
-            frame.frozenMask(), hint_ptr, nullptr, frame.periodic, frame.anchored,
-            root_hvp ? &root_hvp : nullptr, &force_batch_fn,
+            frame.frozenMask(), hint_ptr, nullptr, frame.periodic,
+            frame.anchored, root_hvp ? &root_hvp : nullptr, &force_batch_fn,
             root_hvp_batch ? &root_hvp_batch : nullptr);
         const auto& measured = lanczos.measurement;
         if (!measured.measured) return decision;
@@ -1342,8 +1339,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                 const Eigen::VectorXd* seed =
                     mode_hint.size() == x.size() ? &mode_hint : nullptr;
                 const auto surrogate = detail::measureLanczosIndex(
-                    x, frame.masses, step, step, {}, gradient, frame.frozenMask(),
-                    seed, gp, frame.periodic, frame.anchored);
+                    x, frame.masses, step, step, {}, gradient,
+                    frame.frozenMask(), seed, gp, frame.periodic,
+                    frame.anchored);
                 if (surrogate.measurement.measured &&
                     surrogate.measurement.negative >= 1 &&
                     surrogate.modes.rows() == x.size() &&
@@ -1356,11 +1354,11 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             // An empty tangent or an unresolved surrogate mode can be
             // local to one rank. Broadcast the root's size in either case.
             mode_hint = detail::broadcastRootVector(mode_hint);
-            const Eigen::VectorXd* hint_ptr =
-                mode_hint.size() == x.size() && mode_hint.allFinite() &&
-                        mode_hint.norm() > 0.0
-                    ? &mode_hint
-                    : nullptr;
+            const Eigen::VectorXd* hint_ptr = mode_hint.size() == x.size() &&
+                                                      mode_hint.allFinite() &&
+                                                      mode_hint.norm() > 0.0
+                                                  ? &mode_hint
+                                                  : nullptr;
             NEBHvpOracle root_hvp;
             NEBHvpBatchOracle root_hvp_batch;
             if (config.hvp_oracle || config.hvp_batch_oracle) {
@@ -1408,10 +1406,9 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
             stencil = CartesianOracleStencil{};
             stencil.displacement = step;
             stencil.center_reused = reuse;
-            stencil.wall_seconds =
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t0)
-                    .count();
+            stencil.wall_seconds = std::chrono::duration<double>(
+                                       std::chrono::steady_clock::now() - t0)
+                                       .count();
             const Eigen::Index npts = static_cast<Eigen::Index>(rec_pos.size());
             if (npts > 0) {
                 stencil.positions.resize(x.size(), npts);

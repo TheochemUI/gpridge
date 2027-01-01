@@ -2,10 +2,9 @@
 // Copyright (c) gpridge developers
 // See LICENSE for details.
 
-#include "IRAAlign.h"
-
 #include <limits>
 
+#include "IRAAlign.h"
 #include "LebedevLaikov.h"
 #include "RgdescAlignment.h"
 
@@ -17,8 +16,8 @@ bool fitFrame(const Eigen::VectorXd& reference, const Eigen::VectorXd& mobile,
               rgdesc_align_fit_t& fit)
 {
     const Eigen::Index n = reference.size();
-    if (n == 0 || n != mobile.size() || n % 3 != 0 ||
-        !reference.allFinite() || !mobile.allFinite())
+    if (n == 0 || n != mobile.size() || n % 3 != 0 || !reference.allFinite() ||
+        !mobile.allFinite())
         return false;
     const auto target = detail::alignmentCloud(reference);
     const auto source = detail::alignmentCloud(mobile);

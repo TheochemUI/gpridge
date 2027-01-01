@@ -1861,8 +1861,8 @@ bool AtomicDimer::recordAnalyticModeCertificate(
             perp = physical * (physical.transpose() * perp);
     }
     const double torque =
-        2.0 * gpr::safemath::blueNorm2(
-                  perp.data(), static_cast<std::size_t>(perp.size()));
+        2.0 * gpr::safemath::blueNorm2(perp.data(),
+                                       static_cast<std::size_t>(perp.size()));
     gpr::neb::RgsaddleClient::requireCompatible();
     double angle = std::numeric_limits<double>::quiet_NaN();
     if (rgsaddle_dimer_trial_angle(torque, curvature, &angle) != RGSADDLE_OK ||
@@ -2034,9 +2034,9 @@ bool AtomicDimer::refineMeasuredMode(const gpr::Observation& midpoint,
         const Eigen::VectorXd last_action =
             last_measured_mode_action_.size() == dimension
                 ? last_measured_mode_action_
-                : (actions.cols() > 0 ? Eigen::VectorXd(actions.col(
-                                            actions.cols() - 1))
-                                      : Eigen::VectorXd::Zero(dimension));
+                : (actions.cols() > 0
+                       ? Eigen::VectorXd(actions.col(actions.cols() - 1))
+                       : Eigen::VectorXd::Zero(dimension));
         const Eigen::VectorXd direction =
             gpr::optim::measuredModeExpansion(basis, physical, last_action);
         if (direction.size()) {
@@ -3072,10 +3072,9 @@ bool AtomicDimer::bindOrderOneSellaSession(
         return false;
 
     double seed_curvature = curvature_seed;
-    const bool valid_mode_seed = mode_seed != nullptr &&
-                                 mode_seed->size() == start.size() &&
-                                 mode_seed->allFinite() &&
-                                 mode_seed->norm() > 0.0;
+    const bool valid_mode_seed =
+        mode_seed != nullptr && mode_seed->size() == start.size() &&
+        mode_seed->allFinite() && mode_seed->norm() > 0.0;
     // Probe analytic GP HVP once before registering the callback; backends
     // without mean-Hessian support or models whose observation dimension does
     // not match this coordinate vector stay on Sella's finite-difference path.
@@ -3093,8 +3092,7 @@ bool AtomicDimer::bindOrderOneSellaSession(
         try {
             hvp_ready = gpr_model->calculateMeanHessianVectorDispatched(
                             at_start, probe_dir, probe_hv) &&
-                        probe_hv.size() == start.size() &&
-                        probe_hv.allFinite();
+                        probe_hv.size() == start.size() && probe_hv.allFinite();
         } catch (const std::exception&) {
             hvp_ready = false;
         }
@@ -6058,7 +6056,8 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
         // RgSellaSaddle owns its internal geometry state; if the measured
         // trust radius clips R_new, stop this inner phase at the clipped
         // geometry rather than continuing from the unclipped session state.
-        const bool measured_boundary = limitMeasuredTrial(middle_point.R, R_new);
+        const bool measured_boundary =
+            limitMeasuredTrial(middle_point.R, R_new);
 
         {
             const gpr::Coord* preceding_ptr =
@@ -7742,10 +7741,9 @@ bool AtomicDimer::certifyStoppedForce(pot::PotentialWrapper& potential,
             if (center_held)
                 center_grad = middle_point_final.G.row(0).transpose();
             Eigen::VectorXd mode_hint;
-            const bool has_hint = orient_final.rows() == 1 &&
-                                  orient_final.cols() == dof &&
-                                  orient_final.allFinite() &&
-                                  orient_final.row(0).norm() > 0.0;
+            const bool has_hint =
+                orient_final.rows() == 1 && orient_final.cols() == dof &&
+                orient_final.allFinite() && orient_final.row(0).norm() > 0.0;
             if (has_hint)
                 mode_hint = orient_final.row(0).transpose().normalized();
             const gpr::Index_t before = getNumEvaluations();
@@ -8972,7 +8970,8 @@ bool AtomicDimer::evaluateAccurateHvp(const Eigen::VectorXd& moving_pos,
         Eigen::VectorXd full_hv = Eigen::VectorXd::Constant(
             full_dim, std::numeric_limits<double>::quiet_NaN());
         try {
-            gpr::ScopedPhaseTimer oracle_timer(gpr::PhaseTimers::oracle_seconds);
+            gpr::ScopedPhaseTimer oracle_timer(
+                gpr::PhaseTimers::oracle_seconds);
             potential.hvp(static_cast<long>(num_atoms), full_pos.data(),
                           atoms_config.atomicNrs.data(), full_dir.data(),
                           full_hv.data(), box);
@@ -9568,9 +9567,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                  dimer_sep)
                            : Eigen::VectorXd::Zero(middle_point.R.cols()));
             const bool can_expand =
-                gpr::optim::measuredModeExpansion(
-                    measured_rotation_basis_, measured_rotation_physical_,
-                    latest_action)
+                gpr::optim::measuredModeExpansion(measured_rotation_basis_,
+                                                  measured_rotation_physical_,
+                                                  latest_action)
                     .size() > 0;
             const bool negative_curvature =
                 std::isfinite(curvature) && curvature < 0.0;

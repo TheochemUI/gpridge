@@ -143,13 +143,14 @@ public:
     /// @brief Fill default block-Lanczos saddle-index check controls.
     int saddleCheckDefault(rgsaddle_saddle_check_t* out) const;
     /// @brief Certify one geometry with block-Lanczos and optional Ritz modes.
-    int saddleIndexWithModes(
-        const rgsaddle_saddle_check_t* check, int64_t n_atoms,
-        const double* position, const double* gradient, const double* mode,
-        const uint8_t* fixed, rgsaddle_surface_fn surface, void* user,
-        rgsaddle_minmode_hvp_fn hvp, void* hvp_user,
-        rgsaddle_saddle_index_t* out, double* curvatures, int64_t capacity,
-        double* modes, int64_t mode_capacity) const;
+    int saddleIndexWithModes(const rgsaddle_saddle_check_t* check,
+                             int64_t n_atoms, const double* position,
+                             const double* gradient, const double* mode,
+                             const uint8_t* fixed, rgsaddle_surface_fn surface,
+                             void* user, rgsaddle_minmode_hvp_fn hvp,
+                             void* hvp_user, rgsaddle_saddle_index_t* out,
+                             double* curvatures, int64_t capacity,
+                             double* modes, int64_t mode_capacity) const;
     /// @brief Certify one geometry with batched block-Lanczos surface requests
     /// and/or a batched analytic HVP callback (ABI minor 88).
     int saddleIndexWithModesBatched(

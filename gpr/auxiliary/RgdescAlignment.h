@@ -4,11 +4,12 @@
 
 #pragma once
 
+#include <rgdesc.h>
+
 #include <Eigen/Core>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <rgdesc.h>
 
 #include "MinImage.h"
 

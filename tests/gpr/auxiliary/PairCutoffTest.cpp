@@ -973,10 +973,9 @@ TEST(PairCutoffTest, FittedHessianFollowsTheNearestImagesOfASkewCell)
         for (Eigen::Index column = 0; column < 6; ++column)
             step = std::min(step, derivatives::finiteDifferenceCoordinateStep(
                                       x, column, fine));
-        const double tolerance =
-            kFiniteDifferenceSafety *
-            ((fine_hessian - coarse_hessian).norm() / 3.0 +
-             kEpsilon * force_at_x.norm() / step);
+        const double tolerance = kFiniteDifferenceSafety *
+                                 ((fine_hessian - coarse_hessian).norm() / 3.0 +
+                                  kEpsilon * force_at_x.norm() / step);
         ASSERT_LT(tolerance, 1e-4 * hessian.norm());
         EXPECT_LE((hessian - fine_hessian).norm(), tolerance);
         EXPECT_LE((hessian - hessian.transpose()).norm(),

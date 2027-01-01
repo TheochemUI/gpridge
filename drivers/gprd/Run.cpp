@@ -277,8 +277,9 @@ int runGprd(int argc, char** argv)
                 pot::recordEngineProvenance(engine_report);
             }
             auto potential = pot::EnginePotential::wrap(engine);
-            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
-                                              validation_cell, oracle_stencil_ok);
+            driver_calls =
+                executeDimerSearch(atomic_dimer, potential, cli,
+                                   validation_cell, oracle_stencil_ok);
         } else {
 #ifdef USE_CAPNP
             if (native_request.potential == "nwchem" &&
@@ -310,8 +311,9 @@ int runGprd(int argc, char** argv)
                 pot::makeRgpotPotential(native_request);
             auto potential =
                 pot::PotentialWrapper::from_rgpot(std::move(backend));
-            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
-                                              validation_cell, oracle_stencil_ok);
+            driver_calls =
+                executeDimerSearch(atomic_dimer, potential, cli,
+                                   validation_cell, oracle_stencil_ok);
         }
     } else {
         if (cli.potential_set) {
@@ -338,8 +340,9 @@ int runGprd(int argc, char** argv)
         gprd::detail::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         try {
-            driver_calls = executeDimerSearch(atomic_dimer, potential, cli,
-                                              validation_cell, oracle_stencil_ok);
+            driver_calls =
+                executeDimerSearch(atomic_dimer, potential, cli,
+                                   validation_cell, oracle_stencil_ok);
         } catch (const std::exception& ex) {
             std::cerr << "Error: potential evaluation failed: " << ex.what()
                       << '\n';

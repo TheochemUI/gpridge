@@ -1669,8 +1669,8 @@ struct ActiveLearningSession {
                           std::greater<>());
                 for (const Eigen::Index row: removed_rows)
                     erase_row(row);
-                pending = std::max<Eigen::Index>(
-                    0, training_obs.R.rows() - max_rows);
+                pending =
+                    std::max<Eigen::Index>(0, training_obs.R.rows() - max_rows);
             }
         }
         if (pending > 0) {

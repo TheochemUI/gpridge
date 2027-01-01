@@ -40,8 +40,7 @@ std::map<std::string, std::string> parsePotentialParameters(
             if (close == end) throw refused("has an open quote");
             length = equals + 1 + close + 1;
             value = value.substr(1, close - 1);
-            if (length < rest.size() &&
-                separators.find(rest[length]) == end)
+            if (length < rest.size() && separators.find(rest[length]) == end)
                 throw refused("continues after its closing quote");
         } else {
             value = value.substr(0, value.find_first_of(separators));

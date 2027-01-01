@@ -53,8 +53,8 @@ std::string& threadPriorMeanPotential();
 #include "../bo/ParameterSearch.h"
 #include "../bo/ScalarSurrogate.h"
 #include "../linalg/LinalgThreads.h"
-#include "../linalg/TileParallel.h"
 #include "../linalg/TeamFactor.h"
+#include "../linalg/TileParallel.h"
 #include "../linalg/TrainingProduct.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/HessianSurrogate.h"
@@ -5440,7 +5440,7 @@ gpr_potential_t gpr_potential_from_name(const char* name,
     auto potential = pot::makeNamedPotential(
         {name, pot::parsePotentialParameters(parameters ? parameters : "")});
     auto handle = std::make_unique<gpr_potential_s>(std::move(potential),
-                                                     make_oracle_flag());
+                                                    make_oracle_flag());
     return publish_handle(live_handles().potentials, std::move(handle));
     GPR_CATCH_NULL
 }

@@ -1621,9 +1621,11 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
 TEST(GprdCliTest, ClassicProfileKeepsExplicitLocalWindows)
 {
     std::vector<const char*> flags = {
-        "gprd", "--pos", "pos.con", "--gp-model-profile", "gprd_zbl",
-        "--gp-hssvd-local-active-set-size", "7",
-        "--gp-hssvd-local-posterior-active-set-size", "128"};
+        "gprd",     "--pos",
+        "pos.con",  "--gp-model-profile",
+        "gprd_zbl", "--gp-hssvd-local-active-set-size",
+        "7",        "--gp-hssvd-local-posterior-active-set-size",
+        "128"};
     std::vector<char*> argv;
     for (auto flag: flags)
         argv.push_back(const_cast<char*>(flag));
@@ -1765,8 +1767,7 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
     if (hvp) {
         potential.setHvp([&actual, hvp = std::move(hvp)](
                              long n, const double* R, const int* Z,
-                             const double* dir, double* hv,
-                             const double* box) {
+                             const double* dir, double* hv, const double* box) {
             ++actual;
             hvp(n, R, Z, dir, hv, box);
         });
@@ -3904,10 +3905,8 @@ TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)
     EXPECT_TRUE(enabled.useSellaInternal());
 
     std::array<char*, 5> false_argv = {
-        const_cast<char*>("gprd"),
-        const_cast<char*>("--pos"),
-        const_cast<char*>("pos.con"),
-        const_cast<char*>("--use-sella-internal"),
+        const_cast<char*>("gprd"),    const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"), const_cast<char*>("--use-sella-internal"),
         const_cast<char*>("false"),
     };
     const auto false_cli = parseCli(false_argv.size(), false_argv.data());
