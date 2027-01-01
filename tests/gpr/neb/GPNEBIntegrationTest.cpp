@@ -15,8 +15,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/ParameterDefaults.h"
@@ -1952,13 +1952,13 @@ TEST(GPNEBTest, StoppedLocalBandPredictsFromTheLastBatch)
     config.verbose = false;
     config.force_stop_certificate = false;
     std::vector<Eigen::VectorXd> rows;
-    config.gp_local_row_probe =
-        [&](const auto&, const auto& live) { rows = live; };
-    config.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(
-        0.5, [&] {
-            return gpr::WallClockLimit::Clock::time_point{} +
-                   std::chrono::seconds(rows.empty() ? 0 : 1);
-        });
+    config.gp_local_row_probe = [&](const auto&, const auto& live) {
+        rows = live;
+    };
+    config.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(0.5, [&] {
+        return gpr::WallClockLimit::Clock::time_point{} +
+               std::chrono::seconds(rows.empty() ? 0 : 1);
+    });
     const auto result = gpNEB(mb_oracle, start, finish, 7, config, &session);
     ASSERT_NE(result.path, nullptr);
     ASSERT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
