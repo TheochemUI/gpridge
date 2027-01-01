@@ -14,6 +14,7 @@ documentation = "https://gpridge.rgoswami.me/reference/bindings/rust.html"
 repository = "https://github.com/TheochemUI/gpridge"
 links = "gpridge"
 build = "build.rs"
+autotests = false
 categories = ["external-ffi-bindings", "science"]
 keywords = [
     "gpridge",
@@ -34,3 +35,11 @@ libloading = { version = "0.8", optional = true }
 [build-dependencies]
 bindgen = "=0.70.1"
 pkg-config = "=0.3.31"
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"
+
+[[test]]
+name = "header_resolver"
+path = "tests/header_resolver.rs"
