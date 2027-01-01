@@ -2390,7 +2390,8 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
     if (total_sigma2 == 0.0) {
         for (Eigen::Index i = 0; i < training_channels.size(); ++i) {
             if (training_channels(i) < 0) continue;
-            const double noise = observation_noise ? (*observation_noise)(i) : 0.0;
+            const double noise =
+                observation_noise ? (*observation_noise)(i) : 0.0;
             if (!std::isfinite(noise) || noise < 0.0) return false;
             VarEG_R(i) = noise;
             if (replaced) (*replaced)[static_cast<std::size_t>(i)] = 1;
@@ -2479,7 +2480,8 @@ void applyLatentTrainingBlock(const StableBasisND& basis,
         for (Eigen::Index col = 0; col < right_channels.size(); ++col)
             if (right_channels(col) >= 0) covariance.col(col).setZero();
         if (replaced_diagonal)
-            for (Eigen::Index i = 0; i < std::min(covariance.rows(), covariance.cols()); ++i)
+            for (Eigen::Index i = 0;
+                 i < std::min(covariance.rows(), covariance.cols()); ++i)
                 if (training_channels(i) >= 0 || right_channels(i) >= 0)
                     (*replaced_diagonal)[static_cast<std::size_t>(i)] = 1;
         return;
