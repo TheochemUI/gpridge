@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
 
 #include "../../backend/Macros.h"
@@ -32,6 +33,8 @@ namespace gpr::linalg {
 /// lower than -4*eps*sigma2. The constant does not grow with the number
 /// of training rows.
 inline constexpr int kStablePosteriorVarianceRoundoffUlps = 4;
+inline constexpr double kCompensatedVarianceAllowance =
+    kStablePosteriorVarianceRoundoffUlps * std::numeric_limits<double>::epsilon();
 
 /// @brief Raised when a stable posterior variance is not finite, is
 /// materially negative, or its operands do not match.
@@ -86,10 +89,8 @@ public:
 [[nodiscard]] inline bool acceptStablePosteriorVariance(
     double& variance, double signal_variance) noexcept
 {
-    return acceptStablePosteriorVariance(
-        variance, signal_variance,
-        static_cast<double>(kStablePosteriorVarianceRoundoffUlps) *
-            std::numeric_limits<double>::epsilon());
+    return acceptStablePosteriorVariance(variance, signal_variance,
+                                         kCompensatedVarianceAllowance);
 }
 
 /// @brief Accept every entry of a stable posterior variance vector.
@@ -113,18 +114,22 @@ inline void requireStablePosteriorVariance(double& variance,
                                            double signal_variance,
                                            double relative_allowance)
 {
-    if (!acceptStablePosteriorVariance(variance, signal_variance,
-                                       relative_allowance))
-        throw StableVarianceError(
-            "stable posterior variance is not finite and nonnegative");
+    if (acceptStablePosteriorVariance(variance, signal_variance,
+                                      relative_allowance))
+        return;
+    std::ostringstream reason;
+    reason.precision(std::numeric_limits<double>::max_digits10);
+    reason << "posterior variance rejected (variance=" << variance
+           << ", signal=" << signal_variance
+           << ", relative allowance=" << relative_allowance << ')';
+    throw StableVarianceError(reason.str());
 }
 
 inline void requireStablePosteriorVariance(double& variance,
                                            double signal_variance)
 {
-    if (!acceptStablePosteriorVariance(variance, signal_variance))
-        throw StableVarianceError(
-            "stable posterior variance is not finite and nonnegative");
+    requireStablePosteriorVariance(variance, signal_variance,
+                                   kCompensatedVarianceAllowance);
 }
 
 /// @brief Accept every entry of a stable posterior variance vector or throw.
