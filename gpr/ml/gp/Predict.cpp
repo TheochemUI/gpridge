@@ -21,6 +21,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../../linalg/LocalExecutor.h"
+#include "../../linalg/SafeMath.h"
 #include "CalibrationBounds.h"
 #include "Helpers.h"
 #include "KernelGeometryIdentity.h"
@@ -808,6 +809,38 @@ void GaussianProcessRegression::calculateMeanPrediction(
     recordHyperparameterDataTerm(static_cast<double>(y.size()), b.dot(b));
 }
 
+// Conditioning on y_0 makes a prediction of E(x) - y_0 equivalent to
+// predicting E(x). Work with the difference when adding the constant
+// would discard at least half the significand of the signal.
+Eigen::VectorXd GaussianProcessRegression::predictionEnergyReference()
+{
+    const auto n = R_matrix.rows();
+    if (n == 0 || !const_cov_fun || !sexpat_cov_func ||
+        rigid_deflation_.active || !hasTrainingCholeskyFactor(n))
+        return {};
+    const double offset = const_cov_fun->getConstSigma2();
+    const double signal = sexpat_cov_func->getMagnSigma2();
+    if (!(offset > 0.0 && signal > 0.0) ||
+        offset < std::ldexp(signal, std::numeric_limits<double>::digits / 2))
+        return {};
+#ifdef GPR_LINALG_SCALAPACK
+    const auto& signature = scalapack_state_->distributed_factor_signature;
+    const auto& column = signature.reference_column;
+#else
+    const auto& signature = serial_factor_signature_;
+    const auto& column = serial_reference_column_;
+#endif
+    if (!signature.valid || column.size() != n ||
+        signature.constant.size() != n || signature.constant(0) == 0.0)
+        return {};
+    Eigen::VectorXd reference = column;
+#ifdef GPR_LINALG_SCALAPACK
+    // Column zero has one owner per row, including the observation noise.
+    backend().ordered_sum_bcast(reference.data(), static_cast<int>(n));
+#endif
+    return reference;
+}
+
 void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
     reconcilePredictiveFactorWithHyperparameters();
@@ -873,7 +906,12 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         predictPotentialHssvd(image1);
         return;
     }
-    if (descriptor_predictor_ready_ && !use_hssvd_backend_ &&
+    // The descriptor shortcut assembles the full cross covariance for a
+    // nonzero constant prior. Center first if that sum would lose the signal.
+    const Eigen::VectorXd reference = predictionEnergyReference();
+    const bool translate = reference.size() > 0 && reference.size() == a.size() &&
+                           b.size() == a.size();
+    if (!translate && descriptor_predictor_ready_ && !use_hssvd_backend_ &&
         hssvd_dual_predict_weights_.size() == R_matrix.rows() &&
         hssvd_train_qtil_.rows() > 0) {
         predictPotentialHssvdDual(image1);
@@ -903,10 +941,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         _pp.enabled.store(true, std::memory_order_relaxed);
     }
     const auto _t0 = std::chrono::steady_clock::now();
-    accumulateCrossCovarianceMatVecLocal(
-        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
-        a_unpermuted, EG_R_local,
-        scalapack_state_->training_cholesky_is_distributed, true);
+    if (!translate)
+        accumulateCrossCovarianceMatVecLocal(
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
+            a_unpermuted, EG_R_local,
+            scalapack_state_->training_cholesky_is_distributed, true);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
@@ -1131,9 +1170,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // prediction by nprocs and breaks multi-rank correctness.
     EG_R = EG_R_local;
 #else
-    // KK =
-    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    if (translate)
+        evaluateSignalCrossCovariance(R_matrix, R_mod, R_indices, R_mod_ind,
+                                      KK, false);
+    else
+        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a. Compensated and the named modes share
@@ -1160,6 +1201,15 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         image1.G.setConstant(nan);
         ++num_of_potential_calls;
         return;
+    }
+
+    if (translate) {
+        // L(0,0) b(0) is the first target. Subtracting the first
+        // covariance column cancels the constant before contraction.
+        const double pivot =
+            std::sqrt(const_cov_fun->getConstSigma2() + reference(0));
+        const double origin = std::fma(pivot, b(0), -safemath::dot2(reference, a));
+        EG_R.head(N_im).array() += origin;
     }
 
     // E_R = EG_R(1:N_im,1);

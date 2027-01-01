@@ -2598,36 +2598,30 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
     const Eigen::VectorXd& x2_ind, EigenMatrix& C, bool serial_per_rank) const
 {
-    Index_t n = (Index_t)x1.rows();
-    Index_t n1 = (Index_t)x2.rows();
-    EigenMatrix Ktemp;
+    evaluateSignalCrossCovariance(x1, x2, x1_ind, x2_ind, C, serial_per_rank);
+    addConstantCovarianceBlock(const_cov_fun.get(), x1_ind, x2_ind, C);
+}
+
+void GaussianProcessRegression::evaluateSignalCrossCovariance(
+    const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
+    const Eigen::VectorXd& x2_ind, EigenMatrix& C, bool serial_per_rank) const
+{
     Eigen::VectorXd uDdim, uDdim2;
-
-    C.resize(n, n1);
-
-    C.setZero();
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
-
-    // applyCrossCovarianceFunction's ownsBlock gating already
-    // becomes a no-op when do_reduce=false (see the inl-side macro);
-    // the do_reduce=false branch also skips the trailing MPI_Allreduce.
-    // serial_per_rank=true therefore translates to do_reduce=false
-    // here, giving every rank the full kernel without any collective.
-    const bool do_reduce = !serial_per_rank;
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                                 *sexpat_cov_func, Ktemp, do_reduce);
-    C.noalias() += Ktemp;
-
-    addConstantCovarianceBlock(const_cov_fun.get(), x1_ind, x2_ind, C);
+                                 *sexpat_cov_func, C, !serial_per_rank);
+    // Normalize signed zeros as in the tile assembly.
+    C.array() += 0.0;
 }
 
 #ifdef GPR_LINALG_SCALAPACK
 void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
     const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc,
-    linalg::BackendContext* workspace, bool lower_only)
+    linalg::BackendContext* workspace, bool lower_only, bool include_constant)
 {
+    auto* constant = include_constant ? const_cov_fun.get() : nullptr;
     if (x1.rows() == 0 || x2.rows() == 0 || x1_ind.size() == 0 ||
         x2_ind.size() == 0 || x1.rows() > std::numeric_limits<int>::max() ||
         x2.rows() > std::numeric_limits<int>::max()) {
@@ -2667,7 +2661,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         applyCrossCovarianceFunction(
             grouped_x1, grouped_x2, grouped_ind1, derivatives1, grouped_ind2,
             derivatives2, *sexpat_cov_func, covariance, /*do_reduce=*/false);
-        addConstantCovarianceBlock(const_cov_fun.get(), grouped_ind1,
+        addConstantCovarianceBlock(constant, grouped_ind1,
                                    grouped_ind2, covariance);
         st.make_desc(m, n, desc);
         const int leading = desc[8];
@@ -2796,7 +2790,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                 const auto [obs_i, obs_j] = owned_tiles[k];
                 tiles.tileWith(obs_i, obs_j, evaluator, scratch, local_temp);
                 local_cov = (local_temp.array() + 0.0).matrix();
-                addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
+                addConstantCovarianceBlock(constant, tile_ind1,
                                            tile_ind2, local_cov);
                 scatter_cross_tile(obs_i, obs_j, local_cov);
             }
@@ -2836,7 +2830,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             // The serial assembly adds the kernel to a block of zeros and
             // constants. The same sum turns a negative zero into +0.
             tile_cov = (tile_temp.array() + 0.0).matrix();
-            addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
+            addConstantCovarianceBlock(constant, tile_ind1,
                                        tile_ind2, tile_cov);
             scatter_cross_tile(obs_i, obs_j, tile_cov);
         }

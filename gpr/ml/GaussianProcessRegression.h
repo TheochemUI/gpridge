@@ -4105,7 +4105,8 @@ private:
         const EigenMatrix& x1, const EigenMatrix& x2,
         const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
         std::vector<double>& cov_dist, int* desc,
-        linalg::BackendContext* workspace = nullptr, bool lower_only = false);
+        linalg::BackendContext* workspace = nullptr, bool lower_only = false,
+        bool include_constant = true);
 
     void calculateCholeskyPosteriorCovarianceDistributed(
         linalg::BackendContext& execution, const EigenMatrix& factor,
@@ -5530,7 +5531,13 @@ private:
     /// Kernel self variances in joint [E; G] order, without a covariance
     /// matrix between distinct query configurations.
     [[nodiscard]] Eigen::VectorXd observationKernelDiagonal(
-        const EigenMatrix& positions) const;
+        const EigenMatrix& positions, bool include_constant = true) const;
+    /// First training column without the constant, for differences in energy.
+    [[nodiscard]] Eigen::VectorXd predictionEnergyReference();
+    void evaluateSignalCrossCovariance(
+        const EigenMatrix& x1, const EigenMatrix& x2,
+        const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+        EigenMatrix& cross, bool serial_per_rank) const;
     [[nodiscard]] double kernelNuggetCoefficient(
         Eigen::Index observations) const;
     void applyKernelNugget(EigenMatrix& kernel,
