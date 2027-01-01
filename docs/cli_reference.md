@@ -79,7 +79,7 @@ Without it, `gprn` prints `--config requires a build with use_capnp=true` and ex
 | `--neb-hold-refined-spacing <bool>` | bool | `true` | A refined band attempt holds the chord-leak equidistribution spacing through spring rest lengths; false relaxes the resampled band under the plain springs. |
 | `--relative-neighborhood-graph <bool>` | bool | `false` | Build the shared internal-coordinate set from Toussaint RNG graphs instead of Gabriel graphs. |
 | `--gp-geodesic-image-prior <bool>` | bool | `false` | Add the soft geodesic heat-kernel prior term to image placement. |
-| `--endpoint-assign <bool>` | bool | `true` | Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity. |
+| `--endpoint-assign <bool>` | bool | `true` | Pair atoms within each species before interpolation. Keep the input pairing when a swap would change the reaction. |
 | `--endpoint-assign-kmax <k>` | float | `1.8` | libira km_factor used only by `--midrun-realign`. |
 | `--midrun-realign <bool>` | bool | `false` | IRA-align each image onto its predecessor at the reparam cadence; GP-transparent. |
 | `--seed <N>` | int | `42` | RNG seed. |

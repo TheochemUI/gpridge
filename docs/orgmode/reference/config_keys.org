@@ -44,7 +44,7 @@ An unknown field is an error, and at most one union arm may be set.
 | ~sidpp_alpha~ | float | ~--sidpp-alpha~ | ~0.33~ | SIDPP step-size parameter. |
 | ~sidpp_geodesic~ | bool | ~--sidpp-geodesic~ | ~false~ | Use inverse-distance geodesic interpolation for SIDPP instead of Cartesian. true selects geodesic SIDPP on its own. |
 | ~geodesic_image_prior~ | bool | ~--gp-geodesic-image-prior~ | ~false~ | Add the soft geodesic heat-kernel prior term to image placement. |
-| ~endpoint_assign~ | bool | ~--endpoint-assign~ | ~true~ | Align the product onto the reactant frame via Kabsch+Hungarian before interpolation, only when the match preserves atom identity. |
+| ~endpoint_assign~ | bool | ~--endpoint-assign~ | ~true~ | Pair atoms within each species before interpolation. Keep the input pairing when a swap would change the reaction. |
 | ~endpoint_assign_kmax~ | float | ~--endpoint-assign-kmax~ | ~1.8~ | libira km_factor used only by ~--midrun-realign~. |
 | ~midrun_realign~ | bool | ~--midrun-realign~ | ~false~ | IRA-align each image onto its predecessor at the reparam cadence; GP-transparent. |
 | ~reparam_period~ | integer | ~--neb-reparam-period~ | ~0~ | Reparameterization period (compatibility knob). |
