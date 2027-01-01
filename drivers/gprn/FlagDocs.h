@@ -25,6 +25,9 @@ struct FlagDoc {
 };
 
 constexpr FlagDoc kFlagDocs[] = {
+    {"Program", "--version",
+     "Print the library version, the commit when the build recorded one, "
+     "and the versions of the linked libraries."},
     // -- NEB core --------------------------------------------------
     {"NEB core", "--reactant <r.con>",
      "Reactant endpoint geometry (required)."},

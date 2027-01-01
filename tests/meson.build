@@ -485,6 +485,21 @@ test(
     env: test_env,
     timeout: 300,
 )
+fortran_capi_gaps_test = executable(
+    'test_fortran_capi_gaps',
+    files('../fortran/gpridge.f90', 'fortran/CapiGapsTest.f90'),
+    fortran_args: ['-std=f2018'],
+    link_language: 'fortran',
+    dependencies: test_deps,
+    link_with: libgpridge,
+    link_depends: rgpot_neighbour_link_depends,
+)
+test(
+    'test_fortran_capi_gaps',
+    fortran_capi_gaps_test,
+    env: test_env,
+    timeout: 300,
+)
 
 fortran_bq_test = executable(
     'test_fortran_bayesian_quadrature',
@@ -1536,6 +1551,7 @@ test_array = [  #
     ['test_cli_reference', files('gpr/CliReferenceTest.cpp')],
     ['test_capi_lifecycle', files('gpr/capi/CapiLifecycleTest.cpp')],
     ['test_capi_fit_rows', files('gpr/capi/CapiFitRowsTest.cpp')],
+    ['test_capi_gaps', files('gpr/capi/CapiGapsTest.cpp')],
     [
         'test_capi_collapsed_scale_signal',
         files('gpr/capi/CapiCollapsedScaleSignalTest.cpp'),
@@ -2675,7 +2691,7 @@ foreach test : test_array
     elif test.get(0) == 'test_engine_loader_abi'
         runtime_dependencies += [engine_abi_probe, engine_abi_legacy]
     endif
-    if test.get(0) == 'test_rgpot_factory'
+    if test.get(0) in ['test_rgpot_factory', 'test_capi_gaps']
         # Morse loads liblinkcell from the directory of librgpot.
         exe_depends += rgpot_neighbour_link_depends
     endif

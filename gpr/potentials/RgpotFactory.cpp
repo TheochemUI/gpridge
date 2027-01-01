@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -94,7 +95,7 @@ using Instance = std::unique_ptr<rgpot::PotentialBase>;
 class Parameters {
 public:
     explicit Parameters(const RgpotRequest& request)
-        : overrides_(request.overrides)
+        : overrides_(request.overrides), parameters_(request.parameters)
     {
         if (request.config.empty()) return;
 #ifdef GPR_FACTORY_SCHEMA
@@ -146,8 +147,48 @@ public:
     }
 
     template <typename T>
+    T parseText(const char* key, const std::string& text) const
+    {
+        try {
+            if constexpr (std::is_same_v<T, std::string>) {
+                return text;
+            } else if constexpr (std::is_same_v<T, bool>) {
+                if (text == "1" || text == "true" || text == "yes" ||
+                    text == "on")
+                    return true;
+                if (text == "0" || text == "false" || text == "no" ||
+                    text == "off")
+                    return false;
+                throw std::invalid_argument(key);
+            } else if constexpr (std::is_integral_v<T>) {
+                std::size_t used = 0;
+                const long value = std::stol(text, &used, 10);
+                if (used != text.size()) throw std::invalid_argument(key);
+                return static_cast<T>(value);
+            } else if constexpr (std::is_floating_point_v<T>) {
+                std::size_t used = 0;
+                const double value = std::stod(text, &used);
+                if (used != text.size() || !std::isfinite(value))
+                    throw std::invalid_argument(key);
+                return static_cast<T>(value);
+            } else {
+                static_assert(sizeof(T) == 0, "unsupported parameter type");
+            }
+        } catch (const std::invalid_argument&) {
+            throw std::invalid_argument(std::string("potential parameter ") +
+                                        key);
+        } catch (const std::out_of_range&) {
+            throw std::invalid_argument(std::string("potential parameter ") +
+                                        key);
+        }
+    }
+
+    template <typename T>
     T get(const char* key, T fallback) const
     {
+        if (const auto found = parameters_.find(key);
+            found != parameters_.end())
+            return parseText<T>(key, found->second);
 #ifdef GPR_FACTORY_SCHEMA
         if (!configured_ || overrides_.contains(key)) return fallback;
         std::string field;
@@ -216,6 +257,7 @@ public:
 
 private:
     const std::set<std::string>& overrides_;
+    const std::map<std::string, std::string>& parameters_;
 #ifdef GPR_FACTORY_SCHEMA
     // Under clang capnp::word can be neither copied nor moved, so a
     // std::vector of words cannot be resized.
