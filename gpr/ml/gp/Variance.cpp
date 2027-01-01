@@ -696,8 +696,8 @@ bool GaussianProcessRegression::tryGateEnergyVariance(
             return false;
         Eigen::VectorXd var_e = var_full.head(n);
         replaced.resize(static_cast<std::size_t>(n));
-        hssvd_basis_.floorCertifiedSchurDiagonal(Kstar, prior_diag, total_sigma2,
-                                                 var_e, &replaced);
+        hssvd_basis_.floorCertifiedSchurDiagonal(
+            Kstar, prior_diag, total_sigma2, var_e, &replaced);
         if (!var_e.allFinite() || (var_e.array() < 0.0).any()) return false;
         return publish_training_energy(var_e, false);
     }
@@ -1703,7 +1703,8 @@ bool GaussianProcessRegression::
     }
     // The submatrix has its own channel numbering and noise floor. A
     // measured channel and its mixed covariances must use that same inverse.
-    applyHssvdLocalTrainingRows(local_model, positions, cross_covariance, K_post);
+    applyHssvdLocalTrainingRows(local_model, positions, cross_covariance,
+                                K_post);
     hssvd_last_local_posterior_config_count_for_testing_ =
         local_model.config_count;
     hssvd_last_local_posterior_observation_count_for_testing_ =

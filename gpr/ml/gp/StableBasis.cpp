@@ -3195,10 +3195,10 @@ inline double varianceFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
 }
 
 double signedEigenmodeVariance(const Eigen::VectorXd& projected,
-                                    const Eigen::VectorXd& residual,
-                                    const Eigen::VectorXd& singular_values,
-                                    double sigma2, double complement_eigenvalue,
-                                    bool use_complement, linalg::ExactSum prior)
+                               const Eigen::VectorXd& residual,
+                               const Eigen::VectorXd& singular_values,
+                               double sigma2, double complement_eigenvalue,
+                               bool use_complement, linalg::ExactSum prior)
 {
     const double prior_value = prior.value();
     const linalg::ExactSum original_prior = prior;
@@ -3451,7 +3451,8 @@ Eigen::VectorXd StableBasisND::stableRangePosteriorDiagonal(
             /*use_complement=*/false, local_prior);
         if (check_variance) {
             variance(column) = varianceOrNaN(variance(column));
-            linalg::requireStablePosteriorVariance(variance(column), signal(column));
+            linalg::requireStablePosteriorVariance(variance(column),
+                                                   signal(column));
         }
     }
     return variance;

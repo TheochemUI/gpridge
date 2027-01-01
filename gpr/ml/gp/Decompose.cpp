@@ -2258,7 +2258,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
 {
     if (!hssvd_basis_valid_ || hssvd_basis_.numObs() != R_matrix.rows())
         return {};
-    return hssvdTrainingChannelsForQueries(query_positions, R_matrix, R_indices);
+    return hssvdTrainingChannelsForQueries(query_positions, R_matrix,
+                                           R_indices);
 }
 
 Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
@@ -2288,7 +2289,8 @@ Eigen::VectorXi GaussianProcessRegression::hssvdTrainingChannelsForQueries(
             1e-12, 128 * std::numeric_limits<double>::epsilon() * scale);
         return delta.cwiseAbs().maxCoeff() <= tolerance;
     };
-    if (full_cartesian_training_dimension_ != D || training_rows.cols() != D + 1) {
+    if (full_cartesian_training_dimension_ != D ||
+        training_rows.cols() != D + 1) {
         Eigen::VectorXi training_channels =
             Eigen::VectorXi::Constant(N_im * (D + 1), -1);
         for (Eigen::Index row = 0; row < training_rows.rows(); ++row) {
@@ -2407,8 +2409,9 @@ bool GaussianProcessRegression::applyHssvdTrainingRowLatentVariance(
          query_channel < training_channels.size(); ++query_channel) {
         const Eigen::Index train_channel = training_channels(query_channel);
         if (train_channel < 0 || train_channel >= psi.rows()) continue;
-        const double latent = trainingLatentVariance(
-            psi, train_channel, inverse_correction, complement_weight, statistical_sigma2);
+        const double latent =
+            trainingLatentVariance(psi, train_channel, inverse_correction,
+                                   complement_weight, statistical_sigma2);
         if (!std::isfinite(latent)) return false;
         const double noise =
             observation_noise ? (*observation_noise)(query_channel) : 0.0;
@@ -2433,11 +2436,13 @@ void GaussianProcessRegression::applyHssvdTrainingRowLatentCovariance(
 namespace {
 
 template <typename CrossCovariance>
-void applyLatentTrainingBlock(
-    const StableBasisND& basis, const Eigen::VectorXi& training_channels,
-    const Eigen::VectorXi& right_channels, const EigenMatrix& left,
-    const EigenMatrix& right, EigenMatrix& covariance, double total_sigma2,
-    std::vector<char>* replaced_diagonal, CrossCovariance&& cross_for)
+void applyLatentTrainingBlock(const StableBasisND& basis,
+                              const Eigen::VectorXi& training_channels,
+                              const Eigen::VectorXi& right_channels,
+                              const EigenMatrix& left, const EigenMatrix& right,
+                              EigenMatrix& covariance, double total_sigma2,
+                              std::vector<char>* replaced_diagonal,
+                              CrossCovariance&& cross_for)
 {
     if (replaced_diagonal)
         replaced_diagonal->assign(static_cast<std::size_t>(std::min(
@@ -2452,13 +2457,11 @@ void applyLatentTrainingBlock(
         return;
     }
 
-    const double factored_sigma2 =
-        basis.conditionFlooredNoise(total_sigma2);
+    const double factored_sigma2 = basis.conditionFlooredNoise(total_sigma2);
     const Eigen::MatrixXd& psi = basis.leftSingularVectors();
     const Eigen::VectorXd& singular_values = basis.singularValues();
     if (!(factored_sigma2 > 0.0) || !std::isfinite(factored_sigma2) ||
-        psi.rows() != basis.numObs() ||
-        psi.cols() != singular_values.size()) {
+        psi.rows() != basis.numObs() || psi.cols() != singular_values.size()) {
         return;
     }
     // The shifted spectrum comes from the latent singular values and the
@@ -2540,8 +2543,8 @@ void applyLatentTrainingBlock(
                 if (training_channels(row) < 0)
                     covariance(row, col) = covariance(col, row);
     } else if (!matched_right.empty() &&
-        matched_left.size() <
-            static_cast<std::size_t>(training_channels.size())) {
+               matched_left.size() <
+                   static_cast<std::size_t>(training_channels.size())) {
         const auto action = inverse_cross(left);
         for (const auto col: matched_right)
             for (Eigen::Index row = 0; row < training_channels.size(); ++row)
@@ -2574,8 +2577,9 @@ void applyLatentTrainingBlock(
             const Eigen::Index train_row = training_channels(row);
             double latent;
             if (train_row == train_col) {
-                latent = trainingLatentVariance(psi, train_row, inverse_correction,
-                                                complement_weight, statistical_sigma2);
+                latent = trainingLatentVariance(
+                    psi, train_row, inverse_correction, complement_weight,
+                    statistical_sigma2);
             } else {
                 linalg::ExactSum entry;
                 entry.addTripleProduct(-statistical_sigma2, statistical_sigma2,
