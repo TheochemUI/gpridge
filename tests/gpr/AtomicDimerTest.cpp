@@ -328,25 +328,6 @@ void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
-class StablePosteriorVarianceScope {
-public:
-    explicit StablePosteriorVarianceScope(const bool enabled)
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(enabled);
-    }
-    ~StablePosteriorVarianceScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-    StablePosteriorVarianceScope(const StablePosteriorVarianceScope&) = delete;
-    StablePosteriorVarianceScope& operator=(
-        const StablePosteriorVarianceScope&) = delete;
-
-private:
-    bool previous_;
-};
-
 void initializeTriatomicDimerForHssvdTest(
     atmd::AtomicDimer& dimer, const gpr::Coord& positions,
     gpr::GaussianProcessRegression* external_gp = nullptr,
@@ -10376,10 +10357,13 @@ TEST_F(AtomicDimerTest, StaleHessianDoesNotFillTheComplement)
     verifyProgressiveMeasuredSpectrum(true, false, 0.0, 2);
 }
 
-void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
-    const bool stable)
+TEST_F(AtomicDimerTest, CurvatureUncertaintyUsesJointCovariance)
 {
-    const StablePosteriorVarianceScope variance_route(stable);
+    verifyCurvatureUncertaintyUsesJointCovariance();
+}
+
+void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance()
+{
     initializeRecoveryCommunicator();
     const gpr::Coord reference = triatomicReference();
     initializeTriatomicDimerForHssvdTest(dimer, reference);
@@ -10406,7 +10390,7 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
         std::max(0.0, weights.dot(covariance * weights) *
                           model->reportedVarianceCalibrationFactor()));
     ASSERT_GT(expected, 0.0);
-    // Error model for the stable route. The exact accumulator removes the
+    // The exact accumulator removes the
     // rounding of the reduction prior - sum c^2 itself, but each coordinate c
     // is still a length-n product against the training basis, rounded once
     // per entry (the second projection makes the residual second order, not
@@ -10446,10 +10430,9 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
     // tolerance is below it. State that premise instead of assuming it: a
     // looser bound then fails here rather than silently passing a shift it
     // cannot reject.
-    if (stable)
-        ASSERT_LT(2.0 * stable_tolerance, curvature_resolution)
-            << "the stable tolerance " << stable_tolerance
-            << " cannot reject a curvature shift of " << curvature_resolution;
+    ASSERT_LT(2.0 * stable_tolerance, curvature_resolution)
+        << "the stable tolerance " << stable_tolerance
+        << " cannot reject a curvature shift of " << curvature_resolution;
     // Dropping the correlation between the two stencil points is the error
     // this test guards against. Even channels are point 0, odd are point 1.
     gpr::EigenMatrix independent = covariance;
@@ -10465,28 +10448,13 @@ void AtomicDimerTest::verifyCurvatureUncertaintyUsesJointCovariance(
         model->setVarianceConvention(convention);
         const double measured =
             dimer.directionalCurvatureUncertainty(reference, direction);
-        if (stable) {
-            EXPECT_NEAR(measured, expected, stable_tolerance);
-            EXPECT_GT(std::abs(measured - (expected + curvature_resolution)),
-                      stable_tolerance);
-            EXPECT_GT(std::abs(measured - (expected - curvature_resolution)),
-                      stable_tolerance);
-            EXPECT_GT(std::abs(measured - expected_independent),
-                      stable_tolerance);
-        } else {
-            EXPECT_NEAR(measured, expected, 2e-11 * std::max(1.0, expected));
-        }
+        EXPECT_NEAR(measured, expected, stable_tolerance);
+        EXPECT_GT(std::abs(measured - (expected + curvature_resolution)),
+                  stable_tolerance);
+        EXPECT_GT(std::abs(measured - (expected - curvature_resolution)),
+                  stable_tolerance);
+        EXPECT_GT(std::abs(measured - expected_independent), stable_tolerance);
     }
-}
-
-TEST_F(AtomicDimerTest, CurvatureUncertaintyUsesJointCovariance)
-{
-    verifyCurvatureUncertaintyUsesJointCovariance(false);
-}
-
-TEST_F(AtomicDimerTest, StableCurvatureUncertaintyUsesJointCovariance)
-{
-    verifyCurvatureUncertaintyUsesJointCovariance(true);
 }
 
 TEST_F(AtomicDimerTest, CenteredIndexSpectrumResolvesCubicAxisCoupling)
@@ -13944,7 +13912,7 @@ TEST_F(AtomicDimerTest, StableFixedThetaRefreshConditionsWithoutRebuild)
     // same appended-force check through the route makes that stale-state
     // mismatch observable: the old result missed by 5.6e-2, versus the
     // physically derived 1e-3 force agreement used by the non-stable path.
-    const StablePosteriorVarianceScope stable_variance(true);
+
     verifyFixedThetaRefreshConditionsWithoutRebuild();
 }
 

@@ -698,10 +698,9 @@ public:
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
     // Weights that, applied to a query's cross-covariance, give the posterior
-    // mean whose variance posteriorVarianceDiagonal reports. With the stable
-    // variance off, or a resolved discarded complement, they are alpha
-    // itself; with it on and a null complement they are alpha restricted to
-    // the retained basis.
+    // mean whose variance posteriorVarianceDiagonal reports. A resolved
+    // discarded complement keeps alpha intact. A null complement restricts
+    // alpha to the retained basis.
     Eigen::VectorXd posteriorMeanWeights(const Eigen::VectorXd& alpha) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
     Eigen::VectorXd posteriorMeanEnergy(const Eigen::MatrixXd& Xstar,
@@ -804,13 +803,10 @@ public:
     /// @brief Variance-specific likelihood-noise floor for the retained
     /// spectrum.
     ///
-    /// With the stable posterior variance on, the floor resolves one squared
-    /// eigenvalue to eps*s2_max and does not grow with the observation count,
-    /// because the stable variances are nonnegative eigenmode sums reduced
-    /// exactly. Inverse, mean, log-determinant, LOO and the training-row
-    /// identity keep conditionFlooredNoise, the n*eps floor of their rounded
-    /// observation-space projector. With the option off this equals
-    /// conditionFlooredNoise.
+    /// An exact sum of nonnegative mode contributions only needs one
+    /// spectral ulp, eps*s2_max. The mean, inverse, log determinant,
+    /// leave-one-out estimate and training-row identity use the rounded
+    /// observation-space projector and its n*eps conditioning floor.
     [[nodiscard]] double varianceFlooredNoise(double sigma2) const;
     /// The condition floor of a descending singular spectrum, as
     /// conditionFlooredNoise computes it from the retained one.
@@ -1039,7 +1035,6 @@ private:
                   std::vector<Eigen::MatrixXd>& A_g) const;
     struct AffineVariancePrior {
         Eigen::Matrix<gpr::extended::WorkingReal, Eigen::Dynamic, 1> diagonal;
-        bool stable = false;
     };
     void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                               const Eigen::MatrixXd& residuals,
@@ -1047,8 +1042,7 @@ private:
                               AffineVariancePrior* prior = nullptr) const;
     // RKHS-range predictive variance from an already-built energy design A_E
     // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
-    // The affine diagonal holds omitted mass in stable mode and the total
-    // prior in legacy mode.
+    // The affine diagonal holds the prior mass outside the retained design.
     Eigen::VectorXd rangeVarianceFromDesign(
         const Eigen::MatrixXd& A_E, double sigma2,
         const AffineVariancePrior* affine_prior = nullptr) const;
@@ -1161,18 +1155,10 @@ private:
     double condition_number_ = 0.0;
 };
 
-/// Posterior cross covariance K(q, q') - k*^T (K + sigma2 I)^{-1} k*'
-/// on a stable basis. An in-range query cancels to a diagonal a few ulps
-/// of the prior diagonal from zero, the rounding of the basis column norms.
-/// For a self-covariance (&Kstar == &Kright and not a contracted mean), a
-/// negative diagonal cancellation residue is bounded by 2 * eps * local_scale.
-/// local_scale is abs(prior_ii) + abs(projected_ii) +
-/// abs(complement_ii): the absolute prior diagonal and the absolute
-/// values of the two subtracted terms. A column of n entries has a
-/// squared norm that rounds by about n*eps/2, so the raw diagonal can
-/// reach about n*eps*abs(prior). When that raw value lies within 3
-/// times the bound, the subtraction returns the bound and keeps the
-/// sign. Cross-covariances and contracted means are left unclamped.
+/// @brief Condition the covariance between two sets of query channels.
+/// Self covariance uses the one-point variance on its diagonal. The caller
+/// checks that diagonal after substituting any training-row identities.
+/// Cross covariances and contracted means can have either sign.
 bool subtractStableBasisProjectedCrossCovariance(
     const StableBasisND& basis, const Eigen::MatrixXd& Kstar,
     const Eigen::MatrixXd& Kright, const Eigen::MatrixXd& prior,

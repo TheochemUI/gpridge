@@ -11,12 +11,34 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
+#include "../linalg/ExactSum.h"
 #include "../linalg/SafeMath.h"
 
 namespace gpr {
 namespace neb {
+
+/// @brief Squared distance on the full input, including nonlocal atoms.
+/// The live window, its history and the likelihood use the same reduction.
+inline double localSquaredDistance(const Eigen::VectorXd& x,
+                                   const Eigen::VectorXd& y)
+{
+    if (x.size() != y.size())
+        throw std::invalid_argument("local GP input dimensions differ");
+    linalg::ExactAccumulator<2> sum;
+    for (Eigen::Index i = 0; i < x.size(); ++i)
+        sum.addSquare(x(i) - y(i));
+    return sum.value();
+}
+
+/// @brief Distance for the spacing seed and the duplicate threshold.
+inline double localInputDistance(const Eigen::VectorXd& x,
+                                 const Eigen::VectorXd& y)
+{
+    return std::sqrt(localSquaredDistance(x, y));
+}
 
 /**
  * @brief Squared-exponential Gaussian process with partial gradients.
@@ -163,10 +185,11 @@ private:
     bool localPosition(const Eigen::VectorXd& x, Eigen::VectorXd& local) const;
     struct Kernel;
     void assemble(double sf2, double ell, Eigen::MatrixXd& K,
-                  Eigen::MatrixXd* dK_dlogell) const;
+                  Eigen::MatrixXd* dK_dlogell,
+                  Eigen::MatrixXd* cross = nullptr) const;
     void crossBlock(const Eigen::VectorXd& x, Eigen::MatrixXd& Kx,
                     bool energy_only) const;
-    void applyNoise(Eigen::MatrixXd& K, double sign) const;
+    void applyNoise(Eigen::MatrixXd& K) const;
     struct ObjectiveFactor;
     Eigen::Vector2d logParameters() const;
     double evaluateObjective(const Eigen::Vector2d& theta,
@@ -235,7 +258,7 @@ inline bool retainLocalObservation(std::deque<LocalObservation>& rows,
         if (!reach_ok || row.x.size() != incoming.x.size() ||
             row.gradient.size() != incoming.gradient.size())
             continue;
-        const double dist = (row.x - incoming.x).norm();
+        const double dist = localInputDistance(row.x, incoming.x);
         if (std::isfinite(dist) && dist <= reach) {
             row = incoming;
             return true;

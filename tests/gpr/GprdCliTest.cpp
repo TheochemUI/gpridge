@@ -26,6 +26,7 @@
 #endif
 
 #include "../../drivers/gprd/Gprd.h"
+#include "../../drivers/gprd/ResolvedRun.h"
 
 using namespace gprd::driver;
 
@@ -1617,6 +1618,26 @@ TEST(GprdCliTest, ExplicitKernelRegularizationControlsReachTheModel)
     }
 }
 
+TEST(GprdCliTest, ClassicProfileKeepsExplicitLocalWindows)
+{
+    std::vector<const char*> flags = {
+        "gprd", "--pos", "pos.con", "--gp-model-profile", "gprd_zbl",
+        "--gp-hssvd-local-active-set-size", "7",
+        "--gp-hssvd-local-posterior-active-set-size", "128"};
+    std::vector<char*> argv;
+    for (auto flag: flags)
+        argv.push_back(const_cast<char*>(flag));
+    atmd::AtomicDimer dimer;
+    configureSeedKernelDimer(dimer);
+    applyGpCliOptions(parseCli(static_cast<int>(argv.size()), argv.data()),
+                      dimer);
+    const auto* gp = dimer.getGPRModel();
+    ASSERT_NE(gp, nullptr);
+    EXPECT_EQ(gp->getModelProfile(), gpr::GPModelProfile::GPRD_ZBL);
+    EXPECT_EQ(gp->getHssvdLocalActiveSetSize(), 7);
+    EXPECT_EQ(gp->getHssvdLocalPosteriorActiveSetSize(), 128);
+}
+
 // The published default arm is MAP, which is what an omitted
 // --uncertainty-mode leaves in place. A positive --rff-features count is
 // part of that request. Classic profiles still clear a fixed count; they
@@ -1808,15 +1829,16 @@ EscapeSurfaceRun runSearch(const gpr::AtomsConfiguration& atoms,
     gpr::Observation init_mid;
     init_mid.R = atoms.atoms_mov.positions;
 
-    atmd::AtomicDimer dimer;
-    dimer.setHdf5TracePath(trace);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms);
-
     CliArgs cli;
     cli.oracle_stencil_step = 1e-3;
     cli.dimer_index_recovery = false;
     cli.weak_mode_continuations = 0;
     configure(cli);
+    params.gp_nonperiodic.value = cli.gp_nonperiodic;
+
+    atmd::AtomicDimer dimer;
+    dimer.setHdf5TracePath(trace);
+    dimer.initialize(params, init_obs, init_mid, orient, atoms);
     // A stencil file that the test names goes into a directory of this run.
     const gpr_test::TemporaryDirectory directory("gprd-search");
     if (!cli.oracle_stencil_output.empty())
@@ -1895,7 +1917,15 @@ EscapeSurfaceRun runEscapeSurface(
     atoms.n_pt = 1;
     gpr::Coord orient = gpr::Coord::Zero(1, 9);
     orient(0, 0) = 1.0;
-    return runSearch(atoms, orient, surface, configure, trace);
+    // Only the three molecular bond lengths enter this surface. The
+    // enclosing box supplies no restoring torque.
+    return runSearch(
+        atoms, orient, surface,
+        [&](CliArgs& cli) {
+            cli.gp_nonperiodic = true;
+            configure(cli);
+        },
+        trace);
 }
 
 /// The count printed on one "Oracle calls (LABEL): N" line, or -1.
@@ -2134,6 +2164,7 @@ TEST(GprdCliTest, StandaloneForceStopLanczosWithoutOracleStencilFlag)
         [&](CliArgs& cli) {
             cli.pos_file = pos_path.string();
             cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
             cli.vibrational_stencil = "lanczos";
             cli.oracle_stencil_output.clear();
         },
@@ -2226,6 +2257,7 @@ TEST(GprdCliTest, StandaloneForceStopLanczosUsesAnalyticHvpWhenAvailable)
         [&](CliArgs& cli) {
             cli.pos_file = pos_path.string();
             cli.force_stop_certificate = true;
+            cli.gp_nonperiodic = true;
             cli.vibrational_stencil = "lanczos";
             cli.oracle_stencil_output.clear();
         },
@@ -3818,6 +3850,25 @@ TEST(GprdCliTest, OtgpdPresetLeavesAnUnflaggedRunAlone)
         20.0);
     EXPECT_TRUE(gp->getPrincipledNugget());
     EXPECT_TRUE(gp->subsetFailureEscalation());
+}
+
+TEST(GprdCliTest, RecordsInternalCoordinatesAndTheResidualDescriptor)
+{
+    std::array<char*, 6> argv = {
+        const_cast<char*>("gprd"),
+        const_cast<char*>("--pos"),
+        const_cast<char*>("pos.con"),
+        const_cast<char*>("--gp-environment-residual-descriptor"),
+        const_cast<char*>("ace"),
+        const_cast<char*>("--use-sella-internal"),
+    };
+    const auto cli = parseCli(argv.size(), argv.data());
+    const auto lines = cliArgLines(cli);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(), "use_sella_internal=true"),
+              1);
+    EXPECT_EQ(std::count(lines.begin(), lines.end(),
+                         "gp_environment_residual_descriptor=ace"),
+              1);
 }
 
 TEST(GprdCliTest, UseSellaInternalFlagIsParsedAndApplied)

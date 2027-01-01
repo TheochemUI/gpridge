@@ -13,7 +13,6 @@
 #include <Eigen/Core>
 #include <Eigen/Dense>
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -23,25 +22,6 @@
 #include "TileParallel.h"
 
 namespace gpr::linalg {
-
-/// @brief Process-wide switch for stable posterior variance reductions.
-/// Off by default; set through configureStablePosteriorVariance.
-inline std::atomic_bool stable_posterior_variance{false};
-
-/// @brief Turn stable posterior variance reductions on or off for the
-/// process.
-/// @param enabled True selects ExactSum reductions and the checks of
-///        requireStablePosteriorVariance; false restores the default paths.
-inline void configureStablePosteriorVariance(bool enabled) noexcept
-{
-    stable_posterior_variance.store(enabled, std::memory_order_relaxed);
-}
-
-/// @brief Whether stable posterior variance reductions are enabled.
-[[nodiscard]] inline bool stablePosteriorVarianceEnabled() noexcept
-{
-    return stable_posterior_variance.load(std::memory_order_relaxed);
-}
 
 /// @brief Ulps of the signal variance that a compensated posterior variance
 /// may sit below zero.
@@ -436,8 +416,6 @@ template <typename Derived, typename RelativeError>
     if (prior.size() != whitened.cols())
         throw std::invalid_argument(
             "bordered Cholesky prior and cross covariance disagree");
-    if (!stablePosteriorVarianceEnabled())
-        return prior - columnSquaredNormsExact(whitened);
     Eigen::VectorXd diagonal(prior.size());
     bool have_error = false;
     double error = 0.0;
@@ -490,6 +468,22 @@ template <typename Derived, typename FactorDerived>
     });
 }
 
+/// @brief Accumulate w^T K w without rounding any of the weighted entries.
+template <typename Covariance, typename Weights>
+[[nodiscard]] ExactTripleSum exactCovarianceAction(
+    const Eigen::MatrixBase<Covariance>& matrix,
+    const Eigen::MatrixBase<Weights>& weights)
+{
+    if (matrix.rows() != matrix.cols() || matrix.rows() != weights.size())
+        throw std::invalid_argument("covariance and weights disagree");
+    ExactTripleSum sum;
+    for (Eigen::Index column = 0; column < matrix.cols(); ++column)
+        for (Eigen::Index row = 0; row < matrix.rows(); ++row)
+            sum.addTripleProduct(weights(row), matrix(row, column),
+                                 weights(column));
+    return sum;
+}
+
 /**
  * @brief Variance of a linear query action from its bordered Cholesky solve.
  *
@@ -505,23 +499,7 @@ template <typename PriorDerived, typename WeightDerived, typename SolvedDerived,
     const Eigen::MatrixBase<SolvedDerived>& whitened_action,
     RelativeError&& relative_error)
 {
-    if (prior.rows() != prior.cols() || prior.rows() != weights.size())
-        throw std::invalid_argument(
-            "bordered Cholesky action prior and weights disagree");
-    if (!stablePosteriorVarianceEnabled()) {
-        const long double prior_variance =
-            weights.template cast<long double>().dot(
-                prior.template cast<long double>() *
-                weights.template cast<long double>());
-        const long double projected_variance =
-            whitened_action.template cast<long double>().squaredNorm();
-        return static_cast<double>(prior_variance - projected_variance);
-    }
-    ExactTripleSum signal;
-    for (Eigen::Index column = 0; column < prior.cols(); ++column)
-        for (Eigen::Index row = 0; row < prior.rows(); ++row)
-            signal.addTripleProduct(weights(row), prior(row, column),
-                                    weights(column));
+    const auto signal = exactCovarianceAction(prior, weights);
     ExactTripleSum pivot = signal;
     for (Eigen::Index row = 0; row < whitened_action.size(); ++row) {
         const double value = whitened_action(row);

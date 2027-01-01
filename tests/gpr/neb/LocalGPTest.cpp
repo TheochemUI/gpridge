@@ -202,6 +202,27 @@ TEST(LocalCartesianGP, FitNeverWorsensTheWarmStartAndKeepsTheWindow)
     EXPECT_FALSE(gp.add(x, std::nan(""), g));
 }
 
+TEST(LocalCartesianGP, CancellingDerivativeObservationsRetainTheMiddleTerm)
+{
+    // One observation at zero with unit signal and length leaves an identity
+    // factor. At (1,1,1) all three energy-gradient covariances are exp(-3/2).
+    gpr::neb::LocalCartesianGP gp(3, {0, 1, 2});
+    gp.setNoise(1e-8, 1e-8);
+    gp.setHyperparameters(1.0, 1.0);
+    const Eigen::VectorXd x = Eigen::VectorXd::Zero(3);
+    Eigen::VectorXd observed(3);
+    observed << 0x1p54, 1.0, -0x1p54;
+    ASSERT_TRUE(gp.add(x, 0.0, observed));
+    gp.condition();
+    ASSERT_TRUE(gp.ready());
+    Eigen::VectorXd predicted;
+    double energy = 0.0;
+    gp.predict(Eigen::VectorXd::Ones(3), energy, predicted);
+    EXPECT_EQ(energy, gpr::safemath::expCertified(-1.5));
+    ASSERT_EQ(predicted.size(), 3);
+    EXPECT_EQ(predicted(1), 0.0);
+}
+
 TEST(LocalCartesianGP, ResolvesNoiseBelowUnitRoundoff)
 {
     gpr::neb::LocalCartesianGP gp(1, {0});
@@ -421,11 +442,12 @@ TEST(LocalCartesianGP, CertifiedBorderingMatchesFullFactorAndSurvivesCopy)
     grown.predict(q, eg, gg);
     copied.predict(q, ec, gc);
     fresh.predict(q, ef, gf);
-    EXPECT_NEAR(eg, ef, 1e-8);
-    EXPECT_LT((gg - gf).lpNorm<Eigen::Infinity>(), 1e-7);
-    EXPECT_NEAR(grown.energyVariance(q), fresh.energyVariance(q), 1e-7);
-    EXPECT_DOUBLE_EQ(ec, ef);
+    EXPECT_EQ(eg, ef);
+    EXPECT_EQ(gg, gf);
+    EXPECT_EQ(grown.energyVariance(q), fresh.energyVariance(q));
+    EXPECT_EQ(ec, ef);
     EXPECT_EQ(gc, gf);
+    EXPECT_EQ(copied.energyVariance(q), fresh.energyVariance(q));
 }
 
 TEST(LocalPolishDofs, SelectsTheAtomsThatCarryTheEndpointMotion)

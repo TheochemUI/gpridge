@@ -21,24 +21,6 @@
 
 namespace {
 
-class StableScope {
-public:
-    explicit StableScope(bool enabled)
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(enabled);
-    }
-    ~StableScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-    StableScope(const StableScope&) = delete;
-    StableScope& operator=(const StableScope&) = delete;
-
-private:
-    bool previous_;
-};
-
 TEST(StabilizePosteriorCovariance, ExtremeScaleGeometricMeanStaysFinite)
 {
     Eigen::MatrixXd covariance = Eigen::MatrixXd::Zero(3, 3);
@@ -134,7 +116,6 @@ TEST(CholeskySchurTolerance, ALowerInverseNormDoesNotRejectAValidPivot)
     ASSERT_GT(-value, low * prior(0));
     ASSERT_LT(-value, high * prior(0));
 
-    const StableScope stable(true);
     EXPECT_NO_THROW(
         (void)gpr::linalg::borderedCholeskyDiagonal(prior, whitened, factor));
 }
@@ -282,7 +263,6 @@ TEST(ExactTripleSum, OppositelySignedLowProductsBreakRoundingTie)
 
 TEST(BorderedCholeskyActionVariance, SignedLowProductsInPositivePrior)
 {
-    const StableScope scope(true);
     Eigen::Matrix4d prior = Eigen::Matrix4d::Zero();
     prior.diagonal() << 1.0, 0x1p-53, 0x1p-717, 0x1p-717;
     prior(2, 3) = prior(3, 2) = -0x1p-718;

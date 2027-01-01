@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../../gpr/auxiliary/MinImage.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/neb/VibrationalIndexGate.h"
@@ -31,12 +32,19 @@ namespace {
 constexpr double kStep = 1.0e-4;
 constexpr double kMove = 0.05;
 
-/// Harmonic springs between atom pairs: invariant under rigid motion.
+/// Central springs, with an optional vector spring relative to the lattice.
 struct PairSurface {
     Eigen::VectorXd reference;
     std::vector<std::array<int, 2>> pairs;
     std::vector<double> stiffness;
     std::vector<double> rest;
+    double lattice = 0.0;
+
+    Eigen::Vector3d offset(int i, int j, const Eigen::Vector3d& bond) const
+    {
+        return bond -
+               (reference.segment<3>(3 * j) - reference.segment<3>(3 * i));
+    }
 
     Eigen::VectorXd gradient(const Eigen::VectorXd& x) const
     {
@@ -47,7 +55,8 @@ struct PairSurface {
                 x.segment<3>(3 * j) - x.segment<3>(3 * i);
             const double length = bond.norm();
             const Eigen::Vector3d pull =
-                stiffness[p] * (length - rest[p]) * bond / length;
+                stiffness[p] * (length - rest[p]) * bond / length +
+                lattice * offset(i, j, bond);
             g.segment<3>(3 * j) += pull;
             g.segment<3>(3 * i) -= pull;
         }
@@ -59,18 +68,21 @@ struct PairSurface {
         double e = 0.0;
         for (std::size_t p = 0; p < pairs.size(); ++p) {
             const auto [i, j] = pairs[p];
-            const double stretch =
-                (x.segment<3>(3 * j) - x.segment<3>(3 * i)).norm() - rest[p];
+            const Eigen::Vector3d bond =
+                x.segment<3>(3 * j) - x.segment<3>(3 * i);
+            const double stretch = bond.norm() - rest[p];
             e += 0.5 * stiffness[p] * stretch * stretch;
+            e += 0.5 * lattice * offset(i, j, bond).squaredNorm();
         }
         return e;
     }
 };
 
 /// A distorted tetrahedron at rest, with one inverted spring: index one.
-PairSurface tetrahedron()
+PairSurface tetrahedron(double lattice = 0.0)
 {
     PairSurface surface;
+    surface.lattice = lattice;
     surface.reference.resize(12);
     surface.reference << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.3, 1.2, 0.0, 0.4, 0.5,
         1.3;
@@ -124,7 +136,7 @@ gpr::AtomsConfiguration frameOf(const Eigen::VectorXd& m)
 /// before: two calls per coordinate.
 gpr::neb::VibrationalIndexMeasurement cartesianReference(
     const PairSurface& surface, const Eigen::VectorXd& m,
-    const Eigen::VectorXi* frozen = nullptr)
+    const Eigen::VectorXi* frozen = nullptr, bool periodic = false)
 {
     const Eigen::VectorXd& x = surface.reference;
     Eigen::MatrixXd columns(x.size(), x.size());
@@ -137,8 +149,8 @@ gpr::neb::VibrationalIndexMeasurement cartesianReference(
             (surface.gradient(plus) - surface.gradient(minus)) / (2.0 * kStep);
     }
     const Eigen::VectorXd g = surface.gradient(x);
-    return gpr::neb::indexFromCartesianColumns(columns, x, m, kMove, &g,
-                                               frozen);
+    return gpr::neb::indexFromCartesianColumns(columns, x, m, kMove, &g, frozen,
+                                               false, nullptr, periodic);
 }
 
 struct Counted {
@@ -322,7 +334,7 @@ TEST(VibrationalStencilCount, LinearMoleculeDisplacesOnlyItsVibrations)
 
 TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
 {
-    const PairSurface surface = tetrahedron();
+    const PairSurface surface = tetrahedron(0.2);
     const Eigen::VectorXd m = masses();
     gpr::AtomsConfiguration atoms = frameOf(m);
     atoms.cell[0] = atoms.cell[4] = atoms.cell[8] = 12.0;
@@ -335,9 +347,8 @@ TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
     EXPECT_EQ(decision.true_calls, 2 * (3 * 4 - 3));
     EXPECT_EQ(counted->calls, 2 * (3 * 4 - 3));
 
-    // The spectrum still leaves the rotations out, as the stencil along
-    // every coordinate does.
-    const auto full = cartesianReference(surface, m);
+    ASSERT_EQ(decision.curvatures.size(), 9);
+    const auto full = cartesianReference(surface, m, nullptr, true);
     ASSERT_TRUE(full.measured) << full.reason;
     EXPECT_EQ(decision.negative, full.negative);
     EXPECT_EQ(decision.unresolved, full.unresolved);
@@ -346,7 +357,7 @@ TEST(VibrationalStencilCount, PeriodicCellKeepsTheRotations)
 
 TEST(VibrationalStencilCount, MeasureIndexKeepsPeriodicRotations)
 {
-    const PairSurface surface = tetrahedron();
+    const PairSurface surface = tetrahedron(0.2);
     const Eigen::VectorXd m = masses();
     const Eigen::VectorXd center = surface.gradient(surface.reference);
     const auto force = [&](const Eigen::VectorXd& x) {
@@ -365,11 +376,61 @@ TEST(VibrationalStencilCount, MeasureIndexKeepsPeriodicRotations)
     ASSERT_TRUE(molecule.measured) << molecule.reason;
     EXPECT_EQ(molecule.force_calls, 2 * (3 * 4 - 6));
 
-    const auto full = cartesianReference(surface, m);
+    const auto full = cartesianReference(surface, m, nullptr, true);
     ASSERT_TRUE(full.measured) << full.reason;
+    ASSERT_EQ(periodic.curvatures.size(), 9);
+    ASSERT_EQ(molecule.curvatures.size(), 6);
     EXPECT_EQ(periodic.negative, full.negative);
     EXPECT_EQ(periodic.unresolved, full.unresolved);
     expectSameSpectrum(periodic.curvatures, full.curvatures);
+}
+
+TEST(VibrationalStencilCount, AFixedCellRetainsAnUnstableRotation)
+{
+    using gpr::optim::VibrationalStencil;
+    // Three atoms form an equilateral triangle about the origin. The
+    // stretch is orthogonal to rigid motion. Rotation about z is a second
+    // instability only when the orientation relative to the lattice matters.
+    Eigen::VectorXd x(9);
+    const double height = std::sqrt(0.75);
+    x << 1, 0, 0, -0.5, height, 0, -0.5, -height, 0;
+    const Eigen::VectorXd stretch = x.normalized();
+    Eigen::VectorXd turn(9);
+    turn << 0, 1, 0, -height, -0.5, 0, height, -0.5, 0;
+    turn.normalize();
+    const Eigen::VectorXd masses = Eigen::VectorXd::Ones(3);
+    const Eigen::VectorXd center = Eigen::VectorXd::Zero(9);
+    const Eigen::VectorXi free = Eigen::VectorXi::Zero(3);
+    const auto gradient = [&](const Eigen::VectorXd& point) {
+        Eigen::VectorXd d = point - x;
+        const Eigen::Vector3d mean =
+            (d.head<3>() + d.segment<3>(3) + d.tail<3>()) / 3.0;
+        for (int i = 0; i < 3; ++i)
+            d.segment<3>(3 * i) -= mean;
+        return Eigen::VectorXd(2.0 * d - 6.0 * stretch.dot(d) * stretch -
+                               4.0 * turn.dot(d) * turn);
+    };
+    for (auto mode: {VibrationalStencil::Full, VibrationalStencil::Vibrational,
+                     VibrationalStencil::Lanczos}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        for (bool periodic: {false, true}) {
+            SCOPED_TRACE(periodic);
+            const auto result = gpr::neb::measureVibrationalIndex(
+                x, masses, kStep, kMove, gradient, &center, &free, mode,
+                periodic);
+            ASSERT_TRUE(result.measured) << result.reason;
+            EXPECT_EQ(result.negative, periodic ? 2 : 1);
+            EXPECT_EQ(result.unresolved, 0);
+            EXPECT_EQ(result.pass, !periodic);
+            ASSERT_GE(result.curvatures.size(), 2);
+            EXPECT_NEAR(result.curvatures(0), -4.0, 1e-8);
+            EXPECT_NEAR(result.curvatures(1), periodic ? -2.0 : 2.0, 1e-8);
+        }
+    }
+    const auto molecular = gpr::optim::vibrationalComplement(x, masses);
+    const auto missing = gpr::optim::analyzeStencilIndex(
+        Eigen::MatrixXd::Identity(9, 9), x, masses, &molecular, false, true);
+    EXPECT_FALSE(missing.valid);
 }
 
 TEST(VibrationalStencilCount, BandForceStopCertificateDisplacesOnlyVibrations)
@@ -419,7 +480,8 @@ void expectFullMatchesCartesian(const PairSurface& surface,
     EXPECT_EQ(decision.true_calls, 2 * surface.reference.size());
     EXPECT_EQ(counted->calls, 2 * surface.reference.size());
 
-    const auto full = cartesianReference(surface, masses(), frozen);
+    const auto full = cartesianReference(
+        surface, masses(), frozen, gpr::geometry::cellIsMicLattice(atoms.cell));
     ASSERT_TRUE(full.measured) << full.reason;
     EXPECT_EQ(decision.negative, full.negative);
     EXPECT_EQ(decision.unresolved, full.unresolved);
@@ -462,7 +524,7 @@ TEST(VibrationalStencilCount, DefaultFullMatchesTheCartesianStencil)
     expectFullMatchesCartesian(chain(), frameOf(m));
     gpr::AtomsConfiguration periodic = frameOf(m);
     periodic.cell[0] = periodic.cell[4] = periodic.cell[8] = 12.0;
-    expectFullMatchesCartesian(tetrahedron(), periodic);
+    expectFullMatchesCartesian(tetrahedron(0.2), periodic);
 }
 
 TEST(VibrationalStencilCount, BandForceStopDefaultMatchesTheCartesianStencil)

@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "../../../gpr/neb/BandStall.h"
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
+#include "../../../gpr/neb/LocalGP.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/neb/SubstrateFactor.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -1922,6 +1924,75 @@ TEST(GPNEBTest, UnseededLocalRebuildRefitsFromDataOnTheSecondSchedule)
     EXPECT_GE(result.hyperparameter_refits, 3)
         << "calls " << calls << " outers " << result.outer_iterations
         << " fixed " << result.fixed_theta_refreshes;
+}
+
+TEST(GPNEBTest, StoppedLocalBandPredictsFromTheLastBatch)
+{
+    using namespace gpr::neb;
+    const Eigen::Map<const Eigen::Vector2d> start(
+        gpr::potentials::MULLER_BROWN_MINIMA[0]);
+    const Eigen::Map<const Eigen::Vector2d> finish(
+        gpr::potentials::MULLER_BROWN_MINIMA[1]);
+    constexpr double signal = 400.0;
+    constexpr double length = 0.4;
+    ActiveLearningSession session;
+    session.noteLocalKernelSeed(signal, length);
+
+    GPNEBConfig config;
+    config.mode = NEBMode::GP_LOCAL;
+    config.climbing_image = false;
+    config.climbing_image_converged_only = false;
+    config.conv_tol = 0.5;
+    config.spring_constant = 1.0;
+    config.lbfgs_max_move = 0.1;
+    config.gp_local_trust = 0.1;
+    config.gp_local_carry_springs = true;
+    config.gp_local_refit_every = 0;
+    config.gp_local_pair_cutoff = 0.0;
+    config.verbose = false;
+    config.force_stop_certificate = false;
+    std::vector<Eigen::VectorXd> rows;
+    config.gp_local_row_probe = [&](const auto&, const auto& live) {
+        rows = live;
+    };
+    config.wall_clock_limit = std::make_shared<gpr::WallClockLimit>(0.5, [&] {
+        return gpr::WallClockLimit::Clock::time_point{} +
+               std::chrono::seconds(rows.empty() ? 0 : 1);
+    });
+    const auto result = gpNEB(mb_oracle, start, finish, 7, config, &session);
+    ASSERT_NE(result.path, nullptr);
+    ASSERT_EQ(result.stop_reason, GPNEBStopReason::WallClockLimit);
+    ASSERT_FALSE(rows.empty());
+    ASSERT_EQ(result.hyperparameter_refits, 0);
+
+    // A full refactorization at the imported kernel must agree with the
+    // live update, including the gradients used to construct the tangent.
+    LocalCartesianGP rebuilt(2, {0, 1});
+    rebuilt.setWindow(config.gp_local_window);
+    rebuilt.setNoise(config.gp_local_noise, config.gp_local_noise);
+    rebuilt.setLengthScaleBounds(0.05, 50.0);
+    rebuilt.setHyperparameters(signal, length);
+    for (const auto& x: rows) {
+        const auto [e, g] = mb_oracle(x);
+        ASSERT_TRUE(rebuilt.add(x, e, g, rebuilt.sameInputDistance()));
+    }
+    rebuilt.condition();
+    ASSERT_TRUE(rebuilt.ready());
+    int predictions = 0;
+    for (int i = 1; i < result.path->numImages() - 1; ++i) {
+        const auto& image = result.path->image(i);
+        double energy;
+        Eigen::VectorXd gradient;
+        if (image.evaluated) {
+            std::tie(energy, gradient) = mb_oracle(image.positions);
+        } else {
+            ++predictions;
+            rebuilt.predict(image.positions, energy, gradient);
+        }
+        EXPECT_EQ(image.energy, energy) << i;
+        EXPECT_EQ(image.gradient, gradient) << i;
+    }
+    EXPECT_GT(predictions, 0);
 }
 
 // Muller-Brown, minima 0 to 1, seven images, window 4, trust 1e-8.

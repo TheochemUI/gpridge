@@ -13,6 +13,7 @@
 #include <string>
 
 #include "../../../gpr/cli/ResolvedParams.h"
+#include "../../support/TemporaryDirectory.h"
 
 namespace {
 
@@ -36,9 +37,8 @@ std::filesystem::path sourceRoot()
 
 TEST(ResolvedParams, RoundTripMatchesTheSchema)
 {
-    const auto directory =
-        std::filesystem::temp_directory_path() / "gpridge-resolved-params";
-    std::filesystem::create_directories(directory);
+    const gpr_test::TemporaryDirectory scratch("gpridge-resolved-params");
+    const auto& directory = scratch.path();
     const auto path = directory / "record.toml";
     gpr::cli::ResolvedRun run;
     run.command = "gprn";
@@ -94,10 +94,8 @@ TEST(ResolvedParams, ParamsReplayRepeatsTheSetupBand)
     const char* binary = std::getenv("GPRN_BIN");
     ASSERT_NE(binary, nullptr);
     const auto root = sourceRoot();
-    const auto directory =
-        std::filesystem::temp_directory_path() / "gpridge-resolved-replay";
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
+    const gpr_test::TemporaryDirectory scratch("gpridge-resolved-replay");
+    const auto& directory = scratch.path();
     const auto band = directory / "band.con";
     const auto saved = directory / "band.saved.con";
     const auto output = directory / "gpr_neb_out.h5";
@@ -128,11 +126,17 @@ TEST(ResolvedParams, ParamsReplayRepeatsTheSetupBand)
     EXPECT_EQ(loaded.seed, "7");
     EXPECT_EQ(loaded.seed_origin, "cli");
     bool saw_prior = false;
+    bool saw_archive = false;
     for (const auto& field: loaded.fields) {
         if (field.key == "gp_prior_mean_potential") {
             saw_prior = true;
             EXPECT_EQ(field.value, "");
             EXPECT_EQ(field.origin, "default");
+        }
+        if (field.key == "gp_observation_archive") {
+            saw_archive = true;
+            EXPECT_EQ(field.value, "off");
+            EXPECT_EQ(field.origin, "cli");
         }
         if (field.key == "n_images") {
             EXPECT_EQ(field.value, "5");
@@ -140,6 +144,7 @@ TEST(ResolvedParams, ParamsReplayRepeatsTheSetupBand)
         }
     }
     EXPECT_TRUE(saw_prior);
+    EXPECT_TRUE(saw_archive);
 
     std::ostringstream replay;
     replay << '"' << binary << '"' << " --params \"" << record << '"';

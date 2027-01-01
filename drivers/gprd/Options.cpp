@@ -127,11 +127,6 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.hssvd_dual_randomized_sketch > 0)
         gp->setHssvdDualRandomizedSketch(cli.hssvd_dual_randomized_sketch);
     gp->setHssvdDualLapackRrr(cli.hssvd_dual_lapack_rrr);
-    if (cli.hssvd_local_active_set_size > 0)
-        gp->setHssvdLocalActiveSetSize(cli.hssvd_local_active_set_size);
-    if (cli.hssvd_local_posterior_active_set_size > 0)
-        gp->setHssvdLocalPosteriorActiveSetSize(
-            cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     gp->setOutputScaleFloor(cli.output_scale_floor);
     gp->setPhysicalPriorMeans(cli.use_zbl_prior_mean, cli.use_ff_prior_mean,
@@ -168,28 +163,10 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 
-    // The profile supplies defaults; explicit objective and factorization
-    // choices apply to the resulting model, as in the NEB entry point.
-    // The RFF count is uncertainty-mode-agnostic: the cutoff-gated
-    // replacement serves the mean and the variance for every arm, and
-    // the default arm is MAP, which is what an omitted --uncertainty-mode
-    // leaves in place. Store the request before the profile. chemgp and
-    // gprd_zbl clear a fixed count; automatic selection is put back after.
-    if (cli.rff_features == -1) {
-        if (!std::isfinite(cli.rff_force_tol_fraction) ||
-            cli.rff_force_tol_fraction < 0.0 ||
-            cli.rff_force_tol_fraction >= 1.0) {
-            std::cerr << "--rff-force-tol-fraction must be in [0, 1)\n";
-            std::exit(1);
-        }
-        gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
-    } else {
-        gp->setRFFFeaturesRequested(cli.rff_features);
-    }
-    gp->setModelProfile(parseModelProfile(cli.model_profile));
-    if (cli.rff_features == -1) {
-        gp->enableRFFFeatureSelection(cli.rff_force_tol_fraction);
-    }
+    gp->setSearchProfile(parseModelProfile(cli.model_profile),
+                         cli.hssvd_local_active_set_size,
+                         cli.hssvd_local_posterior_active_set_size,
+                         cli.rff_features, cli.rff_force_tol_fraction);
     if (!cli.hyperparameter_objective.empty()) {
         gp->setHyperparameterObjectiveMode(hyperparameter_objective);
     }

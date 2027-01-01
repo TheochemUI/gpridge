@@ -895,24 +895,6 @@ TEST(HssvdCholeskyAgreement, DualKernelReportDoesNotCallTheMercerBasisZero)
     EXPECT_EQ(line.find("basis=0"), std::string::npos) << line;
 }
 
-class StableVarianceScope {
-public:
-    explicit StableVarianceScope(bool enabled)
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(enabled);
-    }
-    ~StableVarianceScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-    StableVarianceScope(const StableVarianceScope&) = delete;
-    StableVarianceScope& operator=(const StableVarianceScope&) = delete;
-
-private:
-    bool previous_;
-};
-
 /// The Laplace factors are split over the ranks, and each rank sums its own
 /// before one collective assembles the covariance. A stable variance that is
 /// refused inside one rank's loop used to leave that rank alone outside the
@@ -957,11 +939,8 @@ TEST(HssvdCholeskyAgreement, StableLaplaceVarianceRaisesOnEveryRank)
             }
         };
 
-        {
-            const StableVarianceScope stable(true);
-            ASSERT_NO_THROW(EXPECT_TRUE(reduce()))
-                << "the unmodified factors must give a finite variance";
-        }
+        ASSERT_NO_THROW(EXPECT_TRUE(reduce()))
+            << "the unmodified factors must give a finite variance";
 
         const bool owned = gp.scaleLaplaceFactorForTesting(0, 1.0e-3);
 #ifndef GPR_LINALG_SCALAPACK
@@ -969,18 +948,10 @@ TEST(HssvdCholeskyAgreement, StableLaplaceVarianceRaisesOnEveryRank)
 #else
         (void)owned;
 #endif
-        {
-            const StableVarianceScope stable(true);
-            EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError);
-            EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError)
-                << "the refusal is repeatable, so no rank is left in a "
-                   "half-finished collective";
-        }
-        {
-            const StableVarianceScope stable(false);
-            EXPECT_NO_THROW(static_cast<void>(reduce()))
-                << "only the stable variance refuses a negative value";
-        }
+        EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError);
+        EXPECT_THROW(reduce(), gpr::linalg::StableVarianceError)
+            << "the refusal is repeatable, so no rank is left in a "
+               "half-finished collective";
     }
 }
 }  // namespace

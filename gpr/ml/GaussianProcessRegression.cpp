@@ -1856,6 +1856,25 @@ void GaussianProcessRegression::setModelProfile(GPModelProfile profile)
     laplace_posterior_.reset();
 }
 
+void GaussianProcessRegression::setSearchProfile(
+    GPModelProfile profile, int curvature_rows, int posterior_rows,
+    int features, double force_tol_fraction)
+{
+    if (features < -1)
+        throw std::invalid_argument(
+            "rff_features must be -1 (auto), 0, or positive");
+
+    setModelProfile(profile);
+    setHssvdLocalActiveSetSize(curvature_rows);
+    setHssvdLocalPosteriorActiveSetSize(posterior_rows);
+    // Classic profiles use the exact model unless automatic selection passes
+    // its force test. A fixed count belongs to the extended profile.
+    if (features == -1)
+        enableRFFFeatureSelection(force_tol_fraction);
+    else if (!usesClassicJointEnergyForcePrior(profile))
+        setRFFFeaturesRequested(features);
+}
+
 void GaussianProcessRegression::setOtgpdFit(bool enabled)
 {
     otgpd_fit_ = enabled;
@@ -2581,8 +2600,6 @@ bool GaussianProcessRegression::recallCachedVarianceSolve(Observation& query)
         if (cached.epoch != factor_epoch_ ||
             cached.active != static_cast<bool>(active_posterior_) ||
             cached.hssvd != use_hssvd_backend_ ||
-            cached.stable_variance !=
-                linalg::stablePosteriorVarianceEnabled() ||
             cached.rff != rff_replaces_exact_ ||
             cached.convention != variance_convention_ ||
             cached.mode != uncertainty_mode_ ||
@@ -2622,7 +2639,6 @@ void GaussianProcessRegression::storeCachedVarianceSolve(
     cached.mode = uncertainty_mode_;
     cached.active = static_cast<bool>(active_posterior_);
     cached.hssvd = use_hssvd_backend_;
-    cached.stable_variance = linalg::stablePosteriorVarianceEnabled();
     cached.rff = rff_replaces_exact_;
     cached.precision = use_precision_;
     cached.subset_footprint = variance_subset_footprint_;

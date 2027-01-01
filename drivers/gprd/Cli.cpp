@@ -531,10 +531,6 @@ CliArgs parseCli(int argc, char** argv)
                    .handler([&](std::string_view value) {
                        args.variance_convention = std::string(value);
                    }));
-    parser.add(Option("--stable-posterior-variance")
-                   .help("use cancellation-free posterior variances and the "
-                         "local spectral floor; default off")
-                   .handler([&]() { args.stable_posterior_variance = true; }));
     parser.add(Option("--linalg-threads")
                    .argName("N")
                    .help("tile and panel workers per rank, one thread per BLAS "

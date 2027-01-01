@@ -8621,9 +8621,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
-    gp.setHssvdLocalActiveSetSize(config.hssvd_local_active_set_size);
-    gp.setHssvdLocalPosteriorActiveSetSize(
-        config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setOutputScaleFloor(config.output_scale_floor);
     gp.setPhysicalPriorMeans(config.use_zbl_prior_mean, config.use_ff_prior_mean,
@@ -8652,10 +8649,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setRgminWarmStart(config.rgmin_warm_start);
     gp.setSkipUnchangedSubsetFit(config.skip_unchanged_subset_fit);
     gp.setKappaMax(config.kappa_max);
-    if (gpr::linalg::stablePosteriorVarianceEnabled() !=
-        config.stable_posterior_variance)
-        gpr::linalg::configureStablePosteriorVariance(
-            config.stable_posterior_variance);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)
@@ -8676,26 +8669,10 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
         gp.setUseDeltaMethod(config.use_delta_method);
     }
-    // RFF request is uncertainty-mode-agnostic: the cutoff-gated
-    // RFF-replace path (updateModelWithFullData) serves mean AND variance
-    // from the RFF posterior for every mode (MAP included), so enable it
-    // unconditionally. Above the design cutoff it replaces the exact
-    // dual-kernel eigensolve; below it, it leaves the exact path active.
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    } else if (config.rff_features < -1) {
-        throw std::invalid_argument(
-            "rff_features must be -1 (auto), 0, or positive");
-    } else {
-        gp.setRFFFeaturesRequested(config.rff_features);
-    }
-
-    // Classic profiles select the joint prior, objective and normalization.
-    // The configured solver optimizes that objective independently.
-    gp.setModelProfile(config.model_profile);
-    if (config.rff_features == -1) {
-        gp.enableRFFFeatureSelection(config.rff_force_tol_fraction);
-    }
+    gp.setSearchProfile(config.model_profile,
+                        config.hssvd_local_active_set_size,
+                        config.hssvd_local_posterior_active_set_size,
+                        config.rff_features, config.rff_force_tol_fraction);
     gp.setActivePosteriorRefits(config.active_posterior_refits);
     gp.setEnvironmentResidualDescriptor(
         GaussianProcessRegression::environmentResidualDescriptorFromName(
@@ -19147,15 +19124,9 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 .count();
         double e;
         Eigen::VectorXd g;
-        Raw stored = incoming;
-        for (const auto& row: raw) {
-            if (row.x.size() == x.size() && (row.x - x).squaredNorm() == 0.0) {
-                stored = row;
-                break;
-            }
-        }
-        residual_targets(stored, e, g);
-        gp.add(x, e, g, reach);
+        residual_targets(incoming, e, g);
+        if (!gp.add(x, e, g, reach))
+            throw std::runtime_error("invalid local GP observation");
         if (config.gp_local_row_probe) {
             std::vector<Eigen::VectorXd> history;
             history.reserve(raw.size());
@@ -19269,8 +19240,7 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     auto measured_current = [&](int i) {
         const auto& m = meas[static_cast<std::size_t>(i)];
         return m.have && m.positions.size() == band_dof &&
-               (path.image(i).positions - m.positions)
-                       .lpNorm<Eigen::Infinity>() < 1e-12;
+               (path.image(i).positions.array() == m.positions.array()).all();
     };
     // Local phase of a round: the far atoms stand still, so the baseline
     // pairs among them are constant and only the pairs touching a local
@@ -19345,6 +19315,16 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     // carry the surrogate.
     auto restore = [&]() {
         const auto t0 = std::chrono::steady_clock::now();
+        // A batch invalidates both the fitted weights and the predictions
+        // cached at unchanged coordinates. Recondition once per batch,
+        // including the final batch before a wall-clock stop.
+        if (!gp.ready() && gp.size() > 0 && config.gp_local_residual) {
+            gp.condition();
+            if (!gp.ready())
+                throw std::runtime_error("local GP conditioning failed");
+            ++result.fixed_theta_refreshes;
+            ++model_epoch;
+        }
         for (int i = 1; i < n_images - 1; ++i) {
             Image& image = path.image(i);
             const auto& m = meas[static_cast<std::size_t>(i)];
@@ -19402,22 +19382,15 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
     for (int outer = 0; outer < outer_budget; ++outer) {
         if (wallClockReached()) break;
         outers_begun = outer + 1;
-        // 1. Models: baseline refit every outer, residual model rebuilt on
-        //    the schedule and otherwise appended.
+        // A scheduled fit can change the kernel even if the rows did
+        // not move. Between fits restore() conditions each new batch.
         const auto t0 = std::chrono::steady_clock::now();
-        if (outer > 0) {
-            const bool scheduled = config.gp_local_refit_every > 0 &&
-                                   outer % config.gp_local_refit_every == 0;
-            if (scheduled) {
-                if (refit_models()) {
-                    // The surrogate changed; the band memory is stale.
-                    band_s_hist.clear();
-                    band_y_hist.clear();
-                    band_rho_hist.clear();
-                }
-            } else {
-                gp.condition();
-                ++result.fixed_theta_refreshes;
+        if (outer > 0 && config.gp_local_refit_every > 0 &&
+            outer % config.gp_local_refit_every == 0) {
+            if (refit_models()) {
+                band_s_hist.clear();
+                band_y_hist.clear();
+                band_rho_hist.clear();
             }
             ++model_epoch;
         }
@@ -19466,9 +19439,6 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
                 ++m.count;
             }
             if (bracket.measured > 0) {
-                gp.condition();
-                ++result.fixed_theta_refreshes;
-                ++model_epoch;
                 band_s_hist.clear();
                 band_y_hist.clear();
                 band_rho_hist.clear();
@@ -20138,9 +20108,11 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
             if (pending_relaxation && steps > 0) continue;
             break;
         }
-        std::sort(
-            candidates.begin(), candidates.end(),
-            [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto& a, const auto& b) {
+                      if (a.first == b.first) return a.second < b.second;
+                      return a.first > b.first;
+                  });
         // Early rounds measure one image; a band that keeps needing rounds
         // measures more per round, up to gp_local_batch_max.
         int batch = std::max(1, config.gp_local_batch);
@@ -20219,12 +20191,10 @@ GPNEBResult runGpLocalOie(NEBOracle& oracle, const GPNEBConfig& config,
         const double far_moved_last = 0.0;
         (void)far_moved_last;
         restore();
-        // The baseline evaluation refreshes the reactant slot's neighbour
-        // list and pair cache. It used to run only while logging, so
-        // --quiet kept that list stale and the band took another path.
+        // Compare the residual with the baseline for this image's pair list.
         Eigen::VectorXd g_model;
         double far_model_error = 0.0, local_model_error = 0.0;
-        (void)surrogate(image.positions, g_model);
+        (void)surrogate(image.positions, g_model, target);
         if (df > 0)
             far_model_error =
                 (gather(g_model, far_dofs) - gather(image.gradient, far_dofs))

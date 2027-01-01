@@ -56,7 +56,8 @@ gpr::optim::StencilIndex stencilIndex(const Frame& frame,
                                       const Eigen::MatrixXd& directions)
 {
     return detail::frameIndex(columns, positions, frame.masses,
-                              frame.frozenMask(), frame.anchored, &directions);
+                              frame.frozenMask(), frame.anchored, &directions,
+                              frame.periodic);
 }
 
 Frame frameFor(const Eigen::VectorXd& positions,
@@ -495,7 +496,7 @@ LanczosIndexResult measureLanczosIndex(
             return result;
         }
     }
-    if (dof == 3 && !anchored && frozen == nullptr) {
+    if (dof == 3 && !anchored) {
         out.reason = "no vibrational coordinates";
         return result;
     }
@@ -759,7 +760,7 @@ VibrationalIndexDecision decideVibrationalIndex(
         return fromMeasurement(
             indexFromCartesianColumns(columns, positions, frame.masses, move,
                                       gradient_ptr, frame.frozenMask(),
-                                      frame.anchored, measured),
+                                      frame.anchored, measured, frame.periodic),
             source, true_calls, variance, variance_threshold);
     };
 
@@ -944,8 +945,9 @@ VibrationalIndexDecision decideVibrationalIndex(
     const Eigen::MatrixXd columns = stencilHessianColumns(oracle_stencil);
     if (columns.rows() != positions.size()) return decision;
     const auto measured = indexFromCartesianColumns(
-        columns, positions, frame.masses, move, gradient_ptr, frame.frozenMask(),
-        frame.anchored, &oracle_stencil.directions);
+        columns, positions, frame.masses, move, gradient_ptr,
+        frame.frozenMask(), frame.anchored, &oracle_stencil.directions,
+        frame.periodic);
     auto truth = fromMeasurement(measured, "true", true_calls, variance,
                                  variance_threshold);
     std::cout << "[neb] vibrational index: source=true"
@@ -1459,7 +1461,8 @@ void certifyForceStoppedNeb(GPNEBResult& result, NEBOracle& oracle,
                     reuse ? &climbing.gradient : nullptr;
                 latest = indexFromCartesianColumns(
                     columns, center, frame.masses, step, gradient,
-                    frame.frozenMask(), frame.anchored, &stencil.directions);
+                    frame.frozenMask(), frame.anchored, &stencil.directions,
+                    frame.periodic);
                 measured.measured = latest.measured;
                 measured.first_order = latest.pass;
                 measured.higher_order = latest.negative > 1;

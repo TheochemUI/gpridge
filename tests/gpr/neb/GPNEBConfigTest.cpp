@@ -522,23 +522,26 @@ TEST(GPNEBConfigTest, AutomaticRffSelectionSurvivesClassicModelProfiles)
     }
 }
 
-TEST(GPNEBConfigTest, StablePosteriorVarianceFollowsTheConfig)
+TEST(GPNEBConfigTest, ApplyingBandSettingsPreservesTheMeasuredPivot)
 {
-    const bool previous = gpr::linalg::stablePosteriorVarianceEnabled();
     gpr::GaussianProcessRegression gp;
-    gpr::InputParameters params = makeTwoAtomGPParams();
-    gpr::AtomsConfiguration atoms = makeTwoAtomGPConfig();
+    auto params = makeTwoAtomGPParams();
+    auto atoms = makeTwoAtomGPConfig();
     gp.initialize(params, atoms);
 
-    gpr::neb::GPNEBConfig config;
-    EXPECT_FALSE(config.stable_posterior_variance);
-    config.stable_posterior_variance = true;
-    gpr::neb::applyConfigToGP(config, gp);
-    EXPECT_TRUE(gpr::linalg::stablePosteriorVarianceEnabled());
-    config.stable_posterior_variance = false;
-    gpr::neb::applyConfigToGP(config, gp);
-    EXPECT_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
-    gpr::linalg::configureStablePosteriorVariance(previous);
+    // The residual of the product is a quarter of a prior-scale ulp.
+    Eigen::VectorXd prior(1);
+    prior(0) = 1.0 + std::ldexp(1.0, -26) + std::ldexp(1.0, -52);
+    Eigen::MatrixXd whitened(1, 1);
+    whitened(0, 0) = 1.0 + std::ldexp(1.0, -27);
+    const double expected = std::fma(-whitened(0, 0), whitened(0, 0), prior(0));
+    for (const bool hssvd: {false, true, false}) {
+        gpr::neb::GPNEBConfig config;
+        config.use_hssvd_solver = hssvd;
+        gpr::neb::applyConfigToGP(config, gp);
+        EXPECT_EQ(gpr::linalg::borderedCholeskyDiagonal(prior, whitened)(0),
+                  expected);
+    }
 }
 
 // A GP mode builds its Gaussian process through gp_setup. A config without

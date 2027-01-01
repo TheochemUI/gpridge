@@ -118,8 +118,8 @@ techniques that are on =develop=. A dash means there is no switch.
 | HS-SVD stable basis                            | on develop, default in =gprn= and =gprd=       | =--gp-hssvd=, =gpr_model_set_hssvd_backend=                  |
 | Condition-floored noise in the stable basis    | on develop, default                            | none                                                         |
 | Principled nugget                              | on develop, default in =gprn=                  | =--principled-nugget=, =--kappa-max=                         |
-| Stable posterior variance (bordered pivots)    | branch only (PR 275 is open)                   | =--stable-posterior-variance= on the branch                  |
-| Variance interval and noise-floor report       | branch only                                    | =gpr_model_get_noise_floor_report= on the branch             |
+| Posterior variance (bordered pivots)           | default                                        | none                                                         |
+| Variance interval and noise-floor report       | exact-kernel HS-SVD MAP                        | =gpr_model_get_noise_floor_report=                           |
 | Derivative provider interface                  | on develop, built but unused                   | C++ =gpr::derivatives::DerivativeProvider=                   |
 | Posterior-mean Hessian and Hessian action      | on develop, default                            | =gpr_model_predict_hessian_action=, =predict_hessian_action= |
 | Cholesky append and rank-one update            | on develop, default                            | =gpr_model_append_fixed_checked=                             |

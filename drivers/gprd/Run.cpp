@@ -37,8 +37,6 @@ int runGprd(int argc, char** argv)
     [[maybe_unused]] gpr::MpiLifetime mpi_lifetime(argc, argv);
     pot::resetOracleEvaluations();
     gp_state_write_failed = false;
-    gpr::linalg::configureStablePosteriorVariance(
-        cli.stable_posterior_variance);
     gpr::abi::requireAllOrExit();
     gpr::linalg::configureLinalgThreads(cli.linalg_threads);
     if (shouldReportProcessStatus())

@@ -45,6 +45,7 @@
 #include "gpr/linalg/CanonicalEigen.h"
 #include "gpr/linalg/ExactSchur.h"
 #include "gpr/linalg/LinalgThreads.h"
+#include "gpr/linalg/SafeMath.h"
 #include "gpr/linalg/TwoStageEigen.h"
 #include "gpr/ml/gp/ExtendedReal.h"
 #include "gpr/ml/gp/StableBasis.h"
@@ -57,22 +58,6 @@ namespace {
 constexpr double EPS = 0.5;  // per-dim shape (flat -> ill-conditioned direct K)
 constexpr double ALPHA = 1.0;
 constexpr int DIM = 2;
-
-class StablePosteriorVarianceScope {
-public:
-    StablePosteriorVarianceScope()
-        : previous_(gpr::linalg::stablePosteriorVarianceEnabled())
-    {
-        gpr::linalg::configureStablePosteriorVariance(true);
-    }
-    ~StablePosteriorVarianceScope()
-    {
-        gpr::linalg::configureStablePosteriorVariance(previous_);
-    }
-
-private:
-    bool previous_;
-};
 
 // Smooth test energy f(x) and its gradient on points X (M x DIM).
 void target(const Eigen::MatrixXd& X, Eigen::VectorXd& f, Eigen::MatrixXd& g)
@@ -2507,7 +2492,7 @@ TEST_CASE("TwoStageEigen: reproduces the one-stage decomposition",
     CHECK(gram.cwiseAbs().maxCoeff() < 1e-10);
 }
 
-TEST_CASE("StableBasis cross covariance cancels an in-range query",
+TEST_CASE("An in-range query resolves the noise in a retained mode",
           "[hssvd][variance]")
 {
     Eigen::MatrixXd training(16, 1);
@@ -2524,14 +2509,12 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     const double noise = basis.conditionFlooredNoise(sigma2);
     const double singular = basis.singularValues()(0);
     Eigen::MatrixXd prior(1, 1);
-    prior(0, 0) = 1.0 / (singular * singular + noise);
+    prior(0, 0) = 1.0 / (singular * singular);
     Eigen::MatrixXd posterior;
     REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
         basis, cross, cross, prior, sigma2, posterior));
-    // StableBasis.h bounds this self-covariance residue by
-    // 2 * eps * local_scale. local_scale is the absolute prior diagonal
-    // plus the absolute projected and complement terms. The raw column
-    // norm can miss by about n*eps/2; the subtraction returns that bound.
+    // Compare with the analytic variance using the scale of the
+    // subtraction, including the discarded component.
     const Eigen::MatrixXd coeff = psi.transpose() * cross;
     Eigen::MatrixXd term_residual = cross - psi * coeff;
     term_residual.noalias() -= psi * (psi.transpose() * term_residual);
@@ -2548,9 +2531,33 @@ TEST_CASE("StableBasis cross covariance cancels an in-range query",
     const double local_scale = std::abs(prior(0, 0)) +
                                std::abs(projected_term) +
                                std::abs(complement_term);
-    CHECK(posterior(0, 0) < 0.0);
-    CHECK(posterior(0, 0) >=
-          -2.0 * std::numeric_limits<double>::epsilon() * local_scale);
+    const double expected = noise * prior(0, 0) / (singular * singular + noise);
+    CHECK(posterior(0, 0) > 0.0);
+    CHECK(std::abs(posterior(0, 0) - expected) <=
+          2.0 * std::numeric_limits<double>::epsilon() * local_scale);
+}
+
+TEST_CASE("A zero Schur complement differs from an invalid variance",
+          "[hssvd][variance]")
+{
+    gpr::StableBasisND basis;
+    const Eigen::MatrixXd column = Eigen::VectorXd::Unit(2, 0);
+    basis.setRetainedSpectrumForTesting(column, Eigen::VectorXd::Ones(1));
+    // K + sigma^2 I has eigenvalue 2 on the column. The correction is
+    // exactly 1/2 and leaves no rounding ambiguity.
+    Eigen::MatrixXd prior = Eigen::MatrixXd::Constant(1, 1, 0.5);
+    Eigen::MatrixXd posterior;
+    REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
+        basis, column, column, prior, 1.0, posterior));
+    CHECK(posterior(0, 0) == 0.0);
+    prior(0, 0) -= std::numeric_limits<double>::epsilon();
+    REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
+        basis, column, column, prior, 1.0, posterior));
+    CHECK(std::isnan(posterior(0, 0)));
+    const Eigen::MatrixXd other = column;
+    REQUIRE(gpr::subtractStableBasisProjectedCrossCovariance(
+        basis, column, other, prior, 1.0, posterior));
+    CHECK(posterior(0, 0) == -std::numeric_limits<double>::epsilon());
 }
 
 TEST_CASE("Bordered variance enclosure uses an extended working type",
@@ -3011,13 +3018,9 @@ TEST_CASE("StableBasisND: small kernels use the canonical host solver",
 }
 
 TEST_CASE(
-    "StableBasisND: default-off posteriorVarianceEnergyAffine matches "
-    "develop "
-    "bitwise",
-    "[hssvd][affine][default-off]")
+    "StableBasisND: affine variance includes the unrepresented residual mass",
+    "[hssvd][affine][variance]")
 {
-    REQUIRE_FALSE(gpr::linalg::stablePosteriorVarianceEnabled());
-
     Eigen::VectorXd bvec(4);
     bvec << 1.0, -2.0, 0.5, 1.5;
     bvec.normalize();
@@ -3069,13 +3072,11 @@ TEST_CASE(
     gpr::StableBasisND::projectToAffineSpan(Xq, basis, Uq, Rq);
 
     const double sigma2 = 1e-6;
-    const Eigen::VectorXd actual_off =
+    const Eigen::VectorXd actual =
         sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
 
-    // Recompute the develop posteriorVarianceEnergyAffine formula
-    // directly: designAtAffineEnergy with kself_exact(i) =
-    // Phi_s.row(i).squaredNorm() fed into the long-double stacked-QR
-    // rangeVarianceFromDesign path.
+    // Assemble the one-dimensional Hermite basis independently. The affine
+    // part retains only the constant and linear terms of the normal kernel.
     const double beta = std::pow(1.0 + std::pow(2.0 * eps / ALPHA, 2), 0.25);
     const double delta2 = ALPHA * ALPHA / 2.0 * (beta * beta - 1.0);
     const double denom = ALPHA * ALPHA + delta2 + eps * eps;
@@ -3105,7 +3106,7 @@ TEST_CASE(
         for (Eigen::Index i = 0; i < U.rows(); ++i) {
             const double xk = U(i, 0);
             const double uu = ALPHA * beta * xk;
-            const double env = std::exp(-delta2 * xk * xk);
+            const double env = gpr::safemath::expScalar(-delta2 * xk * xk);
             Eigen::VectorXd psi(max_degree + 1);
             psi(0) = std::sqrt(beta);
             if (max_degree >= 1) psi(1) = std::sqrt(2.0) * std::sqrt(beta) * uu;
@@ -3159,25 +3160,23 @@ TEST_CASE(
     eval_1d(Uq, Phi_q, dPhi_q);
     const Eigen::MatrixXd Phi_s_q =
         Phi_q.array().rowwise() * sqrt_lam.transpose().array();
-    Eigen::VectorXd kself_develop(Uq.rows());
-    for (Eigen::Index i = 0; i < Uq.rows(); ++i)
-        kself_develop(i) = Phi_s_q.row(i).squaredNorm();
     Eigen::MatrixXd A_E = Eigen::MatrixXd::Zero(Uq.rows(), ncols);
     for (Eigen::Index i = 0; i < Uq.rows(); ++i) {
-        const double scale = std::exp(-Rq.row(i).squaredNorm());
+        const double scale = gpr::safemath::expScalar(-Rq.row(i).squaredNorm());
         A_E.block(i, 0, 1, N) = scale * Phi_s_q.row(i);
         for (Eigen::Index p = 0; p < affine_full_dim; ++p)
             A_E.block(i, (p + 1) * N, 1, N) =
                 scale * sqrt2 * Rq(i, p) * Phi_s_q.row(i);
     }
 
-    using Extended = long double;
+    using Extended = gpr::extended::WorkingReal;
     using ExtendedMatrix =
         Eigen::Matrix<Extended, Eigen::Dynamic, Eigen::Dynamic>;
     using ExtendedVector = Eigen::Matrix<Extended, Eigen::Dynamic, 1>;
     const double sigma2_eff = sb.conditionFlooredNoise(sigma2);
     const Extended sigma2_ext = static_cast<Extended>(sigma2_eff);
-    const Extended s_sig = std::sqrt(sigma2_ext);
+    using std::sqrt;
+    const Extended s_sig = sqrt(sigma2_ext);
     const ExtendedMatrix A_train_ext = A_train.cast<Extended>();
     ExtendedMatrix stacked(ncols + nobs, nobs);
     stacked.topRows(ncols) = A_train_ext.transpose();
@@ -3186,50 +3185,44 @@ TEST_CASE(
     const ExtendedMatrix R_m = qr.matrixQR()
                                    .topLeftCorner(nobs, nobs)
                                    .template triangularView<Eigen::Upper>();
-    const Eigen::MatrixXd Kstar = A_E * A_train.transpose();
-    Eigen::VectorXd expected_develop(Uq.rows());
+    REQUIRE(actual.size() == Uq.rows());
+    Eigen::VectorXd expected(Uq.rows());
     for (Eigen::Index i = 0; i < Uq.rows(); ++i) {
         const ExtendedVector a_star = A_E.row(i).transpose().cast<Extended>();
-        const Extended a_norm2 = a_star.squaredNorm();
-        const ExtendedVector ks = Kstar.row(i).transpose().cast<Extended>();
+        const ExtendedVector ks = A_train_ext * a_star;
         ExtendedVector w = ks;
         R_m.transpose().template triangularView<Eigen::Lower>().solveInPlace(w);
         ExtendedVector u_vec = w;
         R_m.template triangularView<Eigen::Upper>().solveInPlace(u_vec);
         const ExtendedVector res = a_star - A_train_ext.transpose() * u_vec;
         Extended value = res.squaredNorm() + sigma2_ext * u_vec.squaredNorm();
-        const Extended kself = static_cast<Extended>(kself_develop(i));
-        value += kself - a_norm2;
+        const double x = 2.0 * Rq.row(i).squaredNorm();
+        REQUIRE(x >= 1.0 / 16.0);
+        const double tail = std::fma(-x, gpr::safemath::expScalar(-x),
+                                     -gpr::safemath::expm1Certified(-x));
+        const Extended kself = Phi_s_q.row(i).cast<Extended>().squaredNorm();
+        value += kself * Extended(tail);
         double hi = static_cast<double>(value);
         if (static_cast<Extended>(hi) < value)
             hi = std::nextafter(hi, std::numeric_limits<double>::infinity());
-        expected_develop(i) = hi;
+        expected(i) = hi;
     }
 
-    REQUIRE(actual_off.size() == expected_develop.size());
-    for (Eigen::Index i = 0; i < actual_off.size(); ++i) {
-        char msg[160];
-        std::snprintf(
-            msg, sizeof(msg), "i=%lld expected_develop=%a actual_off=%a",
-            static_cast<long long>(i), expected_develop(i), actual_off(i));
-        INFO(msg);
-        CHECK(std::memcmp(&actual_off(i), &expected_develop(i),
-                          sizeof(double)) == 0);
+    for (Eigen::Index i = 0; i < actual.size(); ++i) {
+        INFO("query " << i);
+        CHECK(std::memcmp(&actual(i), &expected(i), sizeof(double)) == 0);
     }
-
-    gpr::linalg::configureStablePosteriorVariance(true);
-    const Eigen::VectorXd actual_on =
+    const Eigen::VectorXd repeated =
         sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
-    gpr::linalg::configureStablePosteriorVariance(false);
-    CHECK(std::memcmp(actual_off.data(), actual_on.data(),
-                      static_cast<std::size_t>(actual_off.size()) *
-                          sizeof(double)) != 0);
+    REQUIRE(repeated.size() == actual.size());
+    CHECK(std::memcmp(
+              actual.data(), repeated.data(),
+              static_cast<std::size_t>(actual.size()) * sizeof(double)) == 0);
 }
 
 TEST_CASE("Bordered Cholesky variance has local rather than N-scaled error",
           "[variance][cholesky][accuracy]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     constexpr long double target_variance = 0.01L;
     constexpr std::array<Eigen::Index, 5> orders = {8, 32, 128, 512, 8192};
     std::array<long double, orders.size()> old_errors{};
@@ -3298,7 +3291,6 @@ TEST_CASE(
     "observations",
     "[hssvd][variance][floor][accuracy]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     constexpr std::array<Eigen::Index, 2> orders = {16, 256};
     std::array<double, orders.size()> floors{};
     constexpr double requested_noise = 0.0;
@@ -4521,7 +4513,6 @@ TEST_CASE(
          {Case{1, 24, 26}, Case{2, 6, 22}, Case{3, 4, 12}}) {
         DYNAMIC_SECTION("dim " << problem.dim)
         {
-            const StablePosteriorVarianceScope stable_variance;
             std::mt19937 rng(7 + problem.dim);
             const Eigen::MatrixXd X =
                 jitteredCube(problem.side, problem.dim, -1.8, 1.8, 0.12, rng);
@@ -4594,7 +4585,6 @@ TEST_CASE(
     "extended-precision posterior",
     "[hssvd][variance][stable][affine][accuracy]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     constexpr int span_dim = 2;
     constexpr int descriptor_dim = 4;
     constexpr int degree = 18;
@@ -4700,7 +4690,6 @@ TEST_CASE(
     "diagonal",
     "[hssvd][variance][stable][affine][on-span]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     constexpr int span_dim = 2;
     constexpr int descriptor_dim = 4;
     constexpr int degree = 18;
@@ -4795,7 +4784,7 @@ TEST_CASE(
     // cross-covariance component along a discarded direction is
     // unresolved: it may neither shift the mean nor reduce the
     // variance.
-    const StablePosteriorVarianceScope stable_variance;
+
     constexpr int order = 40;
     constexpr int queries = 6;
     std::mt19937 rng(5);
@@ -5684,7 +5673,6 @@ TEST_CASE(
     "orthogonality",
     "[hssvd][variance][reorthogonalization][mpmath]")
 {
-    const StablePosteriorVarianceScope stable_variance;
     constexpr Eigen::Index observations = 8;
     constexpr Eigen::Index rank = 4;
     constexpr Eigen::Index queries = 3;

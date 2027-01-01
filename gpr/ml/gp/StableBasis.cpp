@@ -8,6 +8,7 @@
 
 #include "StableBasis.h"
 
+#include <rgsafemath.h>
 #include <rgsafemath_exp.h>
 
 #include <Eigen/Eigenvalues>
@@ -2871,17 +2872,10 @@ void StableBasisND::designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
     if (prior) {
         // The residual kernel is one on the diagonal. The prior diagonal
         // therefore equals the span feature norm in the working type.
-        prior->stable = linalg::stablePosteriorVarianceEnabled();
         prior->diagonal.resize(m);
         using Work = gpr::extended::WorkingReal;
-        if (prior->stable) {
-            for (Eigen::Index i = 0; i < m; ++i)
-                prior->diagonal(i) = Phi_s.row(i).cast<Work>().squaredNorm();
-        } else {
-            for (Eigen::Index i = 0; i < m; ++i)
-                prior->diagonal(i) =
-                    static_cast<Work>(Phi_s.row(i).squaredNorm());
-        }
+        for (Eigen::Index i = 0; i < m; ++i)
+            prior->diagonal(i) = Phi_s.row(i).cast<Work>().squaredNorm();
     }
     A_E = Eigen::MatrixXd::Zero(m, N * (1 + affine_full_dim_));
     const double sqrt2 = std::sqrt(2.0);
@@ -3190,17 +3184,12 @@ inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
     return spectralFloorSigma2(Sr, sigma2, nobs, neps);
 }
 
-// The stable posterior variance is instead a sum of a nonnegative feature
-// tail and terms sigma2/(s_i^2 + sigma2) c_i^2. ExactSum rounds that local
-// Schur reduction once, so resolving one squared eigenvalue needs eps*s2_max
-// rather than the n-row projector bound:
-//   (s2_max + f)/(s2_min + f) <= 1/eps.
-// The legacy variance reductions keep the n*eps floor bit for bit.
+// Each variance sums a nonnegative feature tail and the terms
+// sigma2/(s_i^2 + sigma2) c_i^2. ExactSum rounds this reduction once,
+// so the required resolution is one spectral ulp, eps*s2_max.
 inline double varianceFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2,
                                     Eigen::Index nobs)
 {
-    if (!linalg::stablePosteriorVarianceEnabled())
-        return conditionFlooredSigma2(Sr, sigma2, nobs);
     return spectralFloorSigma2(Sr, sigma2, nobs,
                                std::numeric_limits<double>::epsilon());
 }
@@ -4631,9 +4620,7 @@ Eigen::VectorXd StableBasisND::posteriorMeanWeights(
     if (alpha.size() != Psi_.rows() || !std::isfinite(dropped_s2_max_))
         throw std::invalid_argument(
             "posterior mean weights do not match the stable basis");
-    if (!linalg::stablePosteriorVarianceEnabled() || dropped_s2_max_ > 0.0 ||
-        Psi_.cols() == Psi_.rows())
-        return alpha;
+    if (dropped_s2_max_ > 0.0 || Psi_.cols() == Psi_.rows()) return alpha;
     Eigen::VectorXd coefficients = Psi_.transpose() * alpha;
     coefficients += Psi_.transpose() * (alpha - Psi_ * coefficients);
     return Psi_ * coefficients;
@@ -4915,7 +4902,8 @@ double affineResidualTail(double squared_radius)
     const double x = 2.0 * squared_radius;
     if (x >= 48.0) return 1.0;
     if (x >= 1.0 / 16.0)
-        return std::fma(-x, rgsafemath_exp_scalar(-x), -std::expm1(-x));
+        return std::fma(-x, rgsafemath_exp_scalar(-x),
+                        -rgsafemath_expm1_certified(-x));
 
     // Integrate the exponential series through degree eight. For this
     // interval the first omitted term is below binary64 unit roundoff
@@ -4979,16 +4967,8 @@ Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
         const ExtendedVector res = a_star - A_train_ext.transpose() * u;
         Extended value = res.squaredNorm() + sigma2_ext * u.squaredNorm();
         if (affine_prior) {
-            Extended missing = affine_prior->diagonal(i);
-            if (!affine_prior->stable) {
-                const Extended a_norm2 = a_star.squaredNorm();
-                if (!(missing >= a_norm2)) {
-                    throw BorderedVarianceError(
-                        "affine prior diagonal is smaller than its truncated "
-                        "design norm");
-                }
-                missing -= a_norm2;
-            } else if (!(missing >= Extended(0)) || !workingIsFinite(missing)) {
+            const Extended missing = affine_prior->diagonal(i);
+            if (!(missing >= Extended(0)) || !workingIsFinite(missing)) {
                 throw BorderedVarianceError(
                     "unrepresented prior variance is negative or nonfinite");
             }
@@ -5017,14 +4997,12 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     Eigen::MatrixXd A_E;
     AffineVariancePrior affine_prior;
     designAtAffineEnergy(Ustar, residuals, A_E, &affine_prior);
-    if (affine_prior.stable) {
-        // Form the missing mass independently of the binary64 design entries.
-        // Their rounded squared norm can exceed the prior for near-span
-        // queries.
-        for (Eigen::Index i = 0; i < affine_prior.diagonal.size(); ++i)
-            affine_prior.diagonal(i) *= DesignVarianceReal(
-                affineResidualTail(residuals.row(i).squaredNorm()));
-    }
+    // Form the missing mass independently of the binary64 design entries.
+    // Their rounded squared norm can exceed the prior for near-span
+    // queries.
+    for (Eigen::Index i = 0; i < affine_prior.diagonal.size(); ++i)
+        affine_prior.diagonal(i) *= DesignVarianceReal(
+            affineResidualTail(residuals.row(i).squaredNorm()));
     return rangeVarianceFromDesign(A_E, sigma2, &affine_prior);
 }
 
