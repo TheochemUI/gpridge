@@ -2596,6 +2596,7 @@ endif
 # librgpot loads liblinkcell and libminimage from its own directory. The
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
+# A wheel contains rgpot inside _core, so both go into the package directory.
 # A parent project with its own linkcell or minimage installs them under the
 # same names, so gpridge leaves them to it unless it asks for them.
 # Both dependencies supply the shared object and the matching C header.
@@ -2603,17 +2604,23 @@ endif
 # RgpotFactory lives in libgpridge. Its runtime dependencies belong on that
 # target so every consumer can evaluate a potential when built alone.
 rgpot_neighbour_link_depends = []
-if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
-    get_option('do_install')
-    or get_option('with_tests')
+if ship_rgpot_neighbours and (
+    macos_wheel
+    or (
+        host_machine.system() == 'linux'
+        and (get_option('do_install')
+        or get_option('with_tests')
+        or gpr_wheel_libs)
+    )
 )
+    _neighbour_suffix = macos_wheel ? '.dylib' : '.so'
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_args = []
     _neighbour_install_dir = []
     foreach _name : ['linkcell', 'minimage']
         _dep = _name == 'linkcell' ? linkcell_dep : minimage_dep
-        _dest = get_option('libdir')
+        _dest = gpr_wheel_libdir
         if _dep.type_name() == 'internal'
             _compiled = []
             _compiled += subproject(_name).get_variable(_name + '_cargo', [])
@@ -2626,8 +2633,9 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
             _neighbour_inputs += _built
             _include = wrap_sources[_name] / 'include'
             _library = _built.full_path()
-            # The minimage wrap of gpridge also installs its headers and shared library.
-            if _name == 'minimage' and _name not in parent_wraps
+            # The minimage wrap of gpridge also installs its headers and shared
+            # library. A wheel skips the install of subprojects.
+            if _name == 'minimage' and _name not in parent_wraps and not gpr_wheel_libs
                 _dest = false
             endif
         else
@@ -2636,7 +2644,7 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
                 default_value: '',
             )
             _libdir = _dep.get_variable(pkgconfig: 'libdir', default_value: '')
-            _library = _libdir / ('lib' + _name + '.so')
+            _library = _libdir / ('lib' + _name + _neighbour_suffix)
             if _include == '' or _libdir == '' or not fs.is_file(_library)
                 error(
                     'rgpot needs a shared ' + _name + ' library. Configure with --force-fallback-for=' + _name,
@@ -2659,7 +2667,10 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
         # this target.
         input: _neighbour_inputs,
         depends: rgpot_proj.get_variable('rgpot'),
-        output: ['liblinkcell.so', 'libminimage.so'],
+        output: [
+            'liblinkcell' + _neighbour_suffix,
+            'libminimage' + _neighbour_suffix,
+        ],
         command: [
             _ship_neighbour,
             '--rgpot',
@@ -2672,7 +2683,7 @@ if ship_rgpot_neighbours and host_machine.system() == 'linux' and (
             '@OUTPUT1@',
         ] + _neighbour_args,
         build_by_default: true,
-        install: get_option('do_install'),
+        install: get_option('do_install') or gpr_wheel_libs,
         install_dir: _neighbour_install_dir,
     )
     # Both outputs name one custom target, so either index builds it.
