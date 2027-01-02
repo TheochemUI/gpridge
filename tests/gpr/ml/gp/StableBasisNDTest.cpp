@@ -4929,6 +4929,67 @@ TEST_CASE(
     }
 }
 
+// A query whose cross covariance is near the underflow range has attenuated
+// products that do not split into two doubles, so the whole matrix is summed
+// pair by pair in the exact accumulator. The entries of the other queries do
+// not depend on it and keep the bits of the matrix product.
+TEST_CASE(
+    "StableBasisND: the joint covariance has the bits of the exact pair sums",
+    "[hssvd][variance][stable][determinism]")
+{
+    constexpr int order = 40;
+    constexpr int queries = 70;
+    std::mt19937 rng(11);
+    std::normal_distribution<double> normal;
+    const auto draw = [&](int rows, int cols) {
+        Eigen::MatrixXd values(rows, cols);
+        for (int col = 0; col < cols; ++col)
+            for (int row = 0; row < rows; ++row)
+                values(row, col) = normal(rng);
+        return values;
+    };
+    const Eigen::MatrixXd Q =
+        Eigen::HouseholderQR<Eigen::MatrixXd>(draw(order, order))
+            .householderQ() *
+        Eigen::MatrixXd::Identity(order, order);
+    Eigen::VectorXd spectrum(order);
+    for (int i = 0; i < order; ++i)
+        spectrum(i) = std::pow(10.0, -0.5 * i);
+    Eigen::MatrixXd kernel = Q * spectrum.asDiagonal() * Q.transpose();
+    kernel = 0.5 * (kernel + kernel.transpose());
+
+    for (const double sv_rtol: {1e-8, 1e-3}) {
+        INFO("singular value cutoff " << sv_rtol);
+        gpr::StableBasisND basis;
+        basis.factorizeKernel(kernel, sv_rtol, 0.0, 0.0);
+        REQUIRE(basis.rank() > 0);
+        REQUIRE((basis.droppedEigenvalueMax() > 0.0) == (sv_rtol == 1e-3));
+
+        const Eigen::MatrixXd features = draw(order, queries);
+        const Eigen::MatrixXd prior =
+            features.transpose() * features +
+            0.3 * Eigen::MatrixXd::Identity(queries, queries);
+        Eigen::MatrixXd cross =
+            Q * spectrum.cwiseSqrt().asDiagonal() * features;
+        const Eigen::MatrixXd product =
+            basis.posteriorCovariance(cross, prior, 1e-5);
+        cross.col(queries - 1) *= 1e-300;
+        const Eigen::MatrixXd summed =
+            basis.posteriorCovariance(cross, prior, 1e-5);
+
+        REQUIRE(product.allFinite());
+        CHECK(product == product.transpose());
+        int different = 0;
+        for (int col = 0; col < queries - 1; ++col)
+            for (int row = 0; row < queries - 1; ++row)
+                if (std::memcmp(&product(row, col), &summed(row, col),
+                                sizeof(double)) != 0)
+                    ++different;
+        CHECK(different == 0);
+        CHECK(product(0, queries - 1) != summed(0, queries - 1));
+    }
+}
+
 // Each directed operation over every pair of edge values: zeros of both
 // signs, subnormals, the smallest normal, operands near the underflow
 // guard, DBL_MAX, infinities and NaN. Where the exact value is finite
