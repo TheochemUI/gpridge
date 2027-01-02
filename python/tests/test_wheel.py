@@ -92,6 +92,15 @@ def test_engine_library_loads():
     ctypes.CDLL(path)
 
 
+def test_neighbour_libraries_load_from_the_package():
+    _require_installed_gpridge()
+    # rgpot is linked into _core and opens both from the directory of _core.
+    package = os.path.dirname(core.__file__)
+    suffix = "dylib" if sys.platform == "darwin" else "so"
+    for name in ("linkcell", "minimage"):
+        ctypes.CDLL(os.path.join(package, f"lib{name}.{suffix}"))
+
+
 def test_engine_answers_a_cold_query_from_the_oracle():
     def morse(positions, atomic_numbers, box):
         d = positions[1] - positions[0]
