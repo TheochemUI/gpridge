@@ -2597,6 +2597,7 @@ endif
 # sanitizer job sets do_install off, and the Morse factory test still needs
 # those libraries beside the build-tree librgpot. Install follows do_install.
 # A wheel contains rgpot inside _core, so both go into the package directory.
+# An editable install imports _core from the build tree, so they go there too.
 # A parent project with its own linkcell or minimage installs them under the
 # same names, so gpridge leaves them to it unless it asks for them.
 # Both dependencies supply the shared object and the matching C header.
@@ -2617,6 +2618,9 @@ if ship_rgpot_neighbours and (
     _ship_neighbour = find_program('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_inputs = files('scripts/ship_rgpot_neighbour_libs.py')
     _neighbour_args = []
+    if get_option('with_python')
+        _neighbour_args += ['--beside', meson.current_build_dir() / 'python']
+    endif
     _neighbour_install_dir = []
     foreach _name : ['linkcell', 'minimage']
         _dep = _name == 'linkcell' ? linkcell_dep : minimage_dep
