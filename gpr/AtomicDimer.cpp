@@ -5982,10 +5982,7 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
     const Eigen::VectorXd masses =
         gpr::optim::movingAtomicMasses(atoms_config, n_atoms);
     const Eigen::VectorXd start = middle_point.R.row(0).transpose();
-    double seed_curvature = std::numeric_limits<double>::quiet_NaN();
-    if (!gpr_model->hasAnalyticMeanHessianAt(middle_point.R)) {
-        seed_curvature = refresh_surrogate_mode();
-    }
+    const double seed_curvature = refresh_surrogate_mode();
     Eigen::VectorXd mode_seed;
     const Eigen::VectorXd* mode_seed_ptr = nullptr;
     if (orient.rows() == 1 && orient.cols() == dof && orient.allFinite() &&

@@ -18068,6 +18068,69 @@ TEST(ActivePosteriorTest, ExtendedBackgroundMatchesFreshConditionalPosterior)
     }
 }
 
+TEST(ActivePosteriorTest,
+     ExtendedBackgroundMatchesFreshUnderForcedFootprintSubset)
+{
+    GaussianProcessRegression incremental, fresh;
+    configureActivePosteriorModel(incremental);
+    configureActivePosteriorModel(fresh);
+    incremental.setVarianceSubsetFootprint(true);
+    fresh.setVarianceSubsetFootprint(true);
+
+    Observation full = activePosteriorTraining();
+    full.R.conservativeResize(5, Eigen::NoChange);
+    full.E.conservativeResize(5, Eigen::NoChange);
+    full.G.conservativeResize(5, Eigen::NoChange);
+    full.R.row(3) = h2ZblPositions(1.42);
+    full.E(3, 0) = 0.21;
+    full.G.row(3).setZero();
+    full.G(3, 0) = -0.8;
+    full.G(3, 3) = 0.8;
+    full.R.row(4) = h2ZblPositions(1.55);
+    full.E(4, 0) = 0.32;
+    full.G.row(4).setZero();
+    full.G(4, 0) = -1.1;
+    full.G(4, 3) = 1.1;
+
+    Observation background;
+    background.R = full.R.topRows(3);
+    background.E = full.E.topRows(3);
+    background.G = full.G.topRows(3);
+    incremental.updateModelWithFullData(background);
+    incremental.setVarianceSubsetConfigurationIds({0, 2});
+
+    Observation first;
+    first.R = full.R.topRows(4);
+    first.E = full.E.topRows(4);
+    first.G = full.G.topRows(4);
+    ASSERT_TRUE(incremental.conditionActivePosterior(first, nullptr));
+
+    // Appending a suffix observation whose index exceeds the background row
+    // count keeps the background footprint subset unchanged.
+    incremental.setVarianceSubsetConfigurationIds({0, 2, 3, 4});
+    ASSERT_TRUE(incremental.refreshActivePosterior(full));
+
+    fresh.updateModelWithFullData(background);
+    fresh.setVarianceSubsetConfigurationIds({0, 2, 3, 4});
+    ASSERT_TRUE(fresh.conditionActivePosterior(full, nullptr));
+
+    Observation query;
+    query.R.resize(2, 6);
+    query.R.row(0) = h2ZblPositions(1.01);
+    query.R.row(1) = h2ZblPositions(1.33);
+    Observation expected = query;
+    incremental.calculatePotentialDispatched(query);
+    fresh.calculatePotentialDispatched(expected);
+    EXPECT_LT((query.E - expected.E).norm(), 2e-10);
+    EXPECT_LT((query.G - expected.G).norm(), 2e-10);
+
+    EigenMatrix actual_covariance, expected_covariance;
+    incremental.calculateObservationPosteriorCovariance(query.R,
+                                                        actual_covariance);
+    fresh.calculateObservationPosteriorCovariance(query.R, expected_covariance);
+    EXPECT_LT((actual_covariance - expected_covariance).norm(), 2e-10);
+}
+
 TEST(ActivePosteriorTest, FittedMeanRetainsComposedBackgroundKernel)
 {
     const Observation full = activePosteriorTraining();

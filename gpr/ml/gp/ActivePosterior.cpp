@@ -1127,9 +1127,9 @@ GaussianProcessRegression::prepareActivePosterior(
     const Eigen::Index prefix = retained ? retained->observations.R.rows() : 0;
     const bool extend_background =
         prefix > 0 && prefix <= n && hssvd_local_active_set_size_ <= 0 &&
-        variance_subset_configurations_ <= 0 &&
-        variance_subset_forced_ids_.empty() && !variance_subset_footprint_ &&
-        retained->background_subset_ids.empty() &&
+        retained->background_subset_ids == background_subset_ids &&
+        (variance_subset_configurations_ <= 0 ||
+         !variance_subset_forced_ids_.empty()) &&
         retained->observation_background_mean.size() ==
             prefix * (added.R.cols() + 1) &&
         retained->observations.R.cols() == added.R.cols() &&
@@ -2251,8 +2251,17 @@ void GaussianProcessRegression::selectEnvironmentResidual(
                                : std::numeric_limits<double>::infinity();
         // Model evidence compares feasible candidates. Optimizer stationarity
         // is reported separately from the value of the fitted posterior.
+        // Require a non-trivial marginal-likelihood gain over the pair
+        // baseline (at least 0.5 nats) before adopting an environment kernel,
+        // preventing amplitude-floor numerical jitter from triggering dense
+        // environment covariance projection across all background anchors.
+        constexpr double kMinEnvironmentEvidenceNats = 0.5;
+        const bool beats_best =
+            state.environment_kernel
+                ? (nlml < best_nlml)
+                : (nlml + kMinEnvironmentEvidenceNats < best_nlml);
         const bool selected =
-            feasible && nlml < best_nlml && loo < baseline_loo;
+            feasible && beats_best && loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;
