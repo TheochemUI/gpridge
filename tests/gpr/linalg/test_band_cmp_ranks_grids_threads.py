@@ -85,8 +85,7 @@ def main() -> int:
                 for threads in THREADS:
                     for omp in OMP_THREADS:
                         path = (
-                            dump_dir
-                            / f"local_np{np}_rank{rank}_t{threads}_o{omp}.txt"
+                            dump_dir / f"local_np{np}_rank{rank}_t{threads}_o{omp}.txt"
                         )
                         if not path.is_file() or not filecmp.cmp(
                             reference, path, shallow=False

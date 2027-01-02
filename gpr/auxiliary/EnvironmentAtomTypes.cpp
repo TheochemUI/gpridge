@@ -41,7 +41,8 @@ NormalizedCell normalizeFrameCell(const EnvironmentFrame& frame)
     NormalizedCell out;
     for (double value: frame.cell) {
         if (!std::isfinite(value))
-            throw std::invalid_argument("environment frame cell must be finite");
+            throw std::invalid_argument(
+                "environment frame cell must be finite");
     }
     if (!cellIsMicLattice(frame.cell)) return out;
 
@@ -147,9 +148,9 @@ std::vector<std::set<int>> bondedNeighbors(const EnvironmentFrame& frame,
         max_radius = std::max(max_radius, radii[i]);
     }
     const double max_cutoff = 1.25 * 2.0 * max_radius + 1e-9;
-    const auto pairs = cutoffNeighbors(frame.positions.data(), n_atoms,
-                                       cell.linkcell_box, cell.periodic,
-                                       max_cutoff);
+    const auto pairs =
+        cutoffNeighbors(frame.positions.data(), n_atoms, cell.linkcell_box,
+                        cell.periodic, max_cutoff);
     for (const auto& pair: pairs) {
         const auto i = pair.first;
         const auto j = pair.second;
@@ -189,9 +190,8 @@ Eigen::MatrixXd knnFeatureBlock(const EnvironmentFrame& frame,
 {
     const std::size_t n_atoms = frame.atomic_numbers.size();
     const std::size_t n_species = channels.size();
-    const auto width =
-        static_cast<Eigen::Index>(n_species * static_cast<std::size_t>(neighbors) +
-                                  1u);
+    const auto width = static_cast<Eigen::Index>(
+        n_species * static_cast<std::size_t>(neighbors) + 1u);
     Eigen::MatrixXd block =
         Eigen::MatrixXd::Zero(static_cast<Eigen::Index>(n_atoms), width);
 
@@ -201,9 +201,9 @@ Eigen::MatrixXd knnFeatureBlock(const EnvironmentFrame& frame,
 
     using Entry = std::pair<double, double>;
     std::vector<std::vector<Entry>> buckets(n_atoms * n_species);
-    const auto pairs = cutoffNeighbors(frame.positions.data(), n_atoms,
-                                       cell.linkcell_box, cell.periodic,
-                                       cutoff);
+    const auto pairs =
+        cutoffNeighbors(frame.positions.data(), n_atoms, cell.linkcell_box,
+                        cell.periodic, cutoff);
     for (const auto& pair: pairs) {
         const auto i = pair.first;
         const auto j = pair.second;
@@ -269,13 +269,13 @@ Eigen::MatrixXd rgdescFeatureBlock(const EnvironmentFrame& frame,
     const Eigen::Matrix3d rgdesc_cell =
         cell.any_periodic
             ? Eigen::Matrix3d(
-                  Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
+                  Eigen::Map<
+                      const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(
                       cell.linkcell_box.data()))
             : Eigen::Matrix3d::Zero();
-    RgdescEnvironmentDescriptor descriptor(frame.atomic_numbers, cutoff,
-                                           rgdesc_cell, cell.periodic,
-                                           max_radial, max_angular,
-                                           gaussian_width, kind);
+    RgdescEnvironmentDescriptor descriptor(
+        frame.atomic_numbers, cutoff, rgdesc_cell, cell.periodic, max_radial,
+        max_angular, gaussian_width, kind);
     AtomicEnvironments env = descriptor(frame.positions, /*gradients=*/false);
     normalizeRowsInPlace(env.values);
     return env.values;
@@ -296,8 +296,8 @@ bool hasExplicitRgdescDescriptorPrefix(std::string_view spec) noexcept
     return spec.starts_with("rgdesc:");
 }
 
-bool tryParseEnvironmentDescriptorSpec(
-    std::string_view spec, EnvironmentDescriptorKind& kind) noexcept
+bool tryParseEnvironmentDescriptorSpec(std::string_view spec,
+                                       EnvironmentDescriptorKind& kind) noexcept
 {
     if (spec.starts_with("rgdesc:")) spec.remove_prefix(7);
     if (spec == "knn") {
@@ -397,8 +397,7 @@ std::vector<int> completeLinkageClasses(const Eigen::MatrixXd& distances,
             "a finite symmetric distance matrix and threshold are required");
     }
     if (n > 0) {
-        const double scale =
-            std::max(1.0, distances.cwiseAbs().maxCoeff());
+        const double scale = std::max(1.0, distances.cwiseAbs().maxCoeff());
         if ((distances - distances.transpose()).cwiseAbs().maxCoeff() >
             1e-8 * scale) {
             throw std::invalid_argument(
@@ -434,8 +433,7 @@ std::vector<int> completeLinkageClasses(const Eigen::MatrixXd& distances,
                                 clusters[best_b].begin(),
                                 clusters[best_b].end());
         std::sort(clusters[best_a].begin(), clusters[best_a].end());
-        clusters.erase(clusters.begin() +
-                       static_cast<std::ptrdiff_t>(best_b));
+        clusters.erase(clusters.begin() + static_cast<std::ptrdiff_t>(best_b));
     }
 
     std::vector<int> labels(static_cast<std::size_t>(n), 0);
@@ -497,11 +495,11 @@ EnvironmentAtomTypesResult assignEnvironmentAtomTypes(
                                              options.cutoff,
                                              options.neighbors));
         if (use_soap)
-            blocks.push_back(rgdescFeatureBlock(frames[f], cells[f],
-                                                options.cutoff, false));
+            blocks.push_back(
+                rgdescFeatureBlock(frames[f], cells[f], options.cutoff, false));
         if (use_ace)
-            blocks.push_back(rgdescFeatureBlock(frames[f], cells[f],
-                                                options.cutoff, true));
+            blocks.push_back(
+                rgdescFeatureBlock(frames[f], cells[f], options.cutoff, true));
         Eigen::Index frame_cols = 0;
         for (const auto& blk: blocks)
             frame_cols += blk.cols();
@@ -559,12 +557,11 @@ EnvironmentAtomTypesResult assignEnvironmentAtomTypes(
         Eigen::MatrixXd distances = Eigen::MatrixXd::Zero(m, m);
         for (Eigen::Index a = 0; a < m; ++a) {
             for (Eigen::Index b = a + 1; b < m; ++b) {
-                const double d =
-                    (features.row(static_cast<Eigen::Index>(
-                         atoms[static_cast<std::size_t>(a)])) -
-                     features.row(static_cast<Eigen::Index>(
-                         atoms[static_cast<std::size_t>(b)])))
-                        .norm();
+                const double d = (features.row(static_cast<Eigen::Index>(
+                                      atoms[static_cast<std::size_t>(a)])) -
+                                  features.row(static_cast<Eigen::Index>(
+                                      atoms[static_cast<std::size_t>(b)])))
+                                     .norm();
                 distances(a, b) = d;
                 distances(b, a) = d;
             }
