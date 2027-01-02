@@ -31,6 +31,7 @@
 #include "../../linalg/ExactSchur.h"
 #include "../../linalg/ExactSum.h"
 #include "../../linalg/LinalgThreads.h"
+#include "../../linalg/SafeMath.h"
 #include "../../linalg/TeamEigen.h"
 #include "../../linalg/TrainingProduct.h"
 #include "../PhaseTimers.h"
@@ -4916,6 +4917,80 @@ bool StableBasisND::tryPosteriorErrorGram(const Eigen::MatrixXd& cross,
     return true;
 }
 
+namespace {
+
+/// Adds sum_m (a_m - 1) c_mi c_mj to @p value without rounding.
+void addDampedPair(linalg::ExactSum& value, const Eigen::MatrixXd& features,
+                   const Eigen::VectorXd& attenuation, Eigen::Index row,
+                   Eigen::Index column)
+{
+    for (Eigen::Index mode = 0; mode < features.rows(); ++mode) {
+        value.addProduct(-features(mode, row), features(mode, column));
+        value.addTripleProduct(features(mode, row), features(mode, column),
+                               attenuation(mode));
+    }
+}
+
+/// Upper triangle of prior - sum_m (1 - a_m) c_m c_m^T over both feature
+/// blocks, every entry rounded once, as addDampedPair gives it.
+///
+/// a_m c_mj is the exact sum of its rounded product and the product's
+/// rounding error, so the triple products become plain ones and the matrix
+/// is one residual C - A B. Returns false when an operand is not finite or
+/// a rounding error can fall below the subnormal range; @p result is then
+/// unspecified.
+bool dampedGramResidual(const Eigen::MatrixXd& prior,
+                        const Eigen::MatrixXd& retained,
+                        const Eigen::VectorXd& retained_attenuation,
+                        const Eigen::MatrixXd& complement,
+                        const Eigen::VectorXd& complement_attenuation,
+                        Eigen::MatrixXd& result)
+{
+    const Eigen::Index q = prior.cols();
+    const Eigen::Index modes = retained.rows() + complement.rows();
+    if (!prior.allFinite() || !retained.allFinite() || !complement.allFinite())
+        return false;
+    // A product of two 53-bit factors is exact as high plus low when its
+    // magnitude is at least 2^-968 = 2^(-1074 + 106).
+    const double exact_floor = std::ldexp(1.0, -968);
+    Eigen::MatrixXd left(q, 3 * modes);
+    Eigen::MatrixXd right(3 * modes, q);
+    const auto pack = [&](const Eigen::MatrixXd& features,
+                          const Eigen::VectorXd& attenuation,
+                          Eigen::Index offset) {
+        for (Eigen::Index column = 0; column < q; ++column)
+            for (Eigen::Index mode = 0; mode < features.rows(); ++mode) {
+                const double c = features(mode, column);
+                const double a = attenuation(mode);
+                const double high = a * c;
+                if (!std::isfinite(high) ||
+                    (std::abs(high) < exact_floor && a != 0.0 && c != 0.0))
+                    return false;
+                const Eigen::Index k = 3 * (offset + mode);
+                left.row(column).segment<3>(k).setConstant(c);
+                right.col(column).segment<3>(k) << c, -high,
+                    -std::fma(a, c, -high);
+            }
+        return true;
+    };
+    if (!pack(retained, retained_attenuation, 0) ||
+        !pack(complement, complement_attenuation, retained.rows()))
+        return false;
+    // Panels skip most of the lower triangle, which the caller mirrors.
+    constexpr Eigen::Index kPanel = 64;
+    result.resize(q, q);
+    for (Eigen::Index first = 0; first < q; first += kPanel) {
+        const Eigen::Index width = std::min(kPanel, q - first);
+        const Eigen::Index rows = first + width;
+        result.block(0, first, rows, width) = safemath::gemmExactResidual(
+            left.topRows(rows), right.middleCols(first, width),
+            prior.block(0, first, rows, width));
+    }
+    return true;
+}
+
+}  // namespace
+
 Eigen::MatrixXd StableBasisND::posteriorCovariance(
     const Eigen::MatrixXd& cross, const Eigen::MatrixXd& prior, double sigma2,
     const bool allow_full_rank_noiseless) const
@@ -4948,39 +5023,37 @@ Eigen::MatrixXd StableBasisND::posteriorCovariance(
     }
 
     // For each pair, combine the unresolved-tail subtraction and the
-    // noise-damped retained terms in one exact accumulator:
+    // noise-damped retained terms in one exact sum:
     //   T_ij = K_ij - sum_m c_mi c_mj,
     //   C_ij = T_ij + sum_m sigma2/(s_m^2+sigma2) c_mi c_mj.
     // The diagonal is the explicitly nonnegative form; sharing these exact
     // pair reductions keeps the surrounding covariance and every linear
     // action consistent with it.
-    Eigen::MatrixXd covariance(prior.rows(), prior.cols());
-    for (Eigen::Index column = 0; column < prior.cols(); ++column) {
-        for (Eigen::Index row = 0; row < column; ++row) {
-            linalg::ExactSum value;
-            value.add(prior(row, column));
-            for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
-                value.addProduct(-retained(mode, row), retained(mode, column));
-                const double s2 = Sr_(mode) * Sr_(mode);
-                value.addTripleProduct(retained(mode, row),
-                                       retained(mode, column),
-                                       sigma2 / (s2 + sigma2));
-            }
-            if (use_complement) {
-                const double attenuation = sigma2 / (dropped_s2_max_ + sigma2);
-                for (Eigen::Index mode = 0; mode < complement.rows(); ++mode) {
-                    value.addProduct(-complement(mode, row),
-                                     complement(mode, column));
-                    value.addTripleProduct(complement(mode, row),
-                                           complement(mode, column),
-                                           attenuation);
-                }
-            }
-            covariance(row, column) = value.value();
-            covariance(column, row) = covariance(row, column);
-        }
-        covariance(column, column) = diagonal(column);
+    Eigen::VectorXd attenuation(Sr_.size());
+    for (Eigen::Index mode = 0; mode < Sr_.size(); ++mode) {
+        const double s2 = Sr_(mode) * Sr_(mode);
+        attenuation(mode) = sigma2 / (s2 + sigma2);
     }
+    Eigen::VectorXd complement_attenuation;
+    if (use_complement)
+        complement_attenuation = Eigen::VectorXd::Constant(
+            complement.rows(), sigma2 / (dropped_s2_max_ + sigma2));
+    Eigen::MatrixXd covariance;
+    if (!dampedGramResidual(prior, retained, attenuation, complement,
+                            complement_attenuation, covariance)) {
+        covariance.resize(prior.rows(), prior.cols());
+        for (Eigen::Index column = 0; column < prior.cols(); ++column)
+            for (Eigen::Index row = 0; row < column; ++row) {
+                linalg::ExactSum value;
+                value.add(prior(row, column));
+                addDampedPair(value, retained, attenuation, row, column);
+                addDampedPair(value, complement, complement_attenuation, row,
+                              column);
+                covariance(row, column) = value.value();
+            }
+    }
+    covariance.diagonal() = diagonal;
+    covariance.triangularView<Eigen::StrictlyLower>() = covariance.transpose();
     return covariance;
 }
 

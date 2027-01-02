@@ -1,0 +1,1 @@
+The joint posterior covariance of the HS-SVD basis is computed as one correctly rounded matrix product instead of one exact sum per entry. Every entry keeps its bits. On a 44-atom model, the surrogate and refined harmonic prefactors take about a fifth of the time.
