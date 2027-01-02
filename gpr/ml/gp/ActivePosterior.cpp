@@ -3830,6 +3830,14 @@ bool GaussianProcessRegression::calculateExactDirectionalCurvature(
     return false;
 }
 
+bool GaussianProcessRegression::hasAnalyticMeanHessianAt(const Coord& R)
+{
+    reconcilePredictiveFactorWithHyperparameters();
+    if (R.rows() != 1 || R.cols() < 1 || !R.allFinite()) return false;
+    return static_cast<bool>(
+        prepareMeanHessianAction(R, /*analytic_only=*/true));
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorDispatched(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector)

@@ -1,0 +1,1 @@
+Normalize the per-internal trust radius and enable `MaxInternalStep` when binding automatic redundant-internal Sella sessions in `gprd --use-sella-internal`, gate analytic HVP registration on backends with analytic mean-Hessian contractions, guard surrogate inner steps against repulsive-wall blowups, and add `gpr::irc::IRCTubeKernel` with unit tests.

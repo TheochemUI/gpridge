@@ -3048,6 +3048,9 @@ bool AtomicDimer::bindOrderOneSellaSession(
     // Automatic redundant internals require a complete free-atom frame with
     // chemical atomic numbers; subsystems (frozen atoms) and single-atom
     // frames fall back to Cartesian Sella.
+    // rgsaddle scales the internal trust radius by pes.n_int() (~3N..6N);
+    // normalize cfg.delta so the initial total internal radius matches
+    // Sella's ~0.048 internal step scale bounded by the GP measured trust.
     if (!is_subsystem(atoms_config) && n_atoms >= 2 &&
         client.hasSellaAutoInternal()) {
         const std::vector<std::uint8_t> elements =
@@ -3062,9 +3065,31 @@ bool AtomicDimer::bindOrderOneSellaSession(
                 gpr::geometry::cellIsMicLattice(atoms_config.cell)
                     ? atoms_config.cell
                     : nullptr;
+            const double trust_cap =
+                measured_trial_trust_ &&
+                        std::isfinite(measured_trial_trust_->radius()) &&
+                        measured_trial_trust_->radius() > 0.0
+                    ? 0.5 * measured_trial_trust_->radius()
+                    : 0.048;
+            const double step_cap =
+                std::isfinite(transition_param.max_step_length) &&
+                        transition_param.max_step_length > 0.0
+                    ? std::min(0.048, transition_param.max_step_length)
+                    : 0.048;
+            const double target_delta =
+                std::clamp(std::min(step_cap, trust_cap), 1.0e-3, 0.048);
+            const double per_internal_delta =
+                target_delta /
+                std::max<double>(1.0, 4.0 * static_cast<double>(n_atoms));
             bound = session.bindAutoInternal(
                 client, n_atoms, start.data(), masses.data(), elements.data(),
-                force_tol, gate, /*order=*/1, cell_ptr, topo_ptr);
+                force_tol, gate, /*order=*/1, cell_ptr, topo_ptr,
+                /*fixed=*/nullptr, per_internal_delta);
+            if (bound) {
+                // RestrictedKind::MaxInternalStep (ABI ordinal 1) weights bond
+                // stretches (A) and angle/dihedral bends (rad) consistently.
+                (void)session.setRestricted(1);
+            }
         }
     }
     if (!bound && !session.bind(client, n_atoms, start.data(), masses.data(),
@@ -3075,31 +3100,35 @@ bool AtomicDimer::bindOrderOneSellaSession(
     const bool valid_mode_seed =
         mode_seed != nullptr && mode_seed->size() == start.size() &&
         mode_seed->allFinite() && mode_seed->norm() > 0.0;
-    // Probe analytic GP HVP once before registering the callback; backends
-    // without mean-Hessian support or models whose observation dimension does
-    // not match this coordinate vector stay on Sella's finite-difference path.
+    // Register orderOneHvp only when the GP backend provides an analytic
+    // mean-Hessian contraction; stencil-only residual backends (e.g. SOAP/ACE
+    // environment residuals) use the seeded curvature and TS-BFGS updates
+    // rather than nested 4-point finite-difference probes inside Rayleigh-Ritz.
     if (gpr_model != nullptr && all_obs.R.rows() > 0 &&
         all_obs.R.cols() == start.size()) {
         gpr::Coord at_start(1, start.size());
         at_start.row(0) = start.transpose();
-        Eigen::VectorXd probe_dir = Eigen::VectorXd::Zero(start.size());
-        if (valid_mode_seed)
-            probe_dir = mode_seed->normalized();
-        else
-            probe_dir(0) = 1.0;
-        Eigen::VectorXd probe_hv;
-        bool hvp_ready = false;
-        try {
-            hvp_ready = gpr_model->calculateMeanHessianVectorDispatched(
-                            at_start, probe_dir, probe_hv) &&
-                        probe_hv.size() == start.size() && probe_hv.allFinite();
-        } catch (const std::exception&) {
-            hvp_ready = false;
-        }
-        if (hvp_ready) {
-            (void)session.setHvp(&AtomicDimer::orderOneHvp, this);
-            if (valid_mode_seed && !std::isfinite(seed_curvature))
-                seed_curvature = probe_dir.dot(probe_hv);
+        if (gpr_model->hasAnalyticMeanHessianAt(at_start)) {
+            Eigen::VectorXd probe_dir = Eigen::VectorXd::Zero(start.size());
+            if (valid_mode_seed)
+                probe_dir = mode_seed->normalized();
+            else
+                probe_dir(0) = 1.0;
+            Eigen::VectorXd probe_hv;
+            bool hvp_ready = false;
+            try {
+                hvp_ready = gpr_model->calculateMeanHessianVectorDispatched(
+                                at_start, probe_dir, probe_hv) &&
+                            probe_hv.size() == start.size() &&
+                            probe_hv.allFinite();
+            } catch (const std::exception&) {
+                hvp_ready = false;
+            }
+            if (hvp_ready) {
+                (void)session.setHvp(&AtomicDimer::orderOneHvp, this);
+                if (valid_mode_seed && !std::isfinite(seed_curvature))
+                    seed_curvature = probe_dir.dot(probe_hv);
+            }
         }
     }
 
@@ -5953,6 +5982,10 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
     const Eigen::VectorXd masses =
         gpr::optim::movingAtomicMasses(atoms_config, n_atoms);
     const Eigen::VectorXd start = middle_point.R.row(0).transpose();
+    double seed_curvature = std::numeric_limits<double>::quiet_NaN();
+    if (!gpr_model->hasAnalyticMeanHessianAt(middle_point.R)) {
+        seed_curvature = refresh_surrogate_mode();
+    }
     Eigen::VectorXd mode_seed;
     const Eigen::VectorXd* mode_seed_ptr = nullptr;
     if (orient.rows() == 1 && orient.cols() == dof && orient.allFinite() &&
@@ -5963,7 +5996,7 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
     const double session_tol = std::max(stop_dimer_gp, 1e-12);
     gpr::neb::RgSellaSaddle session;
     if (!bindOrderOneSellaSession(session, client, n_atoms, start, masses,
-                                  session_tol, mode_seed_ptr))
+                                  session_tol, mode_seed_ptr, seed_curvature))
         return std::nullopt;
 
     const double local_force_tolerance =
@@ -5971,42 +6004,47 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
                 std::isfinite(configured_force_criterion_)
             ? std::max(stop_citeria_dimer.force, configured_force_criterion_)
             : stop_citeria_dimer.force;
+    const double per_step_atom_cap =
+        std::isfinite(transition_param.max_step_length) &&
+                transition_param.max_step_length > 0.0
+            ? std::clamp(transition_param.max_step_length, 0.05, 0.2)
+            : 0.1;
+    const double start_force = force_now;
+    const double wall_force_ceiling = std::max(5.0 * start_force, 2.0);
+    gpr::Coord best_inner_R = middle_point.R;
+    double best_inner_force = force_now;
+    bool has_inner_progress = false;
 
     gpr::Coord R_cycle_preceding;
     gpr::Coord orient_cycle_preceding;
     double force_cycle_preceding = std::numeric_limits<double>::infinity();
     DimerWalkRecurrence recurrence;
-    double curvature = std::isfinite(latest_mode_curvature_)
-                           ? latest_mode_curvature_
-                           : std::numeric_limits<double>::quiet_NaN();
+    double curvature = std::isfinite(seed_curvature)
+                           ? seed_curvature
+                           : (std::isfinite(latest_mode_curvature_)
+                                  ? latest_mode_curvature_
+                                  : std::numeric_limits<double>::quiet_NaN());
     bool rotated_at_final = false;
 
     for (gpr::Index_t inner_iter = 0;
          gpr::iterationAllowedByLimit(inner_iter, max_iter_new_pairs.inner);
          ++inner_iter) {
         requireWallClock();
-        if (inner_iter > 0) {
-            approx_obs.R = middle_point.R;
-            calculateApproximatePotential(approx_obs);
-            force_now = forceNormForConvergence(middle_point.R.row(0),
-                                                approx_obs.G.row(0));
-            if (force_now < stop_dimer_gp) {
-                curvature = refresh_surrogate_mode();
-                rotated_at_final = true;
-                R_new = middle_point.R;
-                record_first_action(
-                    DimerSurrogateActionTermination::ForceConverged, curvature,
-                    DimerProposalGlobalizationAction::AcceptTrustedTrial,
-                    DimerResidualGlobalizationAction::AcceptTrial,
-                    middle_point.R);
-                R_previous = middle_point.R;
-                orient_previous = orient;
-                log_man << "Stopped Sella relaxation phase: GP surrogate force "
-                           "criterion met after "
-                        << inner_iter + 1 << " inner iterations (" << force_now
-                        << " < " << stop_dimer_gp << ").\n";
-                break;
-            }
+        if (inner_iter > 0 && force_now < stop_dimer_gp) {
+            curvature = refresh_surrogate_mode();
+            rotated_at_final = true;
+            R_new = middle_point.R;
+            record_first_action(
+                DimerSurrogateActionTermination::ForceConverged, curvature,
+                DimerProposalGlobalizationAction::AcceptTrustedTrial,
+                DimerResidualGlobalizationAction::AcceptTrial, middle_point.R);
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            log_man << "Stopped Sella relaxation phase: GP surrogate force "
+                       "criterion met after "
+                    << inner_iter + 1 << " inner iterations (" << force_now
+                    << " < " << stop_dimer_gp << ").\n";
+            break;
         }
 
         if (max_iter_new_pairs.inner > 0 &&
@@ -6053,11 +6091,59 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
             break;
         }
 
+        // Bound any single internal-coordinate step in Cartesian per-atom norm
+        // before applying the measured trust sphere so a stiff bond or soft
+        // dihedral cannot launch outside the GP training footprint.
+        bool step_damped = false;
+        double max_atom_disp = 0.0;
+        for (Eigen::Index a = 0; a < n_atoms; ++a) {
+            const Eigen::Vector3d delta_a =
+                (R_new.block<1, 3>(0, 3 * a) -
+                 middle_point.R.block<1, 3>(0, 3 * a))
+                    .transpose();
+            max_atom_disp = std::max(max_atom_disp, delta_a.norm());
+        }
+        if (max_atom_disp > per_step_atom_cap) {
+            const double scale = per_step_atom_cap / max_atom_disp;
+            R_new = middle_point.R + scale * (R_new - middle_point.R);
+            step_damped = true;
+        }
+
         // RgSellaSaddle owns its internal geometry state; if the measured
-        // trust radius clips R_new, stop this inner phase at the clipped
-        // geometry rather than continuing from the unclipped session state.
+        // trust radius or atom cap clips R_new, stop this inner phase at the
+        // clipped geometry rather than continuing from the unclipped session.
         const bool measured_boundary =
-            limitMeasuredTrial(middle_point.R, R_new);
+            limitMeasuredTrial(middle_point.R, R_new) || step_damped;
+
+        approx_obs.R = R_new;
+        calculateApproximatePotential(approx_obs);
+        const double trial_force =
+            forceNormForConvergence(R_new.row(0), approx_obs.G.row(0));
+        if (!std::isfinite(trial_force) || trial_force > wall_force_ceiling) {
+            log_man << "Stopped Sella relaxation phase after " << inner_iter + 1
+                    << " inner iterations: surrogate force rose to "
+                    << trial_force << " (ceiling " << wall_force_ceiling
+                    << ").\n";
+            if (inner_iter == 0 && !has_inner_progress) {
+                return std::nullopt;
+            }
+            if (has_inner_progress) {
+                middle_point.R = best_inner_R;
+                R_new = best_inner_R;
+            }
+            curvature = refresh_surrogate_mode();
+            rotated_at_final = true;
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            require_midpoint_oracle = true;
+            record_first_action(
+                DimerSurrogateActionTermination::MeasuredTrustBoundary,
+                curvature,
+                DimerProposalGlobalizationAction::OracleTrustedTrial,
+                DimerResidualGlobalizationAction::OracleTrustedTrial,
+                middle_point.R);
+            break;
+        }
 
         {
             const gpr::Coord* preceding_ptr =
@@ -6165,16 +6251,22 @@ std::optional<double> AtomicDimer::performSellaInternalRelaxationWithGPR(
         orient_cycle_preceding = orient;
         force_cycle_preceding = force_now;
         middle_point.R = R_new;
+        force_now = trial_force;
+        if (trial_force < best_inner_force) {
+            best_inner_force = trial_force;
+            best_inner_R = R_new;
+            has_inner_progress = true;
+        }
 
         if (measured_boundary) {
             curvature = refresh_surrogate_mode();
             rotated_at_final = true;
-            R_previous = R_new;
+            R_previous = middle_point.R;
             orient_previous = orient;
             record_first_action(
                 DimerSurrogateActionTermination::MeasuredTrustBoundary,
                 curvature, proposal_action,
-                DimerResidualGlobalizationAction::AcceptTrial, R_new);
+                DimerResidualGlobalizationAction::AcceptTrial, middle_point.R);
             break;
         }
 

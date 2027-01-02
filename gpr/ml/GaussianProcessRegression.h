@@ -1460,6 +1460,9 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorDispatched(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector);
+    /// @brief True when an analytic (non-stencil) mean Hessian-vector operator
+    /// is available at ~R~.
+    [[nodiscard]] bool hasAnalyticMeanHessianAt(const Coord& R);
     enum class MixtureMeanHessianStatus { NotApplicable, Refused, Computed };
     /// Weighted sum of exact pair-kernel Hessian-vector products at the
     /// cached Laplace factors, including the block-assembled mean.

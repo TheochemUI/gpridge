@@ -349,6 +349,13 @@ int RgsaddleClient::sellaSaddleSeedMode(SellaSaddle sess, const double* mode,
     return rgsaddle_sella_saddle_seed_mode(sess, mode, curvature);
 }
 
+int RgsaddleClient::sellaSaddleSetRestricted(SellaSaddle sess,
+                                             int32_t restricted)
+{
+    if (sess == nullptr) return RGSADDLE_NULL_SESSION;
+    return rgsaddle_sella_saddle_set_restricted(sess, restricted);
+}
+
 int RgsaddleClient::sellaSaddleStep(SellaSaddle sess,
                                     rgsaddle_surface_fn surface, void* user,
                                     rgsaddle_report_t* out)

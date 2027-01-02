@@ -136,6 +136,8 @@ public:
     /// @brief Seed a Cartesian or internal Sella saddle session with a mode.
     int sellaSaddleSeedMode(SellaSaddle sess, const double* mode,
                             double curvature);
+    /// @brief Set restricted-step kind on a Sella saddle session.
+    int sellaSaddleSetRestricted(SellaSaddle sess, int32_t restricted);
     int sellaSaddleStep(SellaSaddle sess, rgsaddle_surface_fn surface,
                         void* user, rgsaddle_report_t* out);
     int sellaSaddlePosition(SellaSaddle sess, double* out);

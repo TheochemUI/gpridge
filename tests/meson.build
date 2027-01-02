@@ -1773,6 +1773,7 @@ test_array = [  #
     ['test_lapack_saddle_count', files('gpr/linalg/LapackSaddleCountTest.cpp')],
     ['test_arrowhead_eigen', files('gpr/linalg/ArrowheadEigenTest.cpp')],
     ['test_irc_driver', files('gpr/irc/IRCDriverTest.cpp')],
+    ['test_irc_tube_kernel', files('gpr/irc/IRCTubeKernelTest.cpp')],
     [
         'test_hssvd_cholesky_agreement',
         files('gpr/ml/gp/HssvdCholeskyAgreementTest.cpp'),
