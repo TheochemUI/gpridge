@@ -1922,8 +1922,16 @@ void GaussianProcessRegression::selectCartesianResidual(
                                : std::numeric_limits<double>::infinity();
         // Model evidence compares feasible candidates. Optimizer stationarity
         // is reported separately from the value of the fitted posterior.
+        // Require the same 0.5-nat marginal-likelihood gain when promoting a
+        // Cartesian chart residual over the pair baseline so amplitude-floor
+        // numerical jitter does not trigger full-anchor support chart refits.
+        constexpr double kMinCartesianEvidenceNats = 0.5;
+        const bool beats_best =
+            (selected_component_only || state.cartesian_kernel)
+                ? (nlml < best_nlml)
+                : (nlml + kMinCartesianEvidenceNats < best_nlml);
         const bool selected =
-            feasible && nlml < best_nlml && loo < baseline_loo;
+            feasible && beats_best && loo < baseline_loo;
         if (selected) {
             for (auto& evidence: active_kernel_evidence_)
                 evidence.selected = false;

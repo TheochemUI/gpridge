@@ -4198,7 +4198,7 @@ if python_for_checks.found()
             'test_sbom_cargo_libraries',
             _sbom_python,
             args: [
-                meson.project_source_root() / 'scripts' / 'check_sbom_cargo.py',
+                meson.project_source_root() / 'scripts/check_sbom_cargo.py',
                 gpr_sbom_gen[0],
             ] + _cargo_shared.keys(),
             depends: gpr_sbom_gen,
