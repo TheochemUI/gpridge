@@ -1076,6 +1076,57 @@ end
     @test isfinite(min_res.e_final)
 end
 
+@testset "named potentials, prior means and build settings" begin
+    @test occursin(string(version()), build_report())
+    threads = tile_threads()
+    set_tile_threads(1)
+    @test tile_threads() == 1
+    set_tile_threads(threads)
+    @test tile_threads() == threads
+
+    neb_request_rgmin_method("lbfgs")
+    @test_throws GPRidgeError neb_request_rgmin_method("newton")
+    @test_throws GPRidgeError neb_request_restart(joinpath(mktempdir(), "missing.npz"))
+    neb_request_restart("")
+
+    z = [1, 1]
+    box = vec([20.0 0 0; 0 20 0; 0 0 20])
+    x0 = [0.0, 0.0, 0.0, 1.2, 0.0, 0.0]
+    lj = potential_from_name("lj")
+    weak = potential_from_name("morse", "De=1 a=1.5 re=1.0 cutoff=8")
+    strong = potential_from_name("morse", "De=2 a=1.5 re=1.0 cutoff=8")
+    @test potential_force(lj, x0, z, box).energy < 0
+    @test potential_force(weak, x0, z, box).energy != potential_force(strong, x0, z, box).energy
+    @test_throws GPRidgeError potential_from_name("not-a-potential")
+
+    config = GPRidge.with(minimize_config_defaults(); verbose=Cint(0))
+    relaxed, energy, gradient, converged, calls =
+        minimize_potential(lj, z, box, x0, atoms_simple(2), config)
+    @test converged
+    @test calls > 0
+    @test energy <= potential_force(lj, x0, z, box).energy
+    @test length(relaxed) == length(gradient) == 6
+
+    @test set_prior_mean_potential("lj") === nothing
+    @test set_prior_mean_potential("") === nothing
+
+    model = model_create()
+    model_init(model, atoms_simple(2); report_level=0)
+    @test model_set_prior_mean_potential(model, "lj") === model
+    @test_throws GPRidgeError model_set_prior_mean_potential(model, "lj:u0=bad")
+    bonds = [1.1, 1.3, 1.5]
+    positions = zeros(3, 6)
+    positions[:, 4] = bonds
+    forces = [potential_force(weak, positions[i, :], z) for i in 1:3]
+    model_train(model, positions, [f.energy for f in forces],
+                -permutedims(reduce(hcat, [f.forces for f in forces])))
+    kept = model_fit_kept(model)
+    @test kept[1] isa Bool
+    @test !isempty(kept[2])
+    @test kept[3] isa Float64
+    @test kept[4] == model_lengthscales(model)
+end
+
 @testset "minimize max_inner_steps request is spent only by its own call" begin
     atoms = atoms_simple(2)
     x0 = [0.0, 0.0, 0.0, 1.4, 0.0, 0.0]

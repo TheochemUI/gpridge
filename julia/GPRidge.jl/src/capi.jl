@@ -455,7 +455,7 @@ end
 
 """Thread-local rgpot potential used as the residual prior mean. Empty clears it."""
 function set_prior_mean_potential(spec::AbstractString)
-    check(ccall((:gpr_set_prior_mean_potential, lib[]), Cint, (Cstring,), spec))
+    check(ccall((:gpr_set_prior_mean_potential, lib), Cint, (Cstring,), spec))
     return nothing
 end
 
@@ -1608,7 +1608,7 @@ function model_fit_kept(model::Model)
     reason = Ref{Ptr{Cchar}}(C_NULL)
     likelihood = Ref{Cdouble}(0)
     scales = Vector{Cdouble}(undef, n)
-    status = GC.@preserve model scales ccall((:gpr_model_fit_kept, lib[]), Cint,
+    status = GC.@preserve model scales ccall((:gpr_model_fit_kept, lib), Cint,
         (Ptr{Cvoid}, Ptr{Cint}, Ptr{Ptr{Cchar}}, Ptr{Cdouble}, Ptr{Cdouble}, Cint),
         handle(model), failed, reason, likelihood, scales, Cint(n))
     check(status)
@@ -1616,13 +1616,13 @@ function model_fit_kept(model::Model)
 end
 
 """Library version, the commit when the build recorded one, and linked libraries."""
-build_report() = unsafe_string(ccall((:gpr_build_report, lib[]), Ptr{Cchar}, ()))
+build_report() = unsafe_string(ccall((:gpr_build_report, lib), Ptr{Cchar}, ()))
 
 """Requested kernel-tile threads."""
-tile_threads() = Int(ccall((:gpr_tile_threads, lib[]), Cint, ()))
+tile_threads() = Int(ccall((:gpr_tile_threads, lib), Cint, ()))
 
 function set_tile_threads(threads::Integer)
-    check(ccall((:gpr_set_tile_threads, lib[]), Cint, (Cint,), Cint(threads)))
+    check(ccall((:gpr_set_tile_threads, lib), Cint, (Cint,), Cint(threads)))
     return nothing
 end
 
@@ -1686,7 +1686,7 @@ end
 
 """Rgpot potential used as the residual prior mean of one model. Empty clears it."""
 function model_set_prior_mean_potential(model::Model, spec::AbstractString)
-    check(GC.@preserve model ccall((:gpr_model_set_prior_mean_potential, lib[]), Cint,
+    check(GC.@preserve model ccall((:gpr_model_set_prior_mean_potential, lib), Cint,
                 (Ptr{Cvoid}, Cstring), handle(model), spec))
     return model
 end
@@ -2480,17 +2480,17 @@ function neb_request_vibrational_stencil(mode::Integer)
 end
 
 function neb_request_rgmin_method(name::AbstractString)
-    check(ccall((:gpr_neb_request_rgmin_method, lib[]), Cint, (Cstring,), name))
+    check(ccall((:gpr_neb_request_rgmin_method, lib), Cint, (Cstring,), name))
     return nothing
 end
 
 function neb_request_restart(path::AbstractString)
-    check(ccall((:gpr_neb_request_restart, lib[]), Cint, (Cstring,), path))
+    check(ccall((:gpr_neb_request_restart, lib), Cint, (Cstring,), path))
     return nothing
 end
 
 function potential_from_name(name::AbstractString, parameters::AbstractString="")
-    ptr = ccall((:gpr_potential_from_name, lib[]), Ptr{Cvoid}, (Cstring, Cstring),
+    ptr = ccall((:gpr_potential_from_name, lib), Ptr{Cvoid}, (Cstring, Cstring),
                 name, parameters)
     return Potential(ptr)
 end
@@ -2508,7 +2508,7 @@ function minimize_potential(pot::Potential, atomic_nrs::AbstractVector{<:Integer
     cell = Vector{Cdouble}(box)
     x = Vector{Cdouble}(r_init)
     status = GC.@preserve pot atoms z cell x r_final g_final config ccall(
-        (:gpr_minimize_potential, lib[]), Cint,
+        (:gpr_minimize_potential, lib), Cint,
         (Ptr{Cvoid}, Ptr{Cint}, Ptr{Cdouble}, Ptr{Cdouble}, Cint, Ptr{Cvoid},
          Ptr{MinimizeConfig}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble},
          Ptr{Cint}, Ptr{Cint}),
