@@ -190,8 +190,11 @@ TEST_F(TrainingProductTest, HostGramMatchesEveryBitAcrossTileBudgets)
     for (int k: {0, 1, 129}) {
         SCOPED_TRACE(k);
         Eigen::MatrixXd storage = fixture(n + 7, k, 0.4);
-        storage.bottomRows(7).setConstant(
-            std::numeric_limits<double>::quiet_NaN());
+        // Without columns the storage is null, and a row offset from it is
+        // undefined.
+        if (k != 0)
+            storage.bottomRows(7).setConstant(
+                std::numeric_limits<double>::quiet_NaN());
         auto x = storage.topRows(n);
         if (k != 0) {
             x.topRows(4).setZero();
