@@ -11,8 +11,8 @@ with =gprn=, how to choose its mode, acquisition rule, trust controls and
 model profile, and how to run the same search from Python. A complete first
 run, with endpoints and checks, is the
 [[file:../tutorials/gprn_lj_pentamer.org][first gprn band tutorial]].
-The method behind the modes is in [[file:../explanation/method.org][How GPRidge finds a saddle]]. Option defaults
-below are those printed by =gprn --help=; the full list is the
+The method behind the modes is in [[file:../explanation/method.org][How GPRidge finds a saddle]]. The option defaults
+match =gprn --help=; the full list is the
 [[file:../reference/cli_reference_gprn.org][gprn reference]].
 
 The C++ interface, the local-band design notes, the Baker-24 board and the
@@ -53,7 +53,7 @@ limit with =Certified: no=. The GP modes are the ones meant for an expensive ora
 The endpoints are two =.con= files with the atoms in the same order.
 =--nimages= counts the images between them and defaults to 8, so the band
 has ten. =--climbing-image= (default =true=) and =--converged-force=
-(default 0.05 eV/Angstrom) are the other settings most runs touch.
+(default 0.05 eV/ångström) are the other settings most runs touch.
 
 #+begin_src bash :eval no :why needs-the-endpoint-files-of-the-tutorial
 gprn --reactant reactant.con --product product.con \
@@ -93,7 +93,7 @@ endpoint is then a minimum above every image. The search measures that gap: it
 puts the image next to the endpoint into the middle of the gap, calls the
 oracle there, and halves the rest of the gap until the image lies above both
 endpoints. The image climbs from there. Images that have slid into the well of
-the endpoint do not hide the barrier: the search then measures the gap in front
+the endpoint do not obscure the barrier: the search then measures the gap in front
 of them. A =barrier_bracket= line in the log gives the number of these calls.
 
 =gprn= takes an endpoint for a minimum when the energy falls into it along the
@@ -220,9 +220,9 @@ with a log-normal prior on the signal variance. =--gp-opt-tol= (default
 =--nebmode gp_local= relaxes the band on a pair-additive baseline fitted to
 every measured force, with a Cartesian GP residual over the atoms that carry
 the path motion. Its options start with =--gp-local-=. The ones that set the
-baseline are =--gp-local-pair-cutoff= (default 9.5 Angstrom; 0 disables the
-baseline), =--gp-local-pair-split= (default 7 Angstrom) and
-=--gp-local-grow-radius= (default 3 Angstrom). The potential comes from
+baseline are =--gp-local-pair-cutoff= (default 9.5 ångström; 0 disables the
+baseline), =--gp-local-pair-split= (default 7 ångström) and
+=--gp-local-grow-radius= (default 3 ångström). The potential comes from
 =--potential=, or from a TOML file given with =--config=; the
 [[file:../tutorials/pt111_morse.org][Pt(111) tutorial]] shows that file for a Morse
 oracle and runs the band from Python. The
@@ -259,12 +259,12 @@ dimer.run(fmax=0.01)
 #+end_src
 
 =expensive_calculator= is any ASE calculator that returns energy in eV and
-forces in eV/Angstrom. =GPNEB.from_endpoints= builds the band with seven
+forces in eV/ångström. =GPNEB.from_endpoints= builds the band with seven
 intermediate images and a linear interpolation; pass =path_method= to change the
 interpolation. To start from your own band, call =GPNEB(images, oracle=..., gp=...)=
 with at least three images and fill the intermediate ones with
 =interpolate=; with =use_idpp=True=, =interpolate()= builds an IDPP path, and
-with the default =use_idpp=False= it builds a linear one.
+with the default =use_idpp=False= it generates a linear one.
 =interpolate("idpp")= builds an IDPP path either way.
 =run= returns whether the band converged. The result is on =converged=,
 =barrier_eV=, =oracle_calls=, =oracle_calls_to_convergence= and

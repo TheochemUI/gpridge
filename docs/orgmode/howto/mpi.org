@@ -6,7 +6,7 @@ dense linear algebra of the Gaussian process (GP), and which one dominates
 depends on the oracle. Under an MPI launcher the ranks share both. This
 page builds a distributed =gprn=, launches a band search on several ranks,
 and sets the flags that choose the factorization and the thread layout. It
-assumes the commands of the
+builds on the commands of the
 [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]]. For a job on a
 cluster allocation, continue with [[file:hpc.org][Run on an HPC cluster]].
 
@@ -115,7 +115,7 @@ test -s reactant.con -a -s product.con
 Run the search on one rank first. It is the reference for the multi-rank
 run, and it needs no MPI. The command adds =--oracle-stencil=, which
 measures a full Cartesian stencil at the saddle: two evaluations per
-coordinate, displaced by =--oracle-stencil-step= (default 0.01 Angstrom),
+coordinate, displaced by =--oracle-stencil-step= (default 0.01 ångström),
 plus the centre, which is reused when the search has already measured it.
 The five atoms have 15 coordinates, so the stencil is 30 oracle calls, the
 widest batch of the run:
@@ -179,7 +179,7 @@ grep -E '^(Oracle calls|Barrier energy|Converged|Certified|Cartesian)' ranks4.lo
   need (=gpr/linalg/MpiStart.h=). On one node that is =ofi=, the libfabric
   transport, which adds a second to =MPI_Finalize= on every rank. A process
   without a launcher has no peer and also leaves out =sm= and =uct=: the
-  shared segment of =sm= in =/dev/shm= would outlive the process, because
+  shared segment of =sm= in =/dev/shm= would outlive the process, as
   only the launcher's daemon removes it, and =uct= opens the network
   devices. Set =OMPI_MCA_btl= yourself to keep another choice.
 - Under Slurm, Open MPI 5 joins the ranks that =mpirun= or

@@ -5,7 +5,7 @@ Running a band or saddle search as a Slurm job means building for the CPU
 that will run it, sizing ranks and threads against the allocation, keeping
 the output of each search on durable storage, and resubmitting a search that
 the time limit ended. This page covers each step for =gprn= and =gprd=, and
-runs the resubmission on a small case. It assumes the MPI build and the
+runs the resubmission on a small case. It uses the MPI build and the
 flags of [[file:mpi.org][Run a search across MPI ranks]].
 
 * Build on the node type that will run the program
@@ -182,7 +182,7 @@ of the allocation.
   oracle library should use before the launcher.
 
 Pin the process layout for timing comparisons and check the CPU binding of
-the step, because an inherited binding mask can conflict with a smaller
+the step; an inherited binding mask can conflict with a smaller
 diagnostic step. Request a GPU in every Slurm step that uses it, and record
 the visible device and driver inside that step ([[file:gpu.org][How to: Run gprn on the GPU]]).
 

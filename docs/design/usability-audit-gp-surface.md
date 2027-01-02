@@ -15,7 +15,7 @@ Audit base: `origin/develop` at `13360f2229baed46b14b3fb548ddfee9477e2bc8`.
   `Observation.G`, the energy gradient, so it has the opposite sign from ASE
   forces.
 
-The API already validates atom order, atomic numbers, periodic axes, and the
+The API already validates atom order, atomic numbers, periodic directions, and the
 fixed periodic cell. It stores positions, energies, and gradients on the
 Python model and rebuilds the C++ model on each fit.
 
@@ -114,8 +114,8 @@ as a Python package.
 
 ## rgpot feature request
 
-`ForceOut::variance` is one scalar channel. It can carry the GP energy
-variance, which is what this adapter does. There is no standard channel for
+`ForceOut::variance` is one scalar channel. This adapter writes the GP energy
+variance into that channel. There is no standard channel for
 the per-component force variance already available from GPRidge.
 
 A generic rgpot extension should add an optional `UncertaintyOut` result

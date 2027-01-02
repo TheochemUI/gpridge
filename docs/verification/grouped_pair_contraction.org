@@ -49,7 +49,7 @@ contraction weights.
 Let J be the fine-type by group incidence matrix. For a differentiable
 objective F and fine log lengths z = J theta, the group gradient is
 J^T grad F. An existing fine-parameter mask M instead gives the algebraic
-quantity J^T M grad F. An arbitrary mask is not a proof that this quantity
+quantity J^T M grad F. An arbitrary mask does not establish that this quantity
 is the derivative of the unrestricted tied objective.
 
 The grouped trace sum is stored at one selected representative per group;
@@ -88,7 +88,7 @@ example. Mutation tests reverse the mixed sign, omit the distance term
 and reverse the energy/gradient sign; each must fail the differentiation
 check.
 
-=proofs/lean/GPRidge/GroupedPairContraction.lean= proves the finite-sum
+=proofs/lean/GPRidge/GroupedPairContraction.lean= verifies the finite-sum
 identities for arbitrary finite index types, the transpose action on a
 differential, the channel coefficients and contraction linearity. The
 axiom audit runs through =proofs/lean/Audit.lean=.

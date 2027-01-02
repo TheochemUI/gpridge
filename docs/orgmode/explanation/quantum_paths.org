@@ -35,7 +35,7 @@ Gradients are derivatives of energy, not forces.
 \]
 
 The caller supplies consistent energy, length, mass, imaginary-time and \(\hbar\) units.
-The library does not silently convert an external potential's units.
+The library does not implicitly convert an external potential's units.
 An omitted Hessian uses central differences of gradients in mass coordinates.
 Callback counts include these evaluations.
 
@@ -54,7 +54,7 @@ With an empty =harmonicReferenceHessian=, the optimizer uses the uniform primiti
 
 Here \(V(q)\) means the Cartesian callback composed with the mass transform.
 The endpoint is evaluated explicitly.
-The interface does not assume \(V(Pq+b)=V(q)\); its endpoint derivative includes \(P^Tg(q_N)\), and its endpoint Hessian includes \(P^TH(q_N)P\).
+The interface does not require \(V(Pq+b)=V(q)\); its endpoint derivative includes \(P^Tg(q_N)\), and its endpoint Hessian includes \(P^TH(q_N)P\).
 
 Cell and minimum-image semantics belong to the supplied potential.
 A periodic adapter must use its native geometry library and cell convention.
@@ -156,7 +156,7 @@ Soft modes are not removed on the basis of a molecule-specific label or a numeri
 
 The standalone Meson project in =bench/quantum= builds the production =gpr/quantum= sources directly, together with the test executables that =bench/quantum/meson.build= registers and =bench_quantum_paths=.
 It requires Eigen, GoogleTest, MPI, threads and nlohmann_json from the chosen environment.
-The commands that produced the receipts below, on a build host:
+The commands that produced the receipts below, on a test machine:
 
 #+begin_src sh :eval no :why needs a build host with MPI and GoogleTest
 meson setup build-quantum bench/quantum
@@ -428,7 +428,7 @@ Set to =false=, it also admits a band with a larger force, as long as the energy
 The native force can then rise while the model learns the sampled region.
 
 Both settings apply the same final native force and turning-energy thresholds.
-Every returned observation, including rejected proposals and contour corrections, belongs to the training data.
+Every returned observation, including rejected proposals and contour corrections, joins the observed set.
 An intermediate band with a lower action or a stationary surrogate supplies no converged orbit or rate.
 
 * Native restoration of crossed interior turning surfaces
@@ -448,7 +448,7 @@ A search without a model uses it when =LineNebConfig::interior_below_energy= is 
 Zero disables those extra probes.
 The original native forbidden-region, force and endpoint-energy checks still decide acceptance and convergence.
 This positive search margin changes neither E nor the Hamiltonian and supplies no rate.
-All returned correction forces remain training data.
+All returned correction forces remain in the observed set.
 =RestoredInterior= reports the batches and the points as =calls= and =rows=.
 
 * Native observations that the model keeps

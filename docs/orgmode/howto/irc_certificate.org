@@ -92,9 +92,9 @@ The walk writes =irc_certificate.txt= into the observation-archive
 directory, which =--gp-observation-archive auto= puts beside =--output=
 (here =./obs-archive=). With the archive off the file goes to the
 current directory. It holds the saddle, the unit mode that was followed,
-the kick length in Angstrom, and both walk ends with their energies in
-eV, maximum atomic forces in eV/Angstrom, step counts and oracle-call
-counts. Coordinates are in Angstrom.
+the kick length in ångström, and both walk ends with their energies in
+eV, maximum atomic forces in eV/ångström, step counts and oracle-call
+counts. Coordinates are in ångström.
 
 #+begin_src python :needs-option use_rgmin
 from pathlib import Path
@@ -130,15 +130,15 @@ backend. On this GCC 13 build, Eigen walks 36 steps and 70 oracle calls
 forward and 32 steps and 69 calls reverse; CHOLMOD walks 29 steps and 63
 calls forward and 29 steps and 65 calls reverse. The steepest-descent
 loop before the L-BFGS polish stops as soon as the maximum atomic force
-drops below =--converged-force= (default 0.05 eV/Angstrom), so a kick
-that lands just above 0.05 eV/Angstrom takes steepest-descent steps
+drops below =--converged-force= (default 0.05 eV/ångström), so a kick
+that lands just above 0.05 eV/ångström takes steepest-descent steps
 before the polish while one just below goes straight to the L-BFGS
 relaxation. The block asserts the forces, not the counts, and the listing
 records them as integers. The forward end follows the positive
-direction of the recorded mode — oriented toward the product along the
+direction of the recorded mode (oriented toward the product along the
 Kabsch-aligned reactant-to-product chord when that projection resolves
 the sign, or else by making the first component within a relative
-\(10^{-3}\) of the maximum magnitude positive — and
+\(10^{-3}\) of the maximum magnitude positive) and
 the reverse end the negative one. The record stores atomic numbers, not
 element symbols. To look at a walk end, build a structure from it:
 

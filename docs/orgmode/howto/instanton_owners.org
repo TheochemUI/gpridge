@@ -5,7 +5,7 @@ The experimental line-integral, arc, rate and spectral units left =gpr/quantum=.
 They are the Rust crate rginstanton.
 The manual pages are [[https://rginstanton.rgoswami.me/line-neb.html][Host-stepped LI-NEB]] and [[https://rginstanton.rgoswami.me/thermal.html][Instantons at a fixed temperature]].
 The Gaussian-process algebra stays in this library.
-A name that is not in the table below is unchanged.
+Any name absent from this table stays unchanged.
 
 The C interface of rginstanton exposes the fixed-energy solve.
 The other names in the table are Rust functions and types.
@@ -60,7 +60,7 @@ rginstanton_status_t status = rginstanton_lineb_solve(
 
 =bounded_stationary_bath_reference= is built with the default =faer= feature.
 
-These stay, and they are not only a covariance:
+These stay and carry more than a covariance:
 
 - =AffineGaussianJet= and =AffineGaussianArcModel= are the Gaussian-process jet and the arc model.
 - =GaussianFunctionalDesign= only consumes a covariance.

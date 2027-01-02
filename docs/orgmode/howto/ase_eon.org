@@ -6,8 +6,8 @@ Use GPRidge from ASE and eOn
 ============================
 #+end_export
 
-An ASE user wants to hand GPRidge an =Atoms= object and an ASE calculator.
-An eOn user wants to reuse =.con= files, parameter names and a potential
+An ASE user hands GPRidge an =Atoms= object and an ASE calculator.
+An eOn user reuses =.con= files, parameter names and a potential
 plugin that eOn already understands. This page lists what the repository
 provides for each, runs what can run without eOn, and says which parts
 could not be run here. eOn is a separate program. GPRidge implements
@@ -104,9 +104,9 @@ barrier from the band file: 0.623237 eV
 
 * Search with an ASE calculator as the oracle
 
-The same problem runs from Python. =GPNEB.from_endpoints= takes the two
+Python runs this benchmark too. =GPNEB.from_endpoints= takes the two
 =Atoms= objects, the number of intermediate images and an ASE calculator.
-The calculator below is ASE's =LennardJones= with \(\epsilon = \sigma = 1\)
+The calculator is ASE's =LennardJones= with \(\epsilon = \sigma = 1\)
 and =rc=None=, which ASE reads as a cutoff of 3 \(\sigma\). A subclass
 counts the evaluations. The call sets the model profile =gprd_zbl=, as
 the CLI call did, and the endpoints are made an isolated cluster with
@@ -210,7 +210,7 @@ The block also compares the energies in =band.con= with ASE's own
 prediction of the GP while the standard deviations of the energy and of
 every force component stay within =sigma_lo_factor= times the noise of
 the model, and calls the inner calculator elsewhere. A zero row of the
-cell it passes is an open axis. The cell is the
+cell it passes is an open direction. The cell is the
 =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
 =MinImage.h=). The policy lives in =libgpr_engine.so=, the library that
 eOn's loader opens (see the next section), so an ASE run and an eOn run
@@ -279,7 +279,7 @@ The engine calls =EMT= 10 times and plain BFGS 17 times. BFGS takes 30
 steps on the model instead of 16, so the engine pays off when a call of
 the inner calculator costs more than the model does.
 
-** Choose the gate
+** Choose the uncertainty threshold
 
 =sigma_lo_factor= counts in units of the noise of the model. With the
 settings of the engine the noise is 0.010 to 0.014, in eV for the energy
@@ -314,24 +314,24 @@ force component above =fmax= in =EMT=, and the largest component in eV/A.
 | Cu7     |                20 |                329 |  1669 |                   195 |           20 |         0.374 |
 
 - With the certificate every run of the table ends below =fmax= in =EMT=,
-  and the gate decides only the cost. The number of calls is smallest and
-  nearly flat from 3 to 7. A wider gate lets BFGS follow wrong forces: it
+  and the threshold decides only the cost. The number of calls is smallest and
+  nearly flat from 3 to 7. A wider threshold lets BFGS follow wrong forces: it
   takes more steps, then more calls, and at 20 one Cu7 run ends in another
   stationary point, 0.15 eV away.
 - Without the certificate BFGS stops on a force of the model. Keep
   =sigma_lo_factor= at its default of 1 then. All forty runs stop below
-  =fmax=, with 700 calls instead of 816, and a gate of 2 already misses
+  =fmax=, with 700 calls instead of 816, and a threshold of 2 already misses
   =fmax= once.
 
-A gate on the energy alone is not enough. Near a training row the energy
+A threshold on the energy alone is not enough. Near a training row the energy
 is known to second order in the distance and the force to first order.
 With one times the noise as the bound of the energy and none for the
 forces, 39 of the 40 runs without a certificate stop above =fmax=, with
 forces up to 0.36 eV/A. With the certificate they need 209 and 261 calls,
-more than the gate on both at 5, and 847 and 1074 steps.
+more than the threshold on both at 5, and 847 and 1074 steps.
 
 The benchmark =bench_active_gp_gate= (=benchmarks/README.md=) separates
-the gate from the driver. It replays the geometries of L-BFGS relaxations
+the threshold check from the driver. It replays the geometries of L-BFGS relaxations
 through the model in the same order and compares each answer of the model
 with the true surface. The far starts are displaced twice as much. In the
 table =energy= bounds the energy alone and =both= the energy and every
@@ -349,7 +349,7 @@ answers of the model in eV/A. The number of geometries is in parentheses.
 At one times the noise the energy alone lets forces pass that are 0.4 to
 1.0 eV/A off. With the forces bounded as well the largest error is 0.014
 to 0.034 eV/A on the first three paths and 0.098 eV/A on the last one,
-which starts at forces up to 125 eV/A. Where both gates ask about as
+which starts at forces up to 125 eV/A. Where both thresholds query about as
 often, as in the first two columns, their errors are about the same: the
 bound on the forces does not make the model better, it sets the threshold
 in the unit that the driver needs. To bring the largest error down to
@@ -362,11 +362,11 @@ The deviations of the forces take most of the time of an answer: 1.1 ms
 with them and 0.25 ms without for H2 on Cu(110), 41 ms and 4 ms for Al7,
 with up to 109 and 144 training rows on one core.
 
-The other gate settings are =sigma_hi_factor= and
+The other threshold settings are =sigma_hi_factor= and
 =refit_training_revisions=. =sigma_hi_factor= keeps an answer of the inner
 calculator out of the training rows when the standard deviation of the
-energy exceeds this multiple of the noise. It is unbounded by default,
-because a model with few rows is uncertain nearly everywhere and learns
+energy exceeds this multiple of the noise. It is unbounded by default;
+a model with few rows is uncertain nearly everywhere and learns
 from exactly those answers. The settings must satisfy
 0 < =sigma_lo_factor= <= =sigma_hi_factor=, and the constructor raises
 =gpridge.errors.EngineError= otherwise.
@@ -377,8 +377,8 @@ from exactly those answers. The settings must satisfy
 or =do_install= installs it. It exports the generic engine C ABI of rgpot
 through =gpr/potentials/rgpot_engine_c_abi.h= (ABI 1.14 with layout revision 1).
 Each row of the position array holds one atom's Cartesian coordinates in
-Angstrom. The engine returns one energy in eV and three force components per
-atom in eV/Angstrom. The host
+ångström. The engine returns one energy in eV and three force components per
+atom in eV/ångström. The host
 chooses the backend by choosing which library it opens. The comments of
 =tests/gpr/potentials/GprEngineLoaderContractTest.cpp= record what eOn's
 =GenericEngineLoader= (=client/potentials/Rgpot/GenericEngineLoader.cpp= in
@@ -403,7 +403,7 @@ refuses the plugin before it sees any coordinates. See
 [[file:../reference/native_library_abi.org][Native library ABI checks]] for the loader rules.
 
 The block repeats steps 1 to 4 from Python with =ctypes= and reads the
-stamp. It then passes two other blobs: a valid gate struct and 16 zero
+version record. It then passes two other blobs: a valid threshold struct and 16 zero
 bytes. The engine must accept the first and reject the second with a
 message that starts with =gpr engine:=. The C++ test records why such a
 check exists: the contract lives in another repository, so a change here
@@ -471,7 +471,7 @@ zero-filled config rejected: gpr engine:
 
 The text after the =gpr engine:= prefix depends on the build. In a build
 with Cap'n Proto the source sends any blob whose length is a multiple of 8
-bytes, other than the 40-byte gate struct, down a =GprParams= path first,
+bytes, other than the 40-byte threshold struct, down a =GprParams= path first,
 and the message for this blob names that path. The listing stops at the
 prefix the block asserts.
 
@@ -481,10 +481,10 @@ Four points matter when eOn loads the engine.
   certificate is off. The header defines =certifyBelowForce= as
   "Non-positive disables the certificate", and its comment on the
   =RgpotEngineGprGate= struct says that a driver's convergence claim is then
-  "unbacked by ground truth". The gate struct (magic =0x47505247=, version 1,
+  "unbacked by ground truth". The threshold struct (magic =0x47505247=, version 1,
   the layout in the =Gate= class above) sets it. The header marks the
   struct as interim, to be replaced by a Cap'n Proto message.
-- The gate of the empty configuration is one times the noise for the energy
+- The threshold of the empty configuration is one times the noise for the energy
   and for every force component, and every answer of the oracle becomes a
   training row. A =GprParams= message carries the defaults of rgpot's
   schema. Its =sigmaHiFactor= of 20 keeps an answer out of the training
@@ -495,7 +495,7 @@ Four points matter when eOn loads the engine.
   not call it, so a host in that position names the oracle in the
   configuration instead: a =PotentialSpec= message with an arm for UMA,
   metatomic, NWChem, CPMD, LAMMPS (and CP2K when the schema has it), or a
-  =builtin= arm that names a library. Only a build with Cap'n Proto and
+  =builtin= arm specifying a library. Only a build with Cap'n Proto and
   rgpot's =Potentials.capnp= header compiles that path. The page did not
   test it.
 - =configureSessionForSystem= in =GprEngineAbi.cpp= treats every atom as
@@ -522,7 +522,7 @@ newer, from its type hints). Four things to know before using it:
   reject.
 - With =--con FILE= it takes the box lengths from line 3 of that =.con=
   file and writes a 9-element =cellDimensions= (row-major, diagonal box).
-  Without it the box is 25 Angstrom on each side.
+  Without it the box is 25 ångström on each side.
 - Two settings do not follow the input. It writes =algorithm = "scg"=
   whatever =hyperparameter_opt_method= says (both branches of the =if= in
   the script write the same line), and it writes

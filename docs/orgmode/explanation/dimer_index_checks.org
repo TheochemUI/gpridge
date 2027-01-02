@@ -143,7 +143,7 @@ Fixed atoms, or a molecule whose bonds, angles and dihedrals do not span its
 vibrations, leave the Cartesian model alone.
 
 A complete stencil costs two calls per coordinate, and it is refused when the
-model hides a second negative mode. The walk therefore tests an index-one model
+model masks a second negative mode. The walk therefore tests an index-one model
 before it hands it over. The four-point difference that the stencil uses for
 its weak modes measures the two lowest modes. The model completed with these
 measurements has a second mode of its own, which reaches out of the measured

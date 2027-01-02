@@ -199,7 +199,7 @@ This gives K_0 = 0, avoiding a second static relaxation, and tends to C E^(-1) C
 The bath factor cancels from a rate ratio only when the same positive E and C are used for reactant and saddle.
 Geometry-dependent bath changes require their determinant and action response in the rate.
 
-The frequency-diagonal formula assumes equal time steps and the same harmonic bath E and coupling C at every bead.
+The frequency-diagonal formula requires equal time steps and the same harmonic bath E and coupling C at every bead.
 For nonuniform Gaussian links, assemble the cyclic Hessian directly.
 Write link i between nodes i and i+1 as
 

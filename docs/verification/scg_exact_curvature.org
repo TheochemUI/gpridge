@@ -201,7 +201,7 @@ solves against $C$.
 The derivation is checked offline in
 [[https://github.com/TheochemUI/gpridge/blob/main/python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
 
-That test proves three things with SymPy:
+That test verifies these identities with SymPy:
 
 - the exact directional first derivative formula,
 - the exact directional second derivative formula,
@@ -283,8 +283,8 @@ are symmetric:
 \]
 #+END_EXPORT
 
-=python/tests/test_sympy_scalapack_gradient_blocks.py= proves this
-lower-triangle contraction with SymPy, proves the Cholesky-solve trace
+=python/tests/test_sympy_scalapack_gradient_blocks.py= verifies this
+lower-triangle contraction with SymPy, verifies the Cholesky-solve trace
 identity, and checks the distributed block/quadratic contractions used by
 the MPI gradient path. The C++ backend regression compares the temporary
 lower-triangle inverse contraction against the solve-based trace.

@@ -5,7 +5,7 @@ A derivative provider answers two questions about the energy \(E(x)\) at a
 point: the Hessian \(H = \partial^2 E/\partial x^2\) and the Hessian-vector
 product \(Hv\). The header =gpr/derivatives/DerivativeProvider.h= defines the
 interface and two working providers. It does not depend on the GP, the
-optimiser or any potential, so the same contract can serve gpridge, rgsaddle
+optimiser or any potential, so one shared interface serves gpridge, rgsaddle
 and rgpot. Pull request 264 added it.
 
 *Status:* implemented, header-only, C++ only. No C symbol, Python name,

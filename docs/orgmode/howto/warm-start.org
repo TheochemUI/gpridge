@@ -8,7 +8,7 @@ Restart or warm-start a search
 
 A finished =gprn= or =gprd= run writes =gp-state.npz= beside its output.
 The file holds the training observations and the fitted hyperparameters.
-A later search that names that file starts from those rows. The rows are
+A later search specifying that file starts from those rows. The rows are
 prior data: they are not counted as oracle calls.
 
 * Load a saved GP

@@ -59,10 +59,10 @@ If the shell reports that =gprn= is not found, put the build directory on =PATH=
 
 * Step 2: use the two supplied endpoints
 
-The reactant is the relaxed bipyramid with its axis along \(z\); the product is the same bipyramid with its axis along \(y\), after atoms 0 and 1 have moved into the equatorial plane and atoms 3 and 4 onto the axis.
+The reactant is the relaxed bipyramid aligned along \(z\); the product is the same bipyramid aligned along \(y\), after atoms 0 and 1 have moved into the equatorial plane and atoms 3 and 4 into the axial positions.
 Atom 2 is the pivot and stays put.
 
-The oracle is a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) Angstrom for every pair, shifted to zero at a 15 Angstrom cutoff (the defaults in =subprojects/rgpot/CppCore/rgpot/LennardJones/LJPot.hpp=).
+The oracle is a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) ångström for every pair, shifted to zero at a 15 ångström cutoff (the defaults in =subprojects/rgpot/CppCore/rgpot/LennardJones/LJPot.hpp=).
 The element label is therefore arbitrary for the oracle.
 The files use Ne.
 The label does reach =gprn='s element-dependent settings, so the call counts below belong to Ne labels.
@@ -116,9 +116,9 @@ The =awk= line asserts the barrier to 1e-3 eV around 0.6232 eV, the tolerance th
 The lines mean:
 
 - =Oracle calls= counts evaluations of the Lennard-Jones potential: 2 for the endpoints and 15 chosen by the search.
-  This count is the cost the surrogate tries to minimise.
+  This count is the evaluation cost the surrogate lowers.
 - =Barrier energy= is the energy of the highest image above the reactant, evaluated on the oracle.
-- =Converged: yes= says that the true force on the climbing image fell below =--converged-force= (0.05 eV/Angstrom by default).
+- =Converged: yes= says that the true force on the climbing image fell below =--converged-force= (0.05 eV/ångström by default).
 - =Certified: yes= says that the IRC certificate (=--irc-certificate=, on by default) walked downhill from the saddle in both directions and reached the reactant and the product.
   The record is in =gp/obs-archive/irc_certificate.txt=, and the log line =IRC certificate record:= prints its path.
   See [[file:../explanation/irc_certificate.org][Saddle-point certificates]] for what the check tests.
@@ -169,7 +169,7 @@ True-potential energy/force calls: standard 93, GP 17 (5.5x reduction)
 #+end_example
 
 The two barriers differ by 5e-6 eV.
-The GP band asked the oracle 17 times, the true-force band 93 times, a 5.5× reduction in energy and force evaluations.
+The GP band asked the oracle 17 times, the true-force band 93 times, a 5.5x reduction in energy and force evaluations.
 The block asserts that the GP band used fewer calls and that both barriers lie within 1e-3 eV of 0.6232 eV.
 The =Search time:= line of =standard/gprn.log= reads under 0.01 s against 12 s for the GP band: a Lennard-Jones call costs microseconds, so the surrogate is overhead here and the saving is in calls only.
 
@@ -275,7 +275,7 @@ In one run all four bindings reported 0.6232 eV and 93 oracle calls for the stan
 Use the [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojections2026/][two-dimensional RMSD projection]] also used in the [[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html#visual-interpretation][Atomistic Cookbook]].
 RgPyCrumbs aligns each structure with the two reference structures and computes the RMSDs.
 The endpoints are equivalent under atom permutation, so this example holds the correspondence fixed to follow the two pairs of atoms as they exchange axial sites.
-ChemParsePlot rotates the two RMSD axes into progress along the reaction valley and deviation across it.
+ChemParsePlot rotates the two RMSD coordinates into progress along the reaction valley and deviation across it.
 The contours show the fitted energy across the displayed RMSD plane.
 The black dots show the independent ASE Lennard-Jones evaluations used in the fit.
 This audit uses extra oracle evaluations for visualization and does not change the search or its call count.

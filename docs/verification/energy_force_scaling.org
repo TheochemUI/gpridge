@@ -26,7 +26,7 @@ Convergence uses the measured maximum atomic force norm (or the physical
 projected force prescribed by the search), with its own dimensional tolerance.
 Energy accuracy, uncertainty and step diagnostics are separate conditions.
 For one nonzero Cartesian component A among d components, the squared RMS is
-A^2/d: RMS alone can hide a growing peak. Saddle index certification remains
+A^2/d: RMS alone can mask a growing peak. Saddle index certification remains
 a separate property from force convergence.
 
 * Exact observation transformation
@@ -168,7 +168,7 @@ replication identities with SymPy. The finite-sum bounds and counterexamples
 are proved in =proofs/lean/GPRidge/ForceGlobalization.lean=.
 =scripts/verify_force_globalization_norms.sollya= checks the corresponding
 binary64 separations, including the published force threshold. These results
-justify the norm distinction; they do not prove convergence of the search.
+justify the norm distinction; they do not establish convergence of the search.
 
 * Campaign completion
 

@@ -35,7 +35,7 @@ and from forces returned by the potential, never from a trial.
 
 * What the code guarantees
 
-Each rule below is stated by a comment or a test next to the symbol named in
+Each rule is stated by a comment or a test next to the symbol named in
 the right column.
 
 | Rule | Where it is enforced |
@@ -57,7 +57,7 @@ first rule that applies wins:
 1. Accepted drift of kind =PredictionKernelBoundary= at an interior image:
    the held image itself (arm =PredictionKernelDrift=), or the rejected
    proposal at that image (arm =RejectedProposal=).
-2. The climbing image is not yet active and the variance gate is exceeded:
+2. The climbing image is not yet active and the variance threshold is exceeded:
    the highest-variance image (arm =Variance=).
 3. The climbing image is not yet active and the current-chain image has no
    oracle data: that image (arm =ActivationPriority=).
@@ -69,14 +69,14 @@ first rule that applies wins:
 7. Frozen sweep: the climbing image if it lacks data, then the image with the
    largest variance, then the first unmeasured interior image (arm
    =FrozenSweep=).
-8. A confident local recovery owns the replaceable work: no target (arm
+8. A confident local recovery claims the replaceable work: no target (arm
    =None=).
 9. Geometric trust-boundary drift under convergence-only checking (arm
    =AcceptedDrift=).
 10. Convergence-only checking with an active climbing image: the climbing
     image if it lacks current data, then the current-chain image (arm
     =CertificateDeficit=).
-11. The variance gate is exceeded (arm =Variance=).
+11. The variance threshold is exceeded (arm =Variance=).
 12. Any other accepted drift that clears the noise floor, and a geometric
     trust-boundary drift without the floor test (arm =AcceptedDrift=).
 13. A current-chain image without data that clears the noise floor (arm
@@ -86,7 +86,7 @@ first rule that applies wins:
     (arms =Variance= and =FirstUnobserved=).
 
 The noise-floor test (=clearsNoiseFloor=) skips a target whose predictive
-variance already sits at the likelihood floor, because a new measurement
+variance already sits at the likelihood floor; a new measurement
 there cannot change a certificate. The activation arm and the geometric
 trust-boundary arm are exempt, as the comments in
 =selectPriorityTarget= explain. The arms that a posterior policy may replace
@@ -118,7 +118,7 @@ property:
 | All ranks have the same control phase, accepted band and training count after collectives. | =SynchronizedControlState=, =SynchronizedAcceptedBand=, =SynchronizedTrainingState= |
 | Each evaluated oracle slot has exactly one owner rank. | =OracleWorkPartitioned=, =OracleWorkComplete= |
 
-The model is an abstraction of the code, not a proof about it. Its
+The model is an abstraction of the code, rather than a formal verification of it. Its
 =TargetPriority= has three tiers (failed step, climbing image, variance);
 the planner above has more. The model does not cover kernel algebra,
 floating-point behaviour, L-BFGS convergence or posterior variance formulas.
@@ -176,7 +176,7 @@ reaches the same goals with free functions and local state inside
 | =OIEController= with one =step= per phase | The outer loop inside =gpNEB= (=gpr/neb/GPNEB.cpp=). =OCINEBController= (=gpr/neb/OCINEBController.h=) is a different object: it hands a converged climbing image to a minimum-mode-following burst. |
 | =OIEState= (accepted band, =eval_next_i=, =eval_next_ci=, latest climbing-image index) | Local variables of =gpNEB=. =OiePendingBandAction= holds a staged whole-band action. |
 | =CandidateSource= and =AcquisitionCandidate= | =OieOracleSelectionArm= and =OieOracleTargetDecision=. |
-| =AcquisitionPolicy::select= for all targets | =oie::AcquisitionPolicy= covers only the TPE choice among replaceable arms; =OieOracleTargetPlanner= owns the full order. |
+| =AcquisitionPolicy::select= for all targets | =oie::AcquisitionPolicy= covers only the TPE choice among replaceable arms; =OieOracleTargetPlanner= maintains the full order. |
 | =BandTransaction= (commit and rollback of a trial) | =decideOieInnerProposal= and =rejectUntrustedStep=. |
 | =SurrogateRelaxer= for L-BFGS bursts | The inner relaxation inside =gpNEB=, run through the engines in =gpr/neb/=. |
 | =TrustPolicy::certify= | =gpr::TrustRadius= (=gpr/ml/TrustRadius.h=) and the guard in =TrustGuard.h=. |

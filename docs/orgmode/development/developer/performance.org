@@ -5,10 +5,10 @@ These notes are for a change that touches the GP hot path: covariance
 assembly, factorisation, the gradient of the hyperparameter objective and the
 optimizer loop. A change there is worth making only when a measurement says
 the path matters for the search, and worth keeping only when a second
-measurement shows it helped. The rules below are habits that keep the path
+measurement shows it helped. These rules keep the path
 cheap and its arithmetic stable.
 
-*Status:* guidance for contributors. Each rule that names a source file is
+*Status:* guidance for contributors. Each rule citing a source file is
 applied there as of this revision. Rules without a file are conventions.
 
 * Measure first
@@ -139,7 +139,7 @@ requires this order. It is not a performance choice.
 and their options are in
 [[file:../../howto/profiling.org][Find where a search spends its time]],
 section "Compare two versions of the code". The script is
-=scripts/bench_compare.nim=. It builds both branches in parallel and runs the
+=scripts/bench_compare.nim=. That script compiles both branches in parallel and runs the
 benchmarks one after another so that they do not compete for CPU time.
 
 ** Add a benchmark
@@ -166,8 +166,7 @@ class TimeMyOperation:
 1. Run =pixi run -e python bench= before and after the change, and keep the
    output.
 2. Confine the change to the phase that the measurement shows to dominate.
-3. Check that results are unchanged where the change does not intend to alter
-   them: run the tests, and for the reproducible kernels run the bitwise
+3. Check that results are unchanged where the change leaves numerics alone: run the tests, and for the reproducible kernels run the bitwise
    tests.
 4. Add a towncrier fragment of type =changed= under =docs/newsfragments/=. The
    [[file:../contributing.org][contributing guide]] gives the file naming

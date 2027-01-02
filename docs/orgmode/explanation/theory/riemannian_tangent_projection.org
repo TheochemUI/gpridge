@@ -20,7 +20,7 @@ does not establish.
 
 =InternalCoordinateChart= forms the thin SVD of the Wilson matrix at
 its anchor, \(B=Dq=USV^\top\), and stores \(P=VV^\top\). This is the
-orthogonal projector onto \(\operatorname{range}(B^\top)\). The proof
+orthogonal projector onto \(\operatorname{range}(B^\top)\). The derivation
 =theorem_tangent_projector_is_orthogonal= checks symmetry, idempotence,
 trace equal to rank, and preservation of the basis.
 
@@ -33,7 +33,7 @@ These projectors coincide only when their defining spaces coincide.
 
 Every step decomposes as \(s=Ps+(I-P)s\), with orthogonal components.
 The second component has zero first-order descriptor change, since
-\(B(I-P)s=0\). This does not prove that it leaves the physically allowed
+\(B(I-P)s=0\). This does not establish that it leaves the physically allowed
 configuration space. Nor is its norm the exact distance from a curved
 constraint manifold; it is distance from the selected linear subspace.
 
@@ -42,8 +42,8 @@ constraint manifold; it is distance from the selected linear subspace.
 For isolated, unconstrained atoms, pair distances are invariant under
 uniform translation and rigid rotation. Their infinitesimal generators
 lie in \(\ker B\), as checked by
-=theorem_rigid_motions_lie_in_the_projector_nullspace=. Membership is
-not a proof that those generators span the entire nullspace.
+=theorem_rigid_motions_lie_in_the_projector_nullspace=. Membership does
+not establish that those generators span the entire nullspace.
 
 The exact linear-triatomic counterexample uses atoms at
 \((-1,0,0),(0,0,0),(1,0,0)\). The three pair distances have Jacobian
@@ -53,7 +53,7 @@ to every rigid motion and satisfies \(Bs=0\). Nevertheless, the
 second derivative of the first bond length along that displacement is
 nine. =theorem_linear_pair_nullspace_contains_physical_bending= checks
 all these statements exactly. Removing the entire descriptor nullspace
-would remove physically meaningful motion.
+would remove physical bending motion.
 
 Frozen atoms and a fixed periodic cell can also break whole-system
 symmetries. A surface calculation must derive its constraints from its
@@ -77,19 +77,19 @@ supply this term or establish energy-force consistency.
 =ManifoldEnergyForceKernel= obtains energy and gradient observations
 by differentiating one scalar kernel. =ConstrainedChartCovariance=
 constructs the valid vector-field covariance \(NK_qN^\top\), but that
-construction by itself does not prove the field is an energy gradient.
+construction by itself does not guarantee the field is an energy gradient.
 
 For a known constraint manifold, its Riemannian gradient is the
 Cartesian gradient projected onto the actual allowed tangent space.
 The identity \(PF\) is the closest vector to \(F\) in
 \(\operatorname{range}(P)\) follows from orthogonal least squares;
-it does not identify which subspace is physically correct. The proof
-=theorem_projected_force_is_the_riemannian_gradient= checks the
+it does not identify which subspace is physically correct. The check
+=theorem_projected_force_is_the_riemannian_gradient= verifies the
 projection and pullback identities under this qualification.
 
 * Dimer reflection and projection
 
-With a unit dimer axis \(n\), reflection is
+With a unit dimer orientation \(n\), reflection is
 \(R_nF=F-2n(n^\top F)\). For an orthogonal projector,
 
 \[
@@ -97,19 +97,19 @@ PR_nF-R_nPF=-2(F^\top n)Pn+2(F^\top Pn)n.
 \]
 
 This vanishes for every force exactly when \(n\) lies in the range
-or nullspace of \(P\). A tangent axis retains reflection; a normal
-axis loses the climbing term because projection annihilates it.
-A mixed axis generally gives a nonzero commutator.
+or nullspace of \(P\). A tangent orientation retains reflection; a normal
+orientation loses the climbing term because projection annihilates it.
+A mixed orientation generally gives a nonzero commutator.
 =theorem_dimer_inversion_commutes_with_projection= checks the identity
 and explicit cases. A dimer subject to actual constraints therefore
-needs an axis in their allowed tangent space. This is not a reason to
+needs an orientation in their allowed tangent space. This is not a reason to
 remove unconstrained physical bending using a descriptor projector.
 
 * Translation and rotation have different Cartesian Hessian identities
 
 Translation invariance gives \(Ht=0\) at every geometry for a uniform
 translation \(t\). =theorem_translations_are_hessian_null_modes=
-checks this for a harmonic bond without assuming stationarity.
+checks this for a harmonic bond without requiring stationarity.
 
 For rotational invariance, equivariance of the gradient gives
 \(H\Omega x=\Omega\nabla E\), where \(\Omega\) is the rotation

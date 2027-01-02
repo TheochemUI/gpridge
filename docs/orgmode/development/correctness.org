@@ -69,7 +69,7 @@ With the =null=, =nonnull-attribute= or =returns-nonnull-attribute= check of =-f
 
 * Kernel properties
 =test_kernel_properties= has three tests of 53 trials each, one trial for each bit of the binary64 significand.
-A failing sample is reproducible, because the inputs come from a =std::mt19937_64= engine with the default seed, which the C++ standard fixes.
+A failing sample is reproducible; the inputs come from a =std::mt19937_64= engine with the default seed, which the C++ standard fixes.
 The first test checks the squared-exponential pullback kernel and the Matérn 5/2 kernel in three dimensions, and the second test checks the inverse-distance Sexpat kernel on a diatomic.
 For each kernel, these two tests compare the energy-gradient blocks with centred differences of the energy covariance and the gradient-gradient block with centred differences of a gradient-energy block.
 They also check that swapping the two inputs and their channels gives the same covariance.

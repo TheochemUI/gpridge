@@ -15,7 +15,7 @@ entry is cited by its date and time.
 
 *What it is.* The covariance matrix is factored once, and the weights, the
 log determinant and the posterior variance come from the factor. The
-=KernelInverse= interface hides the implementation: a dense Eigen factor, a
+=KernelInverse= interface abstracts the implementation: a dense Eigen factor, a
 ScaLAPACK factor for several MPI ranks, or a cuSOLVER factor
 (=gpr/linalg/KernelInverse.h=, commit =9903a83aa=).
 
@@ -87,9 +87,9 @@ CLI flag, TOML key, C function or Python name.
 - The earlier branch =improve/linop-core= gave identical search counts to
   develop: "infrastructure only" (ledger 2026-11-13 17:58).
 - No search-level result is recorded for the landed layer. The 44-cell UMA
-  gate named in the relaunch brief (ledger 2026-11-15) has no recorded
+  check named in the relaunch brief (ledger 2026-11-15) has no recorded
   numbers. The only 44-cell figures on develop describe the determinism
-  gate: 44 cells and 1881 calls (=bench/linalg-backend-spec.md=).
+  check: 44 cells and 1881 calls (=bench/linalg-backend-spec.md=).
 - The cost model refuses Krylov on the 16_oxirane refit Gram matrix (order
   820). The pivot residual traces are \(1.2\times10^{5}\), \(9.2\times10^{4}\),
   \(1.9\times10^{4}\) and 802 at ranks 0, 100, 300 and 600, and the smallest
@@ -147,7 +147,7 @@ factorization saving", =gpr/ml/gp/Predict.cpp=). If PCG does not converge,
 the code falls back to the direct solve (=45a864817=).
 
 *Measured, not adopted.* On d016 with PET-MAD, PCG with the replicated
-factor needs 18 or 19 iterations and does not beat the Cholesky baseline
+factor needs 18 or 19 steps and does not beat the Cholesky baseline
 (=f8e7a9a4e=).
 
 | Ranks | PCG iterations | PCG wall (s) | Cholesky wall (s) |
@@ -201,7 +201,7 @@ The old flag was =--approx-mode hodlr=.
 
 - The commit predicted a gain "at PETMAD scale (n_obs >> 100)" and about
   14 times cheaper at \(n=430\) with rank 30 (=b8a33cef1=). That is a
-  prediction. No end-to-end search time is recorded.
+  prediction. No full search time is recorded.
 
 *Why it was dropped.* No reason is recorded. =718a9f975= and =d22aeeca8=
 have empty bodies. The follow-up commits kept Laplace prediction, the INLA
@@ -231,7 +231,7 @@ killed by "the same flat/smooth-spectrum wall".
 
 *What it is.* A greedy-diagonal pivoted partial Cholesky factor that stops
 at the numerical rank, plus a Woodbury noisy solve and a determinant-lemma
-log determinant. The cost is \(O(n_{\mathrm{obs}}^{2}r)\) on the exact
+log determinant. Cost scales as \(O(n_{\mathrm{obs}}^{2}r)\) on the exact
 kernel (=99e740164=).
 
 *Status.* On develop, built but unused. Only =tests/gpr/ml/gp/LowRankSolveTest.cpp=
@@ -305,7 +305,7 @@ that kills truncation (Nystrom/RFF) and CG/Lanczos."
 
 * Inducing directional derivatives (Route 2)
 
-*What it is.* A gate for the method of Padidar et al. (arXiv:2107.04061).
+*What it is.* A feasibility test for the method of Padidar et al. (arXiv:2107.04061).
 It asks whether the d016 forces of one configuration are directionally low
 rank (=scripts/route2_directional_rank_gate.py=, =d27e4e6a6=).
 
@@ -362,9 +362,9 @@ and a computational part (=485333255=).
 calls =gpr::itergp::IterGP::run=. It accepts a dense Eigen matrix.
 
 *Measured.* A fix replaced a plain factorisation of \(S^{T}\hat KS\) with a
-truncated pseudo-inverse, because "at 26 of 32 iterations the reported
-variance fell below the exact posterior and by 27 it reached -0.167"
-(=55692d812=). No speed number is recorded.
+truncated pseudo-inverse. Under plain factorisation, the reported
+variance fell below the exact posterior after step 26 of the 32-step run
+and reached -0.167 on step 27 (=55692d812=). No speed number is recorded.
 
 * Hutchinson trace for the hyperparameter gradient
 
@@ -385,7 +385,7 @@ spectrum, a nearly full numerical rank and a dense inverse factor. The
 recorded checks of that fact are the Route 2 and Route 3 numbers, the D-SKIP
 rank, the PCG preconditioner failures and the HS-SVD mode counts. They hold
 for the systems measured: d016 with 14 atoms, the \(N=430\) kernel of the PCG
-study, and the cells behind the ledger entries. They do not prove the same
+study, and the cells behind the ledger entries. They do not establish the same
 for a different descriptor or a much larger system. The
 [[file:../../howto/choose_solver.org][decision table]] says which regime has a
 measurement and which has none.

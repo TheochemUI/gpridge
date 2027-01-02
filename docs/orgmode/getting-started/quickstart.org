@@ -6,7 +6,7 @@ Five atoms exchange places between two equivalent trigonal bipyramids through a 
 The endpoints in =examples/lj-pentamer/= are relaxed structures of the built-in Lennard-Jones model (=lj=), which needs no model file.
 Its barrier is about 0.6232 eV for the model parameters used here.
 
-The element label is Ne, but the oracle uses the same pair potential for every atom: epsilon is 1 eV and sigma is 1 Angstrom.
+The element label is Ne, but the oracle uses the same pair potential for every atom: epsilon is 1 eV and sigma is 1 ångström.
 This is a cluster model.
 [[file:../tutorials/uma_band.org][The UMA band tutorial]] runs the HCN to HNC reaction with a machine-learned potential.
 
@@ -47,8 +47,8 @@ test -s reactant.con && test -s product.con
 head -n 14 reactant.con
 #+end_src
 
-A =.con= file holds one structure: a header with the cell, then one block per element with the atomic positions in Angstrom.
-The cell is a 30 Angstrom cube.
+A =.con= file holds one structure: a header with the cell, then one block per element with the atomic positions in ångström.
+The cell is a 30 ångström cube.
 The cluster is smaller than the box and does not interact with its periodic copies.
 The two files keep the same five atom identities.
 Two axial atoms exchange with two equatorial atoms; the fifth atom stays in place.
@@ -67,7 +67,7 @@ The flags, one by one:
 
 - =--reactant= and =--product= name the endpoint geometries.
 - =--potential lj= selects the oracle, the function that returns energy and forces.
-  Each call to it is an oracle call and is the cost the search tries to minimise.
+  Each call to it is an oracle call and is the cost the search minimises.
 - =--nimages 7= puts seven movable images between the endpoints, a band of nine.
 - =--gp-model-profile gprd_zbl= selects the model profile used in the [[file:../tutorials/gprn_lj_pentamer.org][pentamer tutorial]], including a short-range repulsive prior.
 - =--output= and =--write-con= name the HDF5 and =.con= result files.
@@ -98,7 +98,7 @@ The oracle-call count in your run can differ with the build and the hardware.
 Run the quickstart in an empty directory: if =obs-archive/= exists, the search can reuse its observations and start from a larger training set.
 The lines mean:
 
-- =Converged: yes= says that the band reached the force tolerance (=--converged-force=, 0.05 eV/Angstrom by default) at the climbing image.
+- =Converged: yes= says that the band reached the force tolerance (=--converged-force=, 0.05 eV/ångström by default) at the climbing image.
 - =Certified: yes= says that the default IRC check walked downhill in both directions and reached the two endpoints.
   Its record is =obs-archive/irc_certificate.txt=.
   [[file:../explanation/irc_certificate.org][Saddle-point certificates]]

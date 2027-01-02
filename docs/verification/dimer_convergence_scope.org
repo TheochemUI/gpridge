@@ -21,7 +21,7 @@ this fixed quadratic, but that identity does not apply to an arbitrary rotated
 mode or changing surrogate. =scripts/derive_dimer_convergence_scope.py= checks
 these identities with exact SymPy arithmetic.
 
-The proof file =proofs/lean/GPRidge/DimerConvergence.lean= contains conditional
+The Lean file =proofs/lean/GPRidge/DimerConvergence.lean= contains conditional
 gradient-error, scalar-exponential and barrier-error results. It does not model
 the implemented dimer iteration. =proofs/GprDimerConvergence.v= contains admitted
 mean-value steps and a vacuous location statement; it is not evidence for a
@@ -29,7 +29,7 @@ dimer convergence or saddle-location theorem.
 
 * Scope of published convergence results
 
-[[https://doi.org/10.1090/mcom/3096][Gould, Ortner and Packwood (2016)]] prove local convergence for particular
+[[https://doi.org/10.1090/mcom/3096][Gould, Ortner and Packwood (2016)]] establish local convergence for particular
 dimer variants under their stated assumptions. Their local merit function is
 updated between iterations, and they give a counterexample to global
 convergence. [[https://doi.org/10.1137/16M1087199][Levitt and Ortner (2017)]] analyze cycling and limitations of
@@ -45,6 +45,6 @@ incorrect. The SymPy check uses H=diag(-10,1/10) and a bias in the soft positive
 direction: the displacement is 10 epsilon, not epsilon/10.
 
 Benchmark acceptance requires measured forces and a resolved physical Hessian
-index. These are checks at the returned geometry; they do not prove that every
+index. These are checks at the returned geometry; they do not establish that every
 initial condition reaches a saddle or any specified saddle. Runtime and oracle
 counts remain separate empirical results.

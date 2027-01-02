@@ -6,8 +6,8 @@
 The @@rst::doc:`two-atom example </explanation/observations>`@@ has three
 geometries and six Cartesian coordinates per geometry. The first three
 targets are energies. The next three are derivatives along the first
-atom's x axis. Five more blocks hold derivatives along the remaining
-axes. The joint covariance therefore has 21 rows and 21 columns.
+atom's x coordinate. Five more blocks hold derivatives along the remaining
+coordinates. The joint covariance therefore has 21 rows and 21 columns.
 
 A tile groups adjacent *targets*. It can contain both energies and
 derivatives. With the default width of 64 the entire example fits in one
@@ -19,7 +19,7 @@ the order of contributions to a tile alone.
 * Which implementation runs?
 
 A build with =-Dlinalg_backend=slate= uses the ScaLAPACK layout.
-=DistributedState= owns the BLACS grid, block-cyclic descriptors,
+=DistributedState= manages the BLACS grid, block-cyclic descriptors,
 scatter and gather operations and cached factors. Automatic grid selection
 uses the largest divisor of the rank count at most its square root for
 the row count. Six ranks give a 2 by 3 grid.

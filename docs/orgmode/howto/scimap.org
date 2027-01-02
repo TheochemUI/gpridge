@@ -57,7 +57,7 @@ ReadCon loads the band and preserves atom order.
 RgPyCrumbs aligns each geometry with the endpoints and computes the two RMSDs.
 ChemParsePlot projects them into reaction-valley coordinates, draws the energy contours from oracle samples, and overlays the band and critical structures.
 The [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojections2026/][RMSD projection paper]] explains the coordinates.
-The tutorial uses the same plot script with the Python, C++, C and Fortran results so you can compare them on the same axes.
+The tutorial uses the same plot script with the Python, C++, C and Fortran results for direct comparison on shared coordinate scales.
 
 * Keep the workflow and change the oracle
 

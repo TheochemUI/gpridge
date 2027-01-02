@@ -283,10 +283,10 @@ input selects it.
 Create a test file under =tests/gpr/ml/= and register it in
 =tests/meson.build= next to =test_bma_dispatch=, which registers
 =tests/gpr/ml/BayesianModelAveragingDispatchTest.cpp=. That file is the
-pattern for a dispatch test: it builds a small fixture from reference inputs,
+pattern for a dispatch test: it constructs a small fixture from reference inputs,
 selects the mode, and checks three properties of the new methods.
 
-- The mean and gradient are finite and the arm does not silently fall back to
+- The mean and gradient are finite and the arm does not fall back without error to
   MAP.
 - The variance is non-negative and at least the MAP variance where the arm
   adds hyperparameter uncertainty.

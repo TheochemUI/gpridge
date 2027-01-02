@@ -60,7 +60,7 @@ With =use_openblas=true= and either =use_rgpot_uma=true= or
 When IRA or ScaLAPACK needs that archive, the build adapts a private copy
 of the shared library. Supply =readelf= and a =patchelf= that supports
 =--rename-dynamic-symbols=. The build gives the imported BLAS and LAPACK
-routines private names and hides the original names in GPRidge.
+routines private names and makes the original names local in GPRidge.
 Otherwise, loading the Python extension before a model can change which
 matrix product the model calls, and change its forces at fixed coordinates.
 The installed IRA and ScaLAPACK files on the system stay intact.
@@ -73,7 +73,7 @@ itself, and gpridge leaves them alone. For any other parent gpridge installs
 them, with =minimage.h= and =minimage.pc=. The option =rgpot_neighbour_libs=
 changes that.
 The =cargo=, =rustc= and =cbindgen= of a subproject build are those that the
-parent finds. gpridge replaces them only in a build of its own, because Meson
+parent finds. gpridge replaces them only in a build of its own; Meson
 allows no replacement after a parent has looked one up.
 Ubuntu's own =libzstd-dev= is enough for =readcon-db= and the annealer: gpridge
 links its shared library, not the static one beside it.
@@ -159,7 +159,7 @@ accepts C++ callers.
 
 * Fortran and fpm
 
-The Fortran module is distributed as source, because =.mod= files depend on the
+The Fortran module is distributed as source; =.mod= files depend on the
 compiler. =fpm.toml= builds =fortran/gpridge.f90= and links the installed C
 library (=link = ["gpridge", "stdc++"]=). The =gpridge-fortran= package builds
 the =libgpridge-fortran= archive. =fpm= needs the native library directory on
@@ -251,7 +251,7 @@ another C call changes that error state.
 Use one thread at a time per handle. Distinct handles can be used concurrently.
 Set process-wide runtime configuration before starting searches. The
 [[file:../reference/bindings/abis.org][ABI reference]] describes the plugin ABIs and the training-product providers, and
-[[file:../reference/native_library_abi.org][Native library ABI checks]] describes the version stamps.
+[[file:../reference/native_library_abi.org][Native library ABI checks]] describes the ABI version records.
 
 * Troubleshooting
 

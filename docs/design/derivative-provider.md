@@ -4,7 +4,7 @@
 
 `gpr::derivatives::DerivativeProvider` is a small, type-erased C++ interface for
 the Hessian of a scalar energy and its action on a vector. It is independent of
-the GP, optimizer, and potential implementations so the same contract can be
+the GP, optimizer, and potential implementations so one shared interface can be
 used in gpridge, rgsaddle, and rgpot.
 
 The interface deliberately does not expose a C ABI, so the gpridge C ABI is
@@ -124,7 +124,7 @@ and subtraction roundoff `O(epsilon ||F|| / h_j)`. Minimizing
 relative step `h_0 = cbrt(epsilon)`.
 
 The floor `scale_j` is an absolute characteristic length in chart units that
-applies across the entire sub-scale interval `|x_j| < scale_j`, not only at
+applies across the entire sub-scale interval `|x_j| < scale_j`, including at
 `x_j = 0`. Without an absolute floor on `s_j`, any small non-zero coordinate
 (`0 < |x_j| << scale_j`) where `F(x)` remains `O(1)` shrinks `h_j` toward zero
 and suffers catastrophic cancellation in `F(x + h_j e_j) - F(x - h_j e_j)`.

@@ -234,7 +234,7 @@ or when the added diagonal is not positive (=krylovAddedDiagonal= in
 =gpr/ml/gp/KrylovObjective.cpp=). The HS-SVD solver is on by default in the
 library, so the Krylov path applies only where HS-SVD is off. The Krylov
 objective carries stochastic error. Judge the choice by the oracle count of
-the whole search, not only by the objective timing.
+the whole search rather than the objective timing alone.
 
 * What to expect
 

@@ -12,7 +12,7 @@ Control what goes into the GP
 or a refit the engine was about to make. It cannot force one the engine
 declined.
 
-The four classes below are the recipes. The fields they read are on
+These four classes implement the recipes. The fields they read are on
 =PolicyState=, documented in the
 [[file:../reference/training_policy.org][training-policy reference]].
 

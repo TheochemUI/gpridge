@@ -1,6 +1,6 @@
 # IRC certificate walk: the old and the current protocol
 
-A certificate that walks downhill from a saddle and compares the two ends with the endpoints can fail for reasons that have nothing to do with the saddle. The walk can stall on stiff bond stretches, stop while the force is still large, or be compared with an endpoint that is not a minimum. This note records the walk before and after the changes that addressed those failures, step by step, and the measurements that motivated them. The explanation page "Saddle-point certificates" states what the certificate claims, and the how-to "Get an IRC certificate for a saddle" runs it.
+A certificate that walks downhill from a saddle and compares the two ends with the endpoints can fail for reasons that have nothing to do with the saddle. The walk can stall on stiff bond stretches, stop while the force is still large, or be compared with an endpoint that is not a minimum. This note records the walk before and after the changes that addressed those failures, along with the measurements that motivated them. The explanation page "Saddle-point certificates" states what the certificate claims, and the how-to "Get an IRC certificate for a saddle" runs it.
 
 ## What was measured, and where the inputs are
 
@@ -66,7 +66,7 @@ The table below was measured with the Newton step on the canonical argument list
 
 HF's ends are 0.010 Å from the product and 0.0045 Å from the reactant. Ethane's returned image is the force-quiet shoulder (barrier 2.968 eV); the forward end is a third bond graph and the reverse end has the reactant graph, 1.02 Å from that minimum. Grignard's reverse end is 0.35 Å from the reactant and its forward end has the product graph, 1.73 Å out. Oxirane's reverse end is 0.14 Å from the product.
 
-The table below is the earlier `F_max / λ_max` walk, kept because it is the measurement that showed the stall. `λ_max` is the stiffest vibrational eigenvalue, so that length is a few thousandths of an angstrom when the force is soft, and the walk spends the reach/stencil cap. The step rule above replaces it. The four geometries were not re-walked for this table.
+The next table records the earlier `F_max / λ_max` walk, kept as the measurement that showed the stall. `λ_max` is the stiffest vibrational eigenvalue, so that length is a few thousandths of an ångström when the force is soft, and the walk spends the reach/stencil cap. The step rule above replaces it. The four geometries were not re-walked for this table.
 
 | Cell | λ_max (eV/Å²) | resolution | initial kick (Å) | step cap | forward steps, first / median / max step (Å), SD force | reverse steps, first / median / max step (Å), SD force | L-BFGS force F, R |
 |---|---|---|---|---|---|---|---|
@@ -75,7 +75,7 @@ The table below is the earlier `F_max / λ_max` walk, kept because it is the mea
 | 16_h2po4 | 54.296 | 0.00833 | 0.00929 | 244 | 244, 0.00118 / 0.00360 / 0.0589, 0.0976 | 244, 0.00253 / 0.0108 / 0.0246, 0.420 | 0.0356, 0.0369 |
 | 25_hcnh2 | 46.740 | 0.0225 | 0.00907 | 279 | 279, 0.00204 / 0.00269 / 0.110, 0.0521 | 41, 0.00238 / 0.0116 / 0.146, 0.0485 | 0.0270, 0.0485 |
 
-H2PO4 in both directions, and HCNH2 forward, stopped because they used every allowed steepest-descent step of the `F / λ_max` rule. That length is a few thousandths of an angstrom on these stiff molecules, so the walk does not cross the valley before the cap. L-BFGS is what then brings the force under 0.0514221 eV/Å. That is the stall that remains when a steepest descent is not followed by a minimization: the recorded steepest-descent forces are 0.052 to 0.555 eV/Å.
+H2PO4 in both directions, and HCNH2 forward, stopped after using every allowed steepest-descent step of the `F / λ_max` rule. That length is a few thousandths of an ångström on these stiff molecules, so the walk does not cross the valley before the cap. L-BFGS is what then brings the force under 0.0514221 eV/Å. That is the stall that remains when a steepest descent is not followed by a minimization: the recorded steepest-descent forces are 0.052 to 0.555 eV/Å.
 
 ## Bond graphs and the triage
 
@@ -102,13 +102,13 @@ The geometries behind the tables were saved with the original note as `*_saddle.
 - Old protocol: the same two graphs. Its forward end is 0.062 Å from the reactant deposit, closer than the fixed end.
 - Verdict: the graphs are unchanged. The fixed descent is the one that stalls (0.098 and 0.420 eV/Å) because `F / λ_max` with `λ_max = 54.3` cannot cross the valley inside 244 steps.
 
-**25_hcnh2** (C, N, three H). Reactant graph: C-N, C-H, two N-H. Product graph: C-N, C-H, and an H-H contact (atoms 3 and 4 lie inside 1.2 × 0.62 Å).
+**25_hcnh2** (C, N, three H). Reactant graph: C-N, C-H, two N-H. Product graph: C-N, C-H, and an H-H contact (atoms 3 and 4 lie inside 1.2 x 0.62 Å).
 
 - Fixed forward: product graph, but 1.290 Å from the deposited product after permutation Kabsch. The descent used all 279 steps and stopped at 0.0521 eV/Å. L-BFGS stopped at 0.0270 eV/Å and energy −2574.042 eV. That energy matches the earlier product-side minimum (−2574.04 eV), and the geometry is still outside a ball of half the endpoint separation (about 0.75 Å).
 - Fixed reverse: reactant graph, 0.686 Å from the deposited reactant, force 0.0485 eV/Å, energy −2573.376 eV.
 - Old protocol: the same two graphs, and the forward end is also far from both deposits (unaligned RMSD 1.41 and 1.20 Å).
 - Verdict: the fixed IRC does not bring the product-side end inside the ball. The step cap is what stops it. The bond graph is the product graph either way.
 
-## What changes and what does not
+## Summary of protocol changes
 
 The fixed rule changes the HF comparison: the reverse end leaves the deposited saddle and sits on the reactant minimum that endpoint settling also finds. It does not change the bond-graph assignment of any of the four. HOCl's CO···HCl end is the product, and the other end remains the covalent reactant. H2PO4 and HCNH2 keep one end on each reference graph. HOCl and HCNH2 are still not harmonic-ball connections: the ends that carry the right bonds are 0.39 Å and 1.29 Å from the corresponding deposits, and the steepest-descent forces at which the walk hands over to L-BFGS are 0.26, 0.31, 0.098, 0.42 and 0.052 eV/Å.

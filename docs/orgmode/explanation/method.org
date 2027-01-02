@@ -13,7 +13,7 @@ next geometry to measure, the stopping rule, and the trust control. It points
 to the pages that derive or measure each piece and does not repeat them.
 
 *Status:* implemented in =gprn= (nudged elastic band, NEB) and =gprd= (dimer).
-Defaults quoted here are those of the current source tree; each is named with
+Quoted defaults come from the current source tree; each is named with
 the file or flag it comes from.
 
 #+begin_export rst
@@ -48,7 +48,7 @@ Both drivers repeat the same cycle.
 3. Run the optimizer on the surrogate with no oracle calls: the band
    relaxation for =gprn=, the rotation and translation steps for =gprd=.
 4. Pick the geometry to measure next, inside a trust region around the
-   training data.
+   measured observations.
 5. Measure it and add the row.
 6. Stop when the oracle force at the geometry the search would return is below
    the tolerance. Otherwise return to step 2.
@@ -125,7 +125,7 @@ number of the kernel matrix near 1e4.
 
 ** Global and per-image models
 
-In the =extended= profile =gprn= keeps one global GP, which owns the
+In the =extended= profile =gprn= keeps one global GP, which runs the
 hyperparameter fit, and per-image local GPs that condition on the rows nearest
 each image with the global model's fitted pair parameters. A per-image GP
 activates after =--neb-per-image-min-train= rows (default 3) and conditions on
@@ -217,7 +217,7 @@ benchmark data that would answer it are in the Zenodo record
 gradient), =map_lbfgs=, =inla=, =rgmin_scg= and =rgmin:<method>=. In =gprn=
 the default is =scg= for the classic profiles and =rgmin:lbfgs= for
 =extended= (=drivers/gprn/NebConfig.cpp=). Without the flag =gprd= uses
-the SCG settings of =applyGprdDimerDefaults= (at most 400 iterations, tolerance
+the SCG settings of =applyGprdDimerDefaults= (capped at 400 steps, tolerance
 1e-3; =gpr/ParameterDefaults.cpp=). The source records that the
 exact Hessian of =inla= does not return inside the campaign wall time on the
 larger cells. The objective is noisy near its minimum, so the rgmin L-BFGS
@@ -311,7 +311,7 @@ For the default radius \(\sqrt{q+2}=2\), the two rules start from these points.
 | =svgd= at initialisation | The same five and the four corners \((\pm\sqrt{2},\pm\sqrt{2})\) | 9 |
 
 The two methods call =rgmin_ccd_layout= once and =rgmin_ccd_point= for each standardised point.
-The centre comes first, then the positive and negative displacement on each axis.
+The centre comes first, then the positive and negative displacement along each coordinate.
 For \(q=2\), corner 0 has two negative coordinates.
 Corner 1 changes the sign of the first coordinate, corner 2 has signs \((-,+)\), and corner 3 has signs \((+,+)\).
 For example, corner 1 increases the first parameter by \(0.1\sqrt{2}\) and decreases both tied parameters by \(0.3\sqrt{2}\).
@@ -323,7 +323,7 @@ weight \(1/8\) before the posterior correction.
 The C++ call =LaplaceINLA::buildGrid()= also includes the corners by default.
 Use =buildGrid(-1.0, false)= to reproduce the driver's grid.
 The full design adds \(2^q\) corners for \(q>1\).
-In one dimension the two endpoints already lie on the axis.
+In one dimension the two endpoints already lie on that line.
 Stein particles have equal weights and their positions change with the gradient.
 
 For =laplace= the predictive variance combines the weighted variance within
@@ -366,7 +366,7 @@ refuses to start unless \(Q,t\) carry each endpoint to within =--trust-radius=
 of the other, or when the frame has fixed atoms or a periodic cell; only the
 OIE and AIE modes accept it. An image
 within the resolution floor of a training row is refused even with
-=--gp-resolution-dedup false=, which is what keeps the image of the saddle,
+=--gp-resolution-dedup false=, which keeps the image of the saddle,
 fixed by the operation, from duplicating its source. So is an image within the
 larger endpoint residual of a row. The band takes the symmetry once both
 endpoints are rows, so each endpoint's image, which lands on the other
@@ -420,7 +420,7 @@ The other policies (=ucb=, =imspe=, =ei=, =max_variance=, =thompson=,
 =priorityCascade=, =psbax=) stay selectable with =--acquisition=.
 
 *Standing.* The utility algebra and the quantile split follow the cited
-algorithms. The confidence gate is a stated inequality on posterior standard
+algorithms. The confidence threshold is a stated inequality on posterior standard
 deviation and barrier prominence. The decision to make TPE the default is a
 choice, and no committed table on this page ranks it against the others.
 

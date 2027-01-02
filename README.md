@@ -57,7 +57,7 @@ cp ../examples/lj-pentamer/reactant.con \
 
 The run ends with a summary that includes `Oracle calls:`, `Converged: yes` and `Certified: yes`.
 The call count differs with the build and the hardware.
-The model barrier is about 0.6232 eV with epsilon of 1 eV and sigma of 1 Angstrom.
+The model barrier is about 0.6232 eV with epsilon of 1 eV and sigma of 1 ångström.
 The
 [quickstart](docs/orgmode/getting-started/quickstart.org)
 explains each flag and each output file.

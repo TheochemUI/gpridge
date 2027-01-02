@@ -38,7 +38,7 @@ The first line shows the installed version in place of =X.Y.Z=; the page
 does not copy it, so it cannot go stale. The band and its barrier match the
 C program on the [[file:c.org][C API]] page image for image.
 
-The suite builds and runs this program as =example_fortran_neb_muller_brown=.
+The test suite compiles and executes this program as =example_fortran_neb_muller_brown=.
 
 * Local band
 
@@ -50,7 +50,7 @@ search count.
 
 #+INCLUDE: "../../../../examples/fortran_local_band.f90" src fortran
 
-The suite builds and runs this program as =example_fortran_local_band=.
+The test suite compiles and executes this program as =example_fortran_local_band=.
 
 * Periodic band
 
@@ -63,7 +63,7 @@ record it.
 
 #+INCLUDE: "../../../../examples/fortran_periodic_band.f90" src fortran
 
-The suite builds and runs this program as =example_fortran_periodic_band=.
+The test suite compiles and executes this program as =example_fortran_periodic_band=.
 
 * Reference
 

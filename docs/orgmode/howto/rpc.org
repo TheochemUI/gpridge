@@ -141,7 +141,7 @@ auto wrapper = pot::PotentialWrapper::from_rgpot(pot);
 #+end_src
 
 rgpot does not publish nanobind types, so a C caller cannot name an rgpot
-class. A C caller implements the same contract with
+class. A C caller uses the equivalent interface via
 =gpr_potential_from_force_with_uncertainty=.
 
 * Wrap a potential in Python
@@ -198,7 +198,7 @@ assert energy_rms == np.sqrt(0.125) and force_rms == 0.0
 calculator into a write-in-place callable. On every call it overwrites the
 positions of =atoms=. When the box has a nonzero row it also overwrites the
 cell and =pbc= of =atoms=: a nonzero row is periodic and a zero row is an
-open axis, the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
+open direction, the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in
 =MinImage.h=). An all-zero box leaves the cell and =pbc= as they are.
 It raises =ImportError= without ASE and =ValueError= for an =Atoms= object
 without a calculator.

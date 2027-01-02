@@ -31,7 +31,7 @@ The model intentionally does not cover:
 - posterior variance formulas
 - distributed-backend kernel-matrix ownership
 
-Those are numerical and symbolic proof obligations, not controller
+Those are numerical and symbolic verification obligations, not controller
 transition-system obligations.
 
 Repository task:
@@ -41,7 +41,7 @@ pixi run apalache-gp-oie-state-machine
 #+end_src
 
 Equivalent direct invocation. =JAVA_HOME= must name the selected JDK; the
-Apalache package path below is the system-wide default:
+Apalache package path is the system-wide default:
 
 #+begin_src bash :eval no :why needs the Apalache model checker and the JDK that the formal CI job provides
 "${JAVA_HOME}/bin/java" -Xmx4096m -XX:+UseG1GC \

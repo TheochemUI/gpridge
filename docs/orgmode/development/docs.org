@@ -59,7 +59,7 @@ towncrier.
 
 The code-block runner uses the =python= environment, not =docs=:
 =pixi run -e python docs-examples= runs =scripts/run_doc_examples.py --strict=
-after building the Python package. It needs a meson build tree with =gprn=,
+once the Python package is compiled. It needs a meson build tree with =gprn=,
 =gprd= and =libgpridge= in =builddir/=, or the directory named by
 =GPRIDGE_BUILD_DIR=. =scripts/ci_docs_tests.sh= runs everything that tests
 the examples in one go: the lint, the coverage check, =meson test --suite
@@ -155,7 +155,7 @@ Linux). A meson test runs the blocks of a page up to the first =python= block,
 because the blocks of a page share one working directory and a later block can
 read a file that the Python block wrote; a page that starts with a =python=
 block has no meson test. =python/tests/test_docs_examples.py= runs every page
-end to end, Python and shell blocks in one session, under pytest.
+completely, Python and shell blocks in one session, under pytest.
 
 * Code blocks in pages
 
@@ -234,7 +234,7 @@ Every page, whatever its type, follows these conventions:
   markup, or a URL for a page outside the repository.
 - It is listed in a =toctree= (the main one is in =docs/orgmode/index.org=,
   and an index page lists its children).
-- State the status honestly: say what is implemented, what is a design, and
+- State the status plainly: say what is implemented, what is a design, and
   what has not been measured. Give a unit for every number and a source for
   every measurement, or state the claim without the number.
 

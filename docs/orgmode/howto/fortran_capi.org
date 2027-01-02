@@ -8,7 +8,7 @@ How to use the searches from Fortran
 
 This page shows how to run the library's searches (the minimizer, the dimer
 and the bands) from Fortran with your own energy and force routine. It
-assumes you can compile and run a program against =libgpridge=; the
+requires a toolchain able to compile and run a program against =libgpridge=; the
 [[file:../tutorials/fortran.org][Fortran tutorial]] shows how and also covers
 the Gaussian process model. Every program on this page is complete and is
 compiled and run by =scripts/run_doc_examples.py=.
@@ -247,7 +247,7 @@ How to read the report:
   index stencil measured there found exactly one negative mode. A force
   stop the stencil does not certify reports 0 with =report%stop= equal to
   =GPR_DIMER_STOP_UNCERTIFIED_FORCE_STOP=. A search that stops without converging still returns =GPR_SUCCESS= with
-  =converged = 0=, and =report%stop= says why. Test =converged=, not only
+  =converged = 0=, and =report%stop= says why. Test both =converged= and
   =stat=.
 - =e_saddle= is relative to =report%energy_zero_level=; their sum is the
   absolute saddle energy.

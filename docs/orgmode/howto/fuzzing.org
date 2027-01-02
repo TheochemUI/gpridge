@@ -27,7 +27,7 @@ passes =-Duse_capnp=true=. =fuzz_readcon_frame= is built only when
 
 * Run
 
-The =fuzzers= part of =scripts/run_sanitizer_matrix.sh= builds and runs all targets, as CI does.
+The =fuzzers= part of =scripts/run_sanitizer_matrix.sh= compiles and executes all targets, matching CI.
 The commands below run a single one.
 
 Each target reads a corpus directory and stops after three minutes.

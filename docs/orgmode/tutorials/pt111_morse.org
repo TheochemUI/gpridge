@@ -46,7 +46,7 @@ PYTHONPATH= uv run --script examples/plot_neb_rmsd.py paper/jcim/records/periodi
 * The system
 
 The endpoints are =reactant.con= and =product.con=.
-The block reads them with =readcon= and checks what the rest of the page assumes: 343 Pt atoms in a periodic cell, the three lowest layers fixed, and a hop of a few atoms between the endpoints.
+The block reads them with =readcon= and checks the properties the rest of the page relies on: 343 Pt atoms in a periodic cell, the three lowest layers fixed, and a hop of a few atoms between the endpoints.
 
 #+begin_src python
 import os
@@ -184,7 +184,7 @@ this run: 20 calls, 0.5897 eV, difference 0.0011 eV
 Recorded call reduction: 22.1x
 #+end_example
 
-The matched campaign runs record 442 calls for true-force CI-NEB and 20 for GP, a 22.1× reduction.
+The matched campaign runs record 442 calls for true-force CI-NEB and 20 for GP, a 22.1x reduction.
 The Python run also uses 20 calls.
 The barrier from the Python run is 0.0011 eV above the recorded one, small next to the barrier itself.
 The two runs use different Morse implementations (see above) and are separate entry points (=GPLocalBand= and =gprn=), so the page does not claim an exact match.
@@ -193,7 +193,7 @@ The assertions allow 5 calls and 0.005 eV to absorb differences between builds.
 * The same search from the command line
 
 =gprn= reads the Morse parameters from a TOML file passed with =--config=.
-The file below is the one the OptBench Pt(111) runs write, as quoted in =tests/gpr/potentials/PtMorseTomlTest.cpp=.
+This file matches what the OptBench Pt(111) runs write, as quoted in =tests/gpr/potentials/PtMorseTomlTest.cpp=.
 The keys of =[oracle.parameters]= are the fields of the rgpot =PotentialConfig= schema; see [[file:../reference/config_keys.org][TOML configuration keys]].
 
 #+begin_src toml

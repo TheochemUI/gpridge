@@ -17,8 +17,8 @@ and 384 native test results for =v0.7.0-rc.13=.
   any other tag name is rejected.
 - EasyBuild with the modules that =easybuild/GPRidge.eb.in= names: the
   =foss= toolchain and its versions of Meson, Ninja, CMake, Rust, LLVM,
-  pkgconf, googlebenchmark, Eigen and HDF5. Read the file for the versions;
-  they are not repeated here. If your site has other versions, edit the
+  pkgconf, googlebenchmark, Eigen and HDF5. Read the file for the pinned
+  module versions. If your site has other versions, edit the
   generated recipe. An edited recipe no longer matches the =recipe_sha256=
   in the provenance record.
 - Network access during the build: Meson downloads the wrap sources that
@@ -114,7 +114,7 @@ record includes the selected CUDA version. =--cuda= is accepted with
 =--backend kokkos=.
 
 This backend loads cuSOLVER, cuBLAS and the CUDA runtime through
-=gpulite= and the dynamic loader. It builds C++ code with the native
+=gpulite= and the dynamic loader. This backend compiles C++ code with the native
 compiler and does not compile CUDA kernels, so it needs no nvcc host
 compiler override. The optional CUTLASS and Scheme II kernel builds
 have separate toolkit and compiler requirements and are not enabled by
@@ -211,7 +211,7 @@ All 384 native test programs pass, including factorization and solve
 timing checks. The job exits with status zero and records zero files
 remaining in its node-local workspace. In =v1.1.1=, the generated =eigen=,
 =scalapack=, =cusolver= and =kokkos= (=--cuda 13.3.0=, =AMPERE80= and
-=HOPPER90=) recipes were also verified end to end on Snellius EESSI 2026.06
+=HOPPER90=) recipes were also verified on Snellius EESSI 2026.06
 across 36 complete UMA saddle searches on Zen 4, A100 and H100 nodes.
 
 The linked record identifies the exact source tag, archive, recipe,

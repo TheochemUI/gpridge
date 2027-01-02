@@ -99,7 +99,7 @@ Environments / pair length scales from the endpoints, for each descriptor.
 On BODIPY the default splits all five methyls; `decaf`, and `bonds` at every depth, keep each methyl in one type, and every descriptor keeps the two fluorines on boron together.
 On the benchmark sets `bonds` gives the spectator hydrogens of every methyl one type; a methyl hydrogen that reacts takes its reactive type.
 
-The default is unchanged, because the published campaigns used it.
+The default is unchanged; the published campaigns used it.
 `decaf` would change the type count of 31 of the 44 benchmark systems (24 fewer, 7 more), `bonds` with one hop 30 of them (23 fewer, 7 more), and with two hops 33 of them (19 fewer, 14 more).
 
 A type count alone does not show that the length scales are identifiable from the observations.

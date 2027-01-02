@@ -6,7 +6,7 @@ Build, test and compatibility commands for GPRidge. The C and C++ library is
 
 ## Build and test commands
 
-Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.91.1` (`cargo` on `PATH`), the libzstd development package (`libzstd.pc`, not only `libzstd.so.1`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
+Run commands from the repository root. Prerequisites on `linux-64`: `pixi >= 0.81.0`, host `gcc`/`g++`/`gfortran`, Rust `>= 1.91.1` (`cargo` on `PATH`), the libzstd development package (`libzstd.pc` in addition to `libzstd.so.1`), and `libclang` (set `LIBCLANG_PATH` when `libclang.so` is not on the default library path).
 
 ### C++ library, drivers, and Meson test suites
 
@@ -19,7 +19,7 @@ pixi run meson compile -C builddir
 CC=gcc pixi run meson test -C builddir --no-suite gpridge:docs --print-errorlogs
 ```
 
-Leave `HDF5_DISABLE_VERSION_CHECK` unset. It hides a mismatch between the HDF5 headers and the library, and a build whose pkg-config HDF5 is one release does not need it.
+Leave `HDF5_DISABLE_VERSION_CHECK` unset. That variable masks a mismatch between the HDF5 headers and the library, and a build whose pkg-config HDF5 is one release does not need it.
 
 `meson test` exports `GPRIDGE_REQUIRE_MPMATH=1` on the shared test environment. The three spectrum comparisons that need the mpmath module then fail if that module is missing. Running one of those binaries without the variable skips the comparisons and exits 77, which Meson records as a skip rather than a pass. Configure sets `GPR_TEST_PYTHON` and `GPR_MPMATH_PYTHON` to the full path of the python3 that provides the mpmath module. `test_stable_basis_nd` is separate: it is registered either way and fails when `GPR_MPMATH_PYTHON` was not configured.
 
@@ -63,7 +63,7 @@ scripts/run_sanitized_pytest.sh build-sanitize-python
 
 `-Dwith_ira=false` is required, as in the matrix. IRA is built with the Fortran compiler and links that compiler's sanitizer runtime, which is not the Clang runtime of the rest of the build, so `gprn` aborts with "linked against incompatible ASan runtimes". `meson setup` refuses the combination and names the option. The script configures a missing build directory with these options, stops on an existing one that was configured differently, and builds the tree before it runs the tests.
 
-`scripts/run_sanitized_pytest.sh` preloads the ASan and UBSan runtimes into the interpreter, which is not instrumented, and runs `python/tests` without the tests marked `sanitizer_incompatible`. It writes sanitizer reports to `sanitizer-logs/` in the build tree, because a report on a captured stream is lost when the process exits, and prints them when the run fails. Leak detection is off for this run: the interpreter and NumPy hold allocations until exit, and LeakSanitizer cannot tell them from a gpridge leak. `tests/sanitizers/ubsan.supp` lists the one nanobind report that UBSan raises.
+`scripts/run_sanitized_pytest.sh` preloads the ASan and UBSan runtimes into the interpreter, which is not instrumented, and runs `python/tests` without the tests marked `sanitizer_incompatible`. It writes sanitizer reports to `sanitizer-logs/` in the build tree (a report on a captured stream is lost when the process exits) and prints them when the run fails. Leak detection is off for this run: the interpreter and NumPy hold allocations until exit, and LeakSanitizer cannot tell them from a gpridge leak. `tests/sanitizers/ubsan.supp` lists the one nanobind report that UBSan raises.
 
 A test is `sanitizer_incompatible` when it needs an interpreter without the preload or starts tools that would inherit it. `test_core_tls.py` removes `LD_PRELOAD` on purpose, and `test_docs_examples.py` starts compilers and `cargo`; the Meson `docs` suite runs the same blocks against the sanitized build.
 
@@ -120,18 +120,18 @@ LD_LIBRARY_PATH="$PWD/.pixi/envs/default/lib:${LD_LIBRARY_PATH:-}" pixi run -e p
 - **Formatting**: Configured in `.pre-commit-config.yaml` (`clang-format` v16.0.6, `ruff` v0.9.7, `meson format -i`). Public C++ declarations start Doxygen comments with `@brief`.
 - **Single version source**: The `version:` line in `meson.build` is authoritative. `scripts/check_version_sot.py` rejects any unregistered literal copy of the version string across tracked files.
 
-## Determinism gate
+## Determinism check
 
 `bench/determinism/` guards run-to-run repeatability on the **44 UMA cells** listed in `bench/determinism/cells.txt` (Baker and Birkholz sets):
 
 - Build with `bench/determinism/build_uma.sh`, replay archived `gprn` argvs via `bench/determinism/run_uma_cells.py`, and compare two runs with `bench/determinism/compare.py`.
 - Runs execute single-threaded (`--linalg-threads 1 --kernel-threads 1`, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `RAYON_NUM_THREADS=1`), pinned to one CPU core with ASLR disabled.
-- `compare.py` exits `0` only when all 44 cells have identical oracle call counts, IRC labels, convergence flags, exit codes, and **byte-identical `band.con` and `irc_certificate.txt`** (`sha256`).
-- Changes that alter floating-point rounding cannot pass byte-identical comparison and must pass the seeded statistical perturbation gate (`perturb_uma_cells.py` and `compare_perturbed.py` with `bench/determinism/scales.json`).
+- `compare.py` exits `0` only when all 44 cells have identical oracle call counts, IRC labels, convergence flags, exit codes, and **exact matching `band.con` and `irc_certificate.txt`** (`sha256`).
+- Changes that alter floating-point rounding cannot pass exact digest comparison and must pass the seeded statistical perturbation check (`perturb_uma_cells.py` and `compare_perturbed.py` with `bench/determinism/scales.json`).
 
 ## C ABI and configuration schema
 
-- **C ABI**: Declared in `gpr/capi/gpridge_c.h` (`GPR_C_ABI_MAJOR`, `GPR_C_ABI_MINOR`, `GPR_ABI_CHECK()`) and recorded in `abi/gpridge_c.symbols`. Verified against `libgpridge` by `scripts/check_c_abi.py` (`test_capi_abi_symbols`), ABI diff script `scripts/abidiff_capi.sh`, and documentation check `scripts/check_c_api_reference.py`. Driver/library struct layout stamps are in `gpr/OptimAbi.h`; downstream crate ABI floors live in `gpr/ml/RgminAbi.h`, `managers/io/ReadconAbi.h`, `managers/io/ReadconDbAbi.h`, `gpr/potentials/RgpotAbi.h`, `gpr/potentials/rgpot_engine_c_abi.h`, and `gpr/neb/rgsaddle_c_abi.h`.
+- **C ABI**: Declared in `gpr/capi/gpridge_c.h` (`GPR_C_ABI_MAJOR`, `GPR_C_ABI_MINOR`, `GPR_ABI_CHECK()`) and recorded in `abi/gpridge_c.symbols`. Verified against `libgpridge` by `scripts/check_c_abi.py` (`test_capi_abi_symbols`), ABI diff script `scripts/abidiff_capi.sh`, and documentation check `scripts/check_c_api_reference.py`. Driver/library struct layout tags are in `gpr/OptimAbi.h`; downstream crate ABI floors live in `gpr/ml/RgminAbi.h`, `managers/io/ReadconAbi.h`, `managers/io/ReadconDbAbi.h`, `gpr/potentials/RgpotAbi.h`, `gpr/potentials/rgpot_engine_c_abi.h`, and `gpr/neb/rgsaddle_c_abi.h`.
 - **Schema**: `schema/params.capnp` (`gpr::schema::InputParameters`, `currentSchemaVersion`) and legacy `schema/gprd_params.capnp`. Field and enumerant ordinals are recorded in `schema/params.capnp.ordinals` and enforced by `scripts/check_capnp_evolution.py` (`test_capnp_evolution_params`). TOML configuration is parsed in `managers/io/TomlConfigLoader.cpp` (unknown keys rejected) and mapped in `managers/io/CapnProtoNebLoader.cpp`.
 
 ## What not to touch

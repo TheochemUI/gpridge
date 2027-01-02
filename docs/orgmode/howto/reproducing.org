@@ -8,7 +8,7 @@ Reproduce the paper's results
 
 The paper's tables and figures come from calculations that were run once
 on clusters and then archived. This page says what the archive holds,
-which parts you can check on a laptop, and what a full replay needs. The
+which checks run on a laptop, and what a full replay needs. The
 steps run from cheap to expensive: verify the records in this repository,
 redraw the figures, replay one published cell, rerun a campaign.
 
@@ -36,7 +36,7 @@ submitted on 16 Nov 2026. Its primary subject is =physics.chem-ph=, with
 
 Zenodo serves =ZENODO-README.org=, =publication-archive.json=,
 =publication-replay.json= and =archive-manifest.json= beside the archive,
-so you can read the record before you download 1.9 GB. The README lists
+allowing inspection of the record before downloading 1.9 GB. The README lists
 18,952 members, 218 external inputs and 44 compiled potentials. The
 workflow and software repositories that it names on GitHub did not
 resolve without credentials when this page was written, so this page does

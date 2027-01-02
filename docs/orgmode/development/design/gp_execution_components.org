@@ -35,11 +35,11 @@ publication of a usable posterior follows successful conditioning.
 Numerical factors belong to individual posteriors. Sharing execution
 resources does not give one posterior access to another posterior's
 factor. Kernel, prior, and solver selection do not determine the process
-group or silently replace the selected device.
+group or implicitly replace the selected device.
 
 * MPI lifetime and collective participation
 
-=MpiCommunicator= duplicates an active intracommunicator and owns the
+=MpiCommunicator= duplicates an active intracommunicator and frees the
 duplicate. Construction is collective. Components share its lifetime
 through =shared_ptr<const MpiCommunicator>=; =MpiContext= supplies a
 borrowed rank, size, and native communicator view. Owners must be
@@ -225,6 +225,6 @@ physical force stopping criterion are independent of this storage layout.
 
 =scripts/derive_conditional_cholesky.py= checks the Schur derivative and its
 row-partitioned contraction with SymPy. The =adjoint_rows= theorem in
-=proofs/lean/GPRidge/ObservationEquilibration.lean= proves the row selection
+=proofs/lean/GPRidge/ObservationEquilibration.lean= verifies the row selection
 identity for arbitrary finite matrix dimensions. Numerical regressions compare
 bounded blocks and contracted chart derivatives with dense channel formulas.

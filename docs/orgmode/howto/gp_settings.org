@@ -63,8 +63,8 @@ changed. The model itself is described in
 The Python defaults for the optimizer tolerance and the noise terms come
 from =gpridge.default_gpr_parameters()= and match the =gprn=
 numbers. Print that dict to see them. In Python, =uncertainty="laplace"=
-selects the Laplace-slice arm with PSIS on, which is what
-=--uncertainty-mode laplace-slice --use-psis-laplace true= does on the
+selects the Laplace-slice arm with PSIS on, equivalent to
+=--uncertainty-mode laplace-slice --use-psis-laplace true= on the
 command line.
 
 When =use_rigid_null_deflation= is enabled on free systems with uniform
@@ -72,8 +72,8 @@ per-row gradient noise, each geometry's 6 (5 linear, 4 for 1D-periodic MIC,
 3 for 2D/3D-periodic MIC) zero-covariance rigid-motion modes are projected out
 before factorization and accounted for in closed form in the NLML objective. Because removing those
 null modes eliminates ~4e-11 rounding drift at step 0, =rgmin= marginal-likelihood
-line searches can take a different number of iterations (for example shifting
-a free 2-atom Lennard-Jones fit from 28 to 33 iterations, or 38 to 49 across
+line searches can take a different number of steps (for example shifting
+a free 2-atom Lennard-Jones fit from 28 to 33 steps, or 38 to 49 across
 a =max_iter=15= restart), and sub-floor noise training (e.g. =sigma2=1e-28=,
 =jitter_sigma2=0=) becomes strictly positive definite and certifies where the
 undeflated frame fails. Keeping the knob opt-in (=false= by default) preserves
@@ -87,7 +87,7 @@ subspaces no longer decouple. Enabling =use_rigid_null_deflation= while
 =--principled-nugget false= (or =[gp] principled_nugget = false=) explicitly.
 The ScaLAPACK distributed backend does not implement rigid-null deflation and
 likewise rejects =use_rigid_null_deflation=true= with an error rather than
-falling back silently.
+falling back without error.
 
 * Settings of the paper's molecular runs
 
@@ -205,7 +205,7 @@ Two rules follow from the last two runs.
   same =band.con= as =classic=. The driver prints no warning.
   Use =--gp-model-profile extended= for RFF.
 - A feature count that is too small gives a wrong surrogate, not a slow
-  one. =extended_rff8= stopped after 40 iterations with a barrier of
+  one. =extended_rff8= stopped after 40 outer steps with a barrier of
   1.72 eV where the converged runs give 0.623 eV. The driver exits with
   status 2 when a band does not converge (=runGprn= in =drivers/gprn/Run.cpp=).
   The next section says how many features to use.
@@ -230,9 +230,9 @@ per atom (=Optimize.cpp=, =n_design >= 2 * D_rff=). Below that threshold the exa
 path runs and the result is bit-identical to a run without RFF. The
 [[file:gpu.org][GPU how-to]] covers the GPU backend of the RFF solve. The block below
 checks the threshold rule and the accuracy cost on two argon atoms with the Lennard-Jones potential of
-ASE (\(\epsilon = 1\) eV, \(\sigma = 1\) Angstrom), using 30 training
-configurations at random separations between 1.0 and 1.8 Angstrom and a
-held-out configuration at 1.3 Angstrom. In Python, =rff_features= needs
+ASE (\(\epsilon = 1\) eV, \(\sigma = 1\) ångström), using 30 training
+configurations at random separations between 1.0 and 1.8 ångström and a
+held-out configuration at 1.3 ångström. In Python, =rff_features= needs
 =uncertainty="laplace"=; with the default arm the constructor raises
 =ValueError=.
 

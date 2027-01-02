@@ -94,7 +94,7 @@ the repeatability guarantees of the tile-ordered kernels.
 * Versions
 
 =InputParameters.schemaVersion= names the schema revision the writer used.
-The TOML loader stamps =currentSchemaVersion=. A message written before the
+The TOML loader writes =currentSchemaVersion=. A message written before the
 field existed reads as 1. A reader refuses a message whose version is newer
 than its own, with both versions in the error, instead of dropping the new
 fields.

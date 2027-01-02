@@ -32,9 +32,9 @@ configured tolerance independently of the value window.
 For an exact quadratic restriction, the upper slope test implies Armijo decrease.
 Strong curvature also makes the secant product positive along a descent line.
 The rgmin Lean and SymPy checks establish these identities and inequalities.
-Sollya checks explicit binary64 examples where cancellation hides a decrease.
+Sollya checks explicit binary64 examples where cancellation masks a decrease.
 
-For a general nonlinear objective, endpoint derivatives alone cannot prove decrease.
+For a general nonlinear objective, endpoint derivatives alone cannot guarantee decrease.
 If each reported value has absolute error at most =eta=, the window bounds the
 true increase by =epsilon |phi(0)| + 2 eta=, using the reported opening value.
 The configured window itself is not an error certificate for a covariance solve.

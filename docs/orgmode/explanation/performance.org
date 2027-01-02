@@ -78,8 +78,8 @@ respect to the atoms that move. An oxygen fixed in space still has an
 environment. Its hydrogen neighbours can move. In a collection of separated
 water molecules, most of the entries in a dense Jacobian are zero.
 
-=benchmarks/bench_rgdesc.cpp= places 4 or 24 water molecules 7 angstrom
-apart with each oxygen fixed. The SOAP cutoff is 4 angstrom. Each atom
+=benchmarks/bench_rgdesc.cpp= places 4 or 24 water molecules 7 ångström
+apart with each oxygen fixed. The SOAP cutoff is 4 ångström. Each atom
 contributes 275 features. Adding molecules here increases the number of
 environments at fixed local coordination. The table gives elapsed
 milliseconds per evaluation of all environments and their derivatives.
@@ -143,7 +143,7 @@ Two other routes skip this chain.
 
 - With =--gp-hssvd= and the HS-SVD objective contractions on, the evaluation
   uses a =TrainingKernelGeometry= built once per fit and reused by every
-  evaluation of that fit, because the block geometry does not depend on the
+  evaluation of that fit; the block geometry does not depend on the
   hyperparameters (=GaussianProcessRegression::fitGeometryFor=).
 - The local-LOO objective mode evaluates each held-out geometry with its own
   small dense solve and bypasses the full-training geometry.
@@ -291,7 +291,7 @@ tests portability.
 One displaced Lennard-Jones 38-atom geometry starts the search.
 It is a 38-atom truncated octahedron at the Lennard-Jones minimum, the Wales
 point file in its atom order, energy -173.928427 in reduced units, centre of
-mass at the origin. The coordinates are translated by 15 into a 30 angstrom
+mass at the origin. The coordinates are translated by 15 into a 30 ångström
 box, and each Cartesian coordinate is then displaced by an independent
 Normal(0, 0.08) draw from a NumPy 1.26 Generator with seed 1. The minimum
 pair distance after that displacement is 0.791. The profile is =gprd_zbl=, HS-SVD is
@@ -317,7 +317,7 @@ configure links FlexiBLAS when that library is found, and otherwise links
 The default build leaves =eigen_use_blas= false and is the reference:
 =traceInverseProduct= stays on Eigen's triangular solve, and the call
 counts in the rest of the documentation are measured on that build.
-The Eigen row below is that default path with vectorisation on
+The Eigen row uses that default path with vectorisation on
 (=-Dscalar_eigen=false=, no =EIGEN_USE_BLAS=, and the binary's NEEDED list
 leaves =liblapacke= out). The other rows are the =-Deigen_use_blas=true= build.
 There =traceInverseProduct= calls the rank-local =dtrsm= on the factor

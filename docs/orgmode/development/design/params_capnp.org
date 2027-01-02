@@ -33,9 +33,9 @@ length-scale tracing, could be switched on only by an environment variable
 read in the middle of a GP fit. A new option could land in any of the three,
 so no single place listed everything that can be configured.
 
-The rule that follows is that a new option is a field of this schema, with a
-comment that names the flag it matches, not a new =getenv= call and not a
-new bare =strcmp= branch. The four variables in the migration table below
+The rule that follows is that a new option is a field of this schema with a
+comment stating the flag it matches, rather than a =getenv= call or a
+bare =strcmp= branch. The four variables in the migration table below
 (=GPR_LS_PRIOR=, =GPR_PC=, =GPR_BLOCK_LOO=, =GPR_TRACE_LS=) are gone from the
 code. The rule has exceptions that exist today, listed next.
 

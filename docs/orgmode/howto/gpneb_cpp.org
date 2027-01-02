@@ -93,8 +93,8 @@ standard output; the program turns it off.
 The GP modes need a GP. =config.gp_setup= is the callback that builds the
 parameters and the atom configuration the GP is initialised with. It is empty
 by default, and =gpNEB= throws =std::invalid_argument= when =config.mode= is
-=NEBMode::GP_AIE= or =NEBMode::GP_OIE= (the default) and =gp_setup= is empty,
-because there would be no GP to fit (=GPNEBConfig::gp_setup=,
+=NEBMode::GP_AIE= or =NEBMode::GP_OIE= (the default) and =gp_setup= is empty;
+no GP exists to fit in that case (=GPNEBConfig::gp_setup=,
 =gpr/neb/GPNEB.h=). Set =gp_setup=, or choose =NEBMode::Standard=, =AIE= or
 =OIE=, which run without a GP. =gprn= fills =gp_setup= from the loaded =.con= frame.
 [[file:../tutorials/cpp_gpneb.org][C++: a GP-NEB band on a Lennard-Jones cluster]] fills it by hand and runs
@@ -103,7 +103,7 @@ call the C API:
 =gpr_neb_search_gp= runs =GPR_NEB_GP_AIE= and =GPR_NEB_GP_OIE=, and
 =gpr_neb_search_local= runs =GPR_NEB_GP_LOCAL=. =gpr_neb_search= accepts
 =GPR_NEB_GP_OIE= and =GPR_NEB_GP_AIE= when =n_coords= is a multiple of 3:
-it builds all-moving atoms with =gpr_atoms_create_simple= and calls
+it creates all-moving atoms with =gpr_atoms_create_simple= and calls
 =gpr_neb_search_gp=. Only =GPR_NEB_GP_LOCAL= returns
 =GPR_ERR_INVALID_ARG= from =gpr_neb_search= in that case. A GP mode
 whose =n_coords= is not a multiple of 3 returns =GPR_ERR_INVALID_ARG=

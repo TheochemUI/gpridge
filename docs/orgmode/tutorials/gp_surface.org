@@ -9,7 +9,7 @@ It ends by comparing the GP with the Lennard-Jones oracle along a path.
    :alt: Side-by-side contour plots comparing the Lennard-Jones pair oracle and the trained Gaussian process posterior mean on the same Cartesian slice and energy scale, marking four training geometries on the horizontal axis.
    :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/gp-fit.pdf
 
-   The Lennard–Jones oracle and the trained GP posterior mean on the same
+   The Lennard-Jones oracle and the trained GP posterior mean on the same
    Cartesian slice and energy scale. The four points on the horizontal axis
    are the training geometries (energy and forces).
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/gp-fit.pdf>`__.
@@ -25,7 +25,7 @@ uv run --script examples/plot_tutorial_surfaces.py gp-fit gp-fit.png
 :cite:t:`goswami2026gpridge` describes how the fitted GP is used as a surrogate potential during path and saddle searches.
 #+end_export
 
-* Build training data
+* Build observations
 
 The plot shows a slice of the Cartesian input space. At each marked point
 the potential gives one energy and a force vector for each atom. See the
@@ -85,7 +85,7 @@ assert fit.iterations >= 0
 #+end_src
 
 GPRidge does not currently serialize a trained posterior.
-Keep the =GaussianProcess= object, or reconstruct it from its training data and fit settings.
+Keep the =GaussianProcess= object, or reconstruct it from its observations and fit settings.
 
 * Evaluate the surface
 

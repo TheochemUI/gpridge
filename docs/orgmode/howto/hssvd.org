@@ -58,7 +58,7 @@ commits =34930aee1=, =b0e69c294=, =2937db94f=.)
 
 The defaults are =--gp-hssvd-dual-chop-tol 1e-6=, =--gp-hssvd-dual-lapack-rrr
 true= and =--gp-hssvd-dual-randomized-sketch 0=, which turns the sketch off.
-The Python =Surrogate= default is off, so the high-level Python class does not
+The Python =Surrogate= default is off, so the top-level Python class does not
 use HS-SVD unless =.hssvd()= is called. The paper campaign passes
 =--gp-hssvd false= (=bench/uma/canonical_argv=). A one-time =[hssvd]= line on the
 standard error reports the conditioning of the basis. It does not change the
@@ -69,9 +69,9 @@ result.
 The program builds two models for a two-atom system with identical kernel,
 noise and jitter. One uses HS-SVD and one uses the Cholesky factor. The
 training set holds six geometries that include a near-duplicate pair
-(0.9 and 0.9000001), which is what raises the condition number of the raw
-kernel. It then compares the posterior mean and variance on the training
-data, between the data and far outside it. Far outside the data, the two terms
+(0.9 and 0.9000001), raising the condition number of the raw
+kernel. It then compares the posterior mean and variance on the observed
+points, between them and far outside them. Far outside them, the two terms
 of the variance are nearly equal, so any cancellation shows up first there.
 The program fails if any difference exceeds the tolerances of
 =HssvdCholeskyAgreement.MeanAndVarianceAgreeAcrossDistances=: 1e-6 inside the
@@ -245,7 +245,7 @@ All of these are on develop, opt-in or default off, and none is recommended.
 [[file:../explanation/methods/numerics.org][Methods: numerics]] has the full list.
 
 - *Mode pruning* (=mode_prune_rtol=, default 0). Magnitude pruning keeps almost
-  all 2925 modes, because the tail over the maximum is 9.6e-6 against a
+  all 2925 modes: the tail over the maximum is 9.6e-6 against a
   threshold of 1e-13. The rank collapse comes from correlation between the
   columns of \(\Phi\), not from the size of the eigenvalues (commit
   =85e5255e5=). Measured, not adopted.

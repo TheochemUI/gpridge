@@ -1,6 +1,6 @@
 # Stable posterior variance
 
-Each model uses the same posterior variance calculation for the energy gate
+Each model uses the same posterior variance calculation for the energy threshold
 and the joint energy and gradient query. A model's factor, observations and
 query coordinates determine the pivot.
 

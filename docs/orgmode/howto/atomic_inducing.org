@@ -175,7 +175,7 @@ atomic posterior checked
 
 Three points about the numbers.
 
-- The parameters here are not fitted. =fit= conditions at the parameters that
+- These parameters are not fitted. =fit= conditions at the parameters that
   it is given, and =evaluate= returns the bound and its exact gradient for an
   outer optimiser. The driver runs that optimiser. The training error is
   therefore a property of the chosen parameters and the toy descriptor, not

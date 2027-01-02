@@ -172,7 +172,7 @@ Three layers, one seam each (`gpr/linalg/BackendInterface.h`).
    `resident` means the operation set reads and writes operands in `memory`
    without staging; `retains_factor` means the backend keeps the physical
    factor in `memory` between solves, in `KokkosWorkspace` or `KokkosFactor`
-   (Kokkos: true, resident: false, because the operation set still takes host
+   (Kokkos: true, resident: false; the operation set still takes host
    operands). `Backend.h` checks that
    the selected backend satisfies `LocalDenseBackend`, the operation set on
    the traits' operand types, with a `static_assert`.
@@ -184,7 +184,7 @@ Three layers, one seam each (`gpr/linalg/BackendInterface.h`).
 3. **Distributed kernel provider.** `DistributedKernelProvider` (abstract):
    `potrf_lower`, `potri_lower`, `trsm_left_lower`, `heev_lower`,
    `rank_block_cholesky_append_lower`, `gram_lower`, on `TileView` operands
-   that carry the buffer, the descriptor and the `MemoryKind`. The concrete
+   that carry the buffer, the descriptor and the `MemoryKind`. The specific
    backends share descriptors. Training uses a fixed tile order and the
    direct distributed eigensolve chooses among available drivers.
 

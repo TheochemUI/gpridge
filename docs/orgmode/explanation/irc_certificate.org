@@ -15,7 +15,7 @@ where the claims end.
 
 *Status:* implemented in =gprn=. =gprd= has the force-stop and index
 certificates (=--force-stop-certificate=) and no IRC walk. The endpoint
-walk is part of every build, because rgmin is required.
+walk is part of every build, as rgmin is required.
 
 * Three claims, three checks
 
@@ -25,7 +25,7 @@ does not enter any certificate.
 
 | Claim | Check | Switch | Default | Enters =Certified:= |
 |-
-| The returned geometry is stationary. | A measured oracle row at that geometry has a force norm below the tolerance. | =--converged-force= (eV/Angstrom) | 0.05 | Always |
+| The returned geometry is stationary. | A measured oracle row at that geometry has a force norm below the tolerance. | =--converged-force= (eV/ångström) | 0.05 | Always |
 | It is a first-order saddle. | The vibrational Hessian has one negative eigenvalue and no unresolved one. | =--ci-index-certificate=, =--force-stop-certificate= | off | Only when switched on |
 | It connects the reactant to the product. | Walks downhill from both sides end at the two relaxed endpoints. | =--irc-certificate= | on | A =not connected= result withdraws the verdict |
 
@@ -43,7 +43,7 @@ saddle itself.
 The search stops when the true force at the climbing image, or at the
 best oracle-evaluated saddle candidate, is below =--converged-force=.
 The test reads the oracle row stored at exactly those coordinates. A row
-for a neighbouring geometry does not count, because a stored gradient
+for a neighbouring geometry does not count; a stored gradient
 can belong to a step that was not returned. The image must also stand on
 the barrier: its energy is above both endpoints, and it is not in the
 well of an endpoint next to it. A quiet image elsewhere is an
@@ -62,7 +62,7 @@ force on every image is below the tolerance.
 
 A force below tolerance does not give the number of downhill directions.
 The index check measures the Hessian \(H\) of the oracle by central
-differences of the gradient with step \(h\) (0.01 Angstrom by default,
+differences of the gradient with step \(h\) (0.01 ångström by default,
 =--oracle-stencil-step=), which costs two gradient calls per Cartesian
 coordinate. It restricts \(H\) to the vibrational complement of rigid
 translation and rotation, in mass-weighted coordinates. The resolution
@@ -242,9 +242,9 @@ midpoint tops the climbing image=, =climbing image not index-1=.
 The log prints the verdict and its evidence:
 
 - =Endpoint connectivity:= with the label, then a detail line. It holds
-  =separation_A=, the two ball radii in Angstrom, \(\lambda_{\min}\) of
+  =separation_A=, the two ball radii in ångström, \(\lambda_{\min}\) of
   each endpoint, the distances of each walk end to each relaxed endpoint
-  and to each deposited endpoint, the end forces in eV/Angstrom, the
+  and to each deposited endpoint, the end forces in eV/ångström, the
   step and oracle-call counts, the energies in eV, and
   =ball=yes|no|na|unresolved graph=yes|no|na|unresolved=. Four more lines
   list the bond graphs as sorted =i-j= pairs.
@@ -262,7 +262,7 @@ holds, one key per line: the format tag =irc-certificate 1=, =n_atoms=,
 =atomic_numbers=, =kick= (the displacement along the mode), for each side
 the energy, maximum atomic force, step count and oracle-call count, the
 reactant and product energies, and the rows =saddle=, =mode=, =forward=
-and =reverse= with Cartesian coordinates in Angstrom. The numbers are
+and =reverse= with Cartesian coordinates in ångström. The numbers are
 decimal with 17 significant digits, which round-trip a double. A walk
 whose index was not measured ends with
 =descent direction verified; index not measured=. The record is exact so
@@ -276,7 +276,7 @@ from the saved saddle reproduces both ends bit for bit.
 
 A measured force-stop stencil is written to =oracle-stencil.json=
 beside =--output= (or to the =--oracle-stencil= path): the central
-difference rows in eV and eV/Angstrom, and the refinement probes with
+difference rows in eV and eV/ångström, and the refinement probes with
 their bounds.
 
 * Limits and assumptions
@@ -287,7 +287,7 @@ their bounds.
   one. The notes in
   [[file:verification/dimer_convergence_scope.org][Scope of variance fitting and dimer convergence claims]]
   state the same boundary for the dimer: acceptance rests on measured
-  forces and a resolved Hessian index, and neither proves that a search
+  forces and a resolved Hessian index, and neither establishes that a search
   reaches a saddle from every start.
 - *The walk is an approximation to an IRC.* It is a steepest descent with
   an adaptive step followed by L-BFGS. The L-BFGS stage relaxes to a
@@ -306,7 +306,7 @@ their bounds.
   1 amu.
 - *The index is not part of the default verdict.* See the index section
   for the switches that make it so.
-- *Not the Morokuma driver.* =gpr/irc/IRCDriver.h= is a separate
+- *Separate from the Morokuma driver.* =gpr/irc/IRCDriver.h= is a separate
   mass-weighted IRC driver (Morokuma predictor-corrector) with its own tests
   (=tests/gpr/irc/IRCDriverTest.cpp=). The certificate walk does not call it
   (=gpr/optimization/EndpointConnectivity.h= does not include it), and a
@@ -314,7 +314,7 @@ their bounds.
 - *Cost.* The walk costs oracle calls of its own. On the five-atom
   example of the how-to the walk's detail line reports =calls=178= beside
   17 calls for the search, and most of them (101 of 178) are end checks of
-  the minima. The cost is small only when the oracle is cheap. Rows the
+  the minima. That overhead stays small only when the oracle is cheap. Rows the
   search already holds are reused, and each geometry costs at most one
   call.
 

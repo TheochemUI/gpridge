@@ -47,7 +47,7 @@ tracked.
 The builds read the version when they configure. Meson writes
 =gpridge_version.h= from =meson.project_version()=. The Python sdist and wheels take the same line:
 =pyproject.toml= lists =version= under =dynamic=, and meson-python reads it
-while it builds. Sphinx reads the =meson.build= line in =docs/source/conf.py=.
+during compilation. Sphinx reads the =meson.build= line in =docs/source/conf.py=.
 
 * Check the copies
 

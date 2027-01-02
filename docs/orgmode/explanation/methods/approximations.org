@@ -1,7 +1,7 @@
 #+TITLE: Methods: approximate models
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-This page covers the techniques that change the model, not only the linear
+This page covers the techniques that change the model as well as the linear
 solve: random Fourier features, the atomic inducing posterior, inducing-point
 derivative GPs, the far-field kernel and the local band. The entry form is
 the one on the [[file:index.org][section index]]. The solves are on the
@@ -53,8 +53,9 @@ count to 0, so use =--gp-model-profile extended= (=docs/orgmode/howto/gp_setting
   plateaus at ~0.4 eV/A even at D_rff=400, vs exact GP gradient MAE 0.26
   eV/A" (=9201873bc=).
 
-*Why it stays opt-in.* "RFF -- not applied to the dimer hot loop; stays as a
-primitive for post-training surrogates / large-N corpora" (=9201873bc=).
+*Why it stays opt-in.* The commit message records that RFF is not applied to
+the dimer hot loop and remains a primitive for post-training surrogates and
+large-N corpora (=9201873bc=).
 A count that is too small gives a wrong surrogate, not a slow one
 (=gp_settings.org=).
 
@@ -119,7 +120,7 @@ branch (ledger 2026-11-13); those commits are not in the tree.
 
 ** CUTLASS and GPU
 
-*What it is.* An optional CUTLASS double-precision GEMM facade for the two
+*What it is.* An optional CUTLASS double-precision GEMM wrapper for the two
 normal-equation products of the random-feature fit (=gpr/linalg/CutlassGemm.h=).
 Cholesky and triangular solves stay in the =KernelInverse= implementations.
 
@@ -214,7 +215,7 @@ feature map needs fixed reference positions and an exclusive cutoff.
 covariance agree within a relative \(10^{-3}\), the slope within
 \(2\times10^{-3}\), and the gradient within \(3\times10^{-2}\), which the commit
 describes as "a few percent" (=tests/gpr/auxiliary/FarFieldKernelTest.cpp=,
-=14ac49078=). No end-to-end search benefit is recorded.
+=14ac49078=). No full-search benefit is recorded.
 
 ** Radial far-field list
 

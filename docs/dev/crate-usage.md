@@ -1,7 +1,7 @@
 # Crate usage
 
 gpridge calls minimage, linkcell, readcon-core, rgmin, rgsaddle, and rgpot
-through their public C ABIs and C++ RAII headers. The rows below are the
+through their public C ABIs and C++ RAII headers. The table lists the
 places that wrap coordinates, build neighbour lists, read or write
 structures, take an optimiser step, or evaluate a potential. ChemGP is
 not a source of methods: farthest-point subsets, the EMD trust distance,
@@ -16,8 +16,8 @@ revision.
 | Place | Crate | Status |
 | --- | --- | --- |
 | `gpr/auxiliary/MinImage.h:PairBox::displacement` | minimage `minimage_displacement_euclidean`, `minimage_displacement_euclidean_pbc` | Replaced. A zero cell stays the Cartesian difference and does not call `mi_*`. |
-| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage `minimage_unique_image_radius` | Replaced. The 25 Å vacuum box still returns zero before the call: that gate is the Baker convention. |
-| `gpr/auxiliary/MinImage.h:cellIsVacuumBox`, `cellIsMicLattice`, `zeroOpenAxes` | minimage | Kept. The 25 Å Baker vacuum box is an oracle convention, not a lattice. Open axes are zero rows because that is how every distance consumer reads a periodicity mask. |
+| `gpr/auxiliary/MinImage.h:uniqueImageRadius` | minimage `minimage_unique_image_radius` | Replaced. The 25 Å vacuum box still returns zero before the call: that check is the Baker convention. |
+| `gpr/auxiliary/MinImage.h:cellIsVacuumBox`, `cellIsMicLattice`, `zeroOpenAxes` | minimage | Kept. The 25 Å Baker vacuum box is an oracle convention, not a lattice. Open directions are zero rows because that is how every distance consumer reads a periodicity mask. |
 | `gpr/auxiliary/Distance.cpp:inverseDistancesToPoint`, `inverseDistancesBetween`, `dist_at`, `dist_at_vec` | minimage via `PairBox` | Replaced. |
 | `gpr/auxiliary/Distance.cpp:mindist_interatomic` | minimage via `PairBox`; linkcell `knearest` | Kept for the search. Distances are `mi_*`. `lc_knearest` has no periodicity mask and counts a periodic image of the source atom, which this minimum does not. |
 | `gpr/auxiliary/Gradient.cpp:calculateGradientBetweenMovingAtoms`, `calculateGradientBetweenMovingAndFrozenAtoms`, `accumulateFarFieldDerivatives` | minimage via `PairBox` | Replaced. |
@@ -38,12 +38,12 @@ revision.
 | `managers/io/ChemfilesManager.cpp` | readcon-core | Removed. readcon-core is the structure I/O path, and reads the non-CON formats with its chemfiles feature. |
 | `gpr/ml/GaussianProcessRegression.cpp:selectHyperparameterOptimizer` | rgmin `RgminScg`, `RgminOpt` | Replaced. SCG selects rgmin SCG. MAP_LBFGS selects rgmin L-BFGS. |
 | `gpr/ml/gp/INLA.cpp` mode search | rgmin | Replaced. |
-| `gpr/ml/gp/Optimize.cpp:annealMapStage` | anneal | Replaced when the anneal stage is enabled. anneal is not reimplemented here. |
+| `gpr/ml/gp/Optimize.cpp:annealMapStage` | anneal | Replaced when the anneal stage is enabled; the linked `anneal` crate executes the stage directly. |
 | `gpr/optimization/RgminStep.h:RgminStep` | rgmin `rgmin_solver_search_direction` | Replaced. The dimer translation uses it. |
 | `gpr/dimer/SphereRotation.h` | rgmin on `RGMIN_MANIFOLD_SPHERE` | Replaced. |
 | `gpr/neb/RgLbfgsEngine.h` | rgmin | Replaced for `--neb-band-engine rg-lbfgs`. |
 | `gpr/neb/GPNEB.cpp` rgsaddle band session | rgsaddle | Replaced when the band engine is one of the rgsaddle kinds. The library is linked either way; the engine stays opt-in. |
-| `gpr/irc/IRCDriver.cpp` | rgsaddle `rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`, `rgsaddle_irc_set_lengths` | Replaced. The Morokuma step and the extended length update are the linked library, called through `RgsaddleClient`. A rejected stamp, or a build without the length controls, throws and does not step locally. |
+| `gpr/irc/IRCDriver.cpp` | rgsaddle `rgsaddle_irc_create`, `rgsaddle_irc_step`, `rgsaddle_irc_set_direction`, `rgsaddle_irc_set_lengths` | Replaced. The Morokuma step and the extended length update are the linked library, called through `RgsaddleClient`. A rejected ABI tag, or a build without the length controls, throws and does not step locally. |
 | `gpr/optimization/LBFGS.cpp:twoLoopRecursion` | rgmin `rgmin_lbfgs_direction` | Replaced. The direction is the same two-loop: `q` starts at `-g` and `H0` is the caller's. Pairs go in through `rgmin_lbfgs_pairs_push_rho`. A pair that call declines is omitted. A failed call throws `rgmin_last_error()` and does not run another two-loop. |
 | `gpr/neb/GPNEB.cpp:GlobalLBFGSOptimizer::getStep` and the two inner band L-BFGS loops | rgmin | Replaced. They call `twoLoopRecursion`. |
 | `gpr/ml/SCG.h`, `gpr/ml/MapLBFGS.h` | rgmin `RgminScg`, `RgminOpt` | Replaced. The in-tree files are deleted. SCG mode selects rgmin SCG and MAP_LBFGS selects rgmin L-BFGS. |
@@ -58,7 +58,7 @@ that wrap in `PairBoxPeriodicity.OrthorhombicRoundAgreesOffTheHalfEdge`
 in `PairBoxPeriodicity.TriclinicTiltedAndSmallCellsMatchEnumeration`.
 `ReadConLoaderTest.TriclinicLengthsMatchMinimageAndTheOldExpansion`
 requires the CON matrix to match `minimage_cell_from_con_box_exact` bit for bit
-and the previous expansion within 1e-14, for the 4×5×6 Å, 90/100/110
+and the previous expansion within 1e-14, for the 4x5x6 Å, 90/100/110
 degree box. The pinned minimage is `a65d6ff7` (`subprojects/minimage.wrap`).
 
 Published gprn counts are the runs whose argv is

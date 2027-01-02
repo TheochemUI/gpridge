@@ -22,7 +22,7 @@ The controls are the fields of =gpr_ocineb_config_t=, from =gpr_ocineb_config_de
   A positive =trigger_force= replaces the relative rule by an absolute force; the paper shows that a fixed early handover can send the dimer to a saddle off the reaction path.
 - *Alignment.*
   The dimer starts along the band tangent, displaced by =perturb_along_tangent= (0.05).
-  The burst continues while the absolute cosine between the rotated dimer axis and the tangent stays at or above =alignment_cos_tol= (0.85), and stops when it drops below.
+  The burst continues while the absolute cosine between the rotated dimer direction and the tangent stays at or above =alignment_cos_tol= (0.85), and stops when it drops below.
 - *Outcome.*
   A burst that converges hands the dimer's position back to the band as the new climbing image.
   A burst that finds positive curvature, or whose true-surface force does not improve, restores or hands back the image and the band continues.
@@ -48,7 +48,7 @@ In GPRidge the band can be:
 
 =gpr_ocineb_search= takes the same arguments as =gpr_neb_search_gp= plus a =gpr_ocineb_config_t=, and requires a GP mode.
 In =gprn= the switch is =--use-mmf true=, with =--mmf-trigger-factor=, =--mmf-angle-tol= and the other =--mmf-*= flags of the [[file:../reference/cli_reference_gprn.org][gprn reference]].
-On a GP band =gprn= lowers the alignment tolerance from 0.85 to 0.3 unless =--mmf-angle-tol= is given, because the GP band tangent is less reliable than the true one; the C API keeps the value of =alignment_cos_tol=.
+On a GP band =gprn= lowers the alignment tolerance from 0.85 to 0.3 unless =--mmf-angle-tol= is given, since the GP band tangent is less reliable than the true one; the C API keeps the value of =alignment_cos_tol=.
 
 * The reaction
 
@@ -61,7 +61,7 @@ The same system is the C API's own test of these entries (=test_capi_gp_neb=).
    :alt: Energy contours of a Lennard-Jones adatom at height 0.8 above a frozen 5 by 4 square layer, showing two hollow minima, the intervening bridge saddle and the layer atoms.
    :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/frozen-layer.pdf
 
-   Energy of the adatom at the starting height of 0.8 Lennard–Jones length
+   Energy of the adatom at the starting height of 0.8 Lennard-Jones length
    units. The slice shows the two hollows and the intervening bridge in the
    frozen square layer. The NEB calculation also relaxes the height.
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/frozen-layer.pdf>`__.

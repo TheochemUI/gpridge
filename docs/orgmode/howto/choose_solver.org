@@ -57,12 +57,12 @@ sizes computed
 | Situation                                              | Use                                                               | Evidence                                                                                 |
 |--------------------------------------------------------+-------------------------------------------------------------------+------------------------------------------------------------------------------------------|
 | Up to a few thousand rows                              | Dense Cholesky with HS-SVD, the default. No switch.               | A dense factor of 1408 rows takes 0.056 s and of 4480 rows 0.366 s (ledger 2026-11-13 16:36). |
-| Near-duplicate geometries or a very small noise        | Keep HS-SVD on. Raise =sigma2= if a search stalls.                | Condition 3.8e13 falls to 1.000 ([[file:hssvd.org][HS-SVD]]). The noise guidance is in [[file:noise_floor.org][noise floor]]. |
+| Near-duplicate geometries or small noise               | Keep HS-SVD on. Raise =sigma2= if a search stalls.                | Condition 3.8e13 falls to 1.000 ([[file:hssvd.org][HS-SVD]]). The noise guidance is in [[file:noise_floor.org][noise floor]]. |
 | Several MPI ranks on one dense GP                      | Distributed dense factor. No approximation.                       | Cholesky wall on d016: 57.05 s at 1 rank, 14.66 s at 8, 12.62 s at 16 (=f8e7a9a4e=).         |
 | Large added noise and a loose tolerance, covariance in memory | Try the Krylov objective with =Backend::Auto=. Check the whole search, not the objective. | The cost model chooses Krylov for noise 10 and tolerance 10 and dense for noise 1e-6 ([[file:operator_layer.org][operator layer]]). At order 820 "CG cannot beat the factor, at any rank". No search-level gain is recorded. |
 | The exact Gram matrix does not fit in memory           | Automatic random features, =--rff-features auto=.                 | 811 geometries by 135 coordinates give 90.64 GiB. The random-feature posterior differed from the exact one by 0.0025 eV/A at 2048 features on a subsample (PR 223, [[file:rff_auto.org][RFF auto]]). |
 | Hundreds of atoms with a frozen environment            | The local band, =--nebmode gp_local=, or the pair cutoff.         | The heptamer example has 343 atoms, 175 in the band. No timing or accuracy number is recorded. |
-| Far atoms dominate the covariance cost                 | The far-field radius, C++ only, off by default.                   | Distance and covariance within a relative 1e-3. No end-to-end benefit is recorded.            |
+| Far atoms dominate the covariance cost                 | The far-field radius, C++ only, off by default.                   | Distance and covariance within a relative 1e-3. No full-search benefit is recorded.           |
 | A research comparison of an inducing posterior         | =--gp-atomic-environments true=, experimental.                    | No speed or accuracy number is recorded ([[file:atomic_inducing.org][atomic inducing]]).                          |
 
 ** What the record supports, in words
@@ -98,7 +98,7 @@ The record holds no number for these. Treat any advice here as a guess.
 
 - A system with more than 4480 dense rows on one rank. The largest dense
   timing in the ledger is the 4480-row factor.
-- The operator layer in the 44-cell search gate. No result is recorded.
+- The operator layer in the 44-cell search benchmark. No result is recorded.
 - Wall time of automatic random features against the exact solve.
 - The local band, the pair cutoff and the far-field radius, against the full
   GP. Their benefits are asserted in the pages that introduce them and

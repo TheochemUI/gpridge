@@ -158,7 +158,7 @@ A separate build with the unchanged tangent rejected the first added force check
 Its nonzero exit is the expected negative-control result.
 
 The independent two-dimensional checks covered rotation, action and period against a parabolic barrier, and convergence with 9, 17 and 33 spatial images (=LineIntegralNEB.txt= in the same directory).
-A curved-barrier check found a midpoint displacement 0.150189 (=LineIntegralGuards.txt=) where the potential valley lies at 0.2, demonstrating corner cutting.
+A curved-barrier check found a midpoint displacement 0.150189 (=LineIntegralGuards.txt=) where the potential valley lies at 0.2, showing corner cutting.
 SIDPP checks preserved the fixed atoms, and a nonstationary native path was refused an orbit.
 
 * Native proposals with a harmonic inner tail
@@ -236,11 +236,11 @@ Its nodal energies are (0,1,0).
 Both action quadratures have zero projected nodal force, but each inward energy derivative is -2.
 Along the first link, V(q_a+0.1(q_1-q_a))=-1/8: the link enters the allowed region.
 The test =a_path_that_leaves_the_barrier_at_its_ends_is_no_orbit= of rginstanton steps a band on this polynomial with both quadratures: its forces vanish, =enters_barrier= is false, and =orbit= refuses it.
-Positive endpoint derivatives do not prove that every point between nodes lies in the forbidden region; native mesh refinement remains necessary.
+Positive endpoint derivatives do not guarantee that every point between nodes lies in the forbidden region; native mesh refinement remains necessary.
 
 The native acceptance rule of a search on a model also requires these inward derivatives for nonstationary proposals.
 Positive sampled interior energies alone are insufficient: a link can enter the allowed region at its endpoint and return above E before its next node.
-A reversed measured proposal stays in the training data, and the next proposal moves at most half as far.
+A reversed measured proposal stays in the observed set, and the next proposal moves at most half as far.
 It cannot replace the current native band under either setting of =require_descent=.
 Final force and contour tolerances are unchanged.
 

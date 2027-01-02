@@ -25,7 +25,7 @@ develop. [[file:../explanation/methods/numerics.org][Methods: numerics]] has the
 
 Sources: =gpr/capi/gpridge_c.cpp=, =python/gpridge/_api.py=,
 =drivers/gprn/Setup.cpp=, =gpr/ParameterDefaults.cpp= and
-=gpr/potentials/GprEngineAbi.cpp=. The gate of the learning engine is a
+=gpr/potentials/GprEngineAbi.cpp=. The threshold of the learning engine is a
 multiple of this noise: the square root of likelihood variance plus jitter in
 physical units, 1.4e-2 when the training energies are not rescaled. The
 likelihood has one variance for energies and gradient components, so the
@@ -51,7 +51,7 @@ value 1e-5 collapses posterior max_var to ~1e-7 once NEB training grows past
 ~50 rows under deterministic PET-MAD (force_noise=0), trapping GP-OIE in
 posterior_unresolved thrash on Baker cells (campaign 1517: 22/24 SIGTERM
 with plateaued max_oracle_F)." (source comment in =drivers/gprn/Setup.cpp=). A noise of
-1e-4 corresponds to an RMS of about 0.01 eV/Angstrom.
+1e-4 corresponds to an RMS of about 0.01 eV/ångström.
 
 * Check the variance as the noise shrinks
 

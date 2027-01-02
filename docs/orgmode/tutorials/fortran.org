@@ -7,7 +7,7 @@ Tutorial: Fortran interop
 #+end_export
 
 This tutorial calls =libgpridge= from Fortran through the module =fortran/gpridge.f90=.
-It builds three programs.
+The page compiles three programs.
 The first checks the library and evaluates analytical potentials.
 The second trains a Gaussian process on Lennard-Jones data and predicts with it.
 The third reads the fitted hyperparameters and adds an observation to the trained model.
@@ -25,7 +25,7 @@ The searches (dimer, NEB, minimizer) are in the how-to [[file:../howto/fortran_c
 You need three things:
 
 - The shared library =libgpridge=, built from this repository (see the [[file:../getting-started/installation.org][installation page]]).
-  The commands below assume the build directory is =builddir=.
+  The commands below expect the build directory to be =builddir=.
 - =gfortran=.
   The module is a Fortran 2018 module over the C API.
 - The module source =fortran/gpridge.f90= from the same checkout as the library.
@@ -44,7 +44,7 @@ For an installed library use =$(pkg-config --libs gpridge)= in place of the =-L=
 A =gfortran= from a conda environment also needs that environment's =$LDFLAGS= when =libgpridge= was built against libraries from there.
 The repository also holds a Fortran Package Manager manifest, =fpm.toml=, which builds the module and links =gpridge= and =stdc++=; its header comment names the two environment variables it needs.
 
-Each program below is the whole content of =program.f90=.
+Each program listing is the whole content of =program.f90=.
 
 * Step 1: Check the library and call a potential
 
@@ -107,7 +107,7 @@ The Muller-Brown surface is the standard two-dimensional test surface in arbitra
    :alt: Contour map of the Muller-Brown surface with the converged band and climbing image from the binding example.
    :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf
 
-   Muller–Brown energy contours with the band and climbing image from the
+   Muller-Brown energy contours with the band and climbing image from the
    binding example.
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf>`__.
 #+end_export
@@ -230,7 +230,7 @@ A buffer that is too small is refused with =GPR_ERR_INVALID_ARG= and is not writ
 It is not a rank-one update.
 The arrays have the same layout as for =train=: with =n_new = 1=, =R_new= and =G_new= each hold \(n_{\mathrm{coords}}\) values and =E_new= holds one.
 
-The reproduction check below is the rgmin optimizer's posterior.
+The next reproduction check verifies the rgmin optimizer's posterior.
 
 #+begin_src fortran :needs-option use_rgmin :needs-bin gfortran :expect "now 7 observations"
 program hyperparameters_and_update

@@ -142,7 +142,7 @@ Finite energy and gradient observations do not determine the potential
 between the measured geometries. Posterior variance is uncertainty under
 the chosen GP model, not a deterministic error bound on an arbitrary
 potential. Exact interpolation and a small variance therefore do not
-prove that a surrogate search reaches the same saddle as a direct search.
+guarantee that a surrogate search reaches the same saddle as a direct search.
 
 =scripts/derive_surrogate_validation_limits.py= runs ten exact SymPy
 examples. Three bear on this page: identical joint observations can coexist
@@ -162,11 +162,11 @@ exact symmetry modes. It is not generally the reciprocal of the most
 negative eigenvalue. Nonlinear local bounds also require control of the
 Hessian throughout the neighborhood being considered.
 
-=proofs/lean/GPRidge/DimerConvergence.lean= proves that an assumed gradient
+=proofs/lean/GPRidge/DimerConvergence.lean= verifies that a postulated gradient
 error bound transfers to the true gradient at a surrogate critical point.
-=SurrogateConvergence.lean= propagates assumed error bounds and decay.
-Those statements do not prove that the implemented acquisition and refit
-schedule satisfies their assumptions. Measured forces, numerical curvature
+=SurrogateConvergence.lean= propagates postulated error bounds and decay.
+Those statements do not establish that the implemented acquisition and refit
+schedule satisfies their premises. Measured forces, numerical curvature
 checks, and complete benchmark records establish the reported outcomes.
 
 * Related

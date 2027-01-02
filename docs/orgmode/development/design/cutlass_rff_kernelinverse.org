@@ -1,7 +1,7 @@
 #+TITLE: CUTLASS backend for RFF and KernelInverse
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-*Status:* partially implemented. The optional CUTLASS GEMM facade
+*Status:* partially implemented. The optional CUTLASS GEMM wrapper
 (=gpr/linalg/CutlassGemm.{h,cpp,cu}=) is implemented and used by
 =RFFModel::build= for the Bayesian-linear-regression normal equations. The
 =KernelInverse= integration described in the last design section is design
@@ -34,7 +34,7 @@ here:
 
 The CUTLASS device GEMM API exposes =cutlass::gemm::device::Gemm= and
 =can_implement()= support checks around a host-side launch object.
-=gpr/linalg/CutlassGemm.cu= uses both. The facade keeps the CUTLASS template
+=gpr/linalg/CutlassGemm.cu= uses both. The wrapper keeps the CUTLASS template
 types out of the =RFFModel= and =KernelInverse= headers.
 
 References:
@@ -44,7 +44,7 @@ References:
 
 * Existing hot paths
 
-=RFFModel::build= (=gpr/ml/RFFModel.cpp=) owns the largest GEMM-shaped work.
+=RFFModel::build= (=gpr/ml/RFFModel.cpp=) performs the largest GEMM-shaped work.
 Each rank forms its local slab of training rows, and:
 
 - =ZtP_loc= is =Z_loc= transposed with each column scaled by the row
@@ -63,7 +63,7 @@ specific implementations, not as a new method on the abstract base.
 
 * Backend contract
 
-The facade in =gpr/linalg/CutlassGemm.h= has this surface:
+The wrapper in =gpr/linalg/CutlassGemm.h= has this interface:
 
 #+begin_src cpp :eval no :why API outline, not a compilable unit
 namespace gpr::linalg::cutlass {
@@ -86,8 +86,8 @@ same call sites without CUDA headers.
 A CUTLASS build keeps CUDA off the core =gpridge= link line. The core
 library compiles =CutlassGemm.cpp=, which probes the CUDA runtime through
 =gpulite=. The GEMM kernels are in the plugin =libgpr_cutlass_gemm.so=,
-built from =CutlassGemm.cu=, which the facade opens with =dlopen= on first
-use. The facade tries, in order, the path set by =setPluginPath=, the
+built from =CutlassGemm.cu=, which the wrapper opens with =dlopen= on first
+use. The wrapper tries, in order, the path set by =setPluginPath=, the
 directory of =libgpridge=, and the dynamic loader's default search. The
 path comes from the =cutlass_plugin_path= parameter
 (=GaussianProcessRegression::setCutlassPluginPath= in C++ and
@@ -104,7 +104,7 @@ sharing one device. =RFFModel::normalEquationBackendName()= reports
 
 The kernel is a double-precision =cutlass::gemm::device::Gemm= with the SIMT
 operator class. Tensor-core FP32 or TF32 variants would need explicit
-tolerance and acceptance benchmarks, because the regression solution feeds
+tolerance and acceptance benchmarks; the regression solution feeds
 forces and curvature estimates.
 
 * Build integration
@@ -194,7 +194,7 @@ class comment in the header says it does. The proposal is:
 - =kind()=: =RankLocal= until a multi-GPU collective implementation exists.
 
 The =KernelInverse= abstraction stays the ownership boundary. =RFFModel::build=
-chooses its concrete inverse as shown above, between =ScalapackPDPotrfInverse=
+chooses its solver implementation as shown above, between =ScalapackPDPotrfInverse=
 and =DenseLLTInverse=; a CUDA-backed implementation would be a third
 choice.
 
@@ -204,7 +204,7 @@ The tests that exist:
 
 | Test | What it checks |
 |------+----------------|
-| =test_cutlass_gemm= (=tests/gpr/linalg/CutlassGemmTest.cpp=) | A default build reports CUTLASS unavailable, the local-rank gate rejects invalid or oversubscribed ranks, and with CUTLASS available =gemm_nn= matches Eigen. |
+| =test_cutlass_gemm= (=tests/gpr/linalg/CutlassGemmTest.cpp=) | A default build reports CUTLASS unavailable, the local-rank check rejects invalid or oversubscribed ranks, and with CUTLASS available =gemm_nn= matches Eigen. |
 | =test_rff_model= (=tests/gpr/ml/RFFModelTest.cpp=) | The RFF build and prediction path, and that the normal-equation backend reports =cutlass= when it is available. |
 | =test_kernel_inverse= (=tests/gpr/linalg/KernelInverseTest.cpp=) | =DenseLLTInverse= and =CusolverInverse= against Eigen. It does not cover CUTLASS. |
 

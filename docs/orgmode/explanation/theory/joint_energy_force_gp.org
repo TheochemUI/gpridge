@@ -47,7 +47,7 @@ checks this symbolically
 =theorem_joint_blocks_are_invariant_and_equivariant=): differentiating
 one scalar kernel produces an energy block that is invariant under a
 relabeling of identical atoms and force blocks that transform
-equivariantly under the same relabeling, because both are literally
+equivariantly under the same relabeling; both are literally
 partial derivatives of the one invariant scalar.
 
 The script goes one step further (theorem
@@ -105,7 +105,7 @@ exponential evaluated not on raw Cartesian coordinates but on the
 inverse-distance descriptor \(\phi(x)\) built by
 =gpr::InverseDistanceDescriptor=. Each feature \(\phi_f(x)=1/r_{ab}(x)\)
 belongs to one atom pair \(f=(a,b)\) (moving-moving pairs first, then
-moving-frozen pairs), with \(r_{ab}\) in Angstrom. Each pair carries a
+moving-frozen pairs), with \(r_{ab}\) in ångström. Each pair carries a
 *pairtype* \(\mathrm{pt}(f)\): a C-H pair and a C-C pair are different
 pairtypes with independently fitted length scales \(\ell_{\mathrm{pt}}\)
 (an ARD length scale per pairtype). With a positive

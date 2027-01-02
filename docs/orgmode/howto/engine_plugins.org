@@ -6,7 +6,7 @@ load at run time with =dlopen=: UMA (=uma= and =omol=), CPMD, CP2K and LAMMPS.
 This page shows how to make a build produce the plugin, how the drivers find
 it, how to point them at a specific file, and how to read the start-up lines
 that say which route a run used. It does not repeat the UMA setup; the
-[[file:../tutorials/uma_band.org][UMA band tutorial]] and the [[file:../tutorials/uma_dimer.org][UMA dimer tutorial]] run a model end to end.
+[[file:../tutorials/uma_band.org][UMA band tutorial]] and the [[file:../tutorials/uma_dimer.org][UMA dimer tutorial]] run a full model search.
 
 * Which potentials use a plugin
 
@@ -182,6 +182,6 @@ The messages come from =gpr/potentials/EngineRegistry.cpp= and
 * Related pages
 
 - [[file:../tutorials/uma_band.org][UMA HCN band]] and [[file:../tutorials/uma_dimer.org][UMA dimer]]: a model run through the UMA plugin.
-- [[file:../reference/native_library_abi.org][Native library ABI checks]]: the engine ABI check and the other stamps.
+- [[file:../reference/native_library_abi.org][Native library ABI checks]]: the engine ABI check and the other version records.
 - [[file:../getting-started/installation.org][Install GPRidge]]: build prerequisites.
 - [[file:../reference/build_options.org][Build options]]: the switches in the table above.

@@ -54,7 +54,7 @@ Closed-trace order does not establish fourth-order accuracy of an open-endpoint 
 For a physical quadratic curvature H, put D=H-K.
 The corrected Gaussian link retains its off-diagonal block and normalization, while adding hD/2+h^3 D^2/24 to each reference endpoint block.
 =reference_force_gradient_quadratic= constructs this link.
-This expression does not assume that H and K commute.
+This expression holds even when H and K do not commute.
 
 The recorded control uses two coupled coordinates with noncommuting H and K. The absolute errors in the logarithm of its thermal trace, as that control printed them, are:
 

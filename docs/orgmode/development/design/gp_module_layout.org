@@ -13,7 +13,7 @@ The split by concern lets a change to one uncertainty arm or one linear-algebra 
 
 | File                                   | Concern                                                       | Representative methods                                                                                           |
 |----------------------------------------+---------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------|
-| =gpr/ml/GaussianProcessRegression.cpp= | Construction, hyperparameters, priors, cache stamps, dispatch | =initialize=, =setHyperparameters=, =prepareTrainingPermutation=, =currentLaplacePosteriorStamp=, =calculateVarianceDispatched=, =evaluateEnergyLocalOnly= |
+| =gpr/ml/GaussianProcessRegression.cpp= | Construction, hyperparameters, priors, cache tags, dispatch | =initialize=, =setHyperparameters=, =prepareTrainingPermutation=, =currentLaplacePosteriorStamp=, =calculateVarianceDispatched=, =evaluateEnergyLocalOnly= |
 | =gp/Predict.cpp=                       | Posterior mean and the mean-prediction dispatch               | =refreshPosteriorWeights=, =calculateMeanPrediction=, =calculatePotential=, =calculatePotentialDispatched=       |
 | =gp/Variance.cpp=                      | MAP variance and the local variants                           | =calculateVariance=, =calculatePotentialLocal=, =calculateVarianceLocal=, =calculateObservationPosteriorCovariance= |
 | =gp/CovarianceAssembly.cpp=            | Training and cross covariance assembly                        | =evaluateTrainingCovarianceMatrix=, =evaluateCovarianceMatrix=, =assembleCrossCovarianceDistributed=             |

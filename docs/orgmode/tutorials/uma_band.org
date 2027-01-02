@@ -31,10 +31,10 @@ Three parts of the page depend on what your build and machine have:
   They run in the documentation test and assert their output.
 - Step 2 calls UMA.
   It needs a build with the UMA engine, the engine's libraries on the loader path and a model package.
-  The block is gated on =GPRIDGE_UMA_MODEL= and the documentation test skips it when the variable is unset.
-  No UMA run is part of the test, so the UMA numbers below are recorded results of the published runs, not output of this page.
+  The block depends on =GPRIDGE_UMA_MODEL=, and the documentation test skips it when the variable is unset.
+  No UMA run is part of the test, so the UMA numbers in this page come from the published runs rather than live output.
 - A plain checkout has none of this.
-  =gprn --list-potentials= lists =uma= as =not compiled=, the repository ships no =.pt2= package, and =--potential uma= on such a build prints =Potential unavailable: uma= and exits with status 1.
+  =gprn --list-potentials= lists =uma= as =not compiled=, the repository includes no =.pt2= package, and =--potential uma= on such a build prints =Potential unavailable: uma= and exits with status 1.
 
 #+begin_export rst
 The archived HCN run is from :cite:t:`goswami2026gpridge`. The landscape uses the RMSD projection of :cite:t:`goswami2026rmsd`.
@@ -115,15 +115,15 @@ Read them before you use or pass on a package.
 
 * Step 1: the endpoints
 
-The repository ships three endpoint sets for the Baker systems:
+The repository includes three endpoint sets for the Baker systems:
 
 - =bench_data/baker/endpoints/= holds the PET-MAD v1.1.0 relaxed geometries from Materials Cloud.
   The [[file:../getting-started/quickstart.org][quickstart]] uses them.
-- =bench_data/baker/endpoints-uma/= holds the same geometries relaxed with UMA-S-1.1 (=omol=) to a force of 0.0514221 eV/Angstrom (=manifest.json= in that directory).
+- =bench_data/baker/endpoints-uma/= holds the same geometries relaxed with UMA-S-1.1 (=omol=) to a force of 0.0514221 eV/ångström (=manifest.json= in that directory).
 - =bench_data/baker/endpoints-irc/= holds the endpoints derived from UMA IRC walks (=bench_data/baker/dest_irc_uma.json=).
   The published runs start from this set, and it is the one used here.
 
-The files of =endpoints-irc/01_hcn= are byte-identical to the inputs of the published HCN band run, which records their SHA-256 sums in =results/gpridge-0.5.0-baker-r1/baker/01_hcn/result.json= in the Zenodo archive.
+The files of =endpoints-irc/01_hcn= match the inputs of the published HCN band run byte for byte; their SHA-256 sums are recorded in =results/gpridge-0.5.0-baker-r1/baker/01_hcn/result.json= in the Zenodo archive.
 The block copies them and checks the sums.
 
 #+begin_src bash :expect "reactant.con: OK"
@@ -143,7 +143,7 @@ product.con: OK
 #+end_example
 
 A =.con= file holds one structure.
-These two have a cell of \(0 \times 0 \times 0\) Angstrom, which means no cell, so the runs below pass =--gp-nonperiodic true=.
+These two have a cell of \(0 \times 0 \times 0\) ångström, which means no cell, so the runs below pass =--gp-nonperiodic true=.
 The next block reads both files and prints the bond lengths, which shows that the hydrogen atom moves from the carbon end to the nitrogen end.
 
 #+begin_src bash :expect "reactant.con.*C-H 1\.067"

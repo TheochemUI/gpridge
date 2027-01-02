@@ -10,7 +10,7 @@ convergence or runtime effect.
 
 * Responsibilities and dependencies
 
-=RgminObjective.h/.cpp= owns the common C callback boundary used by
+=RgminObjective.h/.cpp= implements the common C callback boundary used by
 =RgminOpt=, =RgminScg=, standalone =RgminLbfgs=, and INLA. Neither MAP optimizer depends on the other
 optimizer's implementation. The shared component depends on the
 objective's energy/gradient types, MAP configuration, Eigen and the
@@ -32,7 +32,7 @@ they are not shared across concurrent fits.
 =RgminTensorHandle= owns only the DLPack descriptor allocated by
 =rgmin_tensor_borrow_cpu_f64=. Its deleter calls =rgmin_tensor_free= on
 every scope exit, including exception unwinding. The coordinate vector
-owns the underlying numerical storage and outlives the descriptor.
+holds the underlying numerical storage and outlives the descriptor.
 Ownership adds no copy of that storage.
 
 * Retained objective samples

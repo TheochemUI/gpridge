@@ -112,7 +112,7 @@ assert abs(separation - 1.5) < 0.01
 assert gp.n_observations == dimer.oracle_calls
 #+end_src
 
-The call counts and the bond length below are from one run.
+These call counts and bond length are from one run.
 The counts can differ by a few with another build or BLAS library.
 
 #+DOC_OUTPUT:
@@ -258,7 +258,7 @@ See [[file:../howto/python_usage.org][Python usage]] for the options of =GPNEB= 
 =GPDimer= can write a log and a trajectory of the geometries at which the true potential was evaluated.
 =logfile= takes a file name, ="-"= for standard output, or an open text file.
 =trajectory= takes a file name, which is written in the readcon =.con= format and needs the =readcon= package.
-Without it, the driver raises an =ImportError= that names the package.
+Without it, the driver raises an =ImportError= identifying the package.
 
 ASE does not read =.con= files on its own unless the =readcon-con= ASE plugin is installed, so the block below reads the file with =readcon=.
 Each frame carries the energy and forces of that oracle call.

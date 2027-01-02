@@ -153,7 +153,7 @@ revision; a dimer lease therefore preserves both the numerical parameters
 and the constraints that define their uncertainty.
 
 Directional covariance assembly reconstructs streamed geometry only on the
-MPI rank that owns the block. All ranks agree on descriptor or block failure
+MPI rank that holds the block. All ranks agree on descriptor or block failure
 before entering matrix reductions, using the model's communicator. Rejection
 clears the partial derivative matrices; valid subsequent calls use the same
 assembly and reduction order.
@@ -175,7 +175,7 @@ A seeded dimer refits its hyperparameters only on a measured contradiction,
 and draws the fit subset from its own footprint: the rows it measured and
 the seed rows no farther from the last measured center, in the pair-distance
 metric, than the farthest of them. Those rows can lie a few thousandths of
-an angstrom apart. A pair type's length scale moves in that fit only when
+an ångström apart. A pair type's length scale moves in that fit only when
 the subset's inverse-distance features of that type span at least one
 length scale, where the kernel has fallen by 1/e; otherwise it keeps its
 seeded value and the signal and likelihood variances fit alone. The

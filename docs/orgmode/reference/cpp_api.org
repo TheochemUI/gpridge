@@ -117,8 +117,8 @@ and [[file:../explanation/methods/numerics.org][Methods: numerics and gpr::safem
 
 * Check the resolution of a Hilbert grid
 
-In =gpr::sfc=, =bits= counts bits per axis. Two bits give four positions on
-each axis, so a cube contains 64 grid points. The Morton and Hilbert
+In =gpr::sfc=, =bits= counts bits per coordinate. Two bits give four positions on
+each coordinate, so a cube contains 64 grid points. The Morton and Hilbert
 indices both range from 0 to 63. They visit the points in different orders.
 
 From the source tree, compile this example with the repository root on
@@ -137,7 +137,7 @@ int main()
 }
 #+end_src
 
-The conversion accepts 1 to 10 bits per axis. It calls
+The conversion accepts 1 to 10 bits per coordinate. It calls
 =require_hilbert_bits=, which throws =std::invalid_argument= for any
 other resolution. The check returns no index.
 

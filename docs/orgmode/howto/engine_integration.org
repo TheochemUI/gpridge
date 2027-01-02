@@ -114,9 +114,9 @@ adapter converts =real= energies and forces to eV and eV/Å. Other unit
 styles are rejected. LAMMPS subset scatter/gather requires compatible
 atom tags, so use the standard tag-integer build rather than BIGBIG.
 
-The caller owns the instance by default. Set =owns=True= when closing the
+The caller retains the instance by default. Set =owns=True= when closing the
 adapter should also close the LAMMPS instance. The adapter records the
-cell and periodic axes at construction; retain that box while it is used.
+cell and periodic directions at construction; retain that box while it is used.
 
 * Reuse an OpenMM context
 

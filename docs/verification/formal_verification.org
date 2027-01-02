@@ -745,9 +745,9 @@ class TestNoiseCorrection:
 
 The Coq proofs establish structural properties of the kernel and posterior
 that hold independently of the specific distance function. This page covers
-three of the files in =proofs/=. The others (=GprApproximation.v=,
-=GprDimerConvergence.v= and =GprNEBConvergence.v=) are not described here.
-The three files are:
+three of the files in =proofs/=, alongside =GprApproximation.v=,
+=GprDimerConvergence.v=, and =GprNEBConvergence.v= in the same directory.
+The three files covered in this section are:
 
 *** =proofs/GprKernel.v= (kernel properties)
 
@@ -774,7 +774,7 @@ The three files are:
 15. =variance_at_training_point=: $\text{var}_*(x_\text{train}) = 0$
 
 The distance metric properties (symmetry, self-zero, non-negativity) and
-kernel PSD (via Schoenberg's theorem) are axiomatized. The full PSD proof
+kernel PSD (via Schoenberg's theorem) are axiomatized. A full PSD derivation
 requires measure theory beyond standard Coq =Reals=.
 
 * Summary

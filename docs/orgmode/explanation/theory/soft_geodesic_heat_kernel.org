@@ -15,7 +15,7 @@ term.
 adds the term to the GP (class =gpr::GeodesicHeatEnergyForceKernel=), and
 =gprn --gp-geodesic-image-prior true= (TOML key =[band] geodesic_image_prior=)
 adds it to image placement. =gprd= and the Python bindings have no switch for
-it. This page proves properties of the construction. It does not show that the
+it. This page establishes properties of the construction. It does not show that the
 term lowers the number of oracle calls on any system.
 
 The composite kernel is
@@ -26,7 +26,7 @@ k(x,y) = k_{\text{atom}}(x,y) + \gamma \, h(x)^\top h(y), \qquad
 \]
 
 where \(h(x)\) is a finite spectral feature built from the reference
-graph's heat kernel. Every theorem below is checked symbolically in
+graph's heat kernel. Every theorem here is checked symbolically in
 =scripts/derive_soft_geodesic_energy_force_gp.py=.
 
 * Composition with a coordinate chart
@@ -124,7 +124,7 @@ directly can produce an indefinite kernel with no diagnostic to
 catch it.
 
 The construction here sidesteps the question entirely: rather than
-exponentiating a distance, it builds an explicit finite-dimensional
+exponentiating a distance, the kernel constructs an explicit finite-dimensional
 feature map \(h(x)\) from the
 graph's own spectral decomposition, and defines the new term as the
 literal Gram matrix \(\gamma\, h(x)^\top h(y)\) of that feature map.

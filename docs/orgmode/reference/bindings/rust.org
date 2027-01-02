@@ -20,7 +20,7 @@ Build and install the library first and select its installation as described in 
    The header is =gpr/capi/gpridge_c.h= under one of the reported include paths, or the copy in this checkout when none holds it.
 2. The environment variables =GPRIDGE_LIBDIR= (the library directory) and =GPRIDGE_INCLUDE= (an include directory or the path of the header).
    The header defaults to the copy in this checkout.
-3. Otherwise the build stops with a message that names both routes.
+3. Otherwise the build stops with a message naming both routes.
 
 =build.rs= adds the library directory to the link search path.
 It writes the directory into the rpath only for the crate's own test binaries.

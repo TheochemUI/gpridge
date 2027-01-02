@@ -415,7 +415,7 @@ operation from its actual dimensions.
 
 At order 128, the 48-column block reaches 6144 elements and takes
 the device route. A block of 47 columns stays on the host. The rule
-assumes positive dimensions and applies to the dense CUDA backend.
+requires positive dimensions and applies to the dense CUDA backend.
 The potential and the distributed solver make their own choices.
 
 To see the boundary in a test build, use the
@@ -449,7 +449,7 @@ almost equal scores.
 =CusolverInverse= keeps the original symmetric matrix. It uses the
 device Cholesky factor in =potrs= to get candidates and corrections.
 =rgsafemath::rounded_spd_solve_cm= bounds the error using the original
-entries of \(A\) and \(B\). It returns a result only when it proves
+entries of \(A\) and \(B\). It returns a result only when it certifies
 nearest-even rounding of every component. A failed device call and an
 inconclusive error bound raise distinct errors. This guarantee covers
 that solve. It does not extend to the factor, a separately computed
@@ -466,7 +466,7 @@ rational result on both devices. The check adds work. Report the factor
 time separately from raw and checked solve times. A matrix test cannot
 measure the time saved on an actual saddle search.
 For the drop-in CUDA/HIP Q16.112 training-product plugin and certified Gram
-filter shipped in =rgsafemath= v0.20.2, see
+filter provided in =rgsafemath= v0.20.2, see
 [[file:../reference/training_products.org][Training matrix products]].
 
 ** CUTLASS GEMM for random-feature fits

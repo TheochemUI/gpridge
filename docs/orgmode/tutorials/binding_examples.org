@@ -1,7 +1,7 @@
 #+TITLE: Compare the GPRidge binding examples
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
-Each example below solves the same problem in the languages shown.
+Each set of tabs implements one calculation across the languages shown.
 The selected language carries across the examples.
 For the same GP-NEB calculation in Python, C++, C and Fortran, see the [[file:gprn_lj_pentamer.org][Lennard-Jones pentamer]].
 
@@ -16,16 +16,16 @@ The Fortran module exposes the same check as =gpr_check_abi=.
 The reference surface comes from :cite:t:`muller1979paths`. :cite:t:`goswami2026gpridge` describes the band searches used in the binding examples.
 #+end_export
 
-* Band on the Muller–Brown surface
+* Band on the Muller-Brown surface
 
-A standard nudged elastic band (NEB) finds the path between two minima of the two-dimensional Muller–Brown potential.
+A standard nudged elastic band (NEB) finds the path between two minima of the two-dimensional Muller-Brown potential.
 
 #+begin_export rst
 .. figure:: /_figures/gpridge/surfaces/muller-brown-web.png
    :alt: Contour map of the two-dimensional Muller-Brown surface with the converged nudged elastic band crossing the saddle between the two lowest minima.
    :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf
 
-   The converged band crosses the Muller–Brown saddle. Contours use the same
+   The converged band crosses the Muller-Brown saddle. Contours use the same
    oracle as the four example programs, with the colour scale capped at 145
    energy units above the reactant.
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf>`__.

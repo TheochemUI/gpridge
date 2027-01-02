@@ -3,7 +3,7 @@
 
 Start at *Reactant* and find the two axial sites of the trigonal bipyramid.
 Use *Highest interior image* to jump to image 4.
-Turn the cluster until you can see the square base of the pyramid.
+Rotate the cluster to view the square base of the pyramid.
 Then select *Product* and check which atoms occupy the axial sites.
 
 In *Plan*, the white path crosses contours of the fitted energy.

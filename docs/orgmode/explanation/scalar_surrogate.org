@@ -121,14 +121,14 @@ The tests draw 240 rows from the prior and recover each length scale
 within a factor 1.4, the signal variance within a factor 2 and the noise
 variance within a factor 1.6.
 
-* Integer, listed and categorical axes
+* Integer, listed and categorical coordinates
 
 In the [[file:observations.org][interactive spring example]], one trial consists of a rest length, a
 stiffness and an energy offset. The sliders show how these quantities map
 to a point in the unit cube. The three measured energies stay fixed as
 you move the point. Their mean squared error gives the trial's single loss.
 
-=ParameterSearch.h= searches a box whose axes are mapped to the unit cube.
+=ParameterSearch.h= searches a box whose coordinates are mapped to the unit cube.
 A =ParameterBound= is continuous by default, linear or logarithmic. Three
 members make it discrete:
 
@@ -137,7 +137,7 @@ members make it discrete:
   divisors of a core count. The surrogate sees the position in the list,
   so neighbours in the list count as similar.
 - =categorical=, with =allowed_values=, marks the list as unordered labels.
-  The default kernel then replaces the difference on that axis by the
+  The default kernel then replaces the difference along that coordinate by the
   indicator of unequal labels: the term of \(r^2\) is
   \([x_d \neq x'_d] / \ell_d^2\). That is the squared Euclidean distance of
   a one-hot encoding up to a constant factor in \(\ell_d^2\), so the kernel
@@ -147,19 +147,19 @@ members make it discrete:
 Rounding happens inside the acquisition. Every candidate is moved to its
 lattice point before the surrogate scores it, so the score belongs to the
 point that would be evaluated, and a candidate that rounds to an evaluated
-point is dropped. The neighbours of the best point on each discrete axis
-join the candidates: the two adjacent values of an ordered axis and every
+point is dropped. The neighbours of the best point along each discrete coordinate
+join the candidates: the two adjacent values of an ordered coordinate and every
 other label of a categorical one. A lattice with fewer points than the
 budget ends the search once every point has been evaluated. The Nelder-Mead
-polish of =minimize= is skipped when an axis is discrete.
+polish of =minimize= is skipped when a coordinate is discrete.
 
 The rank coordinate of an ordered list is a modelling choice. For divisors
-1, 2, 4, 8 it equals a logarithmic axis. For an irregular list it treats
+1, 2, 4, 8 it equals a logarithmic scale. For an irregular list it treats
 each step as the same distance.
 
 * Batches by the constant liar
 
-=minimize= owns the loop and calls the loss itself. =ParameterSearch= is the
+=minimize= drives the loop and calls the loss itself. =ParameterSearch= is the
 ask-and-tell form for a client that runs the evaluations: =observe= records
 a result and =propose(q)= returns up to \(q\) parameter vectors to run
 next, so that \(q\) runs fit in one allocation.
@@ -212,7 +212,7 @@ Gardner et al. (2014) and Gelbart, Snoek and Adams (2014). The incumbent is
 the best loss among the feasible evaluated points. Until one exists the
 acquisition is the probability of feasibility alone, as Gelbart, Snoek and
 Adams propose. The constraint values are divided by their root mean square
-and not shifted, because the threshold is zero.
+and not shifted; the threshold is zero.
 
 A run that produced no loss, such as a crash, is recorded with a non-finite
 loss and a positive constraint. It enters the feasibility model only. A
@@ -235,7 +235,7 @@ Expected improvement measures improvement over \(f_{\min}\). For an exact
 oracle that is the smallest observed loss. For a noisy one the smallest
 observation is biased low: among many runs the smallest is the one whose
 noise happened to be most negative. One lucky run would then set a bar
-that no honest candidate can beat, and the search would stall or circle
+that no typical candidate can beat, and the search would stall or circle
 the lucky point.
 
 With =noisy_objective= the incumbent is the plug-in value

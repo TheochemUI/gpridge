@@ -2,25 +2,25 @@
 #+OPTIONS: toc:nil todo:nil num:nil author:nil
 
 GPRidge calls several native libraries through C interfaces and is itself
-called through one. Each interface carries a version stamp, and GPRidge
-compares stamps at configure time, at compile time and at run time. This page
+called through one. Each interface carries an ABI version record, and GPRidge
+compares version records at configure time, at compile time and at run time. This page
 lists the checks, the start-up lines that report them, and the messages a
 mismatch produces. It describes the source files named in each row; the version
-numbers live in those files and are not repeated here.
+numbers live directly in those files.
 
 * The checks
 
-A stamp is a major version, a minor version and a layout revision. The major
+A version record holds a major version, a minor version and a layout revision. The major
 changes when an existing declaration breaks a compiled caller. The minor counts
 additions. The layout revision changes when a struct layout changes.
 
 | Library or interface | Build-time check                                                                                           | Run-time check                                                                                                   | Floor defined in                                |
 |----------------------+------------------------------------------------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------+-------------------------------------------------|
-| rgmin                | Meson compiles the ABI guard and checks the tensor handle and secant exports | =rgmin_abi_compatible= on the header's stamp, then major and layout revision against =rgmin_abi_stamp()=, then that rgmin has HiGHS, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
+| rgmin                | Meson compiles the ABI guard and checks the tensor handle and secant exports | =rgmin_abi_compatible= on the header's ABI record, then major and layout revision against =rgmin_abi_stamp()=, then that rgmin has HiGHS, once before the first rgmin call | =gpr/ml/RgminAbi.h= (=GPR_RGMIN_ABI_*=), =meson.build= |
 | readcon-core         | =static_assert=                                                                                            | =rkr_abi_version_*= and =rkr_abi_layout_revision()=, once                                                        | =managers/io/ReadconAbi.h=                      |
 | readcon-db           | =static_assert=                                                                                            | =rkrdb_abi_compatible=, =rkrdb_abi_version_*= and the layout revision, once, before an archive or trace corpus opens | =managers/io/ReadconDbAbi.h=                    |
 | rgpot-core           | Meson reads =RGPOT_ABI_VERSION_*= from =rgpot.h=; =static_assert=. Without =rgpot.h= configure warns | =rgpot_abi_compatible= and =rgpot_abi_stamp()=, once, before the first rgpot potential is built                 | =gpr/potentials/RgpotAbi.h=, =meson.build=      |
-| rgpot engine plugin  | none; the header is a copy of =CppCore/rgpot/engine_c_abi.h= at the rgpot revision the wrap pins           | =rgpot_engine_abi_version()= must equal =RGPOT_ENGINE_ABI_VERSION=, and =rgpot_engine_abi_stamp()= must serve the header (same major and layout, plugin minor at most the header minor; a missing stamp is minor 0, layout 1), both checked when the plugin loads | =gpr/potentials/rgpot_engine_c_abi.h=           |
+| rgpot engine plugin  | none; the header is a copy of =CppCore/rgpot/engine_c_abi.h= at the rgpot revision the wrap pins           | =rgpot_engine_abi_version()= must equal =RGPOT_ENGINE_ABI_VERSION=, and =rgpot_engine_abi_stamp()= must serve the header (same major and layout, plugin minor at most the header minor; a missing record defaults to minor 0, layout 1), both checked when the plugin loads | =gpr/potentials/rgpot_engine_c_abi.h=           |
 | rgsaddle             | =#error= below the floor in the header                                                                     | =rgsaddle_abi_stamp= must report the same major and a minor at or above the floor when the library loads        | =gpr/neb/rgsaddle_c_abi.h=, =gpr/neb/RgsaddleClient.h= |
 | =libgpridge= result layout | none; byte counts are compiled into the driver                                                      | the driver's =GPNEBResult= and =OCINEBResult= sizes and layout version against those compiled into =libgpridge= | =gpr/OptimAbi.h=                                |
 | =libgpridge= C API | the caller's copy of =gpr/capi/gpridge_c.h=                                                              | =GPR_ABI_CHECK()=, which calls =gpr_abi_check(header_major, header_minor)=                                       | =gpr/capi/gpridge_c.h=                        |
@@ -64,8 +64,8 @@ the start-up report below prints them for the build at hand.
 The Meson check stops configuration
 when the major differs or the minor is lower. It runs on every build:
 =-Duse_rgmin=disabled= is a configure error. No fallback exists once a run
-has started: a mismatch raises an error that names the header stamp and
-the library stamp.
+has started: a mismatch raises an error reporting both the header version record and
+the library version record.
 
 The same two checks refuse an rgmin that was built without its =highs= cargo
 feature. rgmin keeps a step inside bounds with HiGHS only. The L-BFGS fits of
@@ -77,16 +77,16 @@ project that does not set =rgmin_has_highs=.
 
 ** rgpot-core
 
-The rgpot-core stamp covers the C interface that =librgpot= carries. It does
+The rgpot-core version record covers the C interface that =librgpot= carries. It does
 not cover the layout of rgpot's header-only C++ classes that GPRidge compiles
 into itself (=Potential=, the force structures, the potential frontends). Those
 follow the revision pinned in =subprojects/rgpot.wrap=, and a library from
-another revision with the same C stamp would not be detected. The engine plugins
+another revision with the same C ABI record would not be detected. The engine plugins
 (=libuma_engine.so= and the other =rgpot_engine_*= objects) are covered by the
-engine ABI version, which must match exactly, and by the engine ABI stamp
+engine ABI version, which must match exactly, and by the engine ABI record
 described in the next section.
 
-A build of rgpot without the Rust core ships no =rgpot.h= and no stamp. Meson
+A build of rgpot without the Rust core provides no =rgpot.h= and no version record. Meson
 then warns that the rgpot ABI is unverified, and the run-time report lists the
 library as =UNVERIFIED=. A default build of this tree is in that state, as the
 output below shows.
@@ -98,7 +98,7 @@ An engine plugin exports =rgpot_engine_abi_version=, =rgpot_engine_create=,
 =rgpot_engine_abi_stamp=, that returns the major, the minor and the layout
 revision of the header it was compiled against (=RGPOT_ENGINE_ABI_VERSION=,
 =RGPOT_ENGINE_ABI_MINOR= and =RGPOT_ENGINE_ABI_LAYOUT_REVISION=). The header
-treats the stamp as optional and reads a plugin without it as minor 0,
+treats the version record as optional and reads a plugin without it as minor 0,
 layout 1.
 
 GPRidge loads a plugin through =gpr/potentials/EnginePotential.cpp=. The loader
@@ -108,8 +108,7 @@ resolves =rgpot_engine_abi_version=, =rgpot_engine_create=,
 =rgpot_engine_abi_stamp()= and accepts the plugin when the major and the layout
 revision equal the header and the plugin minor is at most the header minor. A
 library without the symbol is served as 1.0, layout revision 1, without the
-later optional symbols. A newer minor, for example "engine ABI stamp 1.15
-(layout 1) cannot serve host stamp 1.14 (layout 1)", or a different major or
+later optional symbols. A newer minor, for example =engine ABI stamp 1.15 (layout 1) cannot serve host stamp 1.14 (layout 1)=, or a different major or
 layout, is refused. The engine loader of the pinned rgpot-core
 (=EnginePotential::load=) applies that same rule. When the library exports
 =rgpot_engine_available=, the loader calls it before =rgpot_engine_create= and
@@ -124,14 +123,14 @@ the plugin's =jet_order= serves, and a non-finite position, direction or cell,
 or a negative report scale, is rejected. Inputs and output must not overlap.
 =rgpot_engine_set_cache= and
 =rgpot_engine_cache_counts= are used when the plugin exports them.
-=rgpot_engine_unload_policy= is honoured only when the stamp minor is 7 or
+=rgpot_engine_unload_policy= is honoured only when the version minor is 7 or
 later and the symbol returns =RGPOT_ENGINE_UNLOAD_SAFE=.
 
 Every plugin built here (=libgpr_engine.so=, =libcpmd_engine.so=,
 =libcp2k_engine.so=, =liblammps_engine.so=) links
-=gpr/potentials/RgpotEngineAbiStamp.cc= and exports the stamp of the pinned
+=gpr/potentials/RgpotEngineAbiStamp.cc= and exports the version record of the pinned
 header. The test =test_engine_abi_stamp= loads each of them and compares
-the stamp with that header. =test_all_engine_abi_stamps= checks the stamp of
+the record with that header. =test_all_engine_abi_stamps= checks the record of
 every engine plugin in the build tree, including rgpot's. A Cap'n Proto
 build also runs =test_cpmd_rgpot_host_loader=, which loads
 =libcpmd_engine.so= through the rgpot-core loader and fails unless exactly
@@ -154,15 +153,15 @@ four workers. The team can divide independent tiles among them. Each
 BLAS product uses one thread. The same line appears during a search and
 when =gprn --dump-cli-args= prints its configuration.
 
-- =header= is the stamp of the header GPRidge was built against.
-- =loaded= is the stamp of the library in the process.
-- A stamp of a native library reads =<major>.<minor>/<layout>=.
+- =header= is the version record of the header GPRidge was built against.
+- =loaded= is the version record of the library in the process.
+- The version record of a native library reads =<major>.<minor>/<layout>=.
 - The =gpridge= line reads =<layout version>/<GPNEBResult bytes>/<OCINEBResult bytes>=
   for the driver (=header=) and the library (=loaded=).
 - A library that is not part of the build is listed as =not built= and
-  =not loaded=. A library that ships no stamp in this configuration is listed
+  =not loaded=. A library that carries no ABI record in this configuration is listed
   with the reason. Spaces in a reason become underscores. Neither is skipped
-  silently, and both are =UNVERIFIED=.
+  without notice, and both are =UNVERIFIED=.
 
 The report covers rgmin, readcon-core, readcon-db, rgpot-core and the
 =libgpridge= result layout, in that order. It does not list the rgpot engine
@@ -208,11 +207,11 @@ stopped. The Python function =gpridge.check_abi()= raises =ABIError=, a
 
 | Message begins                                    | Raised when                                                                 | Fix                                                                       |
 |---------------------------------------------------+-----------------------------------------------------------------------------+---------------------------------------------------------------------------|
-| =rgmin ABI mismatch: gpridge was built against=  | The loaded rgmin library reports another major or layout revision, or rejects the header's stamp | Run against the rgmin library built with the same tree (check =LD_LIBRARY_PATH= and the rpath) |
+| =rgmin ABI mismatch: gpridge was built against=  | The loaded rgmin library reports another major or layout revision, or rejects the header's version record | Run against the rgmin library built with the same tree (check =LD_LIBRARY_PATH= and the rpath) |
 | =libgpridge result layout mismatch=             | =gprn= or =gprd= was built against another =GPNEBResult= or =OCINEBResult= than the loaded =libgpridge= | Rebuild the drivers and the library together                              |
 | =gpridge C ABI mismatch: caller compiled against= | =gpr_abi_check= returned =GPR_ERR_ABI=: the major differs, or the caller's minor is above the library's | Rebuild the caller against the installed header, or load a newer library  |
 | =<library>: engine C ABI version N does not match the host's M= | A plugin reports another =rgpot_engine_abi_version()=                 | Rebuild the plugin with the same tree                                     |
-| =rgsaddle requires ABI major 2 and minor 88 or later= | The linked rgsaddle stamp is not major 2, or is older than minor 88      | Rebuild against the pinned rgsaddle wrap                                  |
+| =rgsaddle requires ABI major 2 and minor 88 or later= | The linked rgsaddle version record is not major 2, or is older than minor 88      | Rebuild against the pinned rgsaddle wrap                                  |
 
 The first, second and fourth messages come from =gpr/ml/RgminAbi.h=,
 =gpr/OptimAbi.h= and =gpr/potentials/EnginePotential.cpp=. The third comes from

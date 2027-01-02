@@ -345,7 +345,7 @@ Conventions for the code:
     that starts with `@brief`, because the C++ API reference is generated from
     these comments.
 -   A new option is a command-line flag backed by a field of the Cap'n Proto
-    schema, as described below, and not a new environment variable.
+    schema, as described below, rather than an environment variable.
 -   Python follows the ruff defaults.
 
 
@@ -529,7 +529,7 @@ requests unless the table says otherwise.
 
 <tr>
 <td class="org-left"><code>formal.yml</code></td>
-<td class="org-left">The Lean and Rocq developments, and that no proof is admitted or left unfinished.</td>
+<td class="org-left">The Lean and Rocq developments, and that no theorem is admitted or left unfinished.</td>
 </tr>
 
 <tr>
@@ -552,7 +552,7 @@ the repository root, in the pixi environment the workflow selects.
 
 A change that is meant to make code faster needs a measurement before and
 after. The pixi task `pixi run -e python bench` runs
-`scripts/bench_compare.nim`. It builds the base branch (`main` by default)
+`scripts/bench_compare.nim`. That script compiles the base branch (`main` by default)
 and the current `HEAD` in separate worktrees, runs the asv benchmarks of
 `benchmarks/` on both, and compares them with `asv-spyglass`. Pass another
 base branch after `nim r scripts/bench_compare.nim`. Add a benchmark as a

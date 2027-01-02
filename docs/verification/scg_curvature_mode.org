@@ -21,7 +21,7 @@ This matches the intended branch policy:
 
 - cut over to exact by default
 - retain finite differences as an explicit compatibility mode
-- reject unknown =curvature_mode= values instead of silently choosing exact
+- reject unknown =curvature_mode= values instead of defaulting to exact without an error
 
 What the model does not cover:
 
@@ -51,7 +51,7 @@ pixi run apalache-scg-curvature
 #+end_src
 
 Equivalent direct invocation. =JAVA_HOME= must name the selected JDK; the
-Apalache package path below is the system-wide default:
+Apalache package path is the system-wide default:
 
 #+begin_src bash :eval no :why needs the Apalache model checker and the JDK that the formal CI job provides
 "${JAVA_HOME}/bin/java" -Xmx4096m -XX:+UseG1GC \
@@ -62,13 +62,13 @@ Apalache package path below is the system-wide default:
 #+end_src
 
 Apalache currently ignores the fairness annotation in the spec, so the useful
-checked results here are the typed model plus the listed safety invariants.
+checked results are the typed model plus the listed safety invariants.
 
 * One measured cost of =nlml_hessian_vector=
 
-This is one measured example, not a benchmark claim. On the case the gate
-measured, the =bench_scg_curvature= fixture (the =SCGTest= case: 14
-training rows, a magnitude and two length scales), the gate reported
+This is one measured example, not a benchmark claim. On the measured case,
+the =bench_scg_curvature= fixture (the =SCGTest= case: 14
+training rows, a magnitude and two length scales), the check reported
 about 103 µs for one =evaluateNlmlHessianVector= call against about 16 µs
 for one =evaluateDirectionalCurvature= call, and an SCG fit of 5.7 ms with
 =curvature_mode= =nlml_hessian_vector= against 2.2 ms with the exact

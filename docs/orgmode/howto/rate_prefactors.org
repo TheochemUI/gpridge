@@ -38,7 +38,7 @@ own oracle calls, which directions were measured and its =status=. A
 saddle half without exactly one negative mode, or a minimum with one, has
 status =GPR_HTST_WRONG_INDEX=. =gpr_htst_ln_prefactor= refuses such a half
 with =GPR_ERR_INVALID_ARG= instead of returning a number. A half that could
-not be formed is =GPR_HTST_UNAVAILABLE=. Nothing falls back silently.
+not be formed is =GPR_HTST_UNAVAILABLE=. Nothing falls back without an error status.
 
 * Read the halves of a search
 
@@ -149,7 +149,7 @@ int main(void)
 
 The numbers are in native units: unit masses and \(\varepsilon = \sigma =
 1\). Pass one mass per atom and set =omega_scale= to
-=GPR_HTST_OMEGA_EV_ANGSTROM_AMU= for frequencies in Hz from eV, Angstrom and
+=GPR_HTST_OMEGA_EV_ANGSTROM_AMU= for frequencies in Hz from eV, ångström and
 amu. Each half records the =omega_scale= it was computed with, and
 =gpr_htst_ln_prefactor= returns =GPR_ERR_UNIT_MISMATCH= for two halves whose
 scales differ, since their =ln_sum= are in different units.
@@ -263,12 +263,12 @@ which are available on their own:
 | Joint energy and gradient covariance         | =gpr_model_posterior_covariance_batch=    |
 | Add oracle rows without a refit              | =gpr_model_condition_fixed=, =gpr_model_condition_fixed_hessian= |
 
-They work in the units of the training data, apply no mass weighting and
+They work in the units of the stored observations, apply no mass weighting and
 project rigid motions only when =project_rigid= is set. Set
 =max_energy_std= to fail closed outside the training support with
 =GPR_ERR_OUT_OF_SUPPORT=. The report then carries the largest posterior
 standard deviation. Python names the same calls as methods of
-=GaussianProcessRegression= (=mean_hessian_batch= and so on) and raises
+=GaussianProcessRegression= (including =mean_hessian_batch=) and raises
 =OutOfSupportError= with the report attached.
 
 * See also

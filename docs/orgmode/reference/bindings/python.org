@@ -49,8 +49,8 @@ Install the package as described in [[file:../../getting-started/installation.or
 
 Names that start with an underscore (=_core=, =_api=, =_adapters=, =_calculator=, =_observers=) are implementation modules, but the package re-exports their public contents, so =from gpridge import run_dimer= works.
 =GPRCalculator= in =_calculator= is a learn-on-the-fly calculator written in Python against an absolute variance threshold.
-=ActiveGPCalculator= runs that loop in =libgpr_engine=, the library that eOn uses, with a gate on the energy and on every force component in multiples of the model's noise.
-A zero row of the cell it passes is an open axis. The cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=).
+=ActiveGPCalculator= runs that loop in =libgpr_engine=, the library that eOn uses, with a threshold on the energy and on every force component in multiples of the model's noise.
+A zero row of the cell it passes is an open direction. The cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes= in =MinImage.h=).
 
 The compiled extension is optional for the engine and the ASE calculator.
 When =_core= fails to import, =import gpridge= still works, and the first use of a name that needs the extension raises =AttributeError= chained to the original =ImportError=.
@@ -75,21 +75,21 @@ The [[file:../../explanation/observations.org][interactive spring example]] incl
 
 | Call | Data in one batch | When to call it |
 |------+-------------------+-----------------|
-| =gp.observe(atoms, energy=E, forces=F)= | One ASE geometry, a scalar in eV and forces of shape =(N, 3)= in eV per angstrom | After measuring a geometry |
+| =gp.observe(atoms, energy=E, forces=F)= | One ASE geometry, a scalar in eV and forces of shape =(N, 3)= in eV per ångström | After measuring a geometry |
 | =gp.to_observation()= | Returns positions and gradients of shape =(n, 3*N)= and energies of shape =(n, 1)= | Inspect all /n/ measurements before or after fitting |
 | =gp.fit()= | Uses the recorded rows | Include new measurements in predictions |
 | =ParameterSearch.observe(X, loss)= | Physical parameters of shape =(n, p)=, one loss per trial of shape =(n,)= | After evaluating /n/ trials with /p/ parameters |
 | =ParameterSearch.propose(q)= | Returns up to /q/ rows of /p/ parameters in physical units | Choose the next trials |
 
 For two atoms ordered A then B, =obs.R[i, 3]= holds the x coordinate of B.
-If its x force is -1 eV per angstrom, =obs.G[i, 3]= holds +1.
+If its x force is -1 eV per ångström, =obs.G[i, 3]= holds +1.
 For a spring fit, column 1 of the example's =X= is the stiffness in eV per
-square angstrom. Pass 2 for the midpoint of the logarithmic range from
+square ångström. Pass 2 for the midpoint of the logarithmic range from
 0.5 to 8. The search maps that value to 0.5 internally.
 
 ** Units and signs
 
-Positions are in angstrom (Å), energies in electronvolt (eV), forces and gradients in eV/Å, spring constants in eV/Å^2.
+Positions are in ångström (Å), energies in electronvolt (eV), forces and gradients in eV/Å, spring constants in eV/Å^2.
 The classes that take ASE objects (=GPDimer=, =GPNEB=, =GPNEBSession=, =GPLocalBand=, =GaussianProcess=) take and return ASE forces, which point downhill.
 The core stores gradients, the negative of the forces:
 
@@ -113,7 +113,7 @@ The log and trajectory files that =GPDimer= writes hold absolute energies.
 ** Constraints
 
 Use =atoms.set_constraint(FixAtoms(indices=[0, 1]))= to freeze atoms with ASE.
-You can also pass a Boolean =mask= or use negative indices counted from the end.
+It also accepts a Boolean =mask= or negative indices counted from the end.
 =GPDimer= raises =ValueError= for other constraint types or when every atom is fixed.
 =GPLocalBand= holds an atom fixed when a =FixAtoms= constraint fixes it in both endpoints.
 The fixed positions must match at both endpoints.
@@ -132,11 +132,11 @@ ASE applies the constraint when it requests the forces or energy, and the GP lea
 After tracing both branches from a measured saddle, call
 =assess_traced_irc(oracle, atomic_numbers, masses, saddle, reactant, product,
 forward, reverse, force_tolerance)=. Each of the five structures is an
-=(N, 3)= array in angstrom. Keep the atom order fixed. For a hydrogen transfer,
+=(N, 3)= array in ångström. Keep the atom order fixed. For a hydrogen transfer,
 row /i/ follows the same hydrogen all the way from reactant to product.
 Masses have shape =(N,)= in amu. The callback receives one coordinate array
-and returns the energy in eV and the gradient in eV/angstrom. Negate the
-forces once at this boundary. The optional =hessian_step= is in angstrom.
+and returns the energy in eV and the gradient in eV/ångström. Negate the
+forces once at this boundary. The optional =hessian_step= is in ångström.
 
 If the walker already evaluated an end, pass that end as one
 =Observation= from the same surface. For a three-atom reaction, put
@@ -155,7 +155,7 @@ the same positions and the same oracle calls as a run without one.
 For an independent frequency check, pass =check_minimum(label, xyz, columns)=.
 The label is =forward= or =reverse=. For atom /i/ the entries =3i= to =3i+2=
 are /x/, /y/, /z/ in the flattened gradient. Column /j/ is its central
-difference along coordinate /j/, in eV per square angstrom. The =(3N, 3N)=
+difference along coordinate /j/, in eV per square ångström. The =(3N, 3N)=
 matrix retains the asymmetry needed to assess sign resolution. The callback
 returns a Boolean. A rejection permits one continuation at a tenfold smaller
 force tolerance if the residual force still exceeds that target. A second
@@ -193,7 +193,7 @@ If =gp= already holds observations, for example after a =GPNEB= run, the dimer s
 
 =GPNEB(images, oracle=, gp=)= relaxes a band of ASE images with the GP-NEB loop, optionally with a climbing-image dimer burst.
 =GPNEBSession= is the same object split into steps: =interpolate=, =prepare=, =compute= and =apply=, with the summary in =session.result=.
-=GPNEB= is a facade over the session that keeps the images as a list.
+=GPNEB= is a wrapper over the session that keeps the images as a list.
 Prefer the session when you compose steps or start from =pyeonclient= endpoints (=from_matters=).
 Both classes build the image list from two endpoints with =from_endpoints(reactant, product, n_intermediate)=.
 The path methods of =interpolate= and =from_endpoints= are ="linear"= (the default), ="idpp"=, ="idpp_collective"=, ="sidpp"= and ="sidpp_geodesic"=.
@@ -207,7 +207,7 @@ The generated reference gives the defaults.
 | Band                   | =climb=, =spring_constant= (eV/Å^2), =geometric_spring=, =use_sidpp=, =sidpp_alpha= |
 | Acquisition and model  | =acquisition=, =model_profile=, =seed=, =verbose=               |
 | Climbing-image dimer   | =use_mmf= (master switch), =rg_minmode_dimer=, =rgsaddle_library=, =dimer_max_rot_iter=, =dimer_eval_image1=, =dimer_variance_tau_rel=, =dimer_variance_tau_abs=, =dimer_imspe_soft_threshold= |
-| GP refit gate          | =theta_shift_skip_tol=, =theta_shift_skip_auto=                 |
+| GP refit threshold     | =theta_shift_skip_tol=, =theta_shift_skip_auto=                 |
 | Observation            | =logfile=, =trajectory=                                         |
 
 =acquisition= selects the rule that picks the next image to measure: ="ucb"=, ="max_variance"=, ="max_force"=, ="thompson_sampling"=, ="expected_improvement"=, ="imspe"=, ="tpe"= or ="psbax"=.
@@ -225,7 +225,7 @@ The run options of =run=, =prepare= and =compute= are =fmax= (eV/Å, default 0.0
 ** GPLocalBand and search_local
 
 =GPLocalBand(reactant, product, calculator)= relaxes a band between two periodic endpoints with the local band mode, the Python form of =gpr_neb_search_local=.
-It handles fixed atoms and takes the minimum image along each periodic axis of the endpoints. An open axis is a zero row of that cell. The path starts linear, ="idpp"= or ="sidpp"=.
+It handles fixed atoms and takes the minimum image along each periodic direction of the endpoints. An open direction is a zero row of that cell. The path starts linear, ="idpp"= or ="sidpp"=.
 =GPLocalBand.from_con= reads =.con= endpoints with =readcon=, which keeps the cell, the periodicity and the fixed atoms.
 =n_images= is the number of images between the endpoints, so the band has =n_images + 2= images.
 Any further keyword is a =GPNEBConfig= field by name.
@@ -325,7 +325,7 @@ Only the dimers that a band run starts turn them on, so a standalone =GPDimer= d
 | =measured_non_descent=        | The measured force stopped improving: the surrogate reached a fixed point above the tolerance, a stationary candidate was refused by the measured-energy ceiling, or a recovery burst measured a larger force than its reference |
 | =measured_index_zero=         | The final stencil refused a midpoint that lies within one dimer separation of a complete measured expansion with no negative curvature |
 | =uninformative_rotation=      | Three consecutive phases ended with non-negative surrogate curvature after a true image evaluation each |
-| =alignment_loss=              | The dimer axis fell out of alignment with its reference |
+| =alignment_loss=              | The dimer direction fell out of alignment with its reference |
 | =interatomic_collapse=        | The shortest interatomic distance of the measured midpoint fell below =ratio_at_limit= times that of the start |
 | =wall_clock_limit=            | The deadline set with =AtomicDimer.set_max_wall_seconds= passed; the search returns the best measured state, not converged |
 | =uncertified_force_stop=      | The force criterion was met but the index stencil did not certify one negative mode |
@@ -352,7 +352,7 @@ It takes keyword arguments only.
 | =psis=, =psis_deterministic= | PSIS correction of the Laplace-slice path (on by default for ="laplace"=; the deterministic sampler is the default). Both need ="laplace"=. |
 | =rff_features=         | Random Fourier features for the mean prediction; 0 turns them off.   |
 | =hyperparameters=      | ="scg"= (default) or ="inla"=.                                       |
-| =template_atoms=       | Reference structure for the model. A periodic model keeps its cell; every observation and query must keep its atomic numbers, order, periodicity and the cell vectors of its periodic axes. |
+| =template_atoms=       | Reference structure for the model. A periodic model keeps its cell; every observation and query must keep its atomic numbers, order, periodicity and the cell vectors of its periodic directions. |
 | =gpr_params=           | Override of the underlying parameter dictionary.                     |
 
 Pass either =chain= or the option arguments: giving both raises =ValueError=.
@@ -395,7 +395,7 @@ runs them in order.
 | =default_parameters()=                | A new dictionary of every input parameter with the settings =gprd= runs with. |
 | =preset_parameters(name)=             | =default_parameters()= with the values of the preset ="default"=, ="fast"= or ="accurate"=. Any other name raises =ValueError=. |
 | =default_gpr_parameters()=            | The GP-relevant parameters with their defaults.  |
-| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). Positions are written in place, and so are the cell and =pbc= when the box has a nonzero row; a zero row is an open axis. |
+| =ase_potential(atoms)=                | A potential callback for =atoms=, which needs a calculator (=ValueError= otherwise) and ASE (=ImportError=). Positions are written in place, and so are the cell and =pbc= when the box has a nonzero row; a zero row is an open direction. |
 | =from_rgpot(pot)=                     | Wrap an rgpot-style surface as a =PotentialWrapper=. |
 | =atoms_config_from_ase(atoms, frozen_indices=None)= | An =AtomsConfiguration=; every atom moves unless listed. |
 | =make_atoms_configuration(atoms, *, gp_params=None, frozen_indices=None)= | The same, fully initialised for =gp_neb= and the dimer. |
@@ -564,7 +564,7 @@ It raises =InvalidArgumentError= when the atoms configuration has no moving-atom
 | =get_final_force_at_mid_point()=        | Deprecated alias of =get_final_gradient_at_mid_point()=: the same gradient, with a =DeprecationWarning= |
 | =get_final_energy()=                    | Energy of the midpoint in eV, relative to the zero level |
 | =get_energy_zero_level()=               | The zero level in eV: the first measured energy      |
-| =get_final_curvature()=                 | Curvature along the dimer axis in eV/Å^2             |
+| =get_final_curvature()=                 | Curvature along the dimer direction in eV/Å^2             |
 | =get_final_orientation()=               | Unit unstable mode over the moving atoms, flat, in the same order as =get_final_coord_of_mid_point()= |
 | =get_total_force_calls()=               | Evaluations of the true potential                    |
 | =get_total_gpr_force_calls()=           | Evaluations of the surrogate                         |
@@ -587,7 +587,7 @@ They act on the whole process.
 | =set_training_product(spec)=, =training_product_configured()= | =--training-product-library=: ="="= (native), ="scheme2:fp64[...]"=, ="scheme2:int8[...]"= or a library path. A malformed specification raises =ValueError=, a missing library =RuntimeError= |
 | =check_model_package(path)=                   | Raises =RuntimeError= when an AOTInductor package needs a CPU extension the host lacks |
 | =backend_name()=                              | The compiled linear-algebra backend, such as ="eigen"= or ="scalapack"= |
-| =abi_report()=, =check_abi()=                 | One =[startup] abi= line per native library; =check_abi()= raises =ABIError= naming both stamps when a loaded library does not match its header |
+| =abi_report()=, =check_abi()=                 | One =[startup] abi= line per native library; =check_abi()= raises =ABIError= naming both ABI version records when a loaded library does not match its header |
 | =__version__=, =_core.__version__=            | The library version, from the meson project version      |
 
 ** A failing oracle
@@ -599,7 +599,7 @@ The dimer has the same bound of 8.
 The error carries the oracle's own message, with the Python traceback when the oracle raised.
 
 The next block shows both immediate cases and the runtime switches.
-Each abi line gives the stamp of the header that =gpridge= was built against, the stamp of the loaded library and a =status=; the block prints the status of the =gpridge= line.
+Each abi line gives the ABI version record of the header that =gpridge= was built against, the ABI version record of the loaded library and a =status=; the block prints the status of the =gpridge= line.
 
 #+begin_src python
 calls = 0
@@ -690,7 +690,7 @@ The classes live in =gpridge.errors=, which imports nothing compiled.
 | =SizeLimitError=       | -8       | =GPR_ERR_SIZE_LIMIT=   | =ValueError=          | yes: =std::length_error=, an LP64 index limit |
 | =OracleError=          | -9       | =GPR_ERR_ORACLE=       | =RuntimeError=        | no; a failing Python oracle gives =InternalError= |
 | =UnsupportedError=     | -10      | =GPR_ERR_UNSUPPORTED=  | =NotImplementedError= | no; the C API reports it |
-| =ABIError=             | -11      | =GPR_ERR_ABI=          | =RuntimeError=        | yes: =check_abi()= on mismatched stamps |
+| =ABIError=             | -11      | =GPR_ERR_ABI=          | =RuntimeError=        | yes: =check_abi()= on mismatched ABI version records |
 | =OutOfSupportError=    | -12      | =GPR_ERR_OUT_OF_SUPPORT= | =ValueError=        | yes: a derivative query past =max_energy_std= |
 | =UnitMismatchError=    | -13      | =GPR_ERR_UNIT_MISMATCH= | =ValueError=         | yes: =htst_ln_prefactor= on halves with different =omega_scale= |
 | =InternalError=        | -99      | =GPR_ERR_INTERNAL=     | =RuntimeError=        | yes: any other =std::exception=, including a failed oracle |

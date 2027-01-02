@@ -65,7 +65,7 @@ builddir/gprn --config run.toml --nimages 5
 
 This runs five intermediate images and takes the remaining values from the file.
 Add `--dump-cli-args` to print the command-line settings after the file is applied, without starting a search.
-The dump does not show the binary-file overrides described below, because they are applied when the run configuration is built.
+The dump does not show the binary-file overrides described below; those overrides apply when the run configuration is built.
 
 The TOML reader accepts the tables `[run]`, `[band]`, `[band.lbfgs]`, `[band.mmf]`, `[gp]`, `[gp.hssvd]`, `[uncertainty]`, `[acquisition]`, `[trust]`, `[oracle]`, `[oracle.metatomic]` and `[linalg]`.
 Trace settings belong to `[run]`.
@@ -119,7 +119,7 @@ The one exception to "the potential stays on the command line" is the `Potential
 The precedence above covers the NEB, acquisition, trust and GP model options.
 Library paths and some execution and diagnostic controls use the environment instead:
 
-- `RGSADDLE_LIBRARY` fills the post-convergence index-test selection when `--rgsaddle-library` is omitted; the flag replaces that selection. The stored text turns the test on. `RgsaddleClient::load` checks the ABI stamp of the linked librgsaddle, which runs the test.
+- `RGSADDLE_LIBRARY` fills the post-convergence index-test selection when `--rgsaddle-library` is omitted; the flag replaces that selection. The stored text turns the test on. `RgsaddleClient::load` checks the ABI tag of the linked librgsaddle, which runs the test.
 - `GPR_EON_RELAX_ENGINE` names the eOn relaxation library.
 - `GPR_PAIR_LOCAL_TILES`, `GPR_GRADIENT_DENSE` and `GPR_GEOM_FORCE_STREAM` select kernel assembly or contraction paths.
   `GPR_PAIR_LOCAL_TILES=0` also leaves the directional curvature on the channel-pair blocks; otherwise a covering layout, including cutoff 0, uses the pair tiles.

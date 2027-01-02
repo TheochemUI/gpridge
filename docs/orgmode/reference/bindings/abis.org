@@ -8,7 +8,7 @@ Native ABIs, Rust crates and data formats
 
 This page lists the native libraries GPRidge calls through C interfaces,
 the C interfaces it exposes for plugins, the one Rust crate in the tree, and
-the file formats it reads and writes. The stamp checks and their messages
+the file formats it reads and writes. The ABI version checks and their messages
 are on [[file:../native_library_abi.org][Native library ABI checks]]. The C
 API of =libgpridge= itself is on the [[file:c.org][C API page]].
 
@@ -29,7 +29,7 @@ revision 8, including =rgmin_bfgs_hessian_update= and
 =rgmin_sr1_hessian_update=.
 Curvature-floor refusals and the Hessian skip status are on [[file:../native_library_abi.org][Native library ABI checks]].
 A build with the pinned rgmin, readcon-core and readcon-db wraps and without
-the Rust core of rgpot prints the stamps below.
+the Rust core of rgpot prints the ABI records below.
 rgmin is required, so every build lists it; a missing rgmin is a configure
 error.
 
@@ -46,14 +46,14 @@ gprn --dump-cli-args | grep '^\[startup\] abi '
 [startup] abi library=gpridge header=2/<n>/<n> loaded=2/<n>/<n> status=verified
 #+end_example
 
-The stamps depend on the revisions pinned in =subprojects/*.wrap= and on the
+The ABI records depend on the revisions pinned in =subprojects/*.wrap= and on the
 build options, so another build prints other numbers. A library that is not
 part of the build is listed as =not built=, never left out. =UNVERIFIED= does
 not stop a run; a mismatch does. =gprd= was run on a build that prints the
 =UNVERIFIED= line above and went on to read its input.
 
 From Python, =abi_report()= returns the same lines and =check_abi()= raises
-=gpridge.ABIError=, a =RuntimeError=, that names both stamps when a loaded
+=gpridge.ABIError=, a =RuntimeError=, reporting both ABI records when a loaded
 library disagrees with its header:
 
 #+begin_src python :requires gpridge
@@ -70,10 +70,10 @@ gpridge.check_abi()
 
 | Library          | Used for                                                       | Checked                                                                    |
 |------------------+----------------------------------------------------------------+----------------------------------------------------------------------------|
-| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 84 or later at compile time; header and loaded stamps at start |
-| readcon-core     | =.con= input and output                                         | header and loaded stamps at start                                          |
-| readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded stamps at start |
-| rgpot-core       | potentials                                                     | header and loaded stamps at start, when the build has =rgpot.h=            |
+| rgmin            | hyperparameter fit, wide retractions, lowest eigenpair          | major 1, minor 84 or later at compile time; header and loaded ABI records at start |
+| readcon-core     | =.con= input and output                                         | header and loaded ABI records at start                                          |
+| readcon-db       | observation archive (LMDB-backed CON frames), trace corpora    | major 1, minor 4 or later at compile time; header and loaded ABI records at start |
+| rgpot-core       | potentials                                                     | header and loaded ABI records at start, when the build has =rgpot.h=            |
 | rgsaddle         | band and saddle sessions, dimer kernels, auto-internal Sella, block-Lanczos mode certification, DLPack stepping, and IRC samples, relaxation and matching | major 2, minor 88 or later; the library is linked at build time             |
 | rgsafemath       | binary64 math, reductions, GEV/SPD refinement, packed Cholesky/TRSM, adaptive query certification, Gram products, normal tails and log beta | version >= 0.27.1 with the scalar, exact sum, Gram product and solver headers. |
 | rgdesc           | differentiable atomic descriptors and pullback charts          | version >= 0.4.1 via pkg-config / Meson subproject (wrap pin 0.5.4)         |
@@ -83,7 +83,7 @@ gpridge.check_abi()
 
 The libraries are Meson subprojects pinned in =subprojects/*.wrap=. rgsaddle
 is linked (ABI major 2, minor 87 or later). =RgsaddleClient::load= checks
-that stamp. Meson requires rgsaddle 3.9.0 or later for auto-internal Sella,
+that ABI record. Meson requires rgsaddle 3.9.0 or later for auto-internal Sella,
 analytic HVP callbacks, block-Lanczos mode certification, and DLPack stepping. =gprn --rgsaddle-library= and =RGSADDLE_LIBRARY= store the
 index-test selection. The linked library runs the test.
 
@@ -109,8 +109,8 @@ Trusted Publishing.
 =libgpr_engine= puts the learning GP behind the generic rgpot engine C ABI,
 so that eOn and ASE can hold the surrogate as an ordinary potential
 (comment at the target in =meson.build=). It checks an AOTInductor model
-package against the host CPU when it is created. The units are Angstrom for
-positions, eV for energy and eV/Angstrom for forces (=rgpot_engine_c_abi.h=).
+package against the host CPU when it is created. The units are ångström for
+positions, eV for energy and eV/ångström for forces (=rgpot_engine_c_abi.h=).
 The base symbols are =rgpot_engine_abi_version=, =_available=, =_create=,
 =_destroy= and =_force=. eOn's loader resolves four of them
 (=rgpot_engine_abi_version=, =_create=, =_destroy=, =_force=). The library
@@ -132,7 +132,7 @@ The host reads =jet_order= only when the
 plugin's caps size covers it, calls =rgpot_engine_hvp= only when
 =analytic_hvp= is set, and honours the unload policy only from minor 7.
 =GprEngineLoaderContractTest.cpp= fails when the library drops one of the
-five symbols or reports another stamp.
+five symbols or reports another version record.
 =_force_batch=, =_model_state=, =_set_callbacks=, =_hint= and
 =_neighbor_options= are optional; a host finds them with =dlsym=.
 

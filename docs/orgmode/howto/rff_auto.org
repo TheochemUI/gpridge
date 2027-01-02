@@ -28,9 +28,9 @@ automatic selection on.
 
 * How the rule decides
 
-The rule doubles the count from 1: 1, 2, 4, and so on, up to the largest
+The rule doubles the count from 1 in powers of two, up to the largest
 power of two that leaves the design twice overdetermined.
-For each count it builds an exact GP and an RFF model on the same fit
+For each count it constructs an exact GP and an RFF model on the same fit
 geometries, and compares them on the held-out geometries.
 It accepts the first count whose largest energy and force differences
 are below the tolerances.
@@ -147,7 +147,7 @@ Read the output as follows.
   differences are 5.1e-4 eV and 9.4e-3 eV/A, just inside the tolerances. The
   fit uses 45 geometries and holds out 15. A larger set does not always pass:
   in a run of this program 50 and 80 observations were refused and 30, 60
-  and 100 were accepted. Check =accepted= in the report and do not assume it.
+  and 100 were accepted. Check =accepted= in the report rather than taking acceptance for granted.
 - The error does not fall at every step. In this run the force difference at
   16 features is larger than at 8. The rule takes the first count that passes
   and does not interpolate.
@@ -194,7 +194,7 @@ accepted True features <positive integer> fit 45 holdout 15
   measured the sufficient count at \(2.5\times10^{19}\) on an 811-geometry,
   135-coordinate gradient GP, where the full Gram matrix is 90.64 GiB
   (=tests/gpr/ml/RFFFeatureSelectionTest.cpp=). On a four-geometry subsample
-  of that surface the random-feature posterior differed from the exact one by
+  of that potential, the random-feature posterior differed from the exact one by
   0.0362 eV/A at 512 features and 0.0025 eV/A at 2048 (=gp_settings.org=).
 - No wall-time number is recorded for the rule, and none is given here.
 - A fixed count is not a safe default. A two-atom example in

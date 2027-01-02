@@ -160,7 +160,7 @@ version and license come from its own metadata, and
 | license | =spdx-header=          | an =SPDX-License-Identifier= above the subproject's =project()= |
 | license | =license-file=         | =SPDX-License-Identifier= headers in the license file, else its title |
 | license | =dependency-metadata=  | a license recorded on the Meson dependency itself              |
-| license | =curated=              | a table for code that ships no license metadata of its own     |
+| license | =curated=              | a table for code without license metadata of its own     |
 
 Every source except =curated= is what the package itself states, so SPDX 2.3
 writes it as =licenseDeclared= and leaves =licenseConcluded= as =NOASSERTION=:
@@ -246,7 +246,7 @@ scope, which the first annotation states.
 
 The integration test validates the generated CycloneDX 1.5, SPDX 2.3, and SPDX
 3.0.1 documents against the official JSON schemas stored beside the test. It
-also checks artifact hashes and verifies that a second run is byte-identical.
+also checks artifact hashes and verifies that a second run produces identical bytes.
 
 * Checking a prefix
 

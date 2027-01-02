@@ -26,7 +26,7 @@ reference for every function and struct is in the Doxygen pages:
 
 The library converts no units. The header states the default of each
 configuration field next to it, and the periodic-band record states its
-lengths in Angstrom and its force in eV/Angstrom.
+lengths in ångström and its force in eV/ångström.
 
 * Scalar GP and Bayesian quadrature (ABI 1.17)
 
@@ -84,7 +84,7 @@ LOO score and reports how many were written.
 
 A =gpr_bq_t= has one writer at a time. The writers are =gpr_bq_reset=, the
 train, append and fit functions, every =set= function and =gpr_bq_destroy=. A
-writer must not overlap any other call on the same handle, because the
+writer must not overlap any other call on the same handle, as the
 library takes no lock on the handle. Calls on distinct handles may run on
 different threads. A query function clears status and error on =NULL= and
 preserves any prior error state on a live handle; a destroyed handle gives
@@ -178,7 +178,7 @@ The program below runs a nudged elastic band between two minima of the
 Muller-Brown surface, with the surface as the oracle. The oracle receives
 the coordinates and writes the energy and the gradient; the Muller-Brown
 energy and coordinates are dimensionless. The same file is
-=examples/capi_neb_muller_brown.c=, which the test suite builds and runs
+=examples/capi_neb_muller_brown.c=, which the test suite compiles and executes
 as =example_capi_neb_muller_brown=.
 
 #+INCLUDE: "../../../../examples/capi_neb_muller_brown.c" src c
@@ -373,7 +373,7 @@ error during a train; it does not affect the result.
 train. The count is rgmin's SCG steps plus the L-BFGS fallback steps that
 finish a stalled rgmin SCG fit. After a restarted marginal-likelihood fit the
 count covers both passes. =gpr_model_train= may run one retry when a
-collapsed output scale hides the observed force. The retry is kept only
+collapsed output scale masks the observed force. The retry is kept only
 when the optimizer reports success and the posterior represents the force.
 A kept retry reports that pass's iterations alone, not the sum of the
 failed pass and the retry. An INLA train counts the Newton steps of that
@@ -464,7 +464,7 @@ block identity
    L_{22}L_{22}^{T}=K_{22}-L_{21}L_{21}^{T}.
 #+end_export
 
-It neither reruns hyperparameter optimization nor silently performs a full
+It neither reruns hyperparameter optimization nor implicitly performs a full
 factorization. An ineligible model returns =GPR_ERR_UNSUPPORTED=. Every
 buffer-taking ABI 1.13 entry point takes the extent of each caller-owned
 array.
@@ -481,7 +481,7 @@ local knobs. The band report's =certified=, =index= and
 
 #+INCLUDE: "../../../../examples/capi_local_band.c" src c
 
-The suite builds and runs this program as =example_capi_local_band=.
+The test suite compiles and executes this program as =example_capi_local_band=.
 
 =gpr_neb_search_periodic= is that local band on a slab: uniform springs, a
 linear path, and the whole band under the force tolerance, which is how
@@ -493,7 +493,7 @@ report then carries =certified=, =index= and =n_certificate_calls=.
 
 #+INCLUDE: "../../../../examples/capi_periodic_band.c" src c
 
-The suite builds and runs this program as =example_capi_periodic_band=.
+The test suite compiles and executes this program as =example_capi_periodic_band=.
 
 * Reference
 
@@ -502,13 +502,13 @@ The suite builds and runs this program as =example_capi_periodic_band=.
 The [[file:../../explanation/observations.org][worked spring example]] has three geometries and two moving atoms.
 Call =gpr_model_train= with =n_obs= equal to 3 and =n_coords= equal to 6.
 Pass 18 doubles in =R=, three in =E= and 18 in =G=. For the last
-geometry, =R[15]= is the x position of atom B (1.5 angstroms),
-=E[2]= is 0.25 eV and =G[15]= is +1 eV per angstrom. The force points
+geometry, =R[15]= is the x position of atom B (1.5 ångström),
+=E[2]= is 0.25 eV and =G[15]= is +1 eV per ångström. The force points
 towards atom A. Always pass whole rows in atom order. The model packs
 its own derivative blocks internally.
 
 For the same example's parameter fit, call =gpr_psearch_create= with
-three axes, linear, logarithmic and linear. Pass the three physical
+three dimensions, linear, logarithmic and linear. Pass the three physical
 values 1, 2 and 0.05 to =gpr_psearch_observe_checked= as a single
 row, with =n_obs= equal to 1, =n_dims= equal to 3 and one loss of
 0.0025. The search converts the row to unit coordinates and converts
@@ -533,7 +533,7 @@ proposals back. A direct scalar GP has no such box. Give
   /gradient/. A force callback (=gpr_force_fn=, =gpr_force_with_uncertainty_fn=)
   writes the /force/ and also receives the atomic numbers and the cell.
   That cell is the =gpr_dimer_config_t.cell= convention (=cellPeriodicAxes=
-  in =MinImage.h=): all zeros is non-periodic and a zero row is an open axis.
+  in =MinImage.h=): all zeros is non-periodic and a zero row is an open direction.
 - Handles are opaque pointers: =gpr_model_t=, =gpr_atoms_t=, =gpr_neb_t= and
   =gpr_potential_t=. In Fortran they are =type(c_ptr)=.
 
@@ -560,7 +560,7 @@ with one pair type, and =gpr_atoms_create_simple(n)= creates the handle from it.
 A GP model goes through these steps: created, initialised
 (=gpr_model_init=, which can be called again to reconfigure: the model is
 rebuilt, so it is untrained and fits from the library defaults like a fresh
-one), trained (=gpr_model_train=, which replaces the training data) and
+one), trained (=gpr_model_train=, which replaces the stored observations) and
 updated (=gpr_model_update=, which appends observations and
 optimises the hyperparameters again on the whole set; it is not a rank-one
 update of the factorisation). A call out of order returns
@@ -596,7 +596,7 @@ status.
 | =GPR_SUCCESS=           | 0     | The call succeeded                                        |
 | =GPR_ERR_NULL_HANDLE=   | -1    | A NULL or dead model or NEB-result handle, a dead atoms or potential handle, a NULL potential in the two force evaluators, or a NEB result with no path. A required NULL atoms or potential argument of a search is =GPR_ERR_INVALID_ARG=. |
 | =GPR_ERR_INVALID_ARG=   | -2    | A pointer, size or value is out of range                  |
-| =GPR_ERR_NOT_TRAINED=   | -3    | The model has no training data                            |
+| =GPR_ERR_NOT_TRAINED=   | -3    | The model has no observations                             |
 | =GPR_ERR_ALLOC=         | -4    | Memory allocation failed                                  |
 | =GPR_ERR_CHOLESKY=      | -5    | A covariance factor or Schur certificate failed, or a =gpr_bq_*= call could not factor its covariance (=gpr::bo::BayesianQuadratureCholeskyError=), or =gpr_fes_train_checked= could not factor its covariance (=gpr::bo::FreeEnergyCholeskyError=) |
 | =GPR_ERR_OPTIMIZER=     | -6    | A marginal-likelihood fit threw a =std::runtime_error= (or a class derived from it) or returned a non-finite objective or a wrong number of length scales (=gpr_model_train_marginal_likelihood_checked=), or a =gpr_bq_*= call failed in hyperparameter inference (=gpr::bo::BayesianQuadratureInferenceError=), or =gpr_fes_train_checked= failed in hyperparameter inference (=gpr::bo::FreeEnergyInferenceError=) |
@@ -979,7 +979,7 @@ The coordinates hold every atom of the handle: the oracle receives and
 returns \(3N\) values, frozen atoms stay at their =R_initial= positions, the
 band moves the others, and =gpr_neb_result_image_positions= returns full
 images. =atom_types= sets the kernel's pair types, frozen atoms within
-=actdist_fro= enter the kernel (0 selects 30.3 Angstrom), and atomic
+=actdist_fro= enter the kernel (0 selects 30.3 ångström), and atomic
 numbers, when given, key the band's contact floor. A =NULL= model selects
 the GP settings of the =gprn= NEB driver (=sigma2= and =jitter_sigma2=
 1e-4); a model config replaces them field by field, so start it from
@@ -1102,7 +1102,7 @@ harmonic (Vineyard) rate prefactor built on them. The
 
 Rules that the functions share:
 
-- The units are those of the training data. =energy_unit= and
+- The units are those of the stored observations. =energy_unit= and
   =length_unit= are tags the report echoes; nothing is converted and the
   derivative primitives apply no mass weighting.
 - Hessians are raw unless =project_rigid= is set. The residuals of

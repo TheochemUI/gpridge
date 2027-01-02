@@ -15,10 +15,10 @@ The policy takes four whole-band vectors, indexed =0 .. n_images-1=: the posteri
 
 When =config.acquisition == AcquisitionType::TPE= and the decision is replaceable, or the planner is idle while the band force is still unresolved, the loop does the following:
 
-1. It builds the eligibility mask: an interior image is eligible when neither =image_evaluated= nor =image_observed_current= is set for it and its posterior variance exceeds the likelihood noise floor =gp.getSigma2()=. A noise floor that is not positive disables the variance test.
+1. The loop constructs the eligibility mask: an interior image is eligible when neither =image_evaluated= nor =image_observed_current= is set for it and its posterior variance exceeds the likelihood noise floor =gp.getSigma2()=. A noise floor that is not positive disables the variance test.
 2. It picks the objective with =tpeObjectiveForSaddleState(ci_active, ci_candidate_posterior_confident, chain_certificate_met)=. The result is =SaddleIdentity= when the climbing image is active, its candidate is not yet confident and the chain certificate deficit is within its threshold. In every other case it is =ForceAccuracy=.
 3. It calls =AcquisitionPolicy::selectTpeOracleTarget= with the outer iteration =outer + 1 + config.acquisition_seed_offset=. The offset is nonzero only for restarts after an unconverged attempt, so that restart \(k\) takes a different deterministic path than restart \(k-1\).
-4. It passes the picked image to =OieOracleTargetPlanner::selectPosteriorAcquisitionTarget= with the arm =TPE=. The planner returns the earlier decision unchanged when the sweep is frozen, when a rejected proposal owns the target, or when the image already has true current oracle data.
+4. It passes the picked image to =OieOracleTargetPlanner::selectPosteriorAcquisitionTarget= with the arm =TPE=. The planner returns the earlier decision unchanged when the sweep is frozen, when a rejected proposal holds the target, or when the image already has true current oracle data.
 
 The fixed-point proposal path calls the free function =oie::selectTpeOracleTarget= (every interior image eligible) to choose a preferred image for the proposal.
 
@@ -36,7 +36,7 @@ This is =ucbBeta(outer_iter, n_candidates)=, which returns the square root. It g
 
 ** Force-accuracy objective
 
-The objective is the accuracy of the NEB force. The squared force error splits into a bias term and the force posterior variance. The predicted force norm \(|F|\) stands in for the bias, because an unrelaxed or extrapolating GP gradient is what the oracle has to correct. The derivation is in =scripts/oie_acquisition_accuracy_derivation.py=. The utility for image \(i\) is
+The objective is the accuracy of the NEB force. The squared force error splits into a bias term and the force posterior variance. The predicted force norm \(|F|\) stands in for the bias; an unrelaxed or extrapolating GP gradient is what the oracle has to correct. The derivation is in =scripts/oie_acquisition_accuracy_derivation.py=. The utility for image \(i\) is
 
 \[
 U_i = z(|F|)_i + \sqrt{\beta_t}\, z(\mathrm{Var}F)_i
@@ -58,11 +58,11 @@ With =TpeObjective::SaddleIdentity=, the utility measures how likely each image 
 p_i = \Phi\!\left(\frac{E_i - E_c}{\sqrt{\mathrm{Var}E_c + \mathrm{Var}E_i}}\right)
 \]
 
-The utility of the challenger is \(p_i\) times its posterior standard deviation. The utility of the current maximum adds \(p_i\) times its own standard deviation for every interior challenger, and the same product for each endpoint taken as a challenger. This objective never takes the interior-maximum pick below. The gate is still computed and reported in =TpePickResult=.
+The utility of the challenger is \(p_i\) times its posterior standard deviation. The utility of the current maximum adds \(p_i\) times its own standard deviation for every interior challenger, and the same product for each endpoint taken as a challenger. This objective never takes the interior-maximum pick below. The confidence criterion is still computed and reported in =TpePickResult=.
 
-* The confidence gate and the climbing-image pick
+* The confidence criterion and the climbing-image pick
 
-=saddleExists(energies)= is true when the largest interior energy is strictly above both endpoint energies. No single-hump shape is assumed.
+=saddleExists(energies)= is true when the largest interior energy is strictly above both endpoint energies. No single-hump shape is required.
 
 =confidenceMet= is true when posterior uncertainty no longer reaches across the barrier being resolved:
 
@@ -70,7 +70,7 @@ The utility of the challenger is \(p_i\) times its posterior standard deviation.
 \sqrt{\beta_t}\, \max_i \sqrt{\mathrm{Var}E_i} \;\le\; \max_i E_i - \max(E_0, E_{n-1})
 \]
 
-The maximum runs over the interior images. The right side is the prominence of the interior maximum above the higher endpoint. The gate is false when the prominence is not positive, so confidence implies =saddleExists=. The prominence is the yardstick, and the band span is not: on an exothermic band the span includes the reaction energy and would pass the gate before the barrier top is resolved.
+The maximum runs over the interior images. The right side is the prominence of the interior maximum above the higher endpoint. The confidence check is false when the prominence is not positive, so confidence implies =saddleExists=. The prominence is the yardstick, and the band span is not: on an exothermic band the span includes the reaction energy and would pass the check before the barrier top is resolved.
 
 In the force-accuracy objective, a confident band with =saddleExists= returns the interior image with the highest energy (=from_ci_saddle = true=), when that image is eligible. In every other case the policy continues to the TPE pick.
 
@@ -98,7 +98,7 @@ All of these are in the namespace =gpr::neb::oie= (=gpr/neb/oie/AcquisitionPolic
 | =tpeObjectiveForSaddleState=                 | Chooses the objective from the climbing-image and certificate state.                      |
 | =selectTpeOracleTarget=                      | Free function; every interior image eligible, force-accuracy objective.                   |
 | =oieUtility=, =saddleIdentityUtility=        | The two utilities.                                                                         |
-| =confidenceMet=, =saddleExists=, =ucbBeta=   | The gate, the predicate and the schedule.                                                  |
+| =confidenceMet=, =saddleExists=, =ucbBeta=   | The threshold check, the predicate and the schedule.                                       |
 | =tpePick=                                    | The density-ratio pick over interior utilities.                                           |
 | =drawPosteriorObservationSample=             | One joint posterior draw, for the PS-BAX acquisition. It is not part of the TPE pick.     |
 
@@ -119,7 +119,7 @@ The TOML key is =acquisition.kind = "tpe"=, and the key reference lists the othe
 | =UnconfidentBandExploresMaxVarianceImage=       | An unconfident band picks the image with the largest variance and no climbing image.     |
 | =ConfidentBandPicksTrueInteriorMaximum=         | A confident band with a saddle picks the interior energy maximum.                        |
 | =ConfidentMonotonicBandCommitsNoClimbingImage=  | A confident band with no interior maximum above the endpoints commits no climbing image. |
-| =ExothermicBandConfidenceUsesProminenceNotSpan= | The gate uses the prominence, not the span, on an exothermic band.                       |
+| =ExothermicBandConfidenceUsesProminenceNotSpan= | The confidence check uses the prominence, not the span, on an exothermic band.           |
 | =TpeSelectsFromEligibleInteriorImages=          | The pick comes from the eligible set only.                                               |
 | =AmbiguousSaddleIdentityOverridesForceOutlier= | The saddle-identity objective picks the ambiguous saddle where the force-accuracy objective picks a force outlier. |
 | =SaddleIdentityRequiresResolvedChainCertificate= | =tpeObjectiveForSaddleState= returns =SaddleIdentity= only for an active climbing image with an unconfident candidate and a met chain certificate. |
@@ -132,7 +132,7 @@ The TOML key is =acquisition.kind = "tpe"=, and the key reference lists the othe
 The first draft of this page proposed the policy before it existed. The implementation differs in these ways:
 
 - The force-accuracy utility has no energy-variance term. The draft combined energy variance, force variance, energy and force norm.
-- The confidence gate compares against the barrier prominence. The draft compared against the whole energy span.
+- The confidence criterion compares against the barrier prominence. The draft compared against the whole energy span.
 - The policy replaces the replaceable planner arms only. The draft described a policy that took over all of =selectOieOracleTarget=, and the planner arms that must come first (rejected proposals, certificates, drift) remain in front.
 - The eligibility mask, the saddle-identity objective and the noise-floor test are additions.
-- The comments in =AcquisitionPolicy.h= and =AcquisitionPolicy.cpp= cite a Python prototype, =refs/tpe_oie_prototype.py=. That file is not in the repository, and neither is the Optuna source tree that the draft cited by file and line. The draft's prototype output, its Optuna line references and its Baker-set barrier figure were not kept, because none can be reproduced from the repository.
+- The comments in =AcquisitionPolicy.h= and =AcquisitionPolicy.cpp= cite a Python prototype, =refs/tpe_oie_prototype.py=. That file is not in the repository, and neither is the Optuna source tree that the draft cited by file and line. The draft's prototype output, its Optuna line references and its Baker-set barrier figure were not kept; none can be reproduced from the repository.

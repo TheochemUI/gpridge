@@ -66,18 +66,18 @@ Runtime also includes surrogate fitting and relaxation.
 
 #+begin_export rst
 - In the GPRidge preprint, GPRidge certified first-order saddles on all **24/24**
-  Baker–Chan reactions and all **20/20** Birkholz–Schlegel starts across three
-  UMA-S-1.1 repetitions, using **7.8× fewer calls** than CI-NEB (**41%** lower
-  elapsed time including Hessian verification), **7.0× fewer** than OCI-NEB, and
-  **6.4× fewer** than the classical dimer on matched starts while resolving the
+  Baker-Chan reactions and all **20/20** Birkholz-Schlegel starts across three
+  UMA-S-1.1 repetitions, using **7.8x fewer calls** than CI-NEB (**41%** lower
+  elapsed time including Hessian verification), **7.0x fewer** than OCI-NEB, and
+  **6.4x fewer** than the classical dimer on matched starts while resolving the
   oxirane and sulfolene saddles where Sella retains a second negative mode. On
   72 periodic Pt(111) rearrangements, median calls fell from **778 to 30** for
   heptamers and from **443 to 23** for islands (**25** and **18** in the ``v1.1.1``
   AMD EPYC Genoa verification), and GPU ``Kokkos`` / CUDA 13 ``cuSOLVER`` backends
-  shortened complete UMA module searches up to **5.4×** on A100 and H100 nodes.
+  shortened complete UMA module searches up to **5.4x** on A100 and H100 nodes.
   :cite:t:`goswami2026gpridge`
 - In the *Journal of Chemical Theory and Computation* dimer study, the median
-  number of Hartree–Fock calculations fell from **308 to 31** with GP acceleration
+  number of Hartree-Fock calculations fell from **308 to 31** with GP acceleration
   on a benchmark of 500 molecular starting configurations. :cite:t:`goswami2025efficient`
 - In the *ChemPhysChem* adaptive-pruning study, the modeled median fell from
   **254 to 28** energy-and-force calls and from **20.5 to 9.0 minutes** compared
@@ -120,7 +120,7 @@ The R, Julia, Fortran and Rust bindings use the C API.
 The pages fall into four kinds.
 A tutorial is a lesson that ends in a finished search.
 A how-to guide is a recipe for one task.
-An explanation says why the method works and what it assumes.
+An explanation states why the method works and what conditions it relies on.
 A reference lists every flag, key and symbol, and most of it is generated from the sources so that it cannot drift.
 Code blocks on the tutorial and how-to pages run in the documentation tests unless the block says why it cannot (a missing model file, a GPU, a scheduler); [[file:development/docs.org][the documentation build page]] says how.
 

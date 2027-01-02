@@ -19,7 +19,7 @@ for a mean without a switch gets checked separately in
 =scripts/derive_zbl_prior_mean_divergence.py=.
 
 *Status:* implemented and off by default. =--gp-zbl-prior-mean true= enables it
-in =gprn= and =gprd=. The page proves properties of the switch and of the
+in =gprn= and =gprd=. The page establishes properties of the switch and of the
 gradient. It does not report a benchmark of the switched mean against the
 bare one: the repository holds no recorded run that compares them.
 
@@ -163,7 +163,7 @@ low energy, and nothing else.
 * Consequence for the GP-OIE loop
 
 The posterior mean is \(m(x_*)\) plus a bounded data correction, so at
-extrapolation, far from any training point, where the learned
+extrapolation, away from observed geometries, where the learned
 correction shrinks toward its prior value, the posterior reverts
 toward \(m(x_*)\) itself. With the bare, switch-free mean, that
 reversion carried an eV-scale bias across all of ordinary bonding, the
@@ -177,7 +177,7 @@ band relaxation used by the GP-OIE loop therefore cannot mistake an
 unsampled compressed configuration for a low-energy one: the
 compression wall is a structural property of the mean itself, present
 before any variance certificate is evaluated, rather than a boundary a
-restricted-variance gate has to enforce on every single step.
+restricted-variance check has to enforce on every single step.
 
 * Checks
 

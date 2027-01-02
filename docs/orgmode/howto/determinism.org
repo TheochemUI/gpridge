@@ -44,7 +44,7 @@ with a build at the compiler default
 "Yes" for the first three rows and the dataset claim for =neb.h5= are
 checked by the blocks below on a Lennard-Jones cluster. The
 observation-archive row and the container-bytes statement for =neb.h5=
-were observed on the same run and are not asserted here.
+were observed on the same run without an automated assertion.
 
 The IRC certificate record is written to =<archive>/irc_certificate.txt=.
 With the default =--gp-observation-archive auto= the archive is
@@ -89,7 +89,7 @@ thread counts, MPI rank counts and two-dimensional BLACS process grids.
   in =src/trtri.cc:197-243=).
 - *Distributed GP, HS-SVD, RFF and Laplace reductions*:
   =gpr/ml/GaussianProcessRegression.inl= partitions each trace contraction
-  into two logical lanes per axis and adds the pieces with =ExactSum=.
+  into two logical lanes per coordinate and adds the pieces with =ExactSum=.
   =gpr/linalg/ScalapackBackend.h=
   partitions =distributed_gemm_nn= into fixed 64-column tiles, =TSQR= into
   fixed 64-mode leaves in global leaf order, and inverse diagonals via
@@ -330,12 +330,12 @@ pixi run --locked -e scalapack python bench/determinism/check_package.py PACKAGE
 
 ** Perturbed repeats
 
-A change that moves only rounding cannot pass the byte-identical
+A change that alters only rounding fails an exact-byte
 comparison. =bench/determinism/README.md= describes the statistical
-gate for it: =endpoint_scales.py=, =perturb_uma_cells.py= and
+check for it: =endpoint_scales.py=, =perturb_uma_cells.py= and
 =compare_perturbed.py=, run on seeded displacements of both endpoints
 of the same 44 cells. Read that file for the acceptance rules before
-using the gate.
+using that check.
 
 * Where to read more
 

@@ -60,7 +60,7 @@ Both H_minus = diag(-4,1,-1/1000) and H_plus = diag(-4,1,1/1000) yield these
 measured actions with the same skew error. Their Hessian indices differ.
 Measuring the third direction distinguishes them.
 
-* Proof assets and source correspondence
+* Verification assets and source correspondence
 
 The exact matrix checks are in =scripts/derive_dimer_plane_covariance.py=.
 They verify a rotated rational basis and reproduce the counterexample using
@@ -69,7 +69,7 @@ resolution follows =analyzeMeasuredCurvature=. Both functions are in
 =gpr/optimization/MeasuredCurvatureSpectrum.h=.
 
 The finite-dimensional Lean statements are in
-=proofs/lean/GPRidge/KrylovIndex.lean=. They prove unchanged measured columns,
+=proofs/lean/GPRidge/KrylovIndex.lean=. They verify unchanged measured columns,
 preserved symmetry, arbitrary complementary curvature, and the two acquisition
 guard implications. Their assumptions appear in each theorem statement.
 
@@ -83,7 +83,7 @@ It rejects false, missing, repeated, unknown or malformed certificates and any
 other nonempty output. Both Python entrypoints refuse optimized execution,
 which disables assertions.
 
-On a build host with SymPy, Sollya and the pinned Lean dependencies available,
+On a machine with SymPy, Sollya and the pinned Lean dependencies available,
 run the checks from the repository root:
 
 #+begin_src sh :eval no :why needs SymPy, Sollya and a pinned Lean toolchain; the script has its own pytest check
@@ -96,4 +96,4 @@ lake env lean Audit.lean
 A successful first command reports 82 dimer algebra certificates verified.
 The Lean audit checks the project theorems for unsupported axioms. Compilation
 and runtime tests separately check the C++ implementation. These identities
-do not prove global convergence or predict production walltime and force calls.
+do not establish global convergence or predict production walltime and force calls.

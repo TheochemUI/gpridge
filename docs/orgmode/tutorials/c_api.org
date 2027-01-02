@@ -180,8 +180,8 @@ The dimer search needs a /potential/ handle rather than an energy function.
 =gpr_potential_from_force= wraps a callback that returns the energy and the forces \(F = -\partial E/\partial R\).
 The callback here also counts its calls through the =user_data= pointer.
 
-The search starts at \(r = 3.3\), on the far side of the barrier, with the dimer axis along the bond.
-It builds its own GP from the oracle calls it makes; passing =NULL= and =0= for the prior observations starts that GP empty.
+The search starts at \(r = 3.3\), on the far side of the barrier, with the dimer orientation along the bond.
+The search constructs its own GP from the oracle calls it makes; passing =NULL= and =0= for the prior observations starts that GP empty.
 =gpr_dimer_search_report= fills a =gpr_dimer_report_t=.
 The caller sets =struct_size= so that the library fills only the fields this header knows, and may set =max_oracle_calls= as a hard budget.
 
@@ -277,8 +277,8 @@ How to read the report:
 - =converged= is 1 when the true force fell below =T_dimer= and the index certificate at that point measured exactly one negative mode.
   =stop= says why the search stopped either way; =GPR_DIMER_STOP_FORCE_CONVERGED= is the force criterion.
 - =e_saddle= is relative to the GP's energy zero; adding =energy_zero_level= gives the absolute energy, here the barrier top \(E = 0\).
-- =curvature= is the curvature along the final dimer axis.
-  The axis is a unit vector in the six coordinates, \((0,0,-1,0,0,1)/\sqrt{2}\), and a unit step along it stretches the bond by \(\sqrt{2}\), so the exact value is \(2 \times (-1) = -2\).
+- =curvature= is the curvature along the final dimer direction.
+  The direction is a unit vector in the six coordinates, \((0,0,-1,0,0,1)/\sqrt{2}\), and a unit step along it stretches the bond by \(\sqrt{2}\), so the exact value is \(2 \times (-1) = -2\).
   The search reports the GP's estimate, close to it.
 - =n_force_calls= counts the oracle calls of the search and =n_certificate_calls= those of the certificate.
   Their sum is what the callback counted, and both count against =max_oracle_calls=.
@@ -325,7 +325,7 @@ The Muller-Brown band crosses the barrier of about 106 energy units between the 
    :alt: Contour map of the Muller-Brown surface and converged band in the Cartesian coordinates passed to the C bindings.
    :target: https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf
 
-   Muller–Brown energy contours and the converged band, in the Cartesian
+   Muller-Brown energy contours and the converged band, in the Cartesian
    coordinates passed to the bindings.
    `Print PDF <https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/79a31d1277a63ab6099d1836a3683386cf6748eb/gpridge/surfaces/muller-brown.pdf>`__.
 #+end_export

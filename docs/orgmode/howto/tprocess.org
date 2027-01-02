@@ -51,7 +51,7 @@ After a fit the model stores the prefactor
 
 (for \(n > 2\)) and multiplies every predictive variance by it
 (=calculateVariance=). The predictive mean uses the GP formula for the
-fitted hyperparameters. The TP can still give a different mean, because
+fitted hyperparameters. The TP can still give a different mean since
 it fits different hyperparameters.
 
 | Quantity               | Python                                  | Default            |

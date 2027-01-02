@@ -5,11 +5,11 @@
 
 ## Files
 
-- `gpridge-icon.svg` / `-dark.svg` — square mark (the dimer on the surrogate ridge)
-- `gpridge-logo.svg` / `-dark.svg` — full wordmark for heroes and headers
-- `gpridge-icon.png` / `@2x.png` and dark variants — raster exports
+- `gpridge-icon.svg` / `-dark.svg`: square mark (the dimer on the surrogate ridge)
+- `gpridge-logo.svg` / `-dark.svg`: full wordmark for heroes and headers
+- `gpridge-icon.png` / `@2x.png` and dark variants: raster exports
 - `gpridge-logo.png` / `@2x.png` and dark variants
-- `favicon.png` — 32px square for browser tabs
+- `favicon.png`: 32px square for browser tabs
 
 ## Usage (matches rsx-rs pattern)
 
@@ -44,9 +44,9 @@ Generated from the interactive options presented in the Visual Companion (Gaussi
 
 One drawing, two palettes. Light and dark share the same paths.
 
-- `gpridge-saddle-icon.svg` / `gpridge-saddle-icon-dark.svg` — topographic saddle contours, ridge, dimer, curvature tick
-- `gpridge-saddle-logo.svg` — same icon plus the wordmark
-- `concepts/gpridge-icon-light.jpg` / `gpridge-icon-dark.jpg` — painted twins of that geometry
-- `concepts/gpridge-wordmark.jpg` — lockup using the light icon
+- `gpridge-saddle-icon.svg` / `gpridge-saddle-icon-dark.svg`: topographic saddle contours, ridge, dimer, curvature tick
+- `gpridge-saddle-logo.svg`: same icon plus the wordmark
+- `concepts/gpridge-icon-light.jpg` / `gpridge-icon-dark.jpg`: painted twins of that geometry
+- `concepts/gpridge-wordmark.jpg`: lockup using the light icon
 
 The older `gpridge-icon.svg` pair is the 2025 ridge sketch. New work should use the saddle mark.

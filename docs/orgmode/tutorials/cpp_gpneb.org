@@ -22,11 +22,11 @@ The GP band method follows :cite:t:`goswami2026gpridge`. The figure uses the rea
 
 * The reaction
 
-Five atoms bound by a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) Angstrom form a trigonal bipyramid.
-The lowest path between two orientations of the bipyramid is a Berry pseudorotation: two axial atoms move into the equatorial plane while two equatorial atoms take the axis, and the fifth atom pivots in place.
-The endpoints are the two files of =examples/lj-pentamer/=, =reactant.con= (axis along \(z\)) and =product.con= (axis along \(y\)), copied into the program.
+Five atoms bound by a 12-6 Lennard-Jones potential with \(\epsilon = 1\) eV and \(\sigma = 1\) ångström form a trigonal bipyramid.
+The lowest path between two orientations of the bipyramid is a Berry pseudorotation: two axial atoms move into the equatorial plane while two equatorial atoms take the axial positions, and the fifth atom pivots in place.
+The endpoints are the two files of =examples/lj-pentamer/=, =reactant.con= (aligned along \(z\)) and =product.con= (aligned along \(y\)), copied into the program.
 [[file:gprn_lj_pentamer.org][First gprn band]] runs the same reaction with the command-line driver, which reports a barrier of 0.6232 eV.
-Its potential is shifted to zero at a 15 Angstrom cutoff; the one here is not, which changes the barrier by much less than the 10 meV the program allows.
+Its potential is shifted to zero at a 15 ångström cutoff; the one here is not, which changes the barrier by much less than the 10 meV the program allows.
 
 #+begin_export rst
 .. figure:: /_figures/gpridge/lj5/plan-web.png
@@ -175,7 +175,7 @@ The lambda counts its calls, so the program can compare that count with =oracle_
 ** The configuration
 
 =n_atoms= and =atomic_numbers= describe the atoms.
-=climbing_image= turns on the climbing image, which converges to the saddle instead of sitting next to it, and =conv_tol= is the force tolerance in eV per Angstrom.
+=climbing_image= turns on the climbing image, which converges to the saddle instead of sitting next to it, and =conv_tol= is the force tolerance in eV per ångström.
 The band has 7 intermediate images between the fixed endpoints.
 
 =NEBMode::Standard= needs nothing else.

@@ -76,7 +76,7 @@ with =predict=, =predict_with_uncertainty= or as =atoms.calc=.
 
 =observe(atoms)= calls =atoms.get_potential_energy()= and =atoms.get_forces()=
 on the geometry, so the oracle must be attached first. The GP stores the
-observation and negates the forces, because the core works with gradients.
+observation and negates the forces; the core works with gradients.
 
 #+begin_src python
 gp = GaussianProcess(uncertainty="map")
@@ -452,7 +452,7 @@ Pass the dictionary as =GPNEB(images, oracle=..., gp=..., **board)=. The
 band it is given, so with =images= it applies when you call =interpolate()=.
 Name the path with =interpolate("idpp")= or =interpolate("linear")=.
 
-* Tune the dimer trust gate
+* Tune the dimer trust threshold
 
 The functional interface, =gpridge.run_dimer=, takes a parameter dictionary.
 The part of it that governs how far a surrogate step may go from measured
@@ -472,7 +472,7 @@ assert params["disp_max"] == 0.5
 {'es_adaptive_A': '1.3', 'es_adaptive_floor': '0.25', 'es_delta_explore': '0.35', 'es_dist_metric': 'DistanceMetricType.EMD', 'es_half_life': '50', 'es_t_min': '0.15', 'es_threshold': '1.2', 'es_use_adaptive_threshold': 'False'}
 #+end_example
 
-The gate compares the distance of a proposed geometry from the nearest
+The threshold check compares the distance of a proposed geometry from the nearest
 observation with a threshold. With the default permutation-aware metric
 (=DistanceMetricType.EMD=), the distance is in Å: for each element, the mean
 displacement under the best matching of like atoms, and the largest of those

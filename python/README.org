@@ -97,7 +97,7 @@ sess = GPNEBSession.from_matters(
 sess.compute(fmax=0.05)
 #+end_src
 
-High-level =GPNEB= remains a facade over =GPNEBSession= (=run= == =compute=).
+=GPNEB= wraps =GPNEBSession= (=run= == =compute=).
 
 * Posterior weights and jitter
 
@@ -161,7 +161,7 @@ pip install --no-build-isolation -e .
 Both methods build the C++ extension in-place.  The nanobind and
 robin-map Meson wraps are fetched automatically.
 
-* End-to-end example: CuH2 saddle point search
+* Complete example: CuH2 saddle point search
 
 This replicates the C++ =main.cpp= flow using the same =input/= data
 files and the CuH2 EAM potential from [[https://github.com/TheochemUI/pypotlib][pypotlib]].  Results can be
@@ -404,9 +404,8 @@ assert energy == atoms.get_potential_energy()
 assert np.array_equal(forces, atoms.get_forces())
 #+end_src
 
-The =Atoms= object is updated in-place on each force evaluation, so
-after the search completes you can inspect =atoms.positions= to see
-the final configuration.
+The =Atoms= object is updated in-place on each force evaluation; after
+the search completes, =atoms.positions= holds the final configuration.
 
 For [[https://github.com/TheochemUI/pypotlib][pypotlib]] potentials, use the ASE adapter:
 
@@ -480,7 +479,7 @@ assert energy == 0.125 and forces[0, 0] == 0.5 and forces[1, 0] == -0.5
 | =get_final_energy()=              | float              | Energy at converged saddle point     |
 | =get_final_coord_of_mid_point()=  | ndarray            | Final coordinates                    |
 | =get_final_gradient_at_mid_point()= | ndarray          | Final gradient (minus the force)     |
-| =get_final_curvature()=           | float              | Curvature along dimer axis           |
+| =get_final_curvature()=           | float              | Curvature along dimer direction      |
 | =get_total_force_calls()=         | int                | True potential evaluations           |
 | =get_total_gpr_force_calls()=     | int                | GPR model evaluations                |
 | =get_iterations()=                | int                | Outer iterations completed           |
@@ -509,11 +508,11 @@ assert energy == 0.125 and forces[0, 0] == 0.5 and forces[1, 0] == -0.5
 - *Coordinates* are stored as row-major =(N_obs, 3*N_atoms)= matrices
   (each row is a flattened =[x1,y1,z1, x2,y2,z2, ...]=).
 - *Energies* are =(N_obs, 1)= matrices.
-- *Cell dimensions* are a flat 9-element array representing a 3×3
+- *Cell dimensions* are a flat 9-element array representing a 3x3
   matrix in row-major order:
   =[a_x, a_y, a_z, b_x, b_y, b_z, c_x, c_y, c_z]=.
 - The =is_frozen= field uses =0= for moving atoms and =1= for frozen.
-- *Orientation* is =(1, 3*N_moving)= -- a unit vector in the space
+- *Orientation* is =(1, 3*N_moving)=, a unit vector in the space
   of moving-atom coordinates.
 
 * Testing

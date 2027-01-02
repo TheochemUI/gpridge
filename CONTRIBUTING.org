@@ -203,7 +203,7 @@ Conventions for the code:
   that starts with =@brief=, because the C++ API reference is generated from
   these comments.
 - A new option is a command-line flag backed by a field of the Cap'n Proto
-  schema, as described below, and not a new environment variable.
+  schema, as described below, rather than an environment variable.
 - Python follows the ruff defaults.
 
 ** Add a command-line flag
@@ -344,7 +344,7 @@ requests unless the table says otherwise.
 | =correctness.yml=   | The kernel and parser tests under AddressSanitizer and UndefinedBehaviorSanitizer, and a short fuzzing run of the TOML and binary parsers. |
 | =wheels.yml=        | The source distribution and the wheels, an install of each in a clean environment, and the PyPI upload for stable tags.                |
 | =native-registries.yml= | The pkg-config and CMake package, the Fortran fpm package, the Rust =gpridge-sys= crate, the R and Julia packages, and the conda recipe. Nothing is uploaded. |
-| =formal.yml=        | The Lean and Rocq developments, and that no proof is admitted or left unfinished.                                                       |
+| =formal.yml=        | The Lean and Rocq developments, and that no theorem is admitted or left unfinished.                                                     |
 | =lammps-oracle.yml= | The LAMMPS pair style through =gprn= and =gprd=.                                                                                        |
 | =ci_benchmark.yml=  | Pull requests into =main=: asv benchmarks of the head against =main=, reported by =ci_bench_commenter.yml=.                             |
 
@@ -355,7 +355,7 @@ the repository root, in the pixi environment the workflow selects.
 
 A change that is meant to make code faster needs a measurement before and
 after. The pixi task =pixi run -e python bench= runs
-=scripts/bench_compare.nim=. It builds the base branch (=main= by default)
+=scripts/bench_compare.nim=. That script compiles the base branch (=main= by default)
 and the current =HEAD= in separate worktrees, runs the asv benchmarks of
 =benchmarks/= on both, and compares them with =asv-spyglass=. Pass another
 base branch after =nim r scripts/bench_compare.nim=. Add a benchmark as a
